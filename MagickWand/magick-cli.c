@@ -129,7 +129,8 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
   MagickBooleanType
     concurrent,
     regard_warnings,
-    status;
+    status,
+    strict;
 
   size_t
     iterations,
@@ -148,6 +149,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
   iterations=1;
   status=MagickTrue;
   regard_warnings=MagickFalse;
+  strict=GetWarningsAsErrors();
   for (i=1; i < ((ssize_t) argc-1); i++)
   {
     option=argv[i];
@@ -189,6 +191,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
             (void) ConcatenateString(&(*metadata),text);
           text=DestroyString(text);
         }
+      (void) SetWarningsAsErrors(strict);
       return(status);
     }
   number_threads=GetOpenMPMaximumThreads();
@@ -235,6 +238,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
                 (void) ConcatenateString(&(*metadata),text);
               text=DestroyString(text);
             }
+          (void) SetWarningsAsErrors(strict);
           }
       }
     else
@@ -278,6 +282,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
           }
         }
       }
+    (void) SetWarningsAsErrors(strict);
     user_time=GetUserTime(timer);
     parallel=GetElapsedTime(timer);
     e=1.0;
@@ -1106,6 +1111,7 @@ static MagickBooleanType MagickCommandUsage(void)
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -size geometry       width and height of image\n"
       "  -stretch type        render text with this font stretch\n"
+      "  -strict              treat warnings as errors\n"
       "  -stroke color        graphic primitive stroke color\n"
       "  -strokewidth value   graphic primitive stroke width\n"
       "  -style type          render text with this font style\n"

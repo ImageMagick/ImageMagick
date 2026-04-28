@@ -6416,6 +6416,7 @@ TESTS_TESTS = \
   tests/cli/coders/sixel.tap \
   tests/cli/coders/sct.tap \
   tests/cli/options/statistic.tap \
+  tests/cli/options/strict.tap \
   tests/cli/coders/sun.tap \
   tests/cli/coders/tiff.tap \
   tests/cli/options/trim.tap \

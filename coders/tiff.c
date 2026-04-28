@@ -4175,12 +4175,16 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,Image *image
         break;
       }
     }
-    if ((compress_tag != COMPRESSION_NONE) &&
-        (TIFFIsCODECConfigured(compress_tag) == 0))
+    if (((compress_tag != COMPRESSION_NONE) &&
+         (TIFFIsCODECConfigured(compress_tag) == 0)) ||
+        ((compress_tag == COMPRESSION_NONE) &&
+         (compression != UndefinedCompression) &&
+         (compression != NoCompression)))
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
-          "CompressionNotSupported","`%s'",CommandOptionToMnemonic(MagickCompressOptions,
-          (ssize_t) compression));
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          compress_tag != COMPRESSION_NONE ? CoderError : CoderWarning,
+          "CompressionNotSupported","`%s'",CommandOptionToMnemonic(
+          MagickCompressOptions,(ssize_t) compression));
         compress_tag=COMPRESSION_NONE;
         compression=NoCompression;
       }
@@ -4257,6 +4261,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,Image *image
       {
          if ((photometric != PHOTOMETRIC_MINISWHITE) && (photometric != PHOTOMETRIC_MINISBLACK))
           {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CoderWarning,"CompressionNotSupported","`%s'",
+              CommandOptionToMnemonic(MagickCompressOptions,
+              (ssize_t) compression));
             compress_tag=COMPRESSION_NONE;
             endian=FILLORDER_MSB2LSB;
           }

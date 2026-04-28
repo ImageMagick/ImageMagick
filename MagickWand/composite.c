@@ -357,6 +357,7 @@ static MagickBooleanType CompositeUsage(void)
       "  -scene value         image scene number\n"
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -support factor      resize support: > 1.0 is blurry, < 1.0 is sharp\n"
       "  -synchronize         synchronize image to storage device\n"
       "  -taint               declare the image as modified\n"
@@ -1453,6 +1454,8 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
             composite_options.stereo=MagickTrue;
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("support",option+1) == 0)
