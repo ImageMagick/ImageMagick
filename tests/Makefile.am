@@ -63,6 +63,7 @@ TESTS_TESTS = \
   tests/cli-pipe.tap \
   tests/cli-png.tap \
   tests/cli-policy.tap \
+  tests/cli-strict.tap \
   tests/cli-svg.tap \
   tests/cli-statistic.tap \
   tests/cli-tiff.tap \

@@ -101,6 +101,7 @@ static MagickBooleanType ConjureUsage(void)
       "  -quiet               suppress all warning messages\n"
       "  -regard-warnings     pay attention to warning messages\n"
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
+      "  -strict              treat warnings as errors\n"
       "  -verbose             print detailed information about the image";
 
   ListMagickVersion(stdout);
@@ -262,6 +263,12 @@ WandExport MagickBooleanType ConjureImageCommand(ImageInfo *image_info,
               ThrowConjureException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowConjureInvalidArgumentException(option,argv[i]);
+            continue;
+          }
+        if (LocaleCompare("strict",option+1) == 0)
+          {
+            (void) SetWarningsAsErrors(*option == '-' ? MagickTrue :
+              MagickFalse);
             continue;
           }
         if (LocaleCompare("verbose",option+1) == 0)

@@ -120,6 +120,7 @@ static MagickBooleanType StreamUsage(void)
       "  -set attribute value set an image attribute\n"
       "  -size geometry       width and height of image\n"
       "  -storage-type type   pixel storage type\n"
+      "  -strict              treat warnings as errors\n"
       "  -synchronize         synchronize image to storage device\n"
       "  -taint               declare the image as modified\n"
       "  -transparent-color color\n"
@@ -700,6 +701,8 @@ do { \
             SetStreamInfoStorageType(stream_info,(StorageType) type);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("synchronize",option+1) == 0)
           break;
         ThrowStreamException(OptionError,"UnrecognizedOption",option);

@@ -157,6 +157,7 @@ static MagickBooleanType CompareUsage(void)
       "  -similarity-threshold value\n"
       "                       minimum distortion for (sub)image match\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -subimage-search     search for subimage\n"
       "  -synchronize         synchronize image to storage device\n"
       "  -taint               declare the image as modified\n"
@@ -1057,6 +1058,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("subimage-search",option+1) == 0)
           {
             if (*option == '+')

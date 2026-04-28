@@ -159,6 +159,7 @@ static MagickBooleanType AnimateUsage(void)
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -set attribute value set an image attribute\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -support factor      resize support: > 1.0 is blurry, < 1.0 is sharp\n"
       "  -transparent-color color\n"
       "                       transparent color\n"
@@ -1274,6 +1275,8 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
               ThrowAnimateInvalidArgumentException(option,argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("support",option+1) == 0)
