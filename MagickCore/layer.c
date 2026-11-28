@@ -1970,6 +1970,49 @@ MagickExport void CompositeLayers(Image *destination,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType ZeroCanvasPixels(Image *canvas,ExceptionInfo *exception)
+{
+  CacheView
+    *canvas_view;
+
+  MagickBooleanType
+    status;
+
+  ssize_t
+    y;
+
+  /*
+    Zero every channel (color, alpha and meta) of a freshly sized canvas.
+  */
+  if (SetImageStorageClass(canvas,DirectClass,exception) == MagickFalse)
+    return(MagickFalse);
+  status=MagickTrue;
+  canvas_view=AcquireAuthenticCacheView(canvas,exception);
+  for (y=0; y < (ssize_t) canvas->rows; y++)
+  {
+    Quantum
+      *magick_restrict q;
+
+    q=QueueCacheViewAuthenticPixels(canvas_view,0,y,canvas->columns,1,
+      exception);
+    if (q == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
+    (void) memset(q,0,(size_t) canvas->columns*GetPixelChannels(canvas)*
+      sizeof(*q));
+    if (SyncCacheViewAuthenticPixels(canvas_view,exception) == MagickFalse)
+      {
+        status=MagickFalse;
+        break;
+      }
+  }
+  canvas_view=DestroyCacheView(canvas_view);
+  return(status);
+}
+
 MagickExport Image *MergeImageLayers(Image *image,const LayerMethod method,
   ExceptionInfo *exception)
 {
@@ -2098,6 +2141,11 @@ MagickExport Image *MergeImageLayers(Image *image,const LayerMethod method,
   canvas=CloneImage(image,width,height,MagickTrue,exception);
   if (canvas == (Image *) NULL)
     return((Image *) NULL);
+  if (ZeroCanvasPixels(canvas,exception) == MagickFalse)
+    {
+      canvas=DestroyImage(canvas);
+      return((Image *) NULL);
+    }
   canvas->background_color.alpha_trait=BlendPixelTrait;
   (void) SetImageBackgroundColor(canvas,exception);
   canvas->page=page;
