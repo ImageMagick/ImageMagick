@@ -532,7 +532,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
               bits=(unsigned char) (bits << 1);
             if (image->storage_class == PseudoClass)
               {
-                index=ConstrainColormapIndex(image,(bits & 0x80) != 0 ? 1 : 0,
+                index=(Quantum) ConstrainColormapIndex(image,(bits & 0x80) != 0 ? 1 : 0,
                   exception);
                 pixel=image->colormap[(ssize_t) index];
               }
@@ -555,7 +555,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
               ThrowReaderException(CorruptImageError,"UnableToReadImageData");
             if (image->storage_class == PseudoClass)
               {
-                index=ConstrainColormapIndex(image,(ssize_t) pixels[0],
+                index=(Quantum) ConstrainColormapIndex(image,(ssize_t) pixels[0],
                   exception);
                 pixel=image->colormap[(ssize_t) index];
               }
@@ -591,7 +591,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 TransparentAlpha : (Quantum) OpaqueAlpha);
             if (image->storage_class == PseudoClass)
               {
-                index=ConstrainColormapIndex(image,((ssize_t) k << 8)+j,
+                index=(Quantum) ConstrainColormapIndex(image,((ssize_t) k << 8)+j,
                   exception);
                 pixel=image->colormap[(ssize_t) index];
               }
