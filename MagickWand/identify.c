@@ -943,10 +943,7 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
       FireImageStack(MagickFalse,MagickTrue,MagickTrue);
   }
   if (k != 0)
-    {
-      char parenthesis[2] = "(";
-      ThrowIdentifyException(OptionError,"UnbalancedParenthesis",parenthesis);
-    }
+    ThrowIdentifyException(OptionError,"UnbalancedParenthesis",argv[argc-1]);
   if (number_files == 0)
     ThrowIdentifyException(OptionError,"MissingAnImageFilename",argv[0]);
   DestroyIdentify();
