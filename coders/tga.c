@@ -503,7 +503,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
           if (runlength != 0)
             {
               runlength--;
-              skip=flag != 0;
+              skip=flag != 0 ? MagickTrue : MagickFalse;
             }
           else
             {
