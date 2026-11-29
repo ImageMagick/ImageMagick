@@ -663,7 +663,7 @@ OPENCL_ENDIF()
     while(e!=0){
       if(e&1)
         acc=MWC_MulMod64(acc,sqr,M);
-        sqr=MWC_MulMod64(sqr,sqr,M);
+      sqr=MWC_MulMod64(sqr,sqr,M);
       e=e>>1;
     }
     return acc;
@@ -992,7 +992,7 @@ OPENCL_ENDIF()
         result.x+=((pixel.x == tmax) ? (pixel.y-pixel.z) : ((pixel.y == tmax) ?
           (pixel.z-pixel.x) : (pixel.x-pixel.y)))/delta;
         result.x/=6.0f;
-        result.x+=(result.x < 0.0f) ? 0.0f : 1.0f;
+        result.x+=(result.x < 0.0f) ? 1.0f : 0.0f;
       }
     }
     return(result);
@@ -1143,6 +1143,10 @@ OPENCL_ENDIF()
 
         //read from global
         oValue=im[c];
+        red=getRed(oValue);
+        green=getGreen(oValue);
+        blue=getBlue(oValue);
+        alpha=getAlpha(oValue);
 
         if ((channel & RedChannel) != 0)
         {
@@ -1378,6 +1382,10 @@ OPENCL_ENDIF()
 
         //read from global
         oValue=im[c];
+        red=getRed(oValue);
+        green=getGreen(oValue);
+        blue=getBlue(oValue);
+        alpha=getAlpha(oValue);
 
         if ((channel & SyncChannels) != 0)
         {
@@ -2643,8 +2651,9 @@ OPENCL_ENDIF()
 
       for ( ; i+7 < width; )
       {
-        for (int j=0; j < 8; j++, i++)
+        for (int j=0; j < 8; j++)
           blurredPixel+=cachedFilter[i+j]*cachedData[i+j+get_local_id(1)];
+        i+=8;
       }
 
       for ( ; i < width; i++)
@@ -2720,7 +2729,7 @@ OPENCL_ENDIF()
     int i = 0;
     while (i + 7 < width) {
       for (int j = 0; j < 8; ++j) // unrolled
-        value += (float4)(filter[i]) * pixels[px + (py + i + j) * prp];
+        value += (float4)(filter[i + j]) * pixels[px + (py + i + j) * prp];
       i += 8;
     }
     while (i < width) {
