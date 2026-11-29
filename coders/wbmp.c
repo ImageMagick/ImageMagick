@@ -103,16 +103,34 @@ static MagickBooleanType WBMPReadInteger(Image *image,size_t *value)
   int
     byte;
 
+  MagickSizeType
+    result;
+
+  ssize_t
+    i;
+
+  /*
+    Multi-byte integer: 7 bits per octet, high bit set on all but the last.
+    Bound it to 5 octets (35 bits) so hostile input cannot shift bits away,
+    and reject values that do not fit in a ssize_t.
+  */
   *value=0;
-  do
+  result=0;
+  for (i=0; i < 5; i++)
   {
     byte=ReadBlobByte(image);
     if (byte == EOF)
       return(MagickFalse);
-    *value<<=7;
-    *value|=(unsigned int) (byte & 0x7f);
-  } while (byte & 0x80);
-  return(MagickTrue);
+    result=(result << 7) | (MagickSizeType) (byte & 0x7f);
+    if ((byte & 0x80) == 0)
+      {
+        if (result > (MagickSizeType) MAGICK_SSIZE_MAX)
+          return(MagickFalse);
+        *value=(size_t) result;
+        return(MagickTrue);
+      }
+  }
+  return(MagickFalse);
 }
 
 static Image *ReadWBMPImage(const ImageInfo *image_info,
@@ -127,20 +145,21 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
-  ssize_t
-    x;
-
   Quantum
     *q;
+
+  size_t
+    length;
+
+  ssize_t
+    x;
 
   ssize_t
     y;
 
   unsigned char
-    bit;
-
-  unsigned short
-    header;
+    bit,
+    header[2];
 
   /*
     Open image file.
@@ -159,10 +178,10 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
-  header=0;
-  if (ReadBlob(image,2,(unsigned char *) &header) != 2)
+  (void) memset(header,0,sizeof(header));
+  if (ReadBlob(image,sizeof(header),header) != (ssize_t) sizeof(header))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (header != 0)
+  if ((header[0] != 0) || (header[1] != 0))
     ThrowReaderException(CoderError,"OnlyLevelZerofilesSupported");
   /*
     Initialize image structure.
@@ -173,23 +192,27 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
     ThrowReaderException(CorruptImageError,"CorruptWBMPimage");
   if ((image->columns == 0) || (image->rows == 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-    ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-      image->filename);
+  if ((image->offset > 0) &&
+      (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse))
+    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  if ((image->columns > GetBlobSize(image)) ||
-      (image->rows > GetBlobSize(image)))
+  /*
+    Each row is ceil(columns/8) bytes; make sure the file can hold every row
+    before allocating pixel memory (overflow-safe: no rows*length product).
+  */
+  length=(image->columns+7)/8;
+  if ((MagickSizeType) length > (GetBlobSize(image)/image->rows))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
-  (void) SetImageBackgroundColor(image,exception);
   if (AcquireImageColormap(image,2,exception) == MagickFalse)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+  (void) SetImageBackgroundColor(image,exception);
   /*
     Convert bi-level image to pixel packets.
   */
@@ -197,7 +220,10 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   {
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     for (x=0; x < (ssize_t) image->columns; x++)
@@ -206,7 +232,7 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
         {
           byte=ReadBlobByte(image);
           if (byte == EOF)
-            ThrowReaderException(CorruptImageError,"CorruptImage");
+            ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
         }
       SetPixelIndex(image,(Quantum) ((byte & (0x01 << (7-bit))) ? 1 : 0),q);
       bit++;
@@ -215,7 +241,10 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
                 image->rows);
     if (status == MagickFalse)
@@ -264,7 +293,7 @@ ModuleExport size_t RegisterWBMPImage(void)
   entry->decoder=(DecodeImageHandler *) ReadWBMPImage;
   entry->encoder=(EncodeImageHandler *) WriteWBMPImage;
   entry->mime_type=ConstantString("image/vnd.wap.wbmp");
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -324,35 +353,36 @@ ModuleExport void UnregisterWBMPImage(void)
 %
 */
 
-static void WBMPWriteInteger(Image *image,const size_t value)
+static MagickBooleanType WBMPWriteInteger(Image *image,const size_t value)
 {
-  int
-    bits,
-    flag,
-    n;
+  size_t
+    v;
 
   ssize_t
     i;
 
   unsigned char
-    buffer[5],
-    octet;
+    buffer[10];
 
-  n=1;
-  bits=28;
-  flag=MagickFalse;
-  for (i=4; i >= 0; i--)
+  /*
+    Emit 7 bits per octet, most significant first, continuation bit on all
+    but the last.  The reader accepts at most 5 octets, so refuse anything
+    that would need more.
+  */
+  v=value;
+  i=(ssize_t) sizeof(buffer)-1;
+  buffer[i]=(unsigned char) (v & 0x7f);
+  v>>=7;
+  while (v != 0)
   {
-    octet=(unsigned char) ((value >> bits) & 0x7f);
-    if ((flag == 0) && (octet != 0))
-      {
-        flag=MagickTrue;
-        n=(int) (i+1);
-      }
-    buffer[4-i]=octet | (i && (flag || octet))*(0x01 << 7);
-    bits-=7;
+    i--;
+    buffer[i]=(unsigned char) ((v & 0x7f) | 0x80);
+    v>>=7;
   }
-  (void) WriteBlob(image,(size_t) n,buffer+5-n);
+  if (((ssize_t) sizeof(buffer)-i) > 5)
+    return(MagickFalse);
+  return(WriteBlob(image,(size_t) ((ssize_t) sizeof(buffer)-i),buffer+i) ==
+    ((ssize_t) sizeof(buffer)-i) ? MagickTrue : MagickFalse);
 }
 
 static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
@@ -394,30 +424,45 @@ static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
   if (status == MagickFalse)
     return(status);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
+    if (TransformImageColorspace(image,sRGBColorspace,exception) == MagickFalse)
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
   /*
     Convert image to a bi-level image.
   */
-  (void) SetImageType(image,BilevelType,exception);
-  (void) WriteBlobMSBShort(image,0);
-  WBMPWriteInteger(image,image->columns);
-  WBMPWriteInteger(image,image->rows);
+  if (SetImageType(image,BilevelType,exception) == MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   length=image->columns/8+(image->columns % 8 != 0 ? 1 : 0);
   pixels=(unsigned char *) AcquireQuantumMemory(length,sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  if ((WriteBlobMSBShort(image,0) != 2) ||
+      (WBMPWriteInteger(image,image->columns) == MagickFalse) ||
+      (WBMPWriteInteger(image,image->rows) == MagickFalse))
+    {
+      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      ThrowWriterException(CorruptImageError,"UnableToWriteImageData");
+    }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     q=pixels;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (GetPixelLuma(image,p) >= ((double) QuantumRange/2.0))
-        byte|=0x1 << (7-bit);
+        byte|=(unsigned char) (0x01 << (7-bit));
       bit++;
       if (bit == 8)
         {
