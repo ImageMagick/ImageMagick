@@ -94,9 +94,12 @@ push(@$results, $clone);
 
 $clone=$dest->Clone();
 $clone->Label('Circle Masked\n(three image)');
+my $masked=$src->Clone();
+$masked->Set(alpha=>'Set');
+$masked->Composite(image=>$circle, compose=>'DstIn');
+
 $clone->Composite(
-  image=>$src,
-  mask=>$circle,
+  image=>$masked,
   compose=>'over',
   geometry=>$offset,
 );
