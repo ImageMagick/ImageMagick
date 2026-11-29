@@ -2444,6 +2444,26 @@ static inline size_t ExifResolution(const double resolution)
   return((size_t) MagickMax(value,0));
 }
 
+static inline void WriteProfileRationals(const EndianType endian,
+  const double *values,const size_t number_values,unsigned char *p)
+{
+#define ExifRationalDenominator  100000
+
+  size_t
+    i;
+
+  for (i=0; i < number_values; i++)
+    if ((IsNaN(values[i]) != 0) || (values[i] < 0.0) ||
+        ((values[i]*ExifRationalDenominator+0.5) >= 4294967296.0))
+      return;
+  for (i=0; i < number_values; i++)
+  {
+    WriteProfileLong(endian,(size_t) floor(values[i]*
+      ExifRationalDenominator+0.5),p+8*i);
+    WriteProfileLong(endian,ExifRationalDenominator,p+8*i+4);
+  }
+}
+
 static void SyncExifProfile(const Image *image,unsigned char *exif,
   size_t length)
 {
@@ -2647,6 +2667,59 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
             break;
           WriteProfileLong(endian,ExifResolution(image->resolution.y),p);
           WriteProfileLong(endian,1UL,p+4);
+          break;
+        }
+        case 0x013e:
+        {
+          double
+            xy[2];
+
+          /*
+            WhitePoint is two RATIONALs (x, y).
+          */
+          if ((directory != ifd0) || (format != 5) || (components != 2) ||
+              (image->chromaticity.white_point.y <= 0.0))
+            break;
+          xy[0]=image->chromaticity.white_point.x;
+          xy[1]=image->chromaticity.white_point.y;
+          WriteProfileRationals(endian,xy,2,p);
+          break;
+        }
+        case 0x013f:
+        {
+          double
+            xy[6];
+
+          /*
+            PrimaryChromaticities is six RATIONALs (red, green, blue x, y).
+          */
+          if ((directory != ifd0) || (format != 5) || (components != 6) ||
+              (image->chromaticity.red_primary.y <= 0.0) ||
+              (image->chromaticity.green_primary.y <= 0.0) ||
+              (image->chromaticity.blue_primary.y <= 0.0))
+            break;
+          xy[0]=image->chromaticity.red_primary.x;
+          xy[1]=image->chromaticity.red_primary.y;
+          xy[2]=image->chromaticity.green_primary.x;
+          xy[3]=image->chromaticity.green_primary.y;
+          xy[4]=image->chromaticity.blue_primary.x;
+          xy[5]=image->chromaticity.blue_primary.y;
+          WriteProfileRationals(endian,xy,6,p);
+          break;
+        }
+        case 0xa500:
+        {
+          double
+            gamma;
+
+          /*
+            Gamma is the decoding exponent, the reciprocal of image->gamma.
+          */
+          if ((directory != exif_directory) || (format != 5) ||
+              (components != 1) || (image->gamma < MagickEpsilon))
+            break;
+          gamma=1.0/image->gamma;
+          WriteProfileRationals(endian,&gamma,1,p);
           break;
         }
         case 0x0112:

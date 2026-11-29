@@ -1,0 +1,169 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the EXIF Gamma, WhitePoint and PrimaryChromaticities
+#  tags.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+profile=cli-exif-color.exif
+valid_image=cli-exif-color-valid.miff
+huge_image=cli-exif-color-huge.miff
+malformed_image=cli-exif-color-malformed.miff
+invalid_image=cli-exif-color-invalid.miff
+output_image=cli-exif-color-output.miff
+
+default_chromaticity='(0.64,0.33,0.03) (0.3,0.6,0.1) (0.15,0.06,0.79)'
+default_chromaticity="$default_chromaticity (0.3127,0.329,0.3583)"
+
+cleanup()
+{
+  rm -f "$profile" "$valid_image" "$huge_image" "$malformed_image" \
+    "$invalid_image" "$output_image"
+}
+
+write_image()
+{
+  # Wrap the EXIF profile in a 1x1 MIFF image so that it is read back through
+  # ReadImage() without being rewritten by an encoder first.
+  image=$1
+  length=`wc -c < "$profile"`
+  length=`printf '%03o' $((length))`
+  {
+    printf 'id=ImageMagick\nclass=DirectClass colors=0 alpha-trait=Undefined\n'
+    printf 'columns=1 rows=1 depth=8\nprofile=exif\n\f\n:\032'
+    printf "\\000\\000\\000\\$length"
+    cat "$profile"
+    printf '\377\377\377'
+  } > "$image"
+}
+
+write_profiles()
+{
+  # Little-endian. IFD0: WhitePoint 35/100 35/100, PrimaryChromaticities
+  # 64/100 33/100 21/100 71/100 15/100 6/100. ExifIFD: Gamma 5/1.
+  printf '\105\170\151\146\000\000\111\111\052\000\010\000\000\000\003\000\076\001\005\000\002\000\000\000\104\000\000\000\077\001\005\000\006\000\000\000\124\000\000\000\151\207\004\000\001\000\000\000\062\000\000\000\000\000\000\000\001\000\000\245\005\000\001\000\000\000\204\000\000\000\000\000\000\000\043\000\000\000\144\000\000\000\043\000\000\000\144\000\000\000\100\000\000\000\144\000\000\000\041\000\000\000\144\000\000\000\025\000\000\000\144\000\000\000\107\000\000\000\144\000\000\000\017\000\000\000\144\000\000\000\006\000\000\000\144\000\000\000\005\000\000\000\001\000\000\000' > "$profile"
+  write_image "$valid_image"
+
+  # Big-endian with 32-bit denominators. IFD0: WhitePoint
+  # 1288490189/4294967295 1374389535/4294967295 (0.3 0.32), no
+  # PrimaryChromaticities. ExifIFD: Gamma 4294967295/2147483648 (2.0).
+  printf '\105\170\151\146\000\000\115\115\000\052\000\000\000\010\000\002\001\076\000\005\000\000\000\002\000\000\000\070\207\151\000\004\000\000\000\001\000\000\000\046\000\000\000\000\000\001\245\000\000\005\000\000\000\001\000\000\000\110\000\000\000\000\114\314\314\315\377\377\377\377\121\353\205\037\377\377\377\377\377\377\377\377\200\000\000\000' > "$profile"
+  write_image "$huge_image"
+
+  # Little-endian. IFD0: WhitePoint 35/0 35/100 (zero denominator),
+  # PrimaryChromaticities with 5 instead of 6 components. ExifIFD: Gamma
+  # 1/4294967295, whose reciprocal does not fit a PNG gAMA chunk.
+  printf '\105\170\151\146\000\000\111\111\052\000\010\000\000\000\003\000\076\001\005\000\002\000\000\000\104\000\000\000\077\001\005\000\005\000\000\000\124\000\000\000\151\207\004\000\001\000\000\000\062\000\000\000\000\000\000\000\001\000\000\245\005\000\001\000\000\000\174\000\000\000\000\000\000\000\043\000\000\000\000\000\000\000\043\000\000\000\144\000\000\000\100\000\000\000\144\000\000\000\041\000\000\000\144\000\000\000\025\000\000\000\144\000\000\000\107\000\000\000\144\000\000\000\017\000\000\000\144\000\000\000\001\000\000\000\377\377\377\377' > "$profile"
+  write_image "$malformed_image"
+
+  # Big-endian. IFD0: WhitePoint with 3 instead of 2 components,
+  # PrimaryChromaticities with an offset past the end of the profile.
+  # ExifIFD: Gamma stored as SRATIONAL -22/10.
+  printf '\105\170\151\146\000\000\115\115\000\052\000\000\000\010\000\003\001\076\000\005\000\000\000\003\000\000\000\104\001\077\000\005\000\000\000\006\177\377\377\360\207\151\000\004\000\000\000\001\000\000\000\062\000\000\000\000\000\001\245\000\000\012\000\000\000\001\000\000\000\134\000\000\000\000\000\000\000\043\000\000\000\144\000\000\000\043\000\000\000\144\000\000\000\036\000\000\000\144\377\377\377\352\000\000\000\012' > "$profile"
+  write_image "$invalid_image"
+}
+
+check_value()
+{
+  description=$1
+  actual=$2
+  expected=$3
+
+  if [ "X$actual" = "X$expected" ]; then
+    echo "ok - $description"
+  else
+    echo "not ok - $description"
+    echo "# expected '$expected', got '$actual'"
+  fi
+}
+
+image_gamma()
+{
+  ${IDENTIFY} -quiet -precision 6 -format '%[gamma]' "$@" 2>/dev/null
+}
+
+chromaticity()
+{
+  ${IDENTIFY} -verbose "$1" 2>/dev/null | sed -n \
+    -e 's/^ *red primary: //p' -e 's/^ *green primary: //p' \
+    -e 's/^ *blue primary: //p' -e 's/^ *white point: //p' | tr '\n' ' ' | \
+    sed 's/ $//'
+}
+
+cleanup
+echo "1..13"
+write_profiles
+
+check_value "Gamma is read as the reciprocal of the EXIF exponent" \
+  "`image_gamma "$valid_image"`" "0.2"
+check_value "WhitePoint and PrimaryChromaticities are read" \
+  "`chromaticity "$valid_image"`" \
+  '(0.64,0.33,0.03) (0.21,0.71,0.08) (0.15,0.06,0.79) (0.35,0.35,0.3)'
+check_value "EXIF:Gamma can still be read after it is applied" \
+  "`${IDENTIFY} -quiet -format '%[EXIF:Gamma]' "$valid_image" 2>/dev/null`" "5/1"
+check_value "exif:sync-image=false leaves the gamma alone" \
+  "`image_gamma -define exif:sync-image=false "$valid_image"`" "0.454545"
+
+check_value "Gamma with a 32-bit denominator" "`image_gamma "$huge_image"`" \
+  "0.5"
+check_value "WhitePoint with 32-bit denominators" \
+  "`chromaticity "$huge_image"`" \
+  '(0.64,0.33,0.03) (0.3,0.6,0.1) (0.15,0.06,0.79) (0.3,0.32,0.38)'
+
+check_value "out of range Gamma is ignored" \
+  "`image_gamma "$malformed_image"`" "0.454545"
+check_value "zero denominator and short PrimaryChromaticities are ignored" \
+  "`chromaticity "$malformed_image"`" "$default_chromaticity"
+
+check_value "negative Gamma is ignored" "`image_gamma "$invalid_image"`" \
+  "0.454545"
+check_value "long WhitePoint and out of bounds PrimaryChromaticities ignored" \
+  "`chromaticity "$invalid_image"`" "$default_chromaticity"
+
+# The tags are rewritten from the image attributes when the image is saved.
+# Read the result with exif:sync-image=false so the EXIF properties are kept.
+if ${MAGICK} "$valid_image" -gamma 2 "$output_image" >/dev/null 2>&1; then
+  gamma=`${IDENTIFY} -quiet -define exif:sync-image=false \
+    -format '%[EXIF:Gamma]' "$output_image" 2>/dev/null`
+  chromaticities=`${IDENTIFY} -quiet -define exif:sync-image=false \
+    -format '%[EXIF:WhitePoint] %[EXIF:PrimaryChromaticities]' \
+    "$output_image" 2>/dev/null`
+else
+  gamma=
+  chromaticities=
+fi
+check_value "Gamma is updated when the image is saved" "$gamma" \
+  "250000/100000"
+check_value "WhitePoint and PrimaryChromaticities are saved" "$chromaticities" \
+  "35000/100000, 35000/100000 64000/100000, 33000/100000, 21000/100000, \
+71000/100000, 15000/100000, 6000/100000"
+
+# Tags with an unexpected type or count are not rewritten.  Compare the
+# profile bytes: MIFF also stores the unused exif: properties in its header.
+if ${MAGICK} "$invalid_image" "$output_image" >/dev/null 2>&1 &&
+   ${MAGICK} "$output_image" "EXIF:$profile.out" >/dev/null 2>&1 &&
+   cmp -s "$profile" "$profile.out"; then
+  actual=unchanged
+else
+  actual=changed
+fi
+rm -f "$profile.out"
+check_value "unexpected Gamma and WhitePoint types are preserved" "$actual" \
+  "unchanged"
+cleanup
+:
