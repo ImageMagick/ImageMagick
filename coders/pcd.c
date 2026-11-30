@@ -1242,7 +1242,7 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
     {
       if (pcd_image != image)
         pcd_image=DestroyImage(pcd_image);
-      return(status);
+      return(MagickFalse);
     }
   if (IssRGBCompatibleColorspace(pcd_image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(pcd_image,sRGBColorspace,exception);
