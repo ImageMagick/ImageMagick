@@ -1209,7 +1209,7 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
   Image
     *pcd_image;
 
-  MagickBooleanType
+  MagickStatusType
     status;
 
   assert(image_info != (const ImageInfo *) NULL);
@@ -1250,22 +1250,21 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
     Write PCD image header.
   */
   status=WritePCDPadding(pcd_image,32,0xff);
-  status&=WritePCDPadding(pcd_image,4,0x0e);
-  status&=WritePCDPadding(pcd_image,8,0x00);
-  status&=WritePCDPadding(pcd_image,4,0x01);
-  status&=WritePCDPadding(pcd_image,4,0x05);
-  status&=WritePCDPadding(pcd_image,8,0x00);
-  status&=WritePCDPadding(pcd_image,4,0x0a);
-  status&=WritePCDPadding(pcd_image,36,0x00);
-  status&=WritePCDPadding(pcd_image,4,0x01);
-  status&=WritePCDPadding(pcd_image,1944,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x0e);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,8,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x01);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x05);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,8,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x0a);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,36,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x01);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,1944,0x00);
   if (WriteBlob(pcd_image,7,(const unsigned char *) "PCD_IPI") != 7)
     status=MagickFalse;
   if (WriteBlobByte(pcd_image,0x06) != 1)
     status=MagickFalse;
-  status&=WritePCDPadding(pcd_image,1530,0x00);
-  if (WriteBlobByte(pcd_image,(unsigned char) ((image->columns <
-        image->rows) ? 0x01 : 0x00)) != 1)
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,1530,0x00);
+  if (WriteBlobByte(pcd_image,(unsigned char) ((image->columns < image->rows) ? 0x01 : 0x00)) != 1)
     status=MagickFalse;
   status&=WritePCDPadding(pcd_image,3*0x800-1539,0x00);
   /*
@@ -1281,5 +1280,5 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
     status=MagickFalse;
   if (pcd_image != image)
     pcd_image=DestroyImage(pcd_image);
-  return(status);
+  return(status != 0 ? MagickTrue : MagickFalse);
 }
