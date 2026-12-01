@@ -1524,12 +1524,30 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     flags;
 
   ssize_t
+    x_offset_clamped,
+    y_offset_clamped,
     y;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(composite != (Image *) NULL);
   assert(composite->signature == MagickCoreSignature);
+  /*
+    An overlay that lies entirely outside the canvas composites exactly like
+    one that lies just outside it: clamp the offsets so the row and column
+    arithmetic below (x-x_offset, y-y_offset, row pointer shifts) cannot
+    overflow for offsets near SSIZE_MIN/SSIZE_MAX.
+  */
+  x_offset_clamped=x_offset;
+  if (x_offset_clamped < -((ssize_t) composite->columns))
+    x_offset_clamped=(-((ssize_t) composite->columns));
+  if (x_offset_clamped > (ssize_t) image->columns)
+    x_offset_clamped=(ssize_t) image->columns;
+  y_offset_clamped=y_offset;
+  if (y_offset_clamped < -((ssize_t) composite->rows))
+    y_offset_clamped=(-((ssize_t) composite->rows));
+  if (y_offset_clamped > (ssize_t) image->rows)
+    y_offset_clamped=(ssize_t) image->rows;
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
@@ -1540,8 +1558,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   (void) SetImageColorspace(source_image,image->colorspace,exception);
   if ((compose == OverCompositeOp) || (compose == SrcOverCompositeOp))
     {
-      status=CompositeOverImage(image,source_image,clip_to_self,x_offset,
-        y_offset,exception);
+      status=CompositeOverImage(image,source_image,clip_to_self,
+        x_offset_clamped,y_offset_clamped,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
@@ -1595,11 +1613,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   {
     case CopyCompositeOp:
     {
-      if ((x_offset < 0) || (y_offset < 0))
+      if ((x_offset_clamped < 0) || (y_offset_clamped < 0))
         break;
-      if ((x_offset+(ssize_t) source_image->columns) > (ssize_t) image->columns)
+      if ((x_offset_clamped+(ssize_t) source_image->columns) >
+          (ssize_t) image->columns)
         break;
-      if ((y_offset+(ssize_t) source_image->rows) > (ssize_t) image->rows)
+      if ((y_offset_clamped+(ssize_t) source_image->rows) >
+          (ssize_t) image->rows)
         break;
       if ((source_image->alpha_trait == UndefinedPixelTrait) &&
           (image->alpha_trait != UndefinedPixelTrait))
@@ -1629,8 +1649,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
-        q=GetCacheViewAuthenticPixels(image_view,x_offset,y+y_offset,
-          source_image->columns,1,exception);
+        q=GetCacheViewAuthenticPixels(image_view,x_offset_clamped,
+          y+y_offset_clamped,source_image->columns,1,exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
@@ -1683,11 +1703,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     }
     case IntensityCompositeOp:
     {
-      if ((x_offset < 0) || (y_offset < 0))
+      if ((x_offset_clamped < 0) || (y_offset_clamped < 0))
         break;
-      if ((x_offset+(ssize_t) source_image->columns) > (ssize_t) image->columns)
+      if ((x_offset_clamped+(ssize_t) source_image->columns) >
+          (ssize_t) image->columns)
         break;
-      if ((y_offset+(ssize_t) source_image->rows) > (ssize_t) image->rows)
+      if ((y_offset_clamped+(ssize_t) source_image->rows) >
+          (ssize_t) image->rows)
         break;
       status=MagickTrue;
       source_view=AcquireVirtualCacheView(source_image,exception);
@@ -1714,8 +1736,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
-        q=GetCacheViewAuthenticPixels(image_view,x_offset,y+y_offset,
-          source_image->columns,1,exception);
+        q=GetCacheViewAuthenticPixels(image_view,x_offset_clamped,
+          y+y_offset_clamped,source_image->columns,1,exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
@@ -1894,7 +1916,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         ssize_t
           x;
 
-        if (((y+y_offset) < 0) || ((y+y_offset) >= (ssize_t) image->rows))
+        if (((y+y_offset_clamped) < 0) ||
+            ((y+y_offset_clamped) >= (ssize_t) image->rows))
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
@@ -1907,7 +1930,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
         for (x=0; x < (ssize_t) source_image->columns; x++)
         {
-          if (((x_offset+x) < 0) || ((x_offset+x) >= (ssize_t) image->columns))
+          if (((x_offset_clamped+x) < 0) ||
+              ((x_offset_clamped+x) >= (ssize_t) image->columns))
             {
               p+=(ptrdiff_t) GetPixelChannels(source_image);
               q+=(ptrdiff_t) GetPixelChannels(canvas_image);
@@ -1930,8 +1954,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             blur.y1*QuantumScale*(double) GetPixelGreen(source_image,p),
             blur.x2*QuantumScale*(double) GetPixelRed(source_image,p),
             blur.y2*QuantumScale*(double) GetPixelGreen(source_image,p) );
-          (void) ResamplePixelColor(resample_filter,(double) x_offset+x,
-            (double) y_offset+y,&pixel,exception);
+          (void) ResamplePixelColor(resample_filter,(double) x_offset_clamped+x,
+            (double) y_offset_clamped+y,&pixel,exception);
           SetPixelViaPixelInfo(canvas_image,&pixel,q);
           p+=(ptrdiff_t) GetPixelChannels(source_image);
           q+=(ptrdiff_t) GetPixelChannels(canvas_image);
@@ -2040,31 +2064,32 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
            default = center of overlay image
            arg flag '!' = locations/percentage relative to background image
       */
-      center.x=(MagickRealType) x_offset;
-      center.y=(MagickRealType) y_offset;
+      center.x=(MagickRealType) x_offset_clamped;
+      center.y=(MagickRealType) y_offset_clamped;
       if (compose == DistortCompositeOp)
         {
           if ((flags & XValue) == 0)
             if ((flags & AspectValue) != 0)
               center.x=(MagickRealType) ((image->columns-1)/2.0);
             else
-              center.x=(MagickRealType) (x_offset+(source_image->columns-1)/
-                2.0);
+              center.x=(MagickRealType) (x_offset_clamped+
+                (source_image->columns-1)/2.0);
           else
             if ((flags & AspectValue) != 0)
               center.x=geometry_info.xi;
             else
-              center.x=(MagickRealType) (x_offset+geometry_info.xi);
+              center.x=(MagickRealType) (x_offset_clamped+geometry_info.xi);
           if ((flags & YValue) == 0)
             if ((flags & AspectValue) != 0)
               center.y=(MagickRealType) ((image->rows-1)/2.0);
             else
-              center.y=(MagickRealType) (y_offset+(source_image->rows-1)/2.0);
+              center.y=(MagickRealType) (y_offset_clamped+
+                (source_image->rows-1)/2.0);
           else
             if ((flags & AspectValue) != 0)
               center.y=geometry_info.psi;
             else
-              center.y=(MagickRealType) (y_offset+geometry_info.psi);
+              center.y=(MagickRealType) (y_offset_clamped+geometry_info.psi);
         }
       /*
         Shift the pixel offset point as defined by the provided,
@@ -2089,7 +2114,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         ssize_t
           x;
 
-        if (((y+y_offset) < 0) || ((y+y_offset) >= (ssize_t) image->rows))
+        if (((y+y_offset_clamped) < 0) ||
+            ((y+y_offset_clamped) >= (ssize_t) image->rows))
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
@@ -2102,7 +2128,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
         for (x=0; x < (ssize_t) source_image->columns; x++)
         {
-          if (((x_offset+x) < 0) || ((x_offset+x) >= (ssize_t) image->columns))
+          if (((x_offset_clamped+x) < 0) ||
+              ((x_offset_clamped+x) >= (ssize_t) image->columns))
             {
               p+=(ptrdiff_t) GetPixelChannels(source_image);
               q+=(ptrdiff_t) GetPixelChannels(canvas_image);
@@ -2214,8 +2241,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & XiValue) != 0)
             tick=(size_t) geometry_info.xi;
         }
-      status=SaliencyBlendImage(image,composite,x_offset,y_offset,iterations,
-        residual_threshold,tick,exception);
+      status=SaliencyBlendImage(image,composite,x_offset_clamped,
+        y_offset_clamped,iterations,residual_threshold,tick,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
@@ -2238,8 +2265,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & XiValue) != 0)
             tick=(size_t) geometry_info.xi;
         }
-      status=SeamlessBlendImage(image,composite,x_offset,y_offset,iterations,
-        residual_threshold,tick,exception);
+      status=SeamlessBlendImage(image,composite,x_offset_clamped,
+        y_offset_clamped,iterations,residual_threshold,tick,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
@@ -2339,9 +2366,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       continue;
     if (clip_to_self != MagickFalse)
       {
-        if (y < y_offset)
+        if (y < y_offset_clamped)
           continue;
-        if ((y-y_offset) >= (ssize_t) source_image->rows)
+        if ((y-y_offset_clamped) >= (ssize_t) source_image->rows)
           continue;
       }
     /*
@@ -2349,20 +2376,20 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     */
     pixels=(Quantum *) NULL;
     p=(Quantum *) NULL;
-    if ((y >= y_offset) &&
-        ((y-y_offset) < (ssize_t) source_image->rows))
+    if ((y >= y_offset_clamped) &&
+        ((y-y_offset_clamped) < (ssize_t) source_image->rows))
       {
         p=GetCacheViewVirtualPixels(source_view,0,
-          CastDoubleToSsizeT((double) y-y_offset),source_image->columns,1,
-          exception);
+          CastDoubleToSsizeT((double) y-y_offset_clamped),
+          source_image->columns,1,exception);
         if (p == (const Quantum *) NULL)
           {
             status=MagickFalse;
             continue;
           }
         pixels=p;
-        if (x_offset < 0)
-          p-=(ptrdiff_t) CastDoubleToSsizeT((double) x_offset*
+        if (x_offset_clamped < 0)
+          p-=(ptrdiff_t) CastDoubleToSsizeT((double) x_offset_clamped*
             GetPixelChannels(source_image));
       }
     q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
@@ -2400,16 +2427,16 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
       if (clip_to_self != MagickFalse)
         {
-          if (x < x_offset)
+          if (x < x_offset_clamped)
             {
               q+=(ptrdiff_t) GetPixelChannels(image);
               continue;
             }
-          if ((x-x_offset) >= (ssize_t) source_image->columns)
+          if ((x-x_offset_clamped) >= (ssize_t) source_image->columns)
             break;
         }
-      if ((pixels == (Quantum *) NULL) || (x < x_offset) ||
-          ((x-x_offset) >= (ssize_t) source_image->columns))
+      if ((pixels == (Quantum *) NULL) || (x < x_offset_clamped) ||
+          ((x-x_offset_clamped) >= (ssize_t) source_image->columns))
         {
           Quantum
             source[MaxPixelChannels];
@@ -2420,8 +2447,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               Dc: canvas color.
           */
           (void) GetOneVirtualPixel(source_image,
-            CastDoubleToSsizeT((double) x-x_offset),
-            CastDoubleToSsizeT((double) y-y_offset),source,exception);
+            CastDoubleToSsizeT((double) x-x_offset_clamped),
+            CastDoubleToSsizeT((double) y-y_offset_clamped),source,exception);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             MagickRealType
