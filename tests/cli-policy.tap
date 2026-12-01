@@ -1,0 +1,82 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for policy listing.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..3"
+
+policy_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-cli-policy.XXXXXX"` || exit 1
+trap 'rm -rf "$policy_dir"' EXIT
+
+has_policies() {
+  out="$1"
+  shift
+  for expected in "$@"; do
+    case "$out" in
+      *"$expected"*) ;;
+      *) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# Policy file with only unnamed rules (delegate, filter, coder, path).
+rm -f "$policy_dir/policy.xml"
+cat > "$policy_dir/policy.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<policymap>
+  <policy domain="delegate" rights="none" pattern="*" />
+  <policy domain="filter" rights="none" pattern="*" />
+  <policy domain="coder" rights="none" pattern="*" />
+  <policy domain="path" rights="none" pattern="@*" />
+</policymap>
+EOF
+out=`MAGICK_CONFIGURE_PATH="$policy_dir" ${MAGICK} -list policy 2>/dev/null`
+if has_policies "$out" "Policy: Delegate" "Policy: Filter" "Policy: Coder" "Policy: Path"; then
+  echo "ok 1"
+else
+  echo "not ok 1"
+fi
+
+# Policy file mixing named (resource) and unnamed (delegate/coder) rules.
+rm -f "$policy_dir/policy.xml"
+cat > "$policy_dir/policy.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<policymap>
+  <policy domain="resource" name="thread" value="1" />
+  <policy domain="delegate" rights="none" pattern="*" />
+  <policy domain="coder" rights="none" pattern="*" />
+</policymap>
+EOF
+out=`MAGICK_CONFIGURE_PATH="$policy_dir" ${MAGICK} -list policy 2>/dev/null`
+if has_policies "$out" "Policy: Resource" "Policy: Delegate" "Policy: Coder"; then
+  echo "ok 2"
+else
+  echo "not ok 2"
+fi
+
+# Shipped policy-websafe.xml lists both named and unnamed rules.
+rm -f "$policy_dir/policy.xml"
+cp "${TOPSRCDIR}/config/policy-websafe.xml" "$policy_dir/policy.xml" || { echo "not ok 3"; exit 1; }
+out=`MAGICK_CONFIGURE_PATH="$policy_dir" ${MAGICK} -list policy 2>/dev/null`
+if has_policies "$out" "Policy: Resource" "Policy: Delegate" "Policy: Coder"; then
+  echo "ok 3"
+else
+  echo "not ok 3"
+fi
+:
