@@ -1774,6 +1774,16 @@ MagickExport Image *ShaveImage(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static inline ssize_t AddSpliceOffset(const ssize_t offset,
+  const ssize_t delta)
+{
+  if ((delta > 0) && (offset > (MAGICK_SSIZE_MAX-delta)))
+    return(MAGICK_SSIZE_MAX);
+  if ((delta < 0) && (offset < (MAGICK_SSIZE_MIN-delta)))
+    return(MAGICK_SSIZE_MIN);
+  return(offset+delta);
+}
+
 MagickExport Image *SpliceImage(const Image *image,
   const RectangleInfo *geometry,ExceptionInfo *exception)
 {
@@ -1850,46 +1860,58 @@ MagickExport Image *SpliceImage(const Image *image,
       break;
     case NorthGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
       break;
     }
     case NorthEastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
       break;
     }
     case WestGravity:
     {
-      splice_geometry.y+=(ssize_t) splice_geometry.width/2;
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.width/2);
       break;
     }
     case CenterGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
-      splice_geometry.y+=(ssize_t) splice_geometry.height/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height/2);
       break;
     }
     case EastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
-      splice_geometry.y+=(ssize_t) splice_geometry.height/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height/2);
       break;
     }
     case SouthWestGravity:
     {
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
     case SouthGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
     case SouthEastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
   }
