@@ -116,30 +116,31 @@ static Image *ReadFLIFImage(const ImageInfo *image_info,
   Image
     *image;
 
+  int
+    decoded;
+
   MagickBooleanType
     status;
 
   Quantum
     *q;
 
-  ssize_t
-    x;
-
-  unsigned short
-    *p;
-
   size_t
     count,
     image_count,
-    length;
+    length,
+    row_length,
+    width;
 
   ssize_t
+    x,
     y;
 
   unsigned char
     *stream;
 
   unsigned short
+    *p,
     *pixels;
 
   /*
@@ -160,35 +161,58 @@ static Image *ReadFLIFImage(const ImageInfo *image_info,
       return((Image *) NULL);
     }
   length=(size_t) GetBlobSize(image);
+  if (length < 4)
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   stream=(unsigned char *) AcquireQuantumMemory(length,sizeof(*stream));
   if (stream == (unsigned char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  count=ReadBlob(image,length,stream);
+  count=(size_t) ReadBlob(image,length,stream);
   if (count != length)
     {
       stream=(unsigned char *) RelinquishMagickMemory(stream);
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     }
   flifdec=flif_create_decoder();
+  if (flifdec == (FLIF_DECODER *) NULL)
+    {
+      stream=(unsigned char *) RelinquishMagickMemory(stream);
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   if (image_info->quality != UndefinedCompressionQuality)
     flif_decoder_set_quality(flifdec,(int32_t) image_info->quality);
-  if (!flif_decoder_decode_memory(flifdec,stream,length))
+  decoded=flif_decoder_decode_memory(flifdec,stream,length);
+  stream=(unsigned char *) RelinquishMagickMemory(stream);
+  if (decoded == 0)
     {
       flif_destroy_decoder(flifdec);
       ThrowReaderException(CorruptImageError,"CorruptImage");
     }
-  image_count=flif_decoder_num_images(flifdec);
+  image_count=(size_t) flif_decoder_num_images(flifdec);
+  if (image_count == 0)
+    {
+      flif_destroy_decoder(flifdec);
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    }
   if (AcquireMagickResource(ListLengthResource,image_count) == MagickFalse)
-    ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
+    {
+      flif_destroy_decoder(flifdec);
+      ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
+    }
   flifimage=flif_decoder_get_image(flifdec,0);
-  length=sizeof(unsigned short)*4*flif_image_get_width(flifimage);
-  pixels=(unsigned short *) AcquireQuantumMemory(1,length);
+  if (flifimage == (FLIF_IMAGE *) NULL)
+    {
+      flif_destroy_decoder(flifdec);
+      ThrowReaderException(CorruptImageError,"CorruptImage");
+    }
+  width=(size_t) flif_image_get_width(flifimage);
+  row_length=4*width;
+  pixels=(unsigned short *) AcquireQuantumMemory(row_length,sizeof(*pixels));
   if (pixels == (unsigned short *) NULL)
     {
       flif_destroy_decoder(flifdec);
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
-
+  status=MagickTrue;
   for (count=0; count < image_count; count++)
   {
     if (count > 0)
@@ -205,43 +229,68 @@ static Image *ReadFLIFImage(const ImageInfo *image_info,
         image=SyncNextImageInList(image);
       }
     flifimage=flif_decoder_get_image(flifdec,count);
-    image->columns=(size_t) flif_image_get_width(flifimage);
+    if ((flifimage == (FLIF_IMAGE *) NULL) ||
+        ((size_t) flif_image_get_width(flifimage) != width))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          CorruptImageError,"CorruptImage","`%s'",image->filename);
+        status=MagickFalse;
+        break;
+      }
+    image->columns=width;
     image->rows=(size_t) flif_image_get_height(flifimage);
-    image->depth=flif_image_get_depth(flifimage);
+    image->depth=(size_t) flif_image_get_depth(flifimage);
     image->alpha_trait=(flif_image_get_nb_channels(flifimage) > 3 ?
       BlendPixelTrait : UndefinedPixelTrait);
-    image->delay=flif_image_get_frame_delay(flifimage);
+    image->delay=(size_t) flif_image_get_frame_delay(flifimage);
     image->ticks_per_second=1000;
     image->scene=count;
     image->dispose=BackgroundDispose;
+    if (image_info->ping != MagickFalse)
+      continue;
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      break;
     for (y=0; y < (ssize_t) image->rows; y++)
     {
-      flif_image_read_row_RGBA16(flifimage,(uint32_t) y,pixels,length);
+      flif_image_read_row_RGBA16(flifimage,(uint32_t) y,pixels,
+        row_length*sizeof(*pixels));
       p=pixels;
       q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
       if (q == (Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       for (x=0; x < (ssize_t) image->columns; x++)
       {
         SetPixelRed(image,ScaleShortToQuantum(*p++),q);
         SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
         SetPixelBlue(image,ScaleShortToQuantum(*p++),q);
-        SetPixelAlpha(image,ScaleShortToQuantum(*p++),q);
+        if (image->alpha_trait != UndefinedPixelTrait)
+          SetPixelAlpha(image,ScaleShortToQuantum(*p),q);
+        p++;
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
         image->rows);
       if (status == MagickFalse)
         break;
     }
+    if (status == MagickFalse)
+      break;
   }
   flif_destroy_decoder(flifdec);
   pixels=(unsigned short *) RelinquishMagickMemory(pixels);
   if (status == MagickFalse)
     return(DestroyImageList(image));
-  return(image);
+  (void) CloseBlob(image);
+  return(GetFirstImageInList(image));
 }
 #endif
 
@@ -383,6 +432,9 @@ ModuleExport void UnregisterFLIFImage(void)
 static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
   Image *image, ExceptionInfo *exception)
 {
+  const Image
+    *next;
+
   const Quantum
     *magick_restrict p;
 
@@ -396,6 +448,7 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
     flif_status;
 
   MagickBooleanType
+    high_depth,
     status;
 
   MagickOffsetType
@@ -409,8 +462,10 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
 
   size_t
     columns,
+    count,
     length,
     number_scenes,
+    row_length,
     rows;
 
   ssize_t
@@ -425,43 +480,58 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
   assert(image_info->signature == MagickCoreSignature);
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((image->columns > 0xFFFF) || (image->rows > 0xFFFF))
+  if ((image->columns == 0) || (image->rows == 0) ||
+      (image->columns > 0xFFFF) || (image->rows > 0xFFFF))
     ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
   flifenc=flif_create_encoder();
+  if (flifenc == (FLIF_ENCODER *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   if (image_info->quality != UndefinedCompressionQuality)
     flif_encoder_set_lossy(flifenc,3*(100-(int32_t) image_info->quality));
-
-  /* relatively fast encoding */
+  /*
+    Relatively fast encoding.
+  */
   flif_encoder_set_learn_repeat(flifenc,1);
   flif_encoder_set_split_threshold(flifenc,5461*8*5);
-
   columns=image->columns;
   rows=image->rows;
-
-  /* Convert image to FLIFIMAGE */
-  if (image->depth > 8)
+  /*
+    Pick one sample size for every frame so the row buffer always matches.
+  */
+  high_depth=MagickFalse;
+  for (next=image; next != (const Image *) NULL; next=GetNextImageInList(next))
+  {
+    if (next->depth > 8)
+      high_depth=MagickTrue;
+    if (image_info->adjoin == MagickFalse)
+      break;
+  }
+  /*
+    Convert image to FLIFIMAGE.
+  */
+  if (high_depth != MagickFalse)
     {
-      flifimage=flif_create_image_HDR((uint32_t) image->columns,
-        (uint32_t) image->rows);
-      length=sizeof(unsigned short)*4*image->columns;
+      flifimage=flif_create_image_HDR((uint32_t) columns,(uint32_t) rows);
+      row_length=sizeof(unsigned short)*4*columns;
     }
   else
     {
-      flifimage=flif_create_image((uint32_t) image->columns,
-        (uint32_t) image->rows);
-      length=sizeof(unsigned char)*4*image->columns;
+      flifimage=flif_create_image((uint32_t) columns,(uint32_t) rows);
+      row_length=sizeof(unsigned char)*4*columns;
     }
   if (flifimage == (FLIF_IMAGE *) NULL)
     {
       flif_destroy_encoder(flifenc);
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     }
-  pixels=AcquireMagickMemory(length);
+  pixels=AcquireMagickMemory(row_length);
   if (pixels == (void *) NULL)
     {
       flif_destroy_image(flifimage);
@@ -470,15 +540,26 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
     }
   scene=0;
   number_scenes=GetImageListLength(image);
-  do
+  for ( ; ; )
   {
+    if ((columns != image->columns) || (rows != image->rows))
+      {
+        flif_destroy_image(flifimage);
+        flif_destroy_encoder(flifenc);
+        pixels=RelinquishMagickMemory(pixels);
+        ThrowWriterException(ImageError,"FramesNotSameDimensions");
+      }
+    if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
+      (void) TransformImageColorspace(image,sRGBColorspace,exception);
     for (y=0; y < (ssize_t) image->rows; y++)
     {
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-      if (p == (Quantum *) NULL)
-        break;
-
-      if (image->depth > 8)
+      if (p == (const Quantum *) NULL)
+        {
+          status=MagickFalse;
+          break;
+        }
+      if (high_depth != MagickFalse)
         {
           qs=(unsigned short *) pixels;
           for (x=0; x < (ssize_t) image->columns; x++)
@@ -492,7 +573,8 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
               *qs++=0xFFFF;
             p+=(ptrdiff_t) GetPixelChannels(image);
           }
-          flif_image_write_row_RGBA16(flifimage,(uint32_t) y,pixels,length);
+          flif_image_write_row_RGBA16(flifimage,(uint32_t) y,pixels,
+            row_length);
         }
       else
         {
@@ -508,36 +590,58 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
               *qc++=0xFF;
             p+=(ptrdiff_t) GetPixelChannels(image);
           }
-          flif_image_write_row_RGBA8(flifimage,(uint32_t) y,pixels,length);
+          flif_image_write_row_RGBA8(flifimage,(uint32_t) y,pixels,
+            row_length);
         }
     }
-    if (image->ticks_per_second != 0)
-     flif_image_set_frame_delay(flifimage,(uint32_t) (100*image->delay/
-       image->ticks_per_second));
-    flif_encoder_add_image(flifenc,flifimage);
-    if (GetNextImageInList(image) == (Image *) NULL)
+    if (status == MagickFalse)
       break;
-    image=SyncNextImageInList(image);
-    if ((columns != image->columns) || (rows != image->rows))
-      {
-        flif_destroy_image(flifimage);
-        flif_destroy_encoder(flifenc);
-        pixels=RelinquishMagickMemory(pixels);
-        ThrowWriterException(ImageError,"FramesNotSameDimensions");
-      }
-    scene++;
+    if (image->ticks_per_second != 0)
+      flif_image_set_frame_delay(flifimage,(uint32_t) ((1000*
+        (MagickOffsetType) image->delay)/(MagickOffsetType)
+        image->ticks_per_second));
+    flif_encoder_add_image(flifenc,flifimage);
     status=SetImageProgress(image,SaveImagesTag,scene,number_scenes);
     if (status == MagickFalse)
-       break;
-  } while (image_info->adjoin != MagickFalse);
+      break;
+    if ((image_info->adjoin == MagickFalse) ||
+        (GetNextImageInList(image) == (Image *) NULL))
+      break;
+    image=SyncNextImageInList(image);
+    scene++;
+  }
   flif_destroy_image(flifimage);
   pixels=RelinquishMagickMemory(pixels);
+  if (status == MagickFalse)
+    {
+      flif_destroy_encoder(flifenc);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
+  buffer=(void *) NULL;
+  length=0;
   flif_status=flif_encoder_encode_memory(flifenc,&buffer,&length);
-  if (flif_status)
-    WriteBlob(image,length,buffer);
-  CloseBlob(image);
+  if ((flif_status == 0) || (buffer == (void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
+        "UnableToEncodeImageFile","`%s'",image->filename);
+      status=MagickFalse;
+    }
+  else
+    {
+      count=(size_t) WriteBlob(image,length,(const unsigned char *) buffer);
+      if (count != length)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),WriteError,
+            "UnableToWriteBlob","`%s'",image->filename);
+          status=MagickFalse;
+        }
+    }
   flif_destroy_encoder(flifenc);
-  buffer=RelinquishMagickMemory(buffer);
-  return(flif_status == 0 ? MagickFalse : MagickTrue);
+  if (buffer != (void *) NULL)
+    buffer=RelinquishMagickMemory(buffer);
+  if (CloseBlob(image) == MagickFalse)
+    status=MagickFalse;
+  return(status);
 }
 #endif
