@@ -201,7 +201,7 @@ static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImage(image);
       return((Image *) NULL);
     }
-  (void) close(unique_file);
+  (void) close_utf8(unique_file);
   (void) CopyMagickString(filename,image_info->magick,MagickPathExtent);
   (void) ConcatenateMagickString(filename,":",MagickPathExtent);
   LocaleLower(filename);
