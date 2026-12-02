@@ -68,6 +68,7 @@
 #include "MagickCore/module.h"
 #include "MagickCore/token.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 
 /*
   Forward declarations.
@@ -405,7 +406,7 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
         }
       else if (unique_file != -1)
         {
-          (void) close(unique_file);
+          (void) close_utf8(unique_file);
           (void) RelinquishUniqueFileResource(filename);
         }
     }
