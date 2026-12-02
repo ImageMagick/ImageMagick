@@ -271,7 +271,7 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
     }
   (void) (ghost_info->set_stdio)(interpreter,(int (MagickDLLCall *)(void *,
     char *,int)) NULL,GhostscriptDelegateMessage,GhostscriptDelegateMessage);
-  if (ghost_info->set_arg_encoding != (int (*)(gs_main_instance *,int)) NULL)
+  if (ghost_info->set_arg_encoding != (int (MagickDLLCall *)(gs_main_instance *,int)) NULL)
     (void) (ghost_info->set_arg_encoding)(interpreter,1);
   status=(ghost_info->init_with_args)(interpreter,argc-1,argv+1);
   if (status == 0)
