@@ -632,7 +632,7 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
       count=(size_t) WriteBlob(image,length,(const unsigned char *) buffer);
       if (count != length)
         {
-          (void) ThrowMagickException(exception,GetMagickModule(),WriteError,
+          (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
             "UnableToWriteBlob","`%s'",image->filename);
           status=MagickFalse;
         }
