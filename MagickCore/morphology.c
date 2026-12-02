@@ -289,9 +289,9 @@ static KernelInfo *ParseKernelArray(const char *kernel_string)
       /* Offset Handling and Checks */
       if ( args.xi  < 0.0 || args.psi < 0.0 )
         return(DestroyKernelInfo(kernel));
-      kernel->x = ((flags & XValue)!=0) ? (ssize_t)args.xi
+      kernel->x = ((flags & XValue)!=0) ? CastDoubleToSsizeT(args.xi)
                                         : (ssize_t) (kernel->width-1)/2;
-      kernel->y = ((flags & YValue)!=0) ? (ssize_t)args.psi
+      kernel->y = ((flags & YValue)!=0) ? CastDoubleToSsizeT(args.psi)
                                         : (ssize_t) (kernel->height-1)/2;
       if ( kernel->x >= (ssize_t) kernel->width ||
            kernel->y >= (ssize_t) kernel->height )
@@ -457,9 +457,9 @@ static KernelInfo *ParseKernelName(const char *kernel_string,
       if ( args.sigma < 1.0 )          /* if height too small */
         args.sigma = args.rho;         /* then  height = width */
       if ( (flags & XValue) == 0 )     /* center offset if not defined */
-        args.xi = (double)(((ssize_t)args.rho-1)/2);
+        args.xi = (double)((CastDoubleToSsizeT(args.rho)-1)/2);
       if ( (flags & YValue) == 0 )
-        args.psi = (double)(((ssize_t)args.sigma-1)/2);
+        args.psi = (double)((CastDoubleToSsizeT(args.sigma)-1)/2);
       break;
     /* Distance Kernel Defaults */
     case ChebyshevKernel:
@@ -1353,7 +1353,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       Convolution Kernels - Well Known Named Constant Kernels
     */
     case LaplacianKernel:
-      { switch ( (int) args->rho ) {
+      { switch ( CastDoubleToInt(args->rho) ) {
           case 0:
           default: /* laplacian square filter -- default */
             kernel=ParseKernelArray("3: -1,-1,-1  -1,8,-1  -1,-1,-1");
@@ -1439,7 +1439,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       /* Direction is set to be left to right positive */
       /* http://www.math.tau.ac.il/~turkel/notes/edge_detectors.pdf -- RIGHT? */
       /* http://ltswww.epfl.ch/~courstiv/exos_labos/sol3.pdf -- WRONG? */
-      { switch ( (int) args->rho ) {
+      { switch ( CastDoubleToInt(args->rho) ) {
           default:
           case 0:
             kernel=ParseKernelArray("3: 1,0,-1  2,0,-2  1,0,-1");
@@ -1638,7 +1638,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       case DiskKernel:
         {
           ssize_t
-            limit = (ssize_t)(args->rho*args->rho);
+            limit = CastDoubleToSsizeT(args->rho*args->rho);
 
           if (args->rho < 0.4)           /* default radius approx 4.3 */
             kernel->width = kernel->height = 9L, limit = 18L;
@@ -1712,14 +1712,14 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
           if (args->rho < args->sigma)
             {
               kernel->width = CastDoubleToSizeT(args->sigma)*2+1;
-              limit1 = (ssize_t)(args->rho*args->rho);
-              limit2 = (ssize_t)(args->sigma*args->sigma);
+              limit1 = CastDoubleToSsizeT(args->rho*args->rho);
+              limit2 = CastDoubleToSsizeT(args->sigma*args->sigma);
             }
           else
             {
               kernel->width = CastDoubleToSizeT(args->rho)*2+1;
-              limit1 = (ssize_t)(args->sigma*args->sigma);
-              limit2 = (ssize_t)(args->rho*args->rho);
+              limit1 = CastDoubleToSsizeT(args->sigma*args->sigma);
+              limit2 = CastDoubleToSsizeT(args->rho*args->rho);
             }
           if ( limit2 <= 0 )
             kernel->width = 7L, limit1 = 7L, limit2 = 11L;
@@ -1768,7 +1768,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case DiagonalsKernel:
         {
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               { KernelInfo
@@ -1800,7 +1800,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case LineEndsKernel:
         { /* Kernels for finding the end of thin lines */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               /* set of kernels to find all end of lines */
@@ -1830,7 +1830,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case LineJunctionsKernel:
         { /* kernels for finding the junctions of multiple lines */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               /* set of kernels to find all line junctions */
@@ -1866,7 +1866,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         { /* Ridges - Ridge finding kernels */
           KernelInfo
             *new_kernel;
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 1:
             default:
               kernel=ParseKernelArray("3x1:0,1,0");
@@ -1950,7 +1950,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case SkeletonKernel:
         {
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 1:
             default:
               /* Traditional Skeleton...
@@ -2009,7 +2009,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
           ** Note kernels do not specify the origin pixel, allowing them
           ** to be used for both thickening and thinning operations.
           */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             /* SE for 4-connected thinning */
             case 41: /* SE_4_1 */
               kernel=ParseKernelArray("3: -,-,1  0,-,1  -,-,1");

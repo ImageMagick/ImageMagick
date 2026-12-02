@@ -145,6 +145,49 @@ static inline size_t CastDoubleToSizeT(const double x)
   return((size_t) value);
 }
 
+/*
+  Convert a double to size_t only when the value is representable.  Returns
+  MagickFalse (and leaves *value untouched) for NaN, infinities, negative
+  values, and values at or beyond the size_t range, so the caller can reject
+  the argument instead of silently continuing with a boundary value that
+  later arithmetic would overflow.
+*/
+static inline MagickBooleanType CastDoubleToSizeTChecked(const double x,
+  size_t *value)
+{
+  double
+    rounded;
+
+  if (IsNaN(x) != 0)
+    return(MagickFalse);
+  rounded=(x < 0.0) ? ceil(x) : floor(x);
+  if ((rounded < 0.0) || (rounded >= (double) MAGICK_SIZE_MAX))
+    return(MagickFalse);
+  *value=(size_t) rounded;
+  return(MagickTrue);
+}
+
+/*
+  A neighborhood window is addressed with signed offsets: each half extent is
+  squared, and the padded row width is multiplied by the window height and the
+  channel count.  Reject extents for which those products cannot be
+  represented, otherwise the operator's index arithmetic overflows.
+*/
+static inline MagickBooleanType IsWindowExtentRepresentable(const size_t width,
+  const size_t height)
+{
+  size_t
+    max_extent;
+
+  max_extent=(size_t) sqrt((double) MAGICK_SSIZE_MAX);
+  if ((width > max_extent) || (height > max_extent))
+    return(MagickFalse);
+  if ((height != 0) && (width > ((size_t) MAGICK_SSIZE_MAX/
+      (16*MaxPixelChannels*height))))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
 static inline ssize_t CastDoubleToSsizeT(const double x)
 {
   double

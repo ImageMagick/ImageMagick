@@ -2451,8 +2451,27 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       output_scaling = fabs(StringToDouble(artifact,(char **) NULL));
       geometry.width=CastDoubleToSizeT(output_scaling*geometry.width+0.5);
       geometry.height=CastDoubleToSizeT(output_scaling*geometry.height+0.5);
-      geometry.x=(ssize_t) (output_scaling*geometry.x+0.5);
-      geometry.y=(ssize_t) (output_scaling*geometry.y+0.5);
+      {
+        double
+          scale_x,
+          scale_y;
+
+        scale_x=output_scaling*geometry.x+0.5;
+        scale_y=output_scaling*geometry.y+0.5;
+        if ((IsNaN(scale_x) != 0) || (scale_x < (double) MAGICK_SSIZE_MIN) ||
+            (scale_x >= (double) MAGICK_SSIZE_MAX) || (IsNaN(scale_y) != 0) ||
+            (scale_y < (double) MAGICK_SSIZE_MIN) ||
+            (scale_y >= (double) MAGICK_SSIZE_MAX))
+          {
+            coeff=(double *) RelinquishMagickMemory(coeff);
+            (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+              "InvalidArgument","%s : '%g'","-define distort:scale",
+              output_scaling);
+            return((Image *) NULL);
+          }
+        geometry.x=(ssize_t) scale_x;
+        geometry.y=(ssize_t) scale_y;
+      }
       if ( output_scaling < 0.1 ) {
         coeff = (double *) RelinquishMagickMemory(coeff);
         (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
