@@ -156,7 +156,7 @@ static inline double GhostscriptVersion(const GhostInfo *ghost_info)
   gsapi_revision_t
     revision;
 
-  if (ghost_info->revision == (int (*)(gsapi_revision_t *,int)) NULL)
+  if (ghost_info->revision == (int (MagickDLLCall *)(gsapi_revision_t *,int)) NULL)
     return(0.0);
   if ((ghost_info->revision)(&revision,(int) sizeof(revision)) != 0)
     return(0.0);
@@ -248,7 +248,7 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
   ghost_info_struct.set_arg_encoding=(int (*)(gs_main_instance*, int)) gsapi_set_arg_encoding;
   ghost_info_struct.set_stdio=(int (*)(gs_main_instance *,int (*)(void *,char *,int),
     int (*)(void *,const char *,int),int (*)(void *, const char *, int))) gsapi_set_stdio;
-  ghost_info_struct.revision=(int (*)(gsapi_revision_t *,int)) gsapi_revision;
+  ghost_info_struct.revision=(int (MagickDLLCall *)(gsapi_revision_t *,int)) gsapi_revision;
 #endif
   if (verbose != MagickFalse)
     {
