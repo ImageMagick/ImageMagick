@@ -1201,6 +1201,10 @@ void Magick::DrawableStrokeDashArray::dasharray(const double* dasharray_)
   new_dasharray=(double *) NULL;
   n=0;
 
+  // Self-assignment of the current buffer is a no-op.
+  if ((dasharray_ != (const double *) NULL) && (dasharray_ == _dasharray))
+    return;
+
   if (dasharray_ != (const double *) NULL)
     {
       // Count elements in dash array

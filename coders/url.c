@@ -61,6 +61,7 @@
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
 #  include <urlmon.h>
 #  if !defined(__MINGW32__)

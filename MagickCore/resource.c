@@ -420,6 +420,9 @@ MagickExport void AsynchronousResourceComponentTerminus(void)
   /*
     Remove any lingering temporary files.
   */
+  if (resource_semaphore[FileResource] == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&resource_semaphore[FileResource]);
+  LockSemaphoreInfo(resource_semaphore[FileResource]);
   ResetSplayTreeIterator(temporary_resources);
   path=(const char *) GetNextKeyInSplayTree(temporary_resources);
   while (path != (const char *) NULL)
@@ -428,6 +431,7 @@ MagickExport void AsynchronousResourceComponentTerminus(void)
     (void) remove_utf8(path);
     path=(const char *) GetNextKeyInSplayTree(temporary_resources);
   }
+  UnlockSemaphoreInfo(resource_semaphore[FileResource]);
 }
 
 /*
