@@ -126,8 +126,10 @@ static SplayTreeInfo
 
 static volatile MagickBooleanType
   magickcore_instantiated = MagickFalse,
-  magickcore_signal_in_progress = MagickFalse,
   magick_list_initialized = MagickFalse;
+
+static volatile sig_atomic_t
+  magickcore_signal_in_progress = 0;
 
 static int
   magick_precision = 0;
@@ -348,8 +350,7 @@ MagickExport MagickBooleanType GetMagickAdjoin(const MagickInfo *magick_info)
   if (magick_info == (const MagickInfo *) NULL)
     return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
-  return(((magick_info->flags & CoderAdjoinFlag) == 0) ? MagickFalse :
-    MagickTrue);
+  return(((magick_info->flags & CoderAdjoinFlag) == 0) ? MagickFalse : MagickTrue);
 }
 
 /*
@@ -693,7 +694,7 @@ static int MagickInfoCompare(const void *x,const void *y)
     **p,
     **q;
 
-  p=(const MagickInfo **) x,
+  p=(const MagickInfo **) x;
   q=(const MagickInfo **) y;
   return(LocaleCompare((*p)->name,(*q)->name));
 }
@@ -748,7 +749,7 @@ MagickExport const MagickInfo **GetMagickInfoList(const char *pattern,
   }
   UnlockSemaphoreInfo(magick_semaphore);
   qsort((void *) formats,(size_t) i,sizeof(*formats),MagickInfoCompare);
-  formats[i]=(MagickInfo *) NULL;
+  formats[i]=(const MagickInfo *) NULL;
   *number_formats=(size_t) i;
   return(formats);
 }
@@ -1405,7 +1406,11 @@ static SignalHandler *SetMagickSignalHandler(int signal_number,
   sigemptyset(&mask);
   sigaddset(&mask,signal_number);
   sigemptyset(&previous_mask);
-  sigprocmask(SIG_BLOCK,&mask,&previous_mask);
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_BLOCK,&mask,&previous_mask);
+#else
+  (void) sigprocmask(SIG_BLOCK,&mask,&previous_mask);
+#endif
   action.sa_mask=mask;
   action.sa_handler=handler;
   action.sa_flags=0;
@@ -1421,7 +1426,11 @@ static SignalHandler *SetMagickSignalHandler(int signal_number,
     Always restore the caller's signal mask, including on failure, so the
     signal is never left blocked.
   */
-  sigprocmask(SIG_SETMASK,&previous_mask,NULL);
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_SETMASK,&previous_mask,(sigset_t *) NULL);
+#else
+  (void) sigprocmask(SIG_SETMASK,&previous_mask,(sigset_t *) NULL);
+#endif
   if (status < 0)
     return(SIG_ERR);
   return(previous_action.sa_handler);
@@ -1430,55 +1439,57 @@ static SignalHandler *SetMagickSignalHandler(int signal_number,
 #endif
 }
 
-static void MagickSignalHandler(int signal_number)
+static void ResetAndRaiseSignal(int signal_number)
 {
-  if ((magickcore_signal_in_progress != MagickFalse) &&
-      (signal_number >= 0) && (signal_number < SIGMAX))
-    (void) SetMagickSignalHandler(signal_number,signal_handlers[signal_number]);
-  magickcore_signal_in_progress=MagickTrue;
-  AsynchronousResourceComponentTerminus();
-#if defined(SIGQUIT)
-  if (signal_number == SIGQUIT)
-    abort();
-#endif
-#if defined(SIGABRT)
-  if (signal_number == SIGABRT)
-    abort();
-#endif
-#if defined(SIGBUS)
-  if (signal_number == SIGBUS)
-    abort();
-#endif
-#if defined(SIGFPE)
-  if (signal_number == SIGFPE)
-    abort();
-#endif
-#if defined(SIGSEGV)
-  if (signal_number == SIGSEGV)
-    abort();
-#endif
-#if !defined(MAGICKCORE_HAVE__EXIT)
-  exit(signal_number);
+#if defined(MAGICKCORE_HAVE_SIGACTION) && defined(MAGICKCORE_HAVE_SIGEMPTYSET)
+  sigset_t
+    mask;
+
+  struct sigaction
+    action;
+
+  (void) memset(&action,0,sizeof(action));
+  sigemptyset(&action.sa_mask);
+  action.sa_handler=SIG_DFL;
+  (void) sigaction(signal_number,&action,(struct sigaction *) NULL);
+  sigemptyset(&mask);
+  sigaddset(&mask,signal_number);
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_UNBLOCK,&mask,(sigset_t *) NULL);
 #else
-#if defined(SIGHUP)
-  if (signal_number == SIGHUP)
-    _exit(signal_number);
+  (void) sigprocmask(SIG_UNBLOCK,&mask,(sigset_t *) NULL);
 #endif
-#if defined(SIGINT)
-  if (signal_number == SIGINT)
-    {
-      signal(SIGINT,SIG_DFL);
-      raise(SIGINT);
-      _exit(signal_number);
-    }
+#else
+  (void) signal(signal_number,SIG_DFL);
 #endif
 #if defined(MAGICKCORE_HAVE_RAISE)
-  if ((signal_number >= 0) && (signal_number < SIGMAX) &&
-      (signal_handlers[signal_number] != MagickSignalHandler))
-    raise(signal_number);
+  (void) raise(signal_number);
 #endif
+}
+
+static void MagickSignalExit(int signal_number)
+{
+#if defined(MAGICKCORE_HAVE__EXIT) || defined(MAGICKCORE_WINDOWS_SUPPORT)
   _exit(signal_number);  /* do not invoke registered atexit() methods */
+#else
+  exit(signal_number);
 #endif
+}
+
+static void MagickSignalHandler(int signal_number)
+{
+  if (magickcore_signal_in_progress != 0)
+    {
+      /*
+        A fault occurred while cleaning up; terminate without re-entering.
+      */
+      ResetAndRaiseSignal(signal_number);
+      MagickSignalExit(signal_number);
+    }
+  magickcore_signal_in_progress=1;
+  AsynchronousResourceComponentTerminus();
+  ResetAndRaiseSignal(signal_number);
+  MagickSignalExit(signal_number);
 }
 
 static SignalHandler *RegisterMagickSignalHandler(int signal_number)
@@ -1486,6 +1497,8 @@ static SignalHandler *RegisterMagickSignalHandler(int signal_number)
   SignalHandler
     *handler;
 
+  if ((signal_number <= 0) || (signal_number >= SIGMAX))
+    return(SIG_ERR);
   handler=SetMagickSignalHandler(signal_number,MagickSignalHandler);
   if (handler == SIG_ERR)
     return(handler);
