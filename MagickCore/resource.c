@@ -655,13 +655,13 @@ MagickExport int AcquireUniqueFileResource(char *path)
       else
         {
           char
-            *key;
+            *my_key;
 
-          key=ConstantString(path);
-          status=AddValueToSplayTree(temporary_resources,key,attributes);
+          my_key=ConstantString(path);
+          status=AddValueToSplayTree(temporary_resources,my_key,attributes);
           if (status == MagickFalse)
             {
-              key=DestroyString(key);
+              my_key=DestroyString(my_key);
               attributes=(struct stat *) RelinquishMagickMemory(attributes);
             }
         }
