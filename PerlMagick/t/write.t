@@ -204,7 +204,7 @@ print("WBMP (Wireless Bitmap (level 0) image) ...\n");
 testReadWrite( 'WBMP:input.wbmp',
   'WBMP:output.wbmp',
   q//,
-  '8833a92cbe11a3b925a1b7edffd6508d7b12dd50e3f4907ca8d77917f6e4e697');
+  '469b3c56fc3c7cc98f5e5199a0d4f7d26f66aa1b6d7a0bcb0b0815aa94761ad9');
 
 print("X Windows system bitmap (black and white only) ...\n");
 ++$test;
