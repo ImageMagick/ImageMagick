@@ -176,24 +176,28 @@ static inline int GetOpenMPThreadId(void)
 #endif
 }
 
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
 static inline void SetOpenMPMaximumThreads(const int threads)
 {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
   omp_set_num_threads(threads);
 #else
+static inline void SetOpenMPMaximumThreads(const int magick_unused(threads))
+{
   magick_unreferenced(threads);
 #endif
 }
 
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
 static inline void SetOpenMPMaxActiveLevels(const int value)
 {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
 #if defined(MAGICKCORE_WINDOWS_SUPPORT) && !defined(__MINGW32__)
   omp_set_nested(value);
 #else
   omp_set_max_active_levels(value ? 2 : 1);
 #endif
 #else
+static inline void SetOpenMPMaxActiveLevels(const int magick_unused(value))
+{
   magick_unreferenced(value);
 #endif
 }
