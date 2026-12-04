@@ -75,7 +75,7 @@ static MagickBooleanType
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   R e a d X B M I m a g e                                                   %
+%   R e a d R G F I m a g e                                                   %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -107,8 +107,12 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  size_t
+    bytes_per_row,
+    length;
+
   ssize_t
-    i,
+    count,
     x;
 
   Quantum
@@ -174,18 +178,24 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (status == MagickFalse)
     return(DestroyImageList(image));
   /*
-    Read hex image data.
+    Read packed image data: each row holds eight pixels per byte, least
+    significant bit first, padded to a whole byte.
   */
-  data=(unsigned char *) AcquireQuantumMemory(image->rows,image->columns*
+  bytes_per_row=(image->columns+7)/8;
+  length=bytes_per_row*image->rows;
+  data=(unsigned char *) AcquireQuantumMemory(image->rows,bytes_per_row*
     sizeof(*data));
   if (data == (unsigned char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  p=data;
-  for (i=0; i < (ssize_t) (image->columns*image->rows); i++) 
-    *p++=(char) ReadBlobByte(image);
-  if (EOFBlob(image) != MagickFalse)
-    ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-      image->filename);
+  count=ReadBlob(image,length,data);
+  if (count < 0)
+    count=0;
+  if ((size_t) count != length)
+    {
+      (void) memset(data+count,0,length-(size_t) count);
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+    }
   /*
     Convert RGF image to pixel packets.
   */
@@ -296,7 +306,8 @@ ModuleExport void UnregisterRGFImage(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  WriteRGFImage() writes an image to a file in the X bitmap format.
+%  WriteRGFImage() writes an image to a file in the LEGO Mindstorms EV3 RGF
+%  format.
 %
 %  The format of the WriteRGFImage method is:
 %
@@ -347,13 +358,13 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
-  if (status == MagickFalse)
-  return(status);
-  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   if ((image->columns > 255L) || (image->rows > 255L))
     ThrowWriterException(ImageError,"Dimensions must be less than 255x255");
+  status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
+  if (status == MagickFalse)
+    return(status);
+  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   /*
     Write header (just the image dimensions)
    */
@@ -374,7 +385,10 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     q=pixels;
