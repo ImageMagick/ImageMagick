@@ -326,6 +326,7 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
        delegate_info=GetDelegateInfo("pcl:color",(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
+      (void) RelinquishUniqueFileResource(input_filename);
       image=DestroyImage(image);
       return((Image *) NULL);
     }
@@ -348,13 +349,20 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   *read_info->magick='\0';
   if (read_info->number_scenes != 0)
     {
+      char
+        pages[MagickPathExtent];
+
+      /*
+        Append the page range; do not overwrite the -g page geometry.
+      */
       if (read_info->number_scenes != 1)
-        (void) FormatLocaleString(options,MagickPathExtent,"-dLastPage=%.17g",
+        (void) FormatLocaleString(pages,MagickPathExtent,"-dLastPage=%.17g",
           (double) (read_info->scene+read_info->number_scenes));
       else
-        (void) FormatLocaleString(options,MagickPathExtent,
+        (void) FormatLocaleString(pages,MagickPathExtent,
           "-dFirstPage=%.17g -dLastPage=%.17g",(double) read_info->scene+1,
           (double) (read_info->scene+read_info->number_scenes));
+      (void) ConcatenateMagickString(options,pages,MagickPathExtent);
       read_info->number_scenes=0;
       if (read_info->scenes != (char *) NULL)
         *read_info->scenes='\0';
@@ -372,6 +380,8 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (char *) NULL,exception);
   if (exit_code != 0)
     {
+      (void) RelinquishUniqueFileResource(read_info->filename);
+      (void) RelinquishUniqueFileResource(input_filename);
       read_info=DestroyImageInfo(read_info);
       ThrowReaderException(DelegateError,"PCLDelegateFailed");
     }
@@ -764,10 +774,10 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
         bits_per_pixel=1;
       }
     else
-      if (image->storage_class == DirectClass)
+      if ((image->storage_class == DirectClass) || (image->colors > 256))
         {
           /*
-            DirectClass image.
+            DirectClass image, or a colormap too large for 8-bit indexes.
           */
           bits_per_pixel=24;
           (void) WriteBlobString(image,"\033*v6W"); /* set color mode */
