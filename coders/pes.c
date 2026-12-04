@@ -73,6 +73,7 @@
 #include "MagickCore/resource_.h"
 #include "MagickCore/transform.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 
 /*
   Typedef declarations.
@@ -681,7 +682,7 @@ static Image *ReadPESImage(const ImageInfo *image_info,ExceptionInfo *exception)
     {
       if (unique_file != -1)
         {
-          (void) close(unique_file);
+          (void) close_utf8(unique_file);
           (void) RelinquishUniqueFileResource(filename);
         }
       stitches=(PointInfo *) RelinquishMagickMemory(stitches);
