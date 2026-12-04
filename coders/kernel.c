@@ -213,14 +213,17 @@ static MagickBooleanType WriteKERNELImage(const ImageInfo *image_info,
 
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     q=row;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if ((x != 0) || (y != 0))
         *q++=',';
-      if (((image->alpha_trait != BlendPixelTrait) != 0) &&
-          (GetPixelAlpha(image,p) < OpaqueAlpha/2))
+      if (((image->alpha_trait & BlendPixelTrait) != 0) &&
+          ((double) GetPixelAlpha(image,p) < ((double) OpaqueAlpha/2.0)))
         *q++='-';
       else
         {
