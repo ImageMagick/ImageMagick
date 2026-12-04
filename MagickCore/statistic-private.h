@@ -13,7 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  MagickCore private graphic gems methods.
+  MagickCore private statistical methods.
 */
 #ifndef MAGICKCORE_STATISTIC_PRIVATE_H
 #define MAGICKCORE_STATISTIC_PRIVATE_H
@@ -25,23 +25,43 @@ extern "C" {
 static inline MagickBooleanType MagickSafeSignificantError(const double error,
   const double fuzz)
 {
-  double threshold = (fuzz > 0.0 ? fuzz : MagickEpsilon)*(1.0+MagickEpsilon);
+  double
+    threshold;
+
+  /*
+    A NaN error is never "insignificant": treat it as significant.
+  */
+  if (error != error)
+    return(MagickTrue);
+  threshold=(fuzz > 0.0 ? fuzz : MagickEpsilon)*(1.0+MagickEpsilon);
   return(error > threshold ? MagickTrue : MagickFalse);
 }
 
-#ifndef DBL_TRUE_MIN
-#define DBL_TRUE_MIN 4.9406564584124654e-324
-#endif
-
+/*
+  log10() that never returns -inf or raises a domain/range error: values <= 0 (and NaN) are clamped
+  to the smallest positive double.
+*/
 static inline double MagickSafeLog10(const double x)
 {
+#ifndef DBL_TRUE_MIN
+#define DBL_TRUE_MIN  4.9406564584124654e-324
+#endif
+
   return(log10(fmax(x,DBL_TRUE_MIN)));
 }
 
 static inline double MagickSafeReciprocal(const double x)
 {
-  if ((x > -MagickEpsilon) && (x < MagickEpsilon))
-    return(1.0/MagickEpsilon);
+  double
+    sign;
+
+
+  /*
+    1/x with the magnitude bounded by 1/MagickEpsilon.  The sign of x is preserved.
+  */
+  sign=x < 0.0 ? -1.0 : 1.0;
+  if ((sign*x) < MagickEpsilon)
+    return(sign/MagickEpsilon);
   return(1.0/x);
 }
 

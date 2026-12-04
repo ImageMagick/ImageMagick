@@ -108,6 +108,9 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
     index,
     y;
 
+  Quantum
+    *scale;
+
   /*
     Create HALD color lookup table image.
   */
@@ -127,15 +130,27 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
   if ((level < 2) || (level > 256))
     level=8;
   status=MagickTrue;
+  /*
+    level is bounded to [2,256], so level^3 cannot overflow a 32-bit size_t.
+  */
   cube_size=level*level;
   image->columns=(size_t) (level*cube_size);
   image->rows=(size_t) (level*cube_size);
   if (((MagickSizeType) image->columns*image->rows) <= MaxColormapSize)
-    (void) AcquireImageColormap(image,(size_t) (image->columns*image->rows),
-      exception);
+    if (AcquireImageColormap(image,(size_t) (image->columns*image->rows),
+          exception) == MagickFalse)
+      return(DestroyImageList(image));
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
+  /*
+    Precompute the quantum value of each cube coordinate.
+  */
+  scale=(Quantum *) AcquireQuantumMemory(cube_size,sizeof(*scale));
+  if (scale == (Quantum *) NULL)
+    ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+  for (i=0; i < (ssize_t) cube_size; i++)
+    scale[i]=ClampToQuantum((double) QuantumRange*i/(cube_size-1.0));
   index=0;
   for (y=0; y < (ssize_t) image->rows; y+=(ssize_t) level)
   {
@@ -147,43 +162,39 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
       green,
       red;
 
-    if (status == MagickFalse)
-      continue;
     q=QueueAuthenticPixels(image,0,y,image->columns,(size_t) level,exception);
     if (q == (Quantum *) NULL)
       {
         status=MagickFalse;
-        continue;
+        break;
       }
     blue=y/(ssize_t) level;
     for (green=0; green < (ssize_t) cube_size; green++)
     {
       for (red=0; red < (ssize_t) cube_size; red++)
       {
-        SetPixelRed(image,ClampToQuantum((double) QuantumRange*red/
-          (cube_size-1.0)),q);
-        SetPixelGreen(image,ClampToQuantum((double) QuantumRange*green/
-          (cube_size-1.0)),q);
-        SetPixelBlue(image,ClampToQuantum((double) QuantumRange*blue/
-          (cube_size-1.0)),q);
+        SetPixelRed(image,scale[red],q);
+        SetPixelGreen(image,scale[green],q);
+        SetPixelBlue(image,scale[blue],q);
         SetPixelAlpha(image,OpaqueAlpha,q);
         if (image->storage_class == PseudoClass)
           {
-            image->colormap[index].red=
-              ClampToQuantum((double) QuantumRange*red/(cube_size-1.0));
-            image->colormap[index].green=
-              ClampToQuantum((double) QuantumRange*green/(cube_size-1.0));
-            image->colormap[index].blue=
-              ClampToQuantum((double) QuantumRange*blue/(cube_size-1.0));
-            image->colormap[index].alpha=OpaqueAlpha;
+            image->colormap[index].red=(double) scale[red];
+            image->colormap[index].green=(double) scale[green];
+            image->colormap[index].blue=(double) scale[blue];
+            image->colormap[index].alpha=(double) OpaqueAlpha;
             SetPixelIndex(image,(Quantum) index++,q);
           }
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      status=MagickFalse;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
+  scale=(Quantum *) RelinquishMagickMemory(scale);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   if (status == MagickFalse)
@@ -193,7 +204,15 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
       if (AcquireMagickResource(ListLengthResource,image_info->scene) == MagickFalse)
         ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
       for (i=0; i < (ssize_t) image_info->scene; i++)
-        AppendImageToList(&image,CloneImage(image,0,0,MagickTrue,exception));
+      {
+        Image
+          *clone_image;
+
+        clone_image=CloneImage(image,0,0,MagickTrue,exception);
+        if (clone_image == (Image *) NULL)
+          return(DestroyImageList(image));
+        AppendImageToList(&image,clone_image);
+      }
     }
   return(GetFirstImageInList(image));
 }
@@ -229,7 +248,7 @@ ModuleExport size_t RegisterHALDImage(void)
   entry=AcquireMagickInfo("HALD","HALD",
     "Identity Hald color lookup table image");
   entry->decoder=(DecodeImageHandler *) ReadHALDImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   entry->format_type=ImplicitFormatType;
   entry->flags|=CoderRawSupportFlag;
   entry->flags|=CoderEndianSupportFlag;

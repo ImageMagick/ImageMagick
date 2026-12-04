@@ -235,14 +235,17 @@ typedef struct _CacheInfo
     height_limit;
 } CacheInfo;
 
-static inline MagickBooleanType IsValidPixelOffset(const ssize_t x,
-  const size_t extent)
+static inline MagickBooleanType IsValidPixelOffset(const ssize_t x,const size_t extent)
 {
   if (extent == 0)
     return(MagickTrue);
-  if ((x >= (ssize_t) (MAGICK_SSIZE_MAX/(ssize_t) extent)) ||
-      (x <= (ssize_t) (MAGICK_SSIZE_MIN/(ssize_t) extent)))
+  if (extent > (size_t) MAGICK_SSIZE_MAX)
     return(MagickFalse);
+  {
+    const ssize_t e = (ssize_t) extent;   /* now known positive and safe */
+    if ((x > (ssize_t) (MAGICK_SSIZE_MAX/e)) || (x < (ssize_t) (MAGICK_SSIZE_MIN/e)))
+      return(MagickFalse);
+  }
   return(MagickTrue);
 }
 

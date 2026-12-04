@@ -83,6 +83,8 @@
 #include <netinet/tcp.h>
 #include <netdb.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <arpa/inet.h>
 #define CLOSE_SOCKET(socket) (void) close_utf8(socket)
 #define HANDLER_RETURN_TYPE void *
@@ -455,8 +457,8 @@ static inline void DeriveSIPKeyFromSecret(const char *shared_secret,
   (void) memcpy(key+8,&k1,8);
 }
 
-static inline uint64_t GenerateSessionKey(const char *shared_secret,
-  const unsigned char *nonce,size_t length)
+static inline uint64_t GenerateSessionKey(const char *shared_secret,const unsigned char *nonce,
+  size_t length)
 {
   uint8_t
     key[16];
@@ -465,42 +467,24 @@ static inline uint64_t GenerateSessionKey(const char *shared_secret,
   return(SIPHash24(key,nonce,length));
 }
 
-static int ConnectPixelCacheServer(const char *hostname,const int port,
-  uint64_t *session_key,ExceptionInfo *exception)
+static SOCKET_TYPE ConnectTCPSocket(const char *hostname,const int port,ExceptionInfo *exception)
 {
   char
     *message,
-    service[MagickPathExtent],
-    *shared_secret;
+    service[MagickPathExtent];
 
   int
     error,
     status;
 
-  MagickOffsetType
-    received;
-
   SOCKET_TYPE
     client_socket;
-
-  ssize_t
-    count;
 
   struct addrinfo
     hints,
     *p,
     *result;
 
-  unsigned char
-    nonce[DPCSessionKeyLength];
-
-  /*
-    Connect to distributed pixel cache server and get session key.
-  */
-  *session_key=0;
-#if defined(MAGICKCORE_HAVE_WINSOCK2)
-  InitializeWinsock2(MagickTrue);
-#endif
   (void) memset(&hints,0,sizeof(hints));
   hints.ai_family=AF_INET;
   hints.ai_socktype=SOCK_STREAM;
@@ -508,9 +492,9 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
   status=getaddrinfo(hostname,service,&hints,&result);
   if (status != 0)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
-        "DistributedPixelCache","'%s': %s",hostname,gai_strerror(status));
-      return(-1);
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,"DistributedPixelCache",
+        "'%s': %s",hostname,gai_strerror(status));
+      return((SOCKET_TYPE) -1);
     }
   /*
     Try each resolved address until one accepts the connection.
@@ -519,8 +503,7 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
   error=0;
   for (p=result; p != (struct addrinfo *) NULL; p=p->ai_next)
   {
-    client_socket=(SOCKET_TYPE) socket(p->ai_family,p->ai_socktype,
-      p->ai_protocol);
+    client_socket=(SOCKET_TYPE) socket(p->ai_family,p->ai_socktype,p->ai_protocol);
     if (client_socket == -1)
       {
         error=errno;
@@ -536,13 +519,113 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
   if (client_socket == -1)
     {
       message=GetExceptionMessage(error);
-      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
-        "DistributedPixelCache","'%s': %s",hostname,message);
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,"DistributedPixelCache",
+        "'%s': %s",hostname,message);
       message=DestroyString(message);
-      return(-1);
+      return((SOCKET_TYPE) -1);
     }
-  SetSocketNoDelay(client_socket);
-  SetSocketKeepAlive(client_socket);
+  return(client_socket);
+}
+
+#if !defined(MAGICKCORE_HAVE_WINSOCK2)
+static SOCKET_TYPE ConnectUnixSocket(const char *path,ExceptionInfo *exception)
+{
+  char
+    *message;
+
+  int
+    error;
+
+  SOCKET_TYPE
+    client_socket;
+
+  struct sockaddr_un
+    address;
+
+  /*
+    Connect to a distributed pixel cache server on a Unix domain socket.
+  */
+  (void) memset(&address,0,sizeof(address));
+  address.sun_family=AF_UNIX;
+  if (strlen(path) >= sizeof(address.sun_path))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
+        "DistributedPixelCache","'%s': socket path too long",path);
+      return((SOCKET_TYPE) -1);
+    }
+  (void) CopyMagickString(address.sun_path,path,sizeof(address.sun_path));
+  client_socket=(SOCKET_TYPE) socket(AF_UNIX,SOCK_STREAM,0);
+  if (client_socket == -1)
+    {
+      error=errno;
+      message=GetExceptionMessage(error);
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
+        "DistributedPixelCache","'%s': %s",path,message);
+      message=DestroyString(message);
+      return((SOCKET_TYPE) -1);
+    }
+  if (connect(client_socket,(struct sockaddr *) &address,
+      (socklen_t) sizeof(address)) != 0)
+    {
+      error=errno;  /* capture before close() can overwrite it */
+      CLOSE_SOCKET(client_socket);
+      message=GetExceptionMessage(error);
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
+        "DistributedPixelCache","'%s': %s",path,message);
+      message=DestroyString(message);
+      return((SOCKET_TYPE) -1);
+    }
+  return(client_socket);
+}
+#endif
+
+static int ConnectPixelCacheServer(const char *hostname,const int port,
+  uint64_t *session_key,ExceptionInfo *exception)
+{
+  char
+    *shared_secret;
+
+  MagickOffsetType
+    received;
+
+  SOCKET_TYPE
+    client_socket;
+
+  ssize_t
+    count;
+
+  unsigned char
+    nonce[DPCSessionKeyLength];
+
+  /*
+    Connect to distributed pixel cache server and get session key.  A port of
+    0 means that hostname is the path of a Unix domain socket.
+  */
+  *session_key=0;
+#if defined(MAGICKCORE_HAVE_WINSOCK2)
+  InitializeWinsock2(MagickTrue);
+#endif
+  if (port == 0)
+    {
+#if !defined(MAGICKCORE_HAVE_WINSOCK2)
+      client_socket=ConnectUnixSocket(hostname,exception);
+#else
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
+        "DistributedPixelCache","'%s': Unix domain sockets are not supported "
+        "on this platform",hostname);
+      client_socket=(SOCKET_TYPE) -1;
+#endif
+      if (client_socket == -1)
+        return(-1);
+    }
+  else
+    {
+      client_socket=ConnectTCPSocket(hostname,port,exception);
+      if (client_socket == -1)
+        return(-1);
+      SetSocketNoDelay(client_socket);
+      SetSocketKeepAlive(client_socket);
+    }
   /*
     Receive server nonce (all of it, and without hanging on a silent server).
   */
@@ -587,6 +670,24 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
 }
 #endif
 
+static inline const char *GetDPCUnixPath(const char *host)
+{
+  /*
+    A cache:hosts entry that names a Unix domain socket: path (/run/magick/dpc.sock) or a
+    path with a "unix:" prefix (unix:dpc.sock).
+  */
+  if (host == (const char *) NULL)
+    return((const char *) NULL);
+  if (LocaleNCompare(host,"unix:",5) == 0)
+    {
+      host+=5;
+      return(*host != '\0' ? host : (const char *) NULL);
+    }
+  if (*host == '/')
+    return(host);
+  return((const char *) NULL);
+}
+
 static char **RelinquishHostList(char **hostlist,const int argc)
 {
   ssize_t
@@ -611,7 +712,8 @@ static char *GetHostname(int *port,ExceptionInfo *exception)
     id = 0;
 
   /*
-    Parse host list (e.g. 192.168.100.1:6668,192.168.100.2:6668).
+    Parse host list (e.g. 192.168.100.1:6668,192.168.100.2:6668 or
+    unix:/run/magick/dpc.sock).
   */
   *port=DPCPort;
   hosts=(char *) GetImageRegistry(StringRegistryType,"cache:hosts",exception);
@@ -633,6 +735,22 @@ static char *GetHostname(int *port,ExceptionInfo *exception)
     hosts=AcquireString(hostlist[index]);
   }
   hostlist=RelinquishHostList(hostlist,argc);
+  {
+    const char
+      *unix_path;
+
+    /*
+      A Unix socket entry keeps its path as is: no host:port splitting.
+    */
+    unix_path=GetDPCUnixPath(hosts);
+    if (unix_path != (const char *) NULL)
+      {
+        host=AcquireString(unix_path);
+        hosts=DestroyString(hosts);
+        *port=0;
+        return(host);
+      }
+  }
   (void) SubstituteString(&hosts,":"," ");
   hostlist=StringToArgv(hosts,&argc);
   hosts=DestroyString(hosts);  /* was leaked on every call */
@@ -1015,7 +1133,10 @@ MagickPrivate DistributeCacheInfo *DestroyDistributeCacheInfo(
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  DistributePixelCacheServer() waits on the specified port for commands to
-%  create, read, update, or destroy a pixel cache.
+%  create, read, update, or destroy a pixel cache.  If the cache:unix-socket
+%  policy is set, the server instead listens on that Unix domain socket (the
+%  port is ignored) and creates it accessible to its owner only.  Clients
+%  select it with a cache:hosts entry of unix:/path or an absolute /path.
 %
 %  The format of the DistributePixelCacheServer() method is:
 %
@@ -1935,11 +2056,82 @@ static MagickBooleanType AcquireDPCClientWorker(void)
   return(status);
 }
 
+#if !defined(MAGICKCORE_HAVE_WINSOCK2)
+static SOCKET_TYPE ListenUnixSocket(const char *path)
+{
+  int
+    error,
+    status;
+
+  mode_t
+    mask;
+
+  SOCKET_TYPE
+    probe_socket,
+    server_socket;
+
+  struct sockaddr_un
+    address;
+
+  struct stat
+    attributes;
+
+  /*
+    Bind a Unix domain socket that only the owner can connect to.
+  */
+  (void) memset(&address,0,sizeof(address));
+  address.sun_family=AF_UNIX;
+  if (strlen(path) >= sizeof(address.sun_path))
+    return((SOCKET_TYPE) -1);
+  (void) CopyMagickString(address.sun_path,path,sizeof(address.sun_path));
+  if (lstat(path,&attributes) == 0)
+    {
+      /*
+        Replace a stale socket, never a regular file or a live server.
+      */
+      if (S_ISSOCK(attributes.st_mode) == 0)
+        return((SOCKET_TYPE) -1);
+      probe_socket=(SOCKET_TYPE) socket(AF_UNIX,SOCK_STREAM,0);
+      if (probe_socket == -1)
+        return((SOCKET_TYPE) -1);
+      status=connect(probe_socket,(struct sockaddr *) &address,
+        (socklen_t) sizeof(address));
+      error=errno;
+      CLOSE_SOCKET(probe_socket);
+      if ((status == 0) || (error != ECONNREFUSED))
+        return((SOCKET_TYPE) -1);
+      (void) unlink(path);
+    }
+  server_socket=(SOCKET_TYPE) socket(AF_UNIX,SOCK_STREAM,0);
+  if (server_socket == -1)
+    return((SOCKET_TYPE) -1);
+  SetSocketReceiveTimeout(server_socket,5.0);
+  /*
+    The umask is process wide, which is safe here: the server is still single
+    threaded when it binds.
+  */
+  mask=umask(0177);
+  status=bind(server_socket,(struct sockaddr *) &address,
+    (socklen_t) sizeof(address));
+  (void) umask(mask);
+  if (status == -1)
+    {
+      CLOSE_SOCKET(server_socket);
+      return((SOCKET_TYPE) -1);
+    }
+  return(server_socket);
+}
+#endif
+
 MagickExport void DistributePixelCacheServer(const int port,
   ExceptionInfo *exception)
 {
   char
-    service[MagickPathExtent];
+    service[MagickPathExtent],
+    *unix_path;
+
+  MagickBooleanType
+    unix_socket;
 
   int
     status;
@@ -1985,43 +2177,61 @@ MagickExport void DistributePixelCacheServer(const int port,
 #if defined(MAGICKCORE_HAVE_WINSOCK2)
   InitializeWinsock2(MagickFalse);
 #endif
-  (void) memset(&hint,0,sizeof(hint));
-  hint.ai_family=AF_INET;
-  hint.ai_socktype=SOCK_STREAM;
-  hint.ai_flags=AI_PASSIVE;
-  (void) FormatLocaleString(service,MagickPathExtent,"%d",port);
-  status=getaddrinfo(NULL,service,&hint,&result);
-  if (status != 0)
-    ThrowFatalException(CacheFatalError,"UnableToListen");
-  server_socket=(SOCKET_TYPE) 0;
-  for (p=result; p != NULL; p=p->ai_next)
-  {
-    int
-      one = 1;
+  unix_socket=MagickFalse;
+  unix_path=GetPolicyValue("cache:unix-socket");
+  if (unix_path != (char *) NULL)
+    {
+#if !defined(MAGICKCORE_HAVE_WINSOCK2)
+      server_socket=ListenUnixSocket(unix_path);
+      unix_path=DestroyString(unix_path);
+      if (server_socket == -1)
+        ThrowFatalException(CacheFatalError,"UnableToBind");
+      unix_socket=MagickTrue;
+#else
+      unix_path=DestroyString(unix_path);
+      ThrowFatalException(CacheFatalError,"UnableToBind");
+#endif
+    }
+  else
+    {
+      (void) memset(&hint,0,sizeof(hint));
+      hint.ai_family=AF_INET;
+      hint.ai_socktype=SOCK_STREAM;
+      hint.ai_flags=AI_PASSIVE;
+      (void) FormatLocaleString(service,MagickPathExtent,"%d",port);
+      status=getaddrinfo(NULL,service,&hint,&result);
+      if (status != 0)
+        ThrowFatalException(CacheFatalError,"UnableToListen");
+      server_socket=(SOCKET_TYPE) 0;
+      for (p=result; p != NULL; p=p->ai_next)
+      {
+        int
+          one = 1;
 
-    server_socket=(SOCKET_TYPE) socket(p->ai_family,p->ai_socktype,
-      p->ai_protocol);
-    if (server_socket == -1)
-      continue;
-    status=setsockopt(server_socket,SOL_SOCKET,SO_REUSEADDR,(char *) &one,
-      (socklen_t) sizeof(one));
-    if (status == -1)
-      {
-        CLOSE_SOCKET(server_socket);
-        continue;
+        server_socket=(SOCKET_TYPE) socket(p->ai_family,p->ai_socktype,
+          p->ai_protocol);
+        if (server_socket == -1)
+          continue;
+        status=setsockopt(server_socket,SOL_SOCKET,SO_REUSEADDR,(char *) &one,
+          (socklen_t) sizeof(one));
+        if (status == -1)
+          {
+            CLOSE_SOCKET(server_socket);
+            continue;
+          }
+        SetSocketReceiveTimeout(server_socket,5.0);
+        status=bind(server_socket,p->ai_addr,(socklen_t) p->ai_addrlen);
+        if (status == -1)
+          {
+            CLOSE_SOCKET(server_socket);
+            continue;
+          }
+        break;
       }
-    SetSocketReceiveTimeout(server_socket,5.0);
-    status=bind(server_socket,p->ai_addr,(socklen_t) p->ai_addrlen);
-    if (status == -1)
-      {
-        CLOSE_SOCKET(server_socket);
-        continue;
-      }
-    break;
-  }
-  if (p == (struct addrinfo *) NULL)
-    ThrowFatalException(CacheFatalError,"UnableToBind");
-  freeaddrinfo(result);
+      if (p == (struct addrinfo *) NULL)
+        ThrowFatalException(CacheFatalError,"UnableToBind");
+      freeaddrinfo(result);
+    }
   status=listen(server_socket,DPCPendingConnections);
   if (status != 0)
     ThrowFatalException(CacheFatalError,"UnableToListen");
@@ -2056,8 +2266,11 @@ MagickExport void DistributePixelCacheServer(const int port,
         continue;
       }
     SetSocketReceiveTimeout(*client_socket_ptr,5.0);
-    SetSocketNoDelay(*client_socket_ptr);
-    SetSocketKeepAlive(*client_socket_ptr);
+    if (unix_socket == MagickFalse)
+      {
+        SetSocketNoDelay(*client_socket_ptr);
+        SetSocketKeepAlive(*client_socket_ptr);
+      }
 #if defined(MAGICKCORE_THREAD_SUPPORT)
     status=pthread_create(&thread_id,&attributes,
       DistributePixelCacheConnectionHandler,(void *) client_socket_ptr);

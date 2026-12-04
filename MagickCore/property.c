@@ -1965,13 +1965,20 @@ static MagickBooleanType GetXMPProperty(const Image *image,const char *property,
   if (xmp_profile == (char *) NULL)
     return(MagickFalse);
   for (p=xmp_profile; *p != '\0'; p++)
-    if ((*p == '<') && (*(p+1) == 'x'))
+    if ((*p == '<') &&
+        ((LocaleNCompare(p,"<x:xmpmeta",10) == 0) ||
+         (LocaleNCompare(p,"<rdf:RDF",8) == 0)))
       break;
+  if (*p == '\0')
+    p=xmp_profile;
   xmp=NewXMLTree((char *) p,exception);
   xmp_profile=DestroyString(xmp_profile);
   if (xmp == (XMLTreeInfo *) NULL)
     return(MagickFalse);
-  rdf=GetXMLTreeChild(xmp,"rdf:RDF");
+  if (LocaleCompare(GetXMLTreeTag(xmp),"rdf:RDF") == 0)
+    rdf=xmp;
+  else
+    rdf=GetXMLTreeChild(xmp,"rdf:RDF");
   if (rdf != (XMLTreeInfo *) NULL)
     {
       if (image->properties == (void *) NULL)

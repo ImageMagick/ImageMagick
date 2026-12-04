@@ -126,14 +126,13 @@
   <!--
     Restrict embedded scripting coders.
 
-    Certain modules are denied, whereas, read access is denied while write
-    access remains permitted for others.  This allows ImageMagick to generate
-    these formats without accepting potentially untrusted input through them.
+    Certain modules are denied, whereas, read access is denied while write access remains permitted
+    for others.  This allows ImageMagick to generate these formats without accepting potentially
+    untrusted input through them.
   -->
   <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
   <policy domain="coder" rights="write" pattern="{AI,EPS,MVG,PDF,PS,SVG,TXT,XPS}"/>
 
-  <!-- Treat filenames with percent signs (%) as plain text rather than
-       formatting placeholders. -->
+  <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <policy domain="system" name="filename:literal" value="true"/>
 </policymap>
