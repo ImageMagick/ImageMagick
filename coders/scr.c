@@ -69,7 +69,7 @@
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ReadSCRImage() reads a Scitex image file and returns it.  It allocates
+%  ReadSCRImage() reads a ZX-Spectrum SCREEN$ file and returns it.  It allocates
 %  the memory necessary for the new Image structure and returns a pointer to
 %  the new image.
 %
@@ -86,8 +86,8 @@
 */
 static Image *ReadSCRImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
-    char zxscr[6144];
-    char zxattr[768];
+    unsigned char zxscr[6144];
+    unsigned char zxattr[768];
     int octetnr;
     int octetline;
     int zoneline;
@@ -156,20 +156,26 @@ static Image *ReadSCRImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   image->columns = 256;
   image->rows = 192;
+  image->depth = 8;
+  if (image_info->ping != MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(GetFirstImageInList(image));
+    }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
-  count=ReadBlob(image,6144,(unsigned char *) zxscr);
+  count=ReadBlob(image,6144,zxscr);
   if (count != 6144)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  count=ReadBlob(image,768,(unsigned char *) zxattr);
+  count=ReadBlob(image,768,zxattr);
   if (count != 768)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  for(zonenr=0;zonenr<3;zonenr++)
+  for(zonenr=0;(zonenr<3) && (status != MagickFalse);zonenr++)
   {
-      for(zoneline=0;zoneline<8;zoneline++)
+      for(zoneline=0;(zoneline<8) && (status != MagickFalse);zoneline++)
         {
-        for(octetline=0;octetline<8;octetline++)
+        for(octetline=0;(octetline<8) && (status != MagickFalse);octetline++)
       {
           for(octetnr=(zoneline*32);octetnr<((zoneline*32)+32);octetnr++)
             {
@@ -216,12 +222,18 @@ static Image *ReadSCRImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
             if(bright) { ink=ink+8; paper=paper+8; }
 
+            /*
+              Queue the eight pixels of this octet at once and sync them;
+              unsynced pixels are lost when the pixel cache is not in memory.
+            */
+            q=QueueAuthenticPixels(image,pix,piy,8,1,exception);
+            if (q == (Quantum *) NULL)
+              {
+                status=MagickFalse;
+                break;
+              }
             for(z=7;z>-1;z--)
           {
-              q=QueueAuthenticPixels(image,pix,piy,1,1,exception);
-              if (q == (Quantum *) NULL)
-                break;
-
               if(binar[z])
             {
                 SetPixelRed(image,ScaleCharToQuantum(
@@ -239,8 +251,14 @@ static Image *ReadSCRImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   color_palette[2+(3*paper)]),q);
             }
 
+              q+=(ptrdiff_t) GetPixelChannels(image);
               pix++;
           }
+            if (SyncAuthenticPixels(image,exception) == MagickFalse)
+              {
+                status=MagickFalse;
+                break;
+              }
         }
       }
     }
