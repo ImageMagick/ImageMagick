@@ -568,6 +568,10 @@ Dealing with Unexpected Problems
   
     $ yum install libjpeg libjpeg-devel
   
+  or, on openSUSE:
+  
+    $ zypper install libjpeg8-devel
+  
   Now reconfigure, rebuild, and reinstall ImageMagick. To verify JPEG is now
   properly supported within ImageMagick, use this command:
   
