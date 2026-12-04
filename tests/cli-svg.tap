@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..6"
 
 # gradientTransform should not cause a double-free / SIGABRT (#8582)
 ${MAGICK} ${SRCDIR}/input_svg_gradient_transform.svg null: && echo "ok" || echo "not ok"
@@ -30,6 +30,16 @@ case "$msvg_mode" in
     colors=`${MAGICK} MSVG:${SRCDIR}/input_svg_inline_style.svg \
       -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)] %[fx:int(255*p{15,5}.r+0.5)],%[fx:int(255*p{15,5}.g+0.5)],%[fx:int(255*p{15,5}.b+0.5)]' info:-`
     [ "X$colors" = "X255,255,255 255,255,255" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# The font shorthand must not write the whole style attribute as font-style.
+case "$msvg_mode" in
+  *r*)
+    color=`${MAGICK} MSVG:${SRCDIR}/input_svg_font_shorthand.svg \
+      -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)]' info:-`
+    [ "X$color" = "X255,0,0" ] && echo "ok" || echo "not ok"
     ;;
   *) echo "ok # SKIP MSVG coder unavailable" ;;
 esac
