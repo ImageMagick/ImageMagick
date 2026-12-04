@@ -136,6 +136,13 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
   cube_size=level*level;
   image->columns=(size_t) (level*cube_size);
   image->rows=(size_t) (level*cube_size);
+  if (image_info->ping != MagickFalse)
+    {
+      /*
+        Ping only needs the geometry; skip synthesizing up to level^6 pixels.
+      */
+      return(GetFirstImageInList(image));
+    }
   if (((MagickSizeType) image->columns*image->rows) <= MaxColormapSize)
     if (AcquireImageColormap(image,(size_t) (image->columns*image->rows),
           exception) == MagickFalse)
@@ -150,7 +157,8 @@ static Image *ReadHALDImage(const ImageInfo *image_info,
   if (scale == (Quantum *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   for (i=0; i < (ssize_t) cube_size; i++)
-    scale[i]=ClampToQuantum((double) QuantumRange*i/(cube_size-1.0));
+    scale[i]=ClampToQuantum((double) QuantumRange*(double) i/
+      ((double) cube_size-1.0));
   index=0;
   for (y=0; y < (ssize_t) image->rows; y+=(ssize_t) level)
   {
