@@ -22,10 +22,24 @@
 extern "C" {
 #endif
 
+/*
+  Note: this header relies on the includer for MagickBooleanType, MagickTrue,
+  MagickFalse, and MagickEpsilon (as other MagickCore private headers do).
+*/
+
 static inline MagickBooleanType MagickSafeSignificantError(const double error,
   const double fuzz)
 {
-  double threshold = (fuzz > 0.0 ? fuzz : MagickEpsilon)*(1.0+MagickEpsilon);
+  double
+    threshold;
+
+  /*
+    A NaN error is never "insignificant": treat it as significant so that a
+    corrupted metric cannot silently pass a comparison.
+  */
+  if (error != error)
+    return(MagickTrue);
+  threshold=(fuzz > 0.0 ? fuzz : MagickEpsilon)*(1.0+MagickEpsilon);
   return(error > threshold ? MagickTrue : MagickFalse);
 }
 
@@ -33,15 +47,28 @@ static inline MagickBooleanType MagickSafeSignificantError(const double error,
 #define DBL_TRUE_MIN 4.9406564584124654e-324
 #endif
 
+/*
+  log10() that never returns -inf or raises a domain/range error: values <= 0
+  (and NaN) are clamped to the smallest positive double.
+*/
 static inline double MagickSafeLog10(const double x)
 {
   return(log10(fmax(x,DBL_TRUE_MIN)));
 }
 
+/*
+  1/x with the magnitude bounded by 1/MagickEpsilon.  The sign of x is
+  preserved (the previous version returned +1/MagickEpsilon for small
+  negative x).
+*/
 static inline double MagickSafeReciprocal(const double x)
 {
-  if ((x > -MagickEpsilon) && (x < MagickEpsilon))
-    return(1.0/MagickEpsilon);
+  double
+    sign;
+
+  sign=x < 0.0 ? -1.0 : 1.0;
+  if ((sign*x) < MagickEpsilon)
+    return(sign/MagickEpsilon);
   return(1.0/x);
 }
 
