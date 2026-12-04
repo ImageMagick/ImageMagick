@@ -212,6 +212,7 @@ static inline MagickBooleanType IsSupportedCombination(
   }
 }
 
+#if defined(VIPSFuture)
 static inline size_t GetVIPSBandSize(const VIPSBandFormat format)
 {
   switch(format)
@@ -232,6 +233,7 @@ static inline size_t GetVIPSBandSize(const VIPSBandFormat format)
       return(0);
   }
 }
+#endif
 
 static inline double ReadVIPSResolution(Image *image)
 {

@@ -67,6 +67,24 @@
 #include "MagickCore/token.h"
 
 /*
+  Define declarations.
+*/
+#define FlattenCube(level,b,g,r)  \
+  ((ssize_t) (b)*(ssize_t) (level)*(ssize_t) (level)+(ssize_t) (g)*  \
+    (ssize_t) (level)+(ssize_t) (r))
+
+/*
+  Typedef declarations.
+*/
+typedef struct _CubePixel
+{
+  float
+    r,
+    g,
+    b;
+} CubePixel;
+
+/*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
 %                                                                             %
@@ -93,20 +111,86 @@
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline float CubeLerp(const float a,const float b,const float t)
+{
+  return(a+t*(b-a));
+}
+
+static inline float CubeSanitize(const float value)
+{
+  /*
+    Reject NaN (and let ClampToQuantum deal with +/-inf).
+  */
+  return(value != value ? 0.0f : value);
+}
+
+static void SampleCube(const CubePixel *cube,const size_t level,
+  const double r,const double g,const double b,CubePixel *result)
+{
+  const CubePixel
+    *c000,
+    *c001,
+    *c010,
+    *c011,
+    *c100,
+    *c101,
+    *c110,
+    *c111;
+
+  float
+    fb,
+    fg,
+    fr;
+
+  ssize_t
+    b0,
+    b1,
+    g0,
+    g1,
+    r0,
+    r1;
+
+  /*
+    Trilinear interpolation of the cube at normalized coordinates (0..level-1).
+  */
+  r0=(ssize_t) floor(r);
+  g0=(ssize_t) floor(g);
+  b0=(ssize_t) floor(b);
+  if (r0 > (ssize_t) level-1)
+    r0=(ssize_t) level-1;
+  if (g0 > (ssize_t) level-1)
+    g0=(ssize_t) level-1;
+  if (b0 > (ssize_t) level-1)
+    b0=(ssize_t) level-1;
+  r1=(r0+1 < (ssize_t) level) ? r0+1 : r0;
+  g1=(g0+1 < (ssize_t) level) ? g0+1 : g0;
+  b1=(b0+1 < (ssize_t) level) ? b0+1 : b0;
+  fr=(float) (r-(double) r0);
+  fg=(float) (g-(double) g0);
+  fb=(float) (b-(double) b0);
+  c000=cube+FlattenCube(level,b0,g0,r0);
+  c100=cube+FlattenCube(level,b0,g0,r1);
+  c010=cube+FlattenCube(level,b0,g1,r0);
+  c110=cube+FlattenCube(level,b0,g1,r1);
+  c001=cube+FlattenCube(level,b1,g0,r0);
+  c101=cube+FlattenCube(level,b1,g0,r1);
+  c011=cube+FlattenCube(level,b1,g1,r0);
+  c111=cube+FlattenCube(level,b1,g1,r1);
+  result->r=CubeLerp(
+    CubeLerp(CubeLerp(c000->r,c100->r,fr),CubeLerp(c010->r,c110->r,fr),fg),
+    CubeLerp(CubeLerp(c001->r,c101->r,fr),CubeLerp(c011->r,c111->r,fr),fg),fb);
+  result->g=CubeLerp(
+    CubeLerp(CubeLerp(c000->g,c100->g,fr),CubeLerp(c010->g,c110->g,fr),fg),
+    CubeLerp(CubeLerp(c001->g,c101->g,fr),CubeLerp(c011->g,c111->g,fr),fg),fb);
+  result->b=CubeLerp(
+    CubeLerp(CubeLerp(c000->b,c100->b,fr),CubeLerp(c010->b,c110->b,fr),fg),
+    CubeLerp(CubeLerp(c001->b,c101->b,fr),CubeLerp(c011->b,c111->b,fr),fg),fb);
+}
+
 static Image *ReadCUBEImage(const ImageInfo *image_info,
   ExceptionInfo *exception)
 {
-#define FlattenCube(level,b,g,r)  \
-  ((ssize_t) ((b)*(level)*(level)+(g)*(level)+(r)))
-
-  typedef struct _CubePixel
-  {
-    float
-      r,
-      g,
-      b;
-  } CubePixel;
-
   char
     *buffer,
     token[MagickPathExtent],
@@ -126,6 +210,9 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
 
   char
     *p;
+
+  double
+    scale;
 
   size_t
     cube_level,
@@ -193,7 +280,7 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
         (void) memset(cube,0,cube_level*cube_level*cube_level*sizeof(*cube));
       }
     else
-      if (LocaleCompare(token,"TITLE ") == 0)
+      if (LocaleCompare(token,"TITLE") == 0)
         {
           (void) GetNextToken(q,&q,MagickPathExtent,value);
           (void) SetImageProperty(image,"title",value,exception);
@@ -204,16 +291,23 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
             char
               *r;
 
+            /*
+              Skip other keywords (DOMAIN_MIN, DOMAIN_MAX, LUT_*_INPUT_RANGE,
+              ...); only lines that start with a number are table data.
+            */
+            if ((isdigit((int) ((unsigned char) *token)) == 0) &&
+                (*token != '-') && (*token != '+') && (*token != '.'))
+              continue;
             if (n >= (ssize_t) (cube_level*cube_level*cube_level))
               break;
-            r=buffer;
-            cube[n].r=StringToFloat(r,&r);
-            cube[n].g=StringToFloat(r,&r);
-            cube[n].b=StringToFloat(r,&r);
+            r=p;
+            cube[n].r=CubeSanitize(StringToFloat(r,&r));
+            cube[n].g=CubeSanitize(StringToFloat(r,&r));
+            cube[n].b=CubeSanitize(StringToFloat(r,&r));
             n++;
           }
         else
-          if (('+' < *buffer) && (*buffer < ':'))
+          if (('+' < *p) && (*p < ':'))
             break;
   }
   buffer=DestroyString(buffer);
@@ -223,6 +317,9 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
         cube_info=RelinquishVirtualMemory(cube_info);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
+  if (n < (ssize_t) (cube_level*cube_level*cube_level))
+    (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageWarning,
+      "InsufficientImageDataInFile","`%s'",image->filename);
   /*
     Convert CUBE image to HALD.
   */
@@ -238,6 +335,8 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
       cube_info=RelinquishVirtualMemory(cube_info);
       return(DestroyImageList(image));
     }
+  scale=MagickSafeReciprocal(((double) hald_level*hald_level)-1.0)*
+    ((double) cube_level-1.0);
   for (b=0; b < (ssize_t) (hald_level*hald_level); b++)
   {
     ssize_t
@@ -267,44 +366,13 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
       for (r=0; r < (ssize_t) (hald_level*hald_level); r++)
       {
         CubePixel
-          index,
-          next,
-          offset,
-          scale;
+          result;
 
-        offset.r=(float) ((MagickSafeReciprocal(((double) hald_level*hald_level)-1.0)*
-          r)*(cube_level-1.0));
-        index.r=floorf(offset.r);
-        scale.r=offset.r-index.r;
-        next.r=index.r+1;
-        if ((size_t) index.r == (cube_level-1))
-          next.r=index.r;
-        offset.g=(float) ((MagickSafeReciprocal(((double) hald_level*hald_level)-1.0)*
-          g)*(cube_level-1.0));
-        index.g=floorf(offset.g);
-        scale.g=offset.g-index.g;
-        next.g=index.g+1;
-        if ((size_t) index.g == (cube_level-1))
-          next.g=index.g;
-        offset.b=(float) ((MagickSafeReciprocal(((double) hald_level*hald_level)-1.0)*
-          b)*(cube_level-1.0));
-        index.b=floorf(offset.b);
-        scale.b=offset.b-index.b;
-        next.b=index.b+1;
-        if ((size_t) index.b == (cube_level-1))
-          next.b=index.b;
-        SetPixelRed(image,ClampToQuantum(QuantumRange*(
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].r+scale.r*(
-          cube[FlattenCube(cube_level,index.b,index.g,next.r)].r-
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].r))),q);
-        SetPixelGreen(image,ClampToQuantum(QuantumRange*(
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].g+scale.g*(
-          cube[FlattenCube(cube_level,index.b,next.g,index.r)].g-
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].g))),q);
-        SetPixelBlue(image,ClampToQuantum(QuantumRange*(
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].b+scale.b*(
-          cube[FlattenCube(cube_level,next.b,index.g,index.r)].b-
-          cube[FlattenCube(cube_level,index.b,index.g,index.r)].b))),q);
+        SampleCube(cube,cube_level,scale*(double) r,scale*(double) g,
+          scale*(double) b,&result);
+        SetPixelRed(image,ClampToQuantum(QuantumRange*result.r),q);
+        SetPixelGreen(image,ClampToQuantum(QuantumRange*result.g),q);
+        SetPixelBlue(image,ClampToQuantum(QuantumRange*result.b),q);
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
@@ -331,13 +399,13 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   R e g i s t e r H A L D I m a g e                                         %
+%   R e g i s t e r C U B E I m a g e                                         %
 %                                                                             %
 %                                                                             %
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  RegisterCUBEImage() adds attributes for the Hald color lookup table image
+%  RegisterCUBEImage() adds attributes for the Cube color lookup table image
 %  format to the list of supported formats.  The attributes include the image
 %  format tag, a method to read and/or write the format, whether the format
 %  supports the saving of more than one frame to the same file or blob, whether
@@ -356,7 +424,7 @@ ModuleExport size_t RegisterCUBEImage(void)
 
   entry=AcquireMagickInfo("CUBE","CUBE","Cube LUT");
   entry->decoder=(DecodeImageHandler *) ReadCUBEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   entry->format_type=ImplicitFormatType;
   entry->flags|=CoderRawSupportFlag;
   entry->flags|=CoderEndianSupportFlag;
@@ -369,7 +437,7 @@ ModuleExport size_t RegisterCUBEImage(void)
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   U n r e g i s t e r H A L D I m a g e                                     %
+%   U n r e g i s t e r C U B E I m a g e                                     %
 %                                                                             %
 %                                                                             %
 %                                                                             %

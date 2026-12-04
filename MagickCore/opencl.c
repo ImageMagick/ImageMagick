@@ -178,6 +178,9 @@ static inline MagickBooleanType IsSameOpenCLDevice(MagickCLDevice a,
 static inline MagickBooleanType IsBenchmarkedOpenCLDevice(MagickCLDevice a,
   MagickCLDeviceBenchmark *b)
 {
+  if ((b->platform_name == (char *) NULL) || (b->vendor_name == (char *) NULL) ||
+      (b->name == (char *) NULL) || (b->version == (char *) NULL))
+    return(MagickFalse);
   if ((LocaleCompare(a->platform_name,b->platform_name) == 0) &&
       (LocaleCompare(a->vendor_name,b->vendor_name) == 0) &&
       (LocaleCompare(a->name,b->name) == 0) &&
@@ -265,7 +268,7 @@ static inline void StopAccelerateTimer(AccelerateTimer *timer)
   timer->clocks+=n;
 }
 
-static const char *GetOpenCLCacheDirectory()
+static const char *GetOpenCLCacheDirectory(void)
 {
   if (cache_directory == (char *) NULL)
     {
@@ -286,6 +289,7 @@ static const char *GetOpenCLCacheDirectory()
             attributes;
 
           temp=(char *) NULL;
+          *path='\0';
           home=GetEnvironmentValue("MAGICK_OPENCL_CACHE_DIR");
           if (home == (char *) NULL)
             {
@@ -392,7 +396,7 @@ static void SelectOpenCLDevice(MagickCLEnv clEnv,cl_device_type type)
   for (i = 0; i < clEnv->number_devices; i++)
   {
     device=clEnv->devices[i];
-    if (device->type != type)
+    if ((device->type & type) == 0)
       continue;
 
     device->enabled=MagickTrue;
@@ -410,42 +414,29 @@ static void SelectOpenCLDevice(MagickCLEnv clEnv,cl_device_type type)
   }
 }
 
-static size_t StringSignature(const char* string)
+static size_t StringSignature(const char *string)
 {
   size_t
-    n,
     i,
-    j,
+    n,
     signature,
-    stringLength;
+    string_length,
+    word;
 
-  union
+  string_length=(size_t) strlen(string);
+  signature=string_length;
+  n=string_length/sizeof(size_t);
+  for (i=0; i < n; i++)
   {
-    const char* s;
-    const size_t* u;
-  } p;
-
-  stringLength=(size_t) strlen(string);
-  signature=stringLength;
-  n=stringLength/sizeof(size_t);
-  p.s=string;
-  for (i = 0; i < n; i++)
-    signature^=p.u[i];
-  if (n * sizeof(size_t) != stringLength)
+    (void) memcpy(&word,string+i*sizeof(size_t),sizeof(word));
+    signature^=word;
+  }
+  if ((n*sizeof(size_t)) != string_length)
     {
-      char
-        padded[4];
-
-      j=n*sizeof(size_t);
-      for (i = 0; i < 4; i++, j++)
-      {
-        if (j < stringLength)
-          padded[i]=p.s[j];
-        else
-          padded[i]=0;
-      }
-      p.s=padded;
-      signature^=p.u[0];
+      word=0;
+      (void) memcpy(&word,string+n*sizeof(size_t),string_length-n*
+        sizeof(size_t));
+      signature^=word;
     }
   return(signature);
 }
@@ -474,6 +465,19 @@ MagickPrivate cl_mem CreateOpenCLBuffer(MagickCLDevice device,
 {
   return(openCL_library->clCreateBuffer(device->context,flags,size,host_ptr,
     (cl_int *) NULL));
+}
+
+MagickPrivate unsigned long GetOpenCLDeviceLocalMemorySize(
+  const MagickCLDevice device)
+{
+  if (device == (MagickCLDevice) NULL)
+    return(0);
+  return((unsigned long) device->local_memory_size);
+}
+
+MagickPrivate void RetainOpenCLEvent(cl_event event)
+{
+  (void) openCL_library->clRetainEvent(event);
 }
 
 MagickPrivate void ReleaseOpenCLKernel(cl_kernel kernel)
@@ -572,7 +576,7 @@ MagickPrivate MagickCLCacheInfo AcquireMagickCLCacheInfo(MagickCLDevice device,
 %
 */
 
-static MagickCLDevice AcquireMagickCLDevice()
+static MagickCLDevice AcquireMagickCLDevice(void)
 {
   MagickCLDevice
     device;
@@ -827,7 +831,8 @@ static void LoadOpenCLDeviceBenchmark(MagickCLEnv clEnv,const char *xml)
       {
         if (device_benchmark->score != MAGICKCORE_OPENCL_UNDEFINED_SCORE)
           {
-            if (LocaleCompare(device_benchmark->name,"CPU") == 0)
+            if ((device_benchmark->name != (char *) NULL) &&
+                (LocaleCompare(device_benchmark->name,"CPU") == 0))
               clEnv->cpu_score=device_benchmark->score;
             else
               {
@@ -936,8 +941,10 @@ static MagickBooleanType LoadOpenCLBenchmarks(MagickCLEnv clEnv)
   StringInfo
     *option;
 
-  (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",
-    GetOpenCLCacheDirectory(),DirectorySeparator,IMAGEMAGICK_PROFILE_FILE);
+  *filename='\0';
+  if (GetOpenCLCacheDirectory() != (const char *) NULL)
+    (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",
+      GetOpenCLCacheDirectory(),DirectorySeparator,IMAGEMAGICK_PROFILE_FILE);
 
   /*
     We don't run the benchmark when we can not write out a device profile. The
@@ -957,8 +964,12 @@ static MagickBooleanType LoadOpenCLBenchmarks(MagickCLEnv clEnv)
     }
 #if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
   option=ConfigureFileToStringInfo(filename);
-  LoadOpenCLDeviceBenchmark(clEnv,(const char *) GetStringInfoDatum(option));
-  option=DestroyStringInfo(option);
+  if (option != (StringInfo *) NULL)
+    {
+      LoadOpenCLDeviceBenchmark(clEnv,(const char *) GetStringInfoDatum(
+        option));
+      option=DestroyStringInfo(option);
+    }
   return(MagickTrue);
 #endif
 }
@@ -1063,11 +1074,15 @@ static double RunOpenCLBenchmark(MagickBooleanType is_cpu)
 
   exception=AcquireExceptionInfo();
   imageInfo=AcquireImageInfo();
-  CloneString(&imageInfo->size,"2048x1536");
+  (void) CloneString(&imageInfo->size,"2048x1536");
   (void) CopyMagickString(imageInfo->filename,"xc:none",MagickPathExtent);
   inputImage=ReadImage(imageInfo,exception);
+  imageInfo=DestroyImageInfo(imageInfo);
   if (inputImage == (Image *) NULL)
-    return(0.0);
+    {
+      exception=DestroyExceptionInfo(exception);
+      return(0.0);
+    }
 
   InitAccelerateTimer(&timer);
 
@@ -1078,20 +1093,24 @@ static double RunOpenCLBenchmark(MagickBooleanType is_cpu)
       *resizedImage,
       *unsharpedImage;
 
+    resizedImage=(Image *) NULL;
+    unsharpedImage=(Image *) NULL;
     if (i > 0)
       StartAccelerateTimer(&timer);
 
     blurredImage=BlurImage(inputImage,10.0f,3.5f,exception);
-    unsharpedImage=UnsharpMaskImage(blurredImage,2.0f,2.0f,50.0f,10.0f,
-      exception);
-    resizedImage=ResizeImage(unsharpedImage,640,480,LanczosFilter,
-      exception);
+    if (blurredImage != (Image *) NULL)
+      unsharpedImage=UnsharpMaskImage(blurredImage,2.0f,2.0f,50.0f,10.0f,
+        exception);
+    if (unsharpedImage != (Image *) NULL)
+      resizedImage=ResizeImage(unsharpedImage,640,480,LanczosFilter,
+        exception);
 
     /*
       We need this to get a proper performance benchmark, the operations
       are executed asynchronous.
     */
-    if (is_cpu == MagickFalse)
+    if ((is_cpu == MagickFalse) && (resizedImage != (Image *) NULL))
       {
         CacheInfo
           *cache_info;
@@ -1113,6 +1132,7 @@ static double RunOpenCLBenchmark(MagickBooleanType is_cpu)
       DestroyImage(resizedImage);
   }
   DestroyImage(inputImage);
+  exception=DestroyExceptionInfo(exception);
   return(ReadAccelerateTimer(&timer));
 }
 
@@ -1141,6 +1161,8 @@ static void CacheOpenCLBenchmarks(MagickCLEnv clEnv)
     i,
     j;
 
+  if (GetOpenCLCacheDirectory() == (const char *) NULL)
+    return;
   (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",
     GetOpenCLCacheDirectory(),DirectorySeparator,
     IMAGEMAGICK_PROFILE_FILE);
@@ -1327,12 +1349,22 @@ static MagickBooleanType LoadCachedOpenCLKernels(MagickCLDevice device,
     return(MagickFalse);
   (void) LogMagickEvent(AccelerateEvent,GetMagickModule(),
     "Loaded cached kernels: \"%s\"",filename);
+  binaryStatus=CL_SUCCESS;
+  status=CL_SUCCESS;
   device->program=openCL_library->clCreateProgramWithBinary(device->context,1,
     &device->deviceID,&length,(const unsigned char**)&binaryProgram,
     &binaryStatus,&status);
   binaryProgram=(unsigned char *) RelinquishMagickMemory(binaryProgram);
-  return((status != CL_SUCCESS) || (binaryStatus != CL_SUCCESS) ? MagickFalse :
-    MagickTrue);
+  if ((status != CL_SUCCESS) || (binaryStatus != CL_SUCCESS))
+    {
+      if (device->program != (cl_program) NULL)
+        {
+          (void) openCL_library->clReleaseProgram(device->program);
+          device->program=(cl_program) NULL;
+        }
+      return(MagickFalse);
+    }
+  return(MagickTrue);
 }
 
 static void LogOpenCLBuildFailure(MagickCLDevice device,const char *kernel,
@@ -1345,14 +1377,19 @@ static void LogOpenCLBuildFailure(MagickCLDevice device,const char *kernel,
   size_t
     log_size;
 
+  if (GetOpenCLCacheDirectory() == (const char *) NULL)
+    return;
   (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",
     GetOpenCLCacheDirectory(),DirectorySeparator,"magick_badcl.cl");
 
   (void) remove_utf8(filename);
   (void) BlobToFile(filename,kernel,strlen(kernel),exception);
 
+  log_size=0;
   openCL_library->clGetProgramBuildInfo(device->program,device->deviceID,
     CL_PROGRAM_BUILD_LOG,0,NULL,&log_size);
+  if (log_size == 0)
+    return;
   log=(char*)AcquireCriticalMemory(log_size);
   openCL_library->clGetProgramBuildInfo(device->program,device->deviceID,
     CL_PROGRAM_BUILD_LOG,log_size,log,&log_size);
@@ -1394,11 +1431,16 @@ static MagickBooleanType CompileOpenCLKernel(MagickCLDevice device,
       *ptr = '_';
     ptr++;
   }
-  (void) FormatLocaleString(filename,MagickPathExtent,
-    "%s%s%s_%s_%08x_%.17g.bin",GetOpenCLCacheDirectory(),
-    DirectorySeparator,"magick_opencl",deviceName,(unsigned int) signature,
-    (double) sizeof(char*)*8);
-  loaded=LoadCachedOpenCLKernels(device,filename);
+  *filename='\0';
+  loaded=MagickFalse;
+  if (GetOpenCLCacheDirectory() != (const char *) NULL)
+    {
+      (void) FormatLocaleString(filename,MagickPathExtent,
+        "%s%s%s_%s_%08x_%.17g.bin",GetOpenCLCacheDirectory(),
+        DirectorySeparator,"magick_opencl",deviceName,(unsigned int) signature,
+        (double) sizeof(char*)*8);
+      loaded=LoadCachedOpenCLKernels(device,filename);
+    }
   if (loaded == MagickFalse)
     {
       /* Binary CL program unavailable, compile the program from source */
@@ -1406,21 +1448,53 @@ static MagickBooleanType CompileOpenCLKernel(MagickCLDevice device,
       device->program=openCL_library->clCreateProgramWithSource(
         device->context,1,&kernel,&length,&status);
       if (status != CL_SUCCESS)
-        return(MagickFalse);
+        {
+          device->program=(cl_program) NULL;
+          return(MagickFalse);
+        }
     }
 
   status=openCL_library->clBuildProgram(device->program,1,&device->deviceID,
     options,NULL,NULL);
+  if ((status != CL_SUCCESS) && (loaded != MagickFalse))
+    {
+      /*
+        The cached binary is stale (e.g. the driver was updated): discard it
+        and rebuild from source.
+      */
+      (void) openCL_library->clReleaseProgram(device->program);
+      device->program=(cl_program) NULL;
+      (void) remove_utf8(filename);
+      loaded=MagickFalse;
+      length=strlen(kernel);
+      device->program=openCL_library->clCreateProgramWithSource(
+        device->context,1,&kernel,&length,&status);
+      if (status != CL_SUCCESS)
+        {
+          device->program=(cl_program) NULL;
+          return(MagickFalse);
+        }
+      status=openCL_library->clBuildProgram(device->program,1,
+        &device->deviceID,options,NULL,NULL);
+    }
   if (status != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception,GetMagickModule(),DelegateWarning,
       "clBuildProgram failed.","(%d)",(int)status);
     LogOpenCLBuildFailure(device,kernel,exception);
+    /*
+      Do not keep a program that failed to build: it would otherwise be treated
+      as compiled by HasOpenCLDevices().  Disable the device so that the
+      compilation is not retried on every call.
+    */
+    (void) openCL_library->clReleaseProgram(device->program);
+    device->program=(cl_program) NULL;
+    device->enabled=MagickFalse;
     return(MagickFalse);
   }
 
   /* Save the binary to a file to avoid re-compilation of the kernels */
-  if (loaded == MagickFalse)
+  if ((loaded == MagickFalse) && (*filename != '\0'))
     CacheOpenCLKernel(device,filename,exception);
 
   return(MagickTrue);
@@ -1517,6 +1591,7 @@ MagickPrivate MagickCLCacheInfo CopyMagickCLCacheInfo(MagickCLCacheInfo info)
         events,
         (cl_event *) NULL,(cl_int *) NULL);
       assert(pixels == info->pixels);
+      (void) pixels;
       ReleaseOpenCLCommandQueue(info->device,queue);
       events=(cl_event *) RelinquishMagickMemory(events);
     }
@@ -1542,7 +1617,7 @@ MagickPrivate MagickCLCacheInfo CopyMagickCLCacheInfo(MagickCLCacheInfo info)
 %
 */
 
-MagickPrivate void DumpOpenCLProfileData()
+MagickPrivate void DumpOpenCLProfileData(void)
 {
 #define OpenCLLog(message) \
    fwrite(message,sizeof(char),strlen(message),log); \
@@ -1569,6 +1644,8 @@ MagickPrivate void DumpOpenCLProfileData()
   if (i == default_CLEnv->number_devices)
     return;
 
+  if (GetOpenCLCacheDirectory() == (const char *) NULL)
+    return;
   (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",
     GetOpenCLCacheDirectory(),DirectorySeparator,"ImageMagickOpenCL.log");
 
@@ -1600,7 +1677,7 @@ MagickPrivate void DumpOpenCLProfileData()
       profile=device->profile_records[j];
       (void) CopyMagickString(indent,"                              ",
         sizeof(indent));
-      (void) CopyMagickString(indent,profile->kernel_name,MagickMin(strlen(
+      (void) memcpy(indent,profile->kernel_name,MagickMin(strlen(
         profile->kernel_name),strlen(indent)));
       (void) FormatLocaleString(buf,sizeof(buf),"%s %7d %7d %7d %7d",indent,
         (int) (profile->total/profile->count),(int) profile->count,
@@ -1682,7 +1759,10 @@ static MagickBooleanType RegisterCacheEvent(MagickCLCacheInfo info,
       ++info->event_count,sizeof(*info->events));
   if (info->events == (cl_event *) NULL)
     {
+      info->event_count=0;
       UnlockSemaphoreInfo(info->events_semaphore);
+      openCL_library->clWaitForEvents(1,&event);
+      openCL_library->clReleaseEvent(event);
       return(MagickFalse);
     }
   info->events[info->event_count-1]=event;
@@ -1993,9 +2073,9 @@ MagickExport MagickCLDeviceType GetOpenCLDeviceType(
 {
   if (device == (MagickCLDevice) NULL)
     return(UndefinedCLDeviceType);
-  if (device->type == CL_DEVICE_TYPE_GPU)
+  if ((device->type & CL_DEVICE_TYPE_GPU) != 0)
     return(GpuCLDeviceType);
-  if (device->type == CL_DEVICE_TYPE_CPU)
+  if ((device->type & CL_DEVICE_TYPE_CPU) != 0)
     return(CpuCLDeviceType);
   return(UndefinedCLDeviceType);
 }
@@ -2180,8 +2260,10 @@ static MagickBooleanType HasOpenCLDevices(MagickCLEnv clEnv,
     strlen(accelerateKernels)+strlen(accelerateKernels2)+1);
   if (accelerateKernelsBuffer == (char*) NULL)
     return(MagickFalse);
-  (void) FormatLocaleString(accelerateKernelsBuffer,strlen(accelerateKernels)+
-    strlen(accelerateKernels2)+1,"%s%s",accelerateKernels,accelerateKernels2);
+  (void) CopyMagickString(accelerateKernelsBuffer,accelerateKernels,
+    strlen(accelerateKernels)+1);
+  (void) ConcatenateMagickString(accelerateKernelsBuffer,accelerateKernels2,
+    strlen(accelerateKernels)+strlen(accelerateKernels2)+1);
   signature^=StringSignature(accelerateKernelsBuffer);
 
   status=MagickTrue;
@@ -2269,8 +2351,10 @@ static inline char *GetOpenCLPlatformString(cl_platform_id platform,
   size_t
     length;
 
+  length=0;
   openCL_library->clGetPlatformInfo(platform,param_name,0,NULL,&length);
-  value=(char *) AcquireCriticalMemory(length*sizeof(*value));
+  value=(char *) AcquireCriticalMemory((length+1)*sizeof(*value));
+  (void) memset(value,0,(length+1)*sizeof(*value));
   openCL_library->clGetPlatformInfo(platform,param_name,length,value,NULL);
   return(value);
 }
@@ -2284,8 +2368,10 @@ static inline char *GetOpenCLDeviceString(cl_device_id device,
   size_t
     length;
 
+  length=0;
   openCL_library->clGetDeviceInfo(device,param_name,0,NULL,&length);
-  value=(char *) AcquireCriticalMemory(length*sizeof(*value));
+  value=(char *) AcquireCriticalMemory((length+1)*sizeof(*value));
+  (void) memset(value,0,(length+1)*sizeof(*value));
   openCL_library->clGetDeviceInfo(device,param_name,length,value,NULL);
   return(value);
 }
@@ -2425,8 +2511,10 @@ static void LoadOpenCLDevices(MagickCLEnv clEnv)
         "Found device: %s (%s)",device->name,device->platform_name);
     }
   }
-  if (next != clEnv->number_devices)
+  if (next == 0)
     RelinquishMagickCLDevices(clEnv);
+  else
+    clEnv->number_devices=(size_t) next;
   platforms=(cl_platform_id *) RelinquishMagickMemory(platforms);
   devices=(cl_device_id *) RelinquishMagickMemory(devices);
 }
@@ -2478,24 +2566,27 @@ void *OsLibraryGetFunctionAddress(void *library,const char *functionName)
   return lt_dlsym(library,functionName);
 }
 
-static MagickBooleanType BindOpenCLFunctions()
+static MagickBooleanType BindOpenCLFunctions(void)
 {
+  (void) memset(openCL_library,0,sizeof(MagickLibrary));
 #ifdef MAGICKCORE_HAVE_OPENCL_CL_H
 #define BIND(X) openCL_library->X= &X;
 #else
-  (void) memset(openCL_library,0,sizeof(MagickLibrary));
 #ifdef MAGICKCORE_WINDOWS_SUPPORT
   openCL_library->library=(void *)lt_dlopen("OpenCL.dll");
 #else
   openCL_library->library=(void *)lt_dlopen("libOpenCL.so");
 #endif
-#define BIND(X) \
-  if ((openCL_library->X=(MAGICKpfn_##X)OsLibraryGetFunctionAddress(openCL_library->library,#X)) == NULL) \
-    return(MagickFalse);
-#endif
-
   if (openCL_library->library == (void*) NULL)
     return(MagickFalse);
+#define BIND(X) \
+  if ((openCL_library->X=(MAGICKpfn_##X)OsLibraryGetFunctionAddress(openCL_library->library,#X)) == NULL) \
+    { \
+      (void) lt_dlclose(openCL_library->library); \
+      openCL_library->library=(void *) NULL; \
+      return(MagickFalse); \
+    }
+#endif
 
   BIND(clGetPlatformIDs);
   BIND(clGetPlatformInfo);
@@ -2551,6 +2642,8 @@ static MagickBooleanType LoadOpenCLLibrary(void)
 
   if (BindOpenCLFunctions() == MagickFalse)
     {
+      if (openCL_library->library != (void *) NULL)
+        (void) lt_dlclose(openCL_library->library);
       openCL_library=(MagickLibrary *)RelinquishMagickMemory(openCL_library);
       return(MagickFalse);
     }
@@ -2577,7 +2670,7 @@ static MagickBooleanType LoadOpenCLLibrary(void)
 %
 */
 
-MagickPrivate void OpenCLTerminus()
+MagickPrivate void OpenCLTerminus(void)
 {
   DumpOpenCLProfileData();
   if (cache_directory != (char *) NULL)
@@ -2654,7 +2747,8 @@ MagickPrivate MagickBooleanType OpenCLThrowMagickException(
     {
       /* Workaround for Intel OpenCL CPU runtime bug */
       /* Turn off OpenCL when a problem is detected! */
-      if (strncmp(device->platform_name,"Intel",5) == 0)
+      if ((strncmp(device->platform_name,"Intel",5) == 0) &&
+          (default_CLEnv != (MagickCLEnv) NULL))
         default_CLEnv->enabled=MagickFalse;
     }
   }
@@ -2874,7 +2968,8 @@ MagickPrivate void ReleaseOpenCLDevice(MagickCLDevice device)
 {
   assert(device != (MagickCLDevice) NULL);
   LockSemaphoreInfo(openCL_lock);
-  device->requested--;
+  if (device->requested > 0)
+    device->requested--;
   UnlockSemaphoreInfo(openCL_lock);
 }
 
@@ -2989,6 +3084,21 @@ static MagickCLDevice RelinquishMagickCLDevice(MagickCLDevice device)
   device->vendor_name=(char *) RelinquishMagickMemory(device->vendor_name);
   device->name=(char *) RelinquishMagickMemory(device->name);
   device->version=(char *) RelinquishMagickMemory(device->version);
+  if (device->profile_records != (KernelProfileRecord *) NULL)
+    {
+      ssize_t
+        i;
+
+      for (i=0; device->profile_records[i] != (KernelProfileRecord) NULL; i++)
+      {
+        device->profile_records[i]->kernel_name=(char *) RelinquishMagickMemory(
+          device->profile_records[i]->kernel_name);
+        device->profile_records[i]=(KernelProfileRecord) RelinquishMagickMemory(
+          device->profile_records[i]);
+      }
+      device->profile_records=(KernelProfileRecord *) RelinquishMagickMemory(
+        device->profile_records);
+    }
   if (device->program != (cl_program) NULL)
     (void) openCL_library->clReleaseProgram(device->program);
   while (device->command_queues_index >= 0)
@@ -3225,6 +3335,13 @@ MagickExport MagickBooleanType GetOpenCLDeviceEnabled(
 {
   magick_unreferenced(device);
   return(MagickFalse);
+}
+
+MagickExport const char *GetOpenCLDeviceVendorName(
+  const MagickCLDevice magick_unused(device))
+{
+  magick_unreferenced(device);
+  return((const char *) NULL);
 }
 
 MagickExport const char *GetOpenCLDeviceName(
