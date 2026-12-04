@@ -122,7 +122,7 @@ static Image *ReadMASKImage(const ImageInfo *image_info,
 
       status=GrayscaleImage(image,image->intensity,exception);
       if (status == MagickFalse)
-        image=DestroyImage(image);
+        image=DestroyImageList(image);
     }
   return(GetFirstImageInList(image));
 }
@@ -322,13 +322,21 @@ static MagickBooleanType WriteMASKImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   write_image=NewImageList();
   if (GetPixelWriteMaskTraits(image) != UndefinedPixelTrait)
     {
       mask_image=MaskImage(image,WriteMaskPixelChannel,exception);
       if (mask_image != (Image *) NULL)
         {
-          (void) SetImageProperty(image,"mask","write",exception);
+          (void) SetImageProperty(mask_image,"mask","write",exception);
           AppendImageToList(&write_image,mask_image);
         }
     }
@@ -337,7 +345,7 @@ static MagickBooleanType WriteMASKImage(const ImageInfo *image_info,
       mask_image=MaskImage(image,ReadMaskPixelChannel,exception);
       if (mask_image != (Image *) NULL)
         {
-          (void) SetImageProperty(image,"mask","read",exception);
+          (void) SetImageProperty(mask_image,"mask","read",exception);
           AppendImageToList(&write_image,mask_image);
         }
     }
@@ -346,7 +354,7 @@ static MagickBooleanType WriteMASKImage(const ImageInfo *image_info,
       mask_image=MaskImage(image,CompositeMaskPixelChannel,exception);
       if (mask_image != (Image *) NULL)
         {
-          (void) SetImageProperty(image,"mask","composite",exception);
+          (void) SetImageProperty(mask_image,"mask","composite",exception);
           AppendImageToList(&write_image,mask_image);
         }
     }
@@ -362,7 +370,7 @@ static MagickBooleanType WriteMASKImage(const ImageInfo *image_info,
     (void) FormatLocaleString(write_image->filename,MagickPathExtent,"miff:%s",
       write_info->filename);
   status=WriteImage(write_info,write_image,exception);
-  write_image=DestroyImage(write_image);
+  write_image=DestroyImageList(write_image);
   write_info=DestroyImageInfo(write_info);
   return(status);
 }
