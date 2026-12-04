@@ -98,9 +98,9 @@ TOP_EXTRA_DIST = \
   AUTHORS.txt \
   LICENSE \
   NOTICE \
-  Install-mac.txt \
-  Install-unix.txt \
-  Install-windows.txt \
+  MacOSInstallationGuide.md \
+  UnixInstallationGuide.md \
+  WindowsInstallationGuide.md \
   magick.sh.in \
   Magickshr.opt \
   index.html \
