@@ -18,7 +18,11 @@
 #ifndef MAGICKCORE_IMAGE_PRIVATE_H
 #define MAGICKCORE_IMAGE_PRIVATE_H
 
+#include <ctype.h>
+#include <errno.h>
 #include <limits.h>
+#include <math.h>
+#include <stddef.h>
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/quantum-private.h"
 

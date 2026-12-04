@@ -79,7 +79,7 @@
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   I s E F M                                                                 %
+%   I s E M F                                                                 %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -88,7 +88,7 @@
 %  IsEMF() returns MagickTrue if the image format type, identified by the
 %  magick string, is a Microsoft Windows Enhanced MetaFile (EMF) file.
 %
-%  The format of the ReadEMFImage method is:
+%  The format of the IsEMF method is:
 %
 %      MagickBooleanType IsEMF(const unsigned char *magick,const size_t length)
 %
@@ -122,9 +122,9 @@ static MagickBooleanType IsEMF(const unsigned char *magick,const size_t length)
 %  IsWMF() returns MagickTrue if the image format type, identified by the
 %  magick string, is a Windows MetaFile (WMF) file.
 %
-%  The format of the ReadEMFImage method is:
+%  The format of the IsWMF method is:
 %
-%      MagickBooleanType IsEMF(const unsigned char *magick,const size_t length)
+%      MagickBooleanType IsWMF(const unsigned char *magick,const size_t length)
 %
 %  A description of each parameter follows:
 %
@@ -292,6 +292,20 @@ static wchar_t *ConvertUTF8ToUTF16(const unsigned char *source)
 }
 #    endif /* MAGICKCORE_HAVE__WFOPEN */
 
+static MagickBooleanType EMFGetFrameSize(HENHMETAFILE hemf,ssize_t *width,
+  ssize_t *height)
+{
+  ENHMETAHEADER
+    emfh;
+
+  (void) memset(&emfh,0,sizeof(emfh));
+  if (GetEnhMetaFileHeader(hemf,sizeof(emfh),&emfh) == 0)
+    return(MagickFalse);
+  *width=(ssize_t) emfh.rclFrame.right-(ssize_t) emfh.rclFrame.left;
+  *height=(ssize_t) emfh.rclFrame.bottom-(ssize_t) emfh.rclFrame.top;
+  return(MagickTrue);
+}
+
 static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
   ssize_t *height)
 {
@@ -308,10 +322,8 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
 #pragma pack( pop )
 
   DWORD
+    dwRead,
     dwSize;
-
-  ENHMETAHEADER
-    emfh;
 
   HANDLE
     hFile;
@@ -321,6 +333,10 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
 
   HENHMETAFILE
     hTemp;
+
+  LONG
+    xExt,
+    yExt;
 
   LPBYTE
     pBits;
@@ -353,9 +369,11 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
       /*
         Enhanced metafile.
       */
-      GetEnhMetaFileHeader(hTemp,sizeof(ENHMETAHEADER),&emfh);
-      *width=emfh.rclFrame.right-emfh.rclFrame.left;
-      *height=emfh.rclFrame.bottom-emfh.rclFrame.top;
+      if (EMFGetFrameSize(hTemp,width,height) == MagickFalse)
+        {
+          DeleteEnhMetaFile(hTemp);
+          return((HENHMETAFILE) NULL);
+        }
       return(hTemp);
     }
   hOld=GetMetaFile(path);
@@ -378,7 +396,7 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
         }
       if (GetMetaFileBitsEx(hOld,dwSize,pBits) == 0)
         {
-          pBits=(BYTE *) DestroyString((char *) pBits);
+          pBits=(LPBYTE) RelinquishMagickMemory(pBits);
           DeleteMetaFile(hOld);
           return((HENHMETAFILE) NULL);
         }
@@ -393,49 +411,94 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
       hTemp=SetWinMetaFileBits(dwSize,pBits,hDC,&mp);
       ReleaseDC(NULL,hDC);
       DeleteMetaFile(hOld);
-      pBits=(BYTE *) DestroyString((char *) pBits);
-      GetEnhMetaFileHeader(hTemp,sizeof(ENHMETAHEADER),&emfh);
-      *width=emfh.rclFrame.right-emfh.rclFrame.left;
-      *height=emfh.rclFrame.bottom-emfh.rclFrame.top;
+      pBits=(LPBYTE) RelinquishMagickMemory(pBits);
+      if (hTemp == (HENHMETAFILE) NULL)
+        return((HENHMETAFILE) NULL);
+      if (EMFGetFrameSize(hTemp,width,height) == MagickFalse)
+        {
+          DeleteEnhMetaFile(hTemp);
+          return((HENHMETAFILE) NULL);
+        }
       return(hTemp);
     }
   /*
     Aldus Placeable metafile.
   */
-  hFile=CreateFile(path,GENERIC_READ,0,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,
-    NULL);
+  hFile=CreateFile(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+    FILE_ATTRIBUTE_NORMAL,NULL);
+#if defined(MAGICKCORE_HAVE__WFOPEN)
   if (hFile == INVALID_HANDLE_VALUE)
-    return(NULL);
+    {
+      wchar_t
+        *unicode_path;
+
+      unicode_path=ConvertUTF8ToUTF16((const unsigned char *) path);
+      if (unicode_path != (wchar_t *) NULL)
+        {
+          hFile=CreateFileW(unicode_path,GENERIC_READ,FILE_SHARE_READ,NULL,
+            OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+          unicode_path=(wchar_t *) RelinquishMagickMemory(unicode_path);
+        }
+    }
+#endif
+  if (hFile == INVALID_HANDLE_VALUE)
+    return((HENHMETAFILE) NULL);
   dwSize=GetFileSize(hFile,NULL);
+  if ((dwSize == INVALID_FILE_SIZE) || (dwSize <= sizeof(APMHEADER)))
+    {
+      CloseHandle(hFile);
+      return((HENHMETAFILE) NULL);
+    }
   pBits=(LPBYTE) AcquireQuantumMemory(dwSize,sizeof(*pBits));
   if (pBits == (LPBYTE) NULL)
     {
       CloseHandle(hFile);
       return((HENHMETAFILE) NULL);
     }
-  ReadFile(hFile,pBits,dwSize,&dwSize,NULL);
+  dwRead=0;
+  if ((ReadFile(hFile,pBits,dwSize,&dwRead,NULL) == 0) || (dwRead != dwSize))
+    {
+      CloseHandle(hFile);
+      pBits=(LPBYTE) RelinquishMagickMemory(pBits);
+      return((HENHMETAFILE) NULL);
+    }
   CloseHandle(hFile);
   if ((((PAPMHEADER) pBits)->dwKey != 0x9ac6cdd7l) ||
       (((PAPMHEADER) pBits)->wInch == 0))
     {
-      pBits=(BYTE *) DestroyString((char *) pBits);
+      pBits=(LPBYTE) RelinquishMagickMemory(pBits);
       return((HENHMETAFILE) NULL);
     }
   /*
     Make an enhanced metafile from the placable metafile.
   */
+  xExt=(LONG) ((PAPMHEADER) pBits)->bbox.Right-
+    (LONG) ((PAPMHEADER) pBits)->bbox.Left;
+  yExt=(LONG) ((PAPMHEADER) pBits)->bbox.Bottom-
+    (LONG) ((PAPMHEADER) pBits)->bbox.Top;
+  if (xExt < 0)
+    xExt=(-xExt);
+  if (yExt < 0)
+    yExt=(-yExt);
+  /*
+    Convert to 0.01mm units (the unit of the enhanced metafile frame).
+  */
   mp.mm=MM_ANISOTROPIC;
-  mp.xExt=((PAPMHEADER) pBits)->bbox.Right-((PAPMHEADER) pBits)->bbox.Left;
-  *width=mp.xExt;
-  mp.xExt=(mp.xExt*2540l)/(DWORD) (((PAPMHEADER) pBits)->wInch);
-  mp.yExt=((PAPMHEADER)pBits)->bbox.Bottom-((PAPMHEADER) pBits)->bbox.Top;
-  *height=mp.yExt;
-  mp.yExt=(mp.yExt*2540l)/(DWORD) (((PAPMHEADER) pBits)->wInch);
+  mp.xExt=(xExt*2540l)/(LONG) (((PAPMHEADER) pBits)->wInch);
+  mp.yExt=(yExt*2540l)/(LONG) (((PAPMHEADER) pBits)->wInch);
   mp.hMF=NULL;
+  if ((mp.xExt <= 0) || (mp.yExt <= 0))
+    {
+      pBits=(LPBYTE) RelinquishMagickMemory(pBits);
+      return((HENHMETAFILE) NULL);
+    }
+  *width=(ssize_t) mp.xExt;
+  *height=(ssize_t) mp.yExt;
   hDC=GetDC(NULL);
-  hTemp=SetWinMetaFileBits(dwSize,&(pBits[sizeof(APMHEADER)]),hDC,&mp);
+  hTemp=SetWinMetaFileBits(dwSize-sizeof(APMHEADER),&(pBits[sizeof(APMHEADER)]),
+    hDC,&mp);
   ReleaseDC(NULL,hDC);
-  pBits=(BYTE *) DestroyString((char *) pBits);
+  pBits=(LPBYTE) RelinquishMagickMemory(pBits);
   return(hTemp);
 }
 
@@ -480,6 +543,12 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     width,
     y;
 
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
+      image_info->filename);
   image=AcquireImage(image_info,exception);
   hemf=ReadEnhMetaFile(image_info->filename,&width,&height);
   if (hemf == (HENHMETAFILE) NULL)
@@ -508,15 +577,8 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->columns=CastDoubleToSizeT((width/1000.0/CENTIMETERS_INCH)*x_resolution+0.5);
     }
   if (image_info->size != (char *) NULL)
-    {
-      image->columns=width;
-      image->rows=height;
-      (void) GetGeometry(image_info->size,(ssize_t *) NULL,(ssize_t *) NULL,
-        &image->columns,&image->rows);
-    }
-  status=SetImageExtent(image,image->columns,image->rows,exception);
-  if (status == MagickFalse)
-    return(DestroyImageList(image));
+    (void) GetGeometry(image_info->size,(ssize_t *) NULL,(ssize_t *) NULL,
+      &image->columns,&image->rows);
   if (image_info->page != (char *) NULL)
     {
       char
@@ -557,6 +619,26 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) flags;
       geometry=DestroyString(geometry);
     }
+  /*
+    The final dimensions are known only after the size and page geometries
+    have been applied.
+  */
+  status=SetImageExtent(image,image->columns,image->rows,exception);
+  if (status == MagickFalse)
+    {
+      DeleteEnhMetaFile(hemf);
+      return(DestroyImageList(image));
+    }
+  if (image->ping != MagickFalse)
+    {
+      DeleteEnhMetaFile(hemf);
+      return(GetFirstImageInList(image));
+    }
+  if ((image->columns > (size_t) LONG_MAX) || (image->rows > (size_t) LONG_MAX))
+    {
+      DeleteEnhMetaFile(hemf);
+      ThrowReaderException(ImageError,"WidthOrHeightExceedsLimit");
+    }
   hDC=GetDC(NULL);
   if (hDC == (HDC) NULL)
     {
@@ -573,11 +655,14 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   DIBinfo.bmiHeader.biPlanes=1;
   DIBinfo.bmiHeader.biBitCount=32;
   DIBinfo.bmiHeader.biCompression=BI_RGB;
+  ppBits=(RGBQUAD *) NULL;
   hBitmap=CreateDIBSection(hDC,&DIBinfo,DIB_RGB_COLORS,(void **) &ppBits,NULL,
     0);
   ReleaseDC(NULL,hDC);
-  if (hBitmap == (HBITMAP) NULL)
+  if ((hBitmap == (HBITMAP) NULL) || (ppBits == (RGBQUAD *) NULL))
     {
+      if (hBitmap != (HBITMAP) NULL)
+        DeleteObject(hBitmap);
       DeleteEnhMetaFile(hemf);
       ThrowReaderException(ResourceLimitError,"UnableToCreateBitmap");
     }
@@ -617,7 +702,14 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Convert metafile pixels.
   */
-  PlayEnhMetaFile(hDC,hemf,&rect);
+  if (PlayEnhMetaFile(hDC,hemf,&rect) == 0)
+    (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
+      "UnableToRenderMetafile","`%s'",image->filename);
+  /*
+    Make sure all batched GDI operations have completed before reading the
+    DIB section memory.
+  */
+  GdiFlush();
   pBits=ppBits;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -640,6 +732,8 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   SelectObject(hDC,hOldBitmap);
   DeleteDC(hDC);
   DeleteObject(hBitmap);
+  if (y < (ssize_t) image->rows)
+    return(DestroyImageList(image));
   return(GetFirstImageInList(image));
 }
 #  else
@@ -647,6 +741,9 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
 static inline void EMFSetDimensions(Image * image,Gdiplus::Image *source)
 {
   if ((image->resolution.x <= 0.0) || (image->resolution.y <= 0.0))
+    return;
+  if ((source->GetHorizontalResolution() <= 0.0) ||
+      (source->GetVerticalResolution() <= 0.0))
     return;
 
   image->columns=CastDoubleToSizeT(floor((Gdiplus::REAL) source->GetWidth()/
@@ -719,11 +816,23 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
     {
       source=Gdiplus::Image::FromFile(path);
       path=(wchar_t *) RelinquishMagickMemory(path);
+      if ((source != (Gdiplus::Image *) NULL) &&
+          (source->GetLastStatus() != Gdiplus::Ok))
+        {
+          delete source;
+          source=(Gdiplus::Image *) NULL;
+        }
     }
   if (source == (Gdiplus::Image *) NULL)
     {
       Gdiplus::GdiplusShutdown(token);
       ThrowReaderException(FileOpenError,"UnableToOpenFile");
+    }
+  if ((source->GetWidth() == 0) || (source->GetHeight() == 0))
+    {
+      delete source;
+      Gdiplus::GdiplusShutdown(token);
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
   image->resolution.x=source->GetHorizontalResolution();
   image->resolution.y=source->GetVerticalResolution();
@@ -771,7 +880,22 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
     }
   bitmap=new Gdiplus::Bitmap((INT) image->columns,(INT) image->rows,
     PixelFormat32bppARGB);
+  if ((bitmap == (Gdiplus::Bitmap *) NULL) ||
+      (bitmap->GetLastStatus() != Gdiplus::Ok))
+    {
+      delete bitmap;
+      delete source;
+      Gdiplus::GdiplusShutdown(token);
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   graphics=Gdiplus::Graphics::FromImage(bitmap);
+  if (graphics == (Gdiplus::Graphics *) NULL)
+    {
+      delete bitmap;
+      delete source;
+      Gdiplus::GdiplusShutdown(token);
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   graphics->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
   graphics->SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
   graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
@@ -780,7 +904,10 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
     (Quantum) image->background_color.red),(BYTE) ScaleQuantumToChar(
     (Quantum) image->background_color.green),(BYTE) ScaleQuantumToChar(
     (Quantum) image->background_color.blue)));
-  graphics->DrawImage(source,0,0,(INT) image->columns,(INT) image->rows);
+  if (graphics->DrawImage(source,0,0,(INT) image->columns,
+        (INT) image->rows) != Gdiplus::Ok)
+    (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
+      "UnableToRenderMetafile","`%s'",image->filename);
   delete graphics;
   delete source;
   rect=Gdiplus::Rect(0,0,(INT) image->columns,(INT) image->rows);
@@ -795,9 +922,9 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
   {
     p=(unsigned char *) bitmap_data.Scan0+(y*abs(bitmap_data.Stride));
     if (bitmap_data.Stride < 0)
-      q=GetAuthenticPixels(image,0,image->rows-y-1,image->columns,1,exception);
+      q=QueueAuthenticPixels(image,0,image->rows-y-1,image->columns,1,exception);
     else
-      q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
+      q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       break;
 
@@ -818,8 +945,8 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
   Gdiplus::GdiplusShutdown(token);
   return(image);
 }
-#  endif /* _MSC_VER */
-#endif /* MAGICKCORE_EMF_DELEGATE */
+#  endif /* !_MSC_VER */
+#endif /* MAGICKCORE_WINGDI32_DELEGATE */
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

@@ -109,6 +109,8 @@ static MagickBooleanType WBMPReadInteger(Image *image,size_t *value)
     byte=ReadBlobByte(image);
     if (byte == EOF)
       return(MagickFalse);
+    if (*value > (((size_t) -1) >> 7))
+      return(MagickFalse);
     *value<<=7;
     *value|=(unsigned int) (byte & 0x7f);
   } while (byte & 0x80);
@@ -174,15 +176,17 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   if ((image->columns == 0) || (image->rows == 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-    ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-      image->filename);
+    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  if ((image->columns > GetBlobSize(image)) ||
-      (image->rows > GetBlobSize(image)))
+  /*
+    Each row is packed eight pixels to a byte and padded to a whole byte.
+  */
+  if ((MagickSizeType) image->rows >
+      (GetBlobSize(image)/((image->columns-1)/8+1)))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
@@ -197,7 +201,10 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   {
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     for (x=0; x < (ssize_t) image->columns; x++)
@@ -215,13 +222,17 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
                 image->rows);
     if (status == MagickFalse)
       break;
   }
-  (void) SyncImage(image,exception);
+  if (status != MagickFalse)
+    status=SyncImage(image,exception);
   if (EOFBlob(image) != MagickFalse)
     ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
       image->filename);
@@ -326,33 +337,23 @@ ModuleExport void UnregisterWBMPImage(void)
 
 static void WBMPWriteInteger(Image *image,const size_t value)
 {
-  int
-    bits,
-    flag,
-    n;
-
-  ssize_t
-    i;
+  size_t
+    i,
+    quantum;
 
   unsigned char
-    buffer[5],
-    octet;
+    buffer[(8*sizeof(size_t)+6)/7];
 
-  n=1;
-  bits=28;
-  flag=MagickFalse;
-  for (i=4; i >= 0; i--)
-  {
-    octet=(unsigned char) ((value >> bits) & 0x7f);
-    if ((flag == 0) && (octet != 0))
-      {
-        flag=MagickTrue;
-        n=(int) (i+1);
-      }
-    buffer[4-i]=octet | (i && (flag || octet))*(0x01 << 7);
-    bits-=7;
-  }
-  (void) WriteBlob(image,(size_t) n,buffer+5-n);
+  /*
+    Encode seven bits per octet, most significant first; the high bit of
+    every octet but the last is set.
+  */
+  i=sizeof(buffer);
+  quantum=value;
+  buffer[--i]=(unsigned char) (quantum & 0x7f);
+  for (quantum>>=7; quantum != 0; quantum>>=7)
+    buffer[--i]=(unsigned char) ((quantum & 0x7f) | 0x80);
+  (void) WriteBlob(image,sizeof(buffer)-i,buffer+i);
 }
 
 static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
@@ -389,11 +390,17 @@ static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
   if (status == MagickFalse)
     return(status);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
+    status=TransformImageColorspace(image,sRGBColorspace,exception);
   /*
     Convert image to a bi-level image.
   */
-  (void) SetImageType(image,BilevelType,exception);
+  if (status != MagickFalse)
+    status=SetImageType(image,BilevelType,exception);
+  if (status == MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   (void) WriteBlobMSBShort(image,0);
   WBMPWriteInteger(image,image->columns);
   WBMPWriteInteger(image,image->rows);
@@ -401,13 +408,16 @@ static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (GetPixelLuma(image,p) >= ((double) QuantumRange/2.0))
-        byte|=0x1 << (7-bit);
+        byte|=(unsigned char) (0x01 << (7-bit));
       bit++;
       if (bit == 8)
         {

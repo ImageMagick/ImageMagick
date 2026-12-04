@@ -27,8 +27,7 @@ static inline MagickBooleanType GetMagickExplicitAllowed(
 {
   assert(magick_info != (MagickInfo *) NULL);
   assert(magick_info->signature == MagickCoreSignature);
-  return(((magick_info->flags & CoderExplicitAllowedFlag) == 0) ? MagickFalse :
-    MagickTrue);
+  return(((magick_info->flags & CoderExplicitAllowedFlag) == 0) ? MagickFalse : MagickTrue);
 }
 
 extern MagickPrivate MagickBooleanType

@@ -126,8 +126,10 @@ static SplayTreeInfo
 
 static volatile MagickBooleanType
   magickcore_instantiated = MagickFalse,
-  magickcore_signal_in_progress = MagickFalse,
   magick_list_initialized = MagickFalse;
+
+static volatile sig_atomic_t
+  magickcore_signal_in_progress = 0;
 
 static int
   magick_precision = 0;
@@ -165,7 +167,7 @@ static MagickBooleanType
 %    o name: a character string that represents the image format associated
 %      with the MagickInfo structure.
 %
-%    o description: a character string that represents the image format
+%    o description: a character string that describes the image format
 %      associated with the MagickInfo structure.
 %
 */
@@ -294,6 +296,7 @@ MagickExport MagickBooleanType GetImageMagick(const unsigned char *magick,
     *p;
 
   assert(magick != (const unsigned char *) NULL);
+  assert(format != (char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   exception=AcquireExceptionInfo();
@@ -344,10 +347,10 @@ MagickExport MagickBooleanType GetImageMagick(const unsigned char *magick,
 */
 MagickExport MagickBooleanType GetMagickAdjoin(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
-  return(((magick_info->flags & CoderAdjoinFlag) == 0) ? MagickFalse :
-    MagickTrue);
+  return(((magick_info->flags & CoderAdjoinFlag) == 0) ? MagickFalse : MagickTrue);
 }
 
 /*
@@ -375,7 +378,8 @@ MagickExport MagickBooleanType GetMagickAdjoin(const MagickInfo *magick_info)
 MagickExport MagickBooleanType GetMagickBlobSupport(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderBlobSupportFlag) == 0) ? MagickFalse :
     MagickTrue);
@@ -408,7 +412,8 @@ MagickExport MagickBooleanType GetMagickBlobSupport(
 MagickExport MagickBooleanType GetMagickDecoderSeekableStream(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   if ((magick_info->flags & CoderDecoderSeekableStreamFlag) == 0)
     return(MagickFalse);
@@ -431,7 +436,7 @@ MagickExport MagickBooleanType GetMagickDecoderSeekableStream(
 %
 %  The format of the GetMagickDecoderThreadSupport method is:
 %
-%      MagickStatusType GetMagickDecoderThreadSupport(
+%      MagickBooleanType GetMagickDecoderThreadSupport(
 %        const MagickInfo *magick_info)
 %
 %  A description of each parameter follows:
@@ -442,7 +447,8 @@ MagickExport MagickBooleanType GetMagickDecoderSeekableStream(
 MagickExport MagickBooleanType GetMagickDecoderThreadSupport(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderDecoderThreadSupportFlag) == 0) ?
     MagickFalse : MagickTrue);
@@ -472,7 +478,8 @@ MagickExport MagickBooleanType GetMagickDecoderThreadSupport(
 */
 MagickExport const char *GetMagickDescription(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return((const char *) NULL);
   assert(magick_info->signature == MagickCoreSignature);
   return(magick_info->description);
 }
@@ -504,7 +511,8 @@ MagickExport const char *GetMagickDescription(const MagickInfo *magick_info)
 MagickExport MagickBooleanType GetMagickEncoderSeekableStream(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   if ((magick_info->flags & CoderEncoderSeekableStreamFlag) == 0)
     return(MagickFalse);
@@ -527,7 +535,7 @@ MagickExport MagickBooleanType GetMagickEncoderSeekableStream(
 %
 %  The format of the GetMagickEncoderThreadSupport method is:
 %
-%      MagickStatusType GetMagickEncoderThreadSupport(
+%      MagickBooleanType GetMagickEncoderThreadSupport(
 %        const MagickInfo *magick_info)
 %
 %  A description of each parameter follows:
@@ -538,7 +546,8 @@ MagickExport MagickBooleanType GetMagickEncoderSeekableStream(
 MagickExport MagickBooleanType GetMagickEncoderThreadSupport(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderEncoderThreadSupportFlag) == 0) ?
     MagickFalse : MagickTrue);
@@ -555,7 +564,7 @@ MagickExport MagickBooleanType GetMagickEncoderThreadSupport(
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetMagickEndianSupport() returns the MagickTrue if the coder respects
+%  GetMagickEndianSupport() returns MagickTrue if the coder respects
 %  endianness other than MSBEndian.
 %
 %  The format of the GetMagickEndianSupport method is:
@@ -570,7 +579,8 @@ MagickExport MagickBooleanType GetMagickEncoderThreadSupport(
 MagickExport MagickBooleanType GetMagickEndianSupport(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderEndianSupportFlag) == 0) ? MagickFalse :
     MagickTrue);
@@ -593,7 +603,8 @@ MagickExport MagickBooleanType GetMagickEndianSupport(
 %
 %  The format of the GetMagickInfo method is:
 %
-%      const MagickInfo *GetMagickInfo(const char *name,Exception *exception)
+%      const MagickInfo *GetMagickInfo(const char *name,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -683,7 +694,7 @@ static int MagickInfoCompare(const void *x,const void *y)
     **p,
     **q;
 
-  p=(const MagickInfo **) x,
+  p=(const MagickInfo **) x;
   q=(const MagickInfo **) y;
   return(LocaleCompare((*p)->name,(*q)->name));
 }
@@ -715,14 +726,18 @@ MagickExport const MagickInfo **GetMagickInfoList(const char *pattern,
   p=GetMagickInfo("*",exception);
   if (p == (const MagickInfo *) NULL)
     return((const MagickInfo **) NULL);
+  /*
+    Size and fill the list under one lock so a concurrent registration cannot
+    grow the tree between the allocation and the iteration.
+  */
+  LockSemaphoreInfo(magick_semaphore);
   formats=(const MagickInfo **) AcquireQuantumMemory((size_t)
     GetNumberOfNodesInSplayTree(magick_list)+1UL,sizeof(*formats));
   if (formats == (const MagickInfo **) NULL)
-    return((const MagickInfo **) NULL);
-  /*
-    Generate magick list.
-  */
-  LockSemaphoreInfo(magick_semaphore);
+    {
+      UnlockSemaphoreInfo(magick_semaphore);
+      return((const MagickInfo **) NULL);
+    }
   ResetSplayTreeIterator(magick_list);
   p=(const MagickInfo *) GetNextValueInSplayTree(magick_list);
   for (i=0; p != (const MagickInfo *) NULL; )
@@ -734,7 +749,7 @@ MagickExport const MagickInfo **GetMagickInfoList(const char *pattern,
   }
   UnlockSemaphoreInfo(magick_semaphore);
   qsort((void *) formats,(size_t) i,sizeof(*formats),MagickInfoCompare);
-  formats[i]=(MagickInfo *) NULL;
+  formats[i]=(const MagickInfo *) NULL;
   *number_formats=(size_t) i;
   return(formats);
 }
@@ -809,11 +824,14 @@ MagickExport char **GetMagickList(const char *pattern,
   p=GetMagickInfo("*",exception);
   if (p == (const MagickInfo *) NULL)
     return((char **) NULL);
+  LockSemaphoreInfo(magick_semaphore);
   formats=(char **) AcquireQuantumMemory((size_t)
     GetNumberOfNodesInSplayTree(magick_list)+1UL,sizeof(*formats));
   if (formats == (char **) NULL)
-    return((char **) NULL);
-  LockSemaphoreInfo(magick_semaphore);
+    {
+      UnlockSemaphoreInfo(magick_semaphore);
+      return((char **) NULL);
+    }
   ResetSplayTreeIterator(magick_list);
   p=(const MagickInfo *) GetNextValueInSplayTree(magick_list);
   for (i=0; p != (const MagickInfo *) NULL; )
@@ -854,7 +872,8 @@ MagickExport char **GetMagickList(const char *pattern,
 */
 MagickExport const char *GetMagickMimeType(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return((const char *) NULL);
   assert(magick_info->signature == MagickCoreSignature);
   return(magick_info->mime_type);
 }
@@ -883,7 +902,8 @@ MagickExport const char *GetMagickMimeType(const MagickInfo *magick_info)
 */
 MagickExport const char *GetMagickModuleName(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return((const char *) NULL);
   assert(magick_info->signature == MagickCoreSignature);
   return(magick_info->magick_module);
 }
@@ -912,7 +932,8 @@ MagickExport const char *GetMagickModuleName(const MagickInfo *magick_info)
 */
 MagickExport const char *GetMagickName(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return((const char *) NULL);
   assert(magick_info->signature == MagickCoreSignature);
   return(magick_info->name);
 }
@@ -968,7 +989,8 @@ MagickExport int GetMagickPrecision(void)
 MagickExport MagickBooleanType GetMagickRawSupport(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderRawSupportFlag) == 0) ? MagickFalse :
     MagickTrue);
@@ -998,7 +1020,8 @@ MagickExport MagickBooleanType GetMagickRawSupport(
 */
 MagickExport MagickBooleanType GetMagickStealth(const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderStealthFlag) == 0) ? MagickFalse :
     MagickTrue);
@@ -1031,7 +1054,8 @@ MagickExport MagickBooleanType GetMagickStealth(const MagickInfo *magick_info)
 MagickExport MagickBooleanType GetMagickUseExtension(
   const MagickInfo *magick_info)
 {
-  assert(magick_info != (MagickInfo *) NULL);
+  if (magick_info == (const MagickInfo *) NULL)
+    return(MagickFalse);
   assert(magick_info->signature == MagickCoreSignature);
   return(((magick_info->flags & CoderUseExtensionFlag) == 0) ? MagickFalse :
     MagickTrue);
@@ -1053,7 +1077,7 @@ MagickExport MagickBooleanType GetMagickUseExtension(
 %
 %  The format of the IsMagickTreeInstantiated() method is:
 %
-%      IsMagickTreeInstantiated(Exceptioninfo *exception)
+%      MagickBooleanType IsMagickTreeInstantiated(ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -1330,6 +1354,7 @@ MagickPrivate void MagickComponentTerminus(void)
       magick_list=DestroySplayTree(magick_list);
       magick_list_initialized=MagickFalse;
     }
+  magick_precision=0;
   UnlockSemaphoreInfo(magick_semaphore);
   RelinquishSemaphoreInfo(&magick_semaphore);
 }
@@ -1369,15 +1394,23 @@ static SignalHandler *SetMagickSignalHandler(int signal_number,
     status;
 
   sigset_t
-    mask;
+    mask,
+    previous_mask;
 
   struct sigaction
     action,
     previous_action;
 
+  (void) memset(&action,0,sizeof(action));
+  (void) memset(&previous_action,0,sizeof(previous_action));
   sigemptyset(&mask);
   sigaddset(&mask,signal_number);
-  sigprocmask(SIG_BLOCK,&mask,NULL);
+  sigemptyset(&previous_mask);
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_BLOCK,&mask,&previous_mask);
+#else
+  (void) sigprocmask(SIG_BLOCK,&mask,&previous_mask);
+#endif
   action.sa_mask=mask;
   action.sa_handler=handler;
   action.sa_flags=0;
@@ -1389,62 +1422,74 @@ static SignalHandler *SetMagickSignalHandler(int signal_number,
 #endif
   previous_action.sa_handler=SIG_DFL;
   status=sigaction(signal_number,&action,&previous_action);
+  /*
+    Always restore the caller's signal mask, including on failure, so the
+    signal is never left blocked.
+  */
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_SETMASK,&previous_mask,(sigset_t *) NULL);
+#else
+  (void) sigprocmask(SIG_SETMASK,&previous_mask,(sigset_t *) NULL);
+#endif
   if (status < 0)
     return(SIG_ERR);
-  sigprocmask(SIG_UNBLOCK,&mask,NULL);
   return(previous_action.sa_handler);
 #else
   return(signal(signal_number,handler));
 #endif
 }
 
-static void MagickSignalHandler(int signal_number)
+static void ResetAndRaiseSignal(int signal_number)
 {
-  if (magickcore_signal_in_progress != MagickFalse)
-    (void) SetMagickSignalHandler(signal_number,signal_handlers[signal_number]);
-  magickcore_signal_in_progress=MagickTrue;
-  AsynchronousResourceComponentTerminus();
-#if defined(SIGQUIT)
-  if (signal_number == SIGQUIT)
-    abort();
-#endif
-#if defined(SIGABRT)
-  if (signal_number == SIGABRT)
-    abort();
-#endif
-#if defined(SIGBUS)
-  if (signal_number == SIGBUS)
-    abort();
-#endif
-#if defined(SIGFPE)
-  if (signal_number == SIGFPE)
-    abort();
-#endif
-#if defined(SIGSEGV)
-  if (signal_number == SIGSEGV)
-    abort();
-#endif
-#if !defined(MAGICKCORE_HAVE__EXIT)
-  exit(signal_number);
+#if defined(MAGICKCORE_HAVE_SIGACTION) && defined(MAGICKCORE_HAVE_SIGEMPTYSET)
+  sigset_t
+    mask;
+
+  struct sigaction
+    action;
+
+  (void) memset(&action,0,sizeof(action));
+  sigemptyset(&action.sa_mask);
+  action.sa_handler=SIG_DFL;
+  (void) sigaction(signal_number,&action,(struct sigaction *) NULL);
+  sigemptyset(&mask);
+  sigaddset(&mask,signal_number);
+#if defined(MAGICKCORE_THREAD_SUPPORT)
+  (void) pthread_sigmask(SIG_UNBLOCK,&mask,(sigset_t *) NULL);
 #else
-#if defined(SIGHUP)
-  if (signal_number == SIGHUP)
-    _exit(signal_number);
+  (void) sigprocmask(SIG_UNBLOCK,&mask,(sigset_t *) NULL);
 #endif
-#if defined(SIGINT)
-  if (signal_number == SIGINT)
-    {
-      signal(SIGINT,SIG_DFL);
-      raise(SIGINT);
-      _exit(signal_number);
-    }
+#else
+  (void) signal(signal_number,SIG_DFL);
 #endif
 #if defined(MAGICKCORE_HAVE_RAISE)
-  if (signal_handlers[signal_number] != MagickSignalHandler)
-    raise(signal_number);
+  (void) raise(signal_number);
 #endif
+}
+
+static void MagickSignalExit(int signal_number)
+{
+#if defined(MAGICKCORE_HAVE__EXIT) || defined(MAGICKCORE_WINDOWS_SUPPORT)
   _exit(signal_number);  /* do not invoke registered atexit() methods */
+#else
+  exit(signal_number);
 #endif
+}
+
+static void MagickSignalHandler(int signal_number)
+{
+  if (magickcore_signal_in_progress != 0)
+    {
+      /*
+        A fault occurred while cleaning up; terminate without re-entering.
+      */
+      ResetAndRaiseSignal(signal_number);
+      MagickSignalExit(signal_number);
+    }
+  magickcore_signal_in_progress=1;
+  AsynchronousResourceComponentTerminus();
+  ResetAndRaiseSignal(signal_number);
+  MagickSignalExit(signal_number);
 }
 
 static SignalHandler *RegisterMagickSignalHandler(int signal_number)
@@ -1452,6 +1497,8 @@ static SignalHandler *RegisterMagickSignalHandler(int signal_number)
   SignalHandler
     *handler;
 
+  if ((signal_number <= 0) || (signal_number >= SIGMAX))
+    return(SIG_ERR);
   handler=SetMagickSignalHandler(signal_number,MagickSignalHandler);
   if (handler == SIG_ERR)
     return(handler);
@@ -1488,7 +1535,11 @@ MagickExport void MagickCoreGenesis(const char *path,
   const MagickBooleanType establish_signal_handlers)
 {
   char
-    *events;
+    *events,
+    *value;
+
+  MagickBooleanType
+    offline;
 
   /*
     Initialize the Magick environment.
@@ -1594,6 +1645,15 @@ MagickExport void MagickCoreGenesis(const char *path,
   (void) MonitorComponentGenesis();
   magickcore_instantiated=MagickTrue;
   UnlockMagickMutex();
+  value=GetPolicyValue("system:offline");
+  if (value == (char *) NULL)
+    return;
+  offline=IsStringTrue(value);
+  value=DestroyString(value);
+  if (offline == MagickFalse)
+    return;
+  (void) FormatLocaleFile(stderr,"ImageMagick is offline for maintenance. Try again later.\n");
+  exit(75);  /* EX_TEMPFAIL */
 }
 
 /*
@@ -1852,9 +1912,12 @@ MagickExport MagickBooleanType UnregisterMagickInfo(const char *name)
   assert(name != (const char *) NULL);
   if (magick_list == (SplayTreeInfo *) NULL)
     return(MagickFalse);
-  if (GetNumberOfNodesInSplayTree(magick_list) == 0)
-    return(MagickFalse);
   LockSemaphoreInfo(magick_semaphore);
+  if (GetNumberOfNodesInSplayTree(magick_list) == 0)
+    {
+      UnlockSemaphoreInfo(magick_semaphore);
+      return(MagickFalse);
+    }
   ResetSplayTreeIterator(magick_list);
   p=(const MagickInfo *) GetNextValueInSplayTree(magick_list);
   while (p != (const MagickInfo *) NULL)
@@ -1863,7 +1926,9 @@ MagickExport MagickBooleanType UnregisterMagickInfo(const char *name)
       break;
     p=(const MagickInfo *) GetNextValueInSplayTree(magick_list);
   }
-  status=DeleteNodeByValueFromSplayTree(magick_list,p);
+  status=MagickFalse;
+  if (p != (const MagickInfo *) NULL)
+    status=DeleteNodeByValueFromSplayTree(magick_list,p);
   UnlockSemaphoreInfo(magick_semaphore);
   return(status);
 }

@@ -63,7 +63,7 @@ static inline ssize_t GetShredPasses(void)
       policy_passes=(ssize_t) StringToLong(option);
       option=DestroyString(option);
       if (policy_passes < 0)
-        return(0);
+        policy_passes=0;
     }
   option=GetEnvironmentValue("MAGICK_SHRED_PASSES");
   if (option != (char *) NULL)
@@ -71,7 +71,7 @@ static inline ssize_t GetShredPasses(void)
       env_passes=(ssize_t) StringToLong(option);
       option=DestroyString(option);
       if (env_passes < 0)
-        return(0);
+        env_passes=0;
     }
   passes=MagickMax(policy_passes,env_passes);
   return(passes);
