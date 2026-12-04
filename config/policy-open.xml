@@ -120,33 +120,27 @@
   <!-- <policy domain="resource" name="throttle" value="2"/> -->
 
   <!-- Use a private directory for ImageMagick temporary files. -->
-  <!-- <policy domain="resource" name="temporary-path"
-             value="/magick/tmp/"/> -->
+  <!-- <policy domain="resource" name="temporary-path" value="/magick/tmp/"/> -->
 
   <!-- ================================================================== -->
   <!-- Pixel Cache Policies                                                -->
   <!-- ================================================================== -->
 
   <!-- Use anonymous memory mapping to initialize cache memory. -->
-  <!-- <policy domain="cache" name="memory-map"
-             value="anonymous"/> -->
+  <!-- <policy domain="cache" name="memory-map" value="anonymous"/> -->
 
   <!-- Force cache data to be flushed and synchronized to disk. -->
-  <!-- <policy domain="cache" name="synchronize"
-             value="true"/> -->
+  <!-- <policy domain="cache" name="synchronize" value="true"/> -->
 
   <!-- Shared secret for distributed pixel cache clients. -->
-  <!-- <policy domain="cache" name="shared-secret"
-             value="secret-passphrase" stealth="true"/> -->
+  <!-- <policy domain="cache" name="shared-secret" value="secret-passphrase" stealth="true"/> -->
+  <!-- <policy domain="cache" name="unix-socket" value="/run/magick/dpc.sock"/> -->
 
   <!-- Maximum authenticated distributed pixel cache clients. -->
-  <!-- <policy domain="cache" name="max-dpc-clients"
-             value="128"/> -->
+  <!-- <policy domain="cache" name="max-dpc-clients" value="128"/> -->
 
   <!-- Maximum unauthenticated distributed pixel cache clients. -->
-  <!-- <policy domain="cache"
-             name="max-dpc-unauthenticated-clients"
-             value="16"/> -->
+  <!-- <policy domain="cache" name="max-dpc-unauthenticated-clients" value="16"/> -->
 
   <!-- ================================================================== -->
   <!-- Delegate and Filter Policies                                        -->
@@ -177,13 +171,12 @@
   <!--
     Restrict embedded scripting coders.
 
-    Certain modules are denied, whereas, read access is denied while write
-    access remains permitted for others.  This allows ImageMagick to generate
-    these formats without accepting potentially untrusted input through them.
+    Certain modules are denied, whereas, read access is denied while write access remains permitted
+    for others.  This allows ImageMagick to generate these formats without accepting potentially
+    untrusted input through them.
   -->
   <!-- <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/> -->
-  <!-- <policy domain="coder" rights="write"
-          pattern="{AI,EPS,MVG,PDF,PS,SVG,TXT,XPS}"/> -->
+  <!-- <policy domain="coder" rights="write" pattern="{AI,EPS,MVG,PDF,PS,SVG,TXT,XPS}"/> -->
 
   <!-- ================================================================== -->
   <!-- System Policies                                                     -->
@@ -193,33 +186,22 @@
   <!-- <policy domain="system" name="shred" value="1"/> -->
 
   <!-- Initialize newly allocated memory with zeros. -->
-  <!-- <policy domain="system" name="memory-map"
-             value="anonymous"/> -->
+  <!-- <policy domain="system" name="memory-map" value="anonymous"/> -->
 
   <!-- Maximum permitted single memory allocation request. -->
-  <!-- <policy domain="system" name="max-memory-request"
-             value="256MiB"/> -->
+  <!-- <policy domain="system" name="max-memory-request" value="256MiB"/> -->
 
   <!-- Maximum size and count of an image profile. -->
-  <!-- <policy domain="system" name="max-profile-size"
-             value="16MiB"/> -->
-  <!-- <policy domain="system" name="max-profile-count"
-             value="16"/> -->
+  <!-- <policy domain="system" name="max-profile-size" value="16MiB"/> -->
+  <!-- <policy domain="system" name="max-profile-count" value="16"/> -->
 
   <!-- Refuse paths whose basename is a symbolic link. -->
-  <!-- <policy domain="system"
-             name="symlink"
-             rights="none"
-             pattern="follow"/> -->
+  <!-- <policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
 
   <!-- Disable SVG entity substitution. -->
-  <!-- <policy domain="system"
-             name="svg"
-             rights="none"
-             pattern="substitute-entities"/> -->
+  <!-- <policy domain="system" name="svg" rights="none" pattern="substitute-entities"/> -->
 
-  <!-- Treat filenames with percent signs (%) as plain text rather than
-       formatting placeholders. -->
+  <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <!-- <policy domain="system" name="filename:literal" value="true"/> -->
 
   <!-- Temporarily take ImageMagick offline for maintenance -->

@@ -1550,23 +1550,30 @@ static inline void ConvertOklabToRGB(const double L,const double a,
 static inline void ConvertOklchToRGB(const double L,const double C,
   const double H,double *red,double *green,double *blue)
 {
-  /* OKLCH → OKLab */
-  const double a = C*cos(H);
-  const double b_ = C*sin(H);
+  double
+    a,
+    b,
+    l,
+    m,
+    s;
 
-  /* OKLab → nonlinear LMS */
-  const double l_ = L+Oklab_la*a+Oklab_lb*b_;
-  const double m_ = L+Oklab_ma*a+Oklab_mb*b_;
-  const double s_ = L+Oklab_sa*a+Oklab_sb*b_;
-
-  /* Undo nonlinear transform */
-  const double l = l_*l_*l_;
-  const double m = m_*m_*m_;
-  const double s = s_*s_*s_;
-
-  /* LMS → linear RGB */
+  /*
+    Convert Oklch to RGB colorspace.  Unlike Oklab, a and b carry no 0.5
+    offset, and the hue is in radians.
+  */
+  assert(red != (double *) NULL);
+  assert(green != (double *) NULL);
+  assert(blue != (double *) NULL);
+  a=C*cos(H);  /* OKLCH -> OKLab */
+  b=C*sin(H);
+  l=L+Oklab_la*a+Oklab_lb*b;  /* OKLab -> nonlinear LMS */
+  m=L+Oklab_ma*a+Oklab_mb*b;
+  s=L+Oklab_sa*a+Oklab_sb*b;
+  l*=l*l;  /* undo nonlinear transform */
+  m*=m*m;
+  s*=s*s;
   *red=EncodePixelGamma((double) QuantumRange*(Oklab_Rl*l+Oklab_Rm*m+
-    Oklab_Rs*s));
+    Oklab_Rs*s));  /* LMS -> linear RGB */
   *green=EncodePixelGamma((double) QuantumRange*(Oklab_Gl*l+Oklab_Gm*m+
     Oklab_Gs*s));
   *blue=EncodePixelGamma((double) QuantumRange*(Oklab_Bl*l+Oklab_Bm*m+
@@ -1619,36 +1626,36 @@ static inline void ConvertRGBToOklab(const double red,const double green,
 static inline void ConvertRGBToOklch(const double red,const double green,
   const double blue,double *L,double *C,double *H)
 {
-  /* Linear RGB → LMS */
-  const double l = Oklab_lR*QuantumScale*DecodePixelGamma(red)+
-    Oklab_lG*QuantumScale*DecodePixelGamma(green)+
-    Oklab_lB*QuantumScale*DecodePixelGamma(blue);
-  const double m = Oklab_mR*QuantumScale*DecodePixelGamma(red)+
-    Oklab_mG*QuantumScale*DecodePixelGamma(green)+
-    Oklab_mB*QuantumScale*DecodePixelGamma(blue);
-  const double s = Oklab_sR*QuantumScale*DecodePixelGamma(red)+
-    Oklab_sG*QuantumScale*DecodePixelGamma(green)+
-    Oklab_sB*QuantumScale*DecodePixelGamma(blue);
+  double
+    a,
+    b,
+    B,
+    G,
+    l,
+    m,
+    R,
+    s;
 
-  /* Nonlinear transform */
-  const double l_ = cbrt(l);
-  const double m_ = cbrt(m);
-  const double s_ = cbrt(s);
-
-  /* LMS → OKLab */
-  const double L_ok = Oklab_Ll*l_+Oklab_Lm*m_+Oklab_Ls*s_;
-  const double a_ok = Oklab_al*l_+Oklab_am*m_+Oklab_as*s_;
-  const double b_ok = Oklab_bl*l_+Oklab_bm*m_+Oklab_bs*s_;
-
-  /* OKLab → OKLCH */
-  const double C_ok = sqrt(a_ok*a_ok+b_ok*b_ok);
-  double H_ok = atan2(b_ok,a_ok);  /* radians */
-
-  if (H_ok < 0.0)
-    H_ok+=2.0*MagickPI;
-  *L=L_ok;
-  *C=C_ok;
-  *H=H_ok;
+  /*
+    Convert RGB to Oklch colorspace.  Unlike Oklab, a and b carry no 0.5
+    offset, and the hue is in radians [0, 2*pi).
+  */
+  assert(L != (double *) NULL);
+  assert(C != (double *) NULL);
+  assert(H != (double *) NULL);
+  R=QuantumScale*DecodePixelGamma(red);  /* decode each channel once */
+  G=QuantumScale*DecodePixelGamma(green);
+  B=QuantumScale*DecodePixelGamma(blue);
+  l=cbrt(Oklab_lR*R+Oklab_lG*G+Oklab_lB*B);  /* linear RGB -> nonlinear LMS */
+  m=cbrt(Oklab_mR*R+Oklab_mG*G+Oklab_mB*B);
+  s=cbrt(Oklab_sR*R+Oklab_sG*G+Oklab_sB*B);
+  *L=Oklab_Ll*l+Oklab_Lm*m+Oklab_Ls*s;  /* LMS -> OKLab */
+  a=Oklab_al*l+Oklab_am*m+Oklab_as*s;
+  b=Oklab_bl*l+Oklab_bm*m+Oklab_bs*s;
+  *C=sqrt(a*a+b*b);  /* OKLab -> OKLCH */
+  *H=atan2(b,a);
+  if (*H < 0.0)
+    *H+=2.0*MagickPI;
 }
 
 static inline void ConvertRGBToYDbDr(const double red,const double green,

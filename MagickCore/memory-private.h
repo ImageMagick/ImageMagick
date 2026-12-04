@@ -18,6 +18,9 @@
 #ifndef MAGICKCORE_MEMORY_PRIVATE_H
 #define MAGICKCORE_MEMORY_PRIVATE_H
 
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "MagickCore/magick-config.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -32,13 +35,17 @@ extern "C" {
 
 #define CACHE_ALIGNED(n)  MAGICKCORE_ALIGN_UP(n,CACHE_LINE_SIZE)
 
-#if (__GNUC__ > 4) || ((__GNUC__ == 4) && (__GNUC_MINOR__ > 6))
-#if !defined(__ICC)
+#if defined(__has_builtin)
+#  if __has_builtin(__builtin_assume_aligned)
+#    define MAGICK_HAVE_ASSUME_ALIGNED
+#  endif
+#elif (__GNUC__ > 4) || ((__GNUC__ == 4) && (__GNUC_MINOR__ > 6))
+#  define MAGICK_HAVE_ASSUME_ALIGNED
+#endif
+
+#if defined(MAGICK_HAVE_ASSUME_ALIGNED) && !defined(__ICC)
 #define MagickAssumeAligned(address) \
   __builtin_assume_aligned((address),CACHE_LINE_SIZE)
-#else
-#define MagickAssumeAligned(address)  (address)
-#endif
 #else
 #define MagickAssumeAligned(address)  (address)
 #endif
@@ -64,7 +71,11 @@ static inline size_t OverAllocateMemory(const size_t length)
   */
   extent=length;
   if (extent < 131072)
-    for (extent=256; extent < length; extent*=2);
+    {
+      extent=256;
+      while (extent < length)
+        extent*=2;
+    }
   return(extent);
 }
 

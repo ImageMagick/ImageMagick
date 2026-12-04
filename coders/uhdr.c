@@ -35,15 +35,24 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
+#include "MagickCore/cache.h"
+#include "MagickCore/colorspace-private.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/list.h"
+#include "MagickCore/locale_.h"
+#include "MagickCore/magick.h"
+#include "MagickCore/memory_.h"
+#include "MagickCore/memory-private.h"
 #include "MagickCore/module.h"
 #include "MagickCore/option.h"
+#include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/profile-private.h"
+#include "MagickCore/property.h"
+#include "MagickCore/quantum-private.h"
 #include "MagickCore/resize.h"
 #include "MagickCore/shear.h"
 #include "MagickCore/static.h"
@@ -545,6 +554,10 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
 cleanup:
 #undef CHECK_IF_ERR
 #undef ThrowUHDRReadError
+#undef SetHDRGMProperty
+#undef SetHDRGMPropertyInt
+#undef SetHDRGMPropertySize
+#undef SetHDRGMProperty3
   if (handle != (uhdr_codec_private_t *) NULL)
     uhdr_release_decoder(handle);
   if (blob_buffer != (unsigned char *) NULL)
@@ -1349,6 +1362,25 @@ static StringInfo *EncodeBaseImageProfile(const ImageInfo *image_info,
   return(profile);
 }
 
+static int GetUHDRQuality(const ImageInfo *image_info,const Image *image)
+{
+  if ((image->quality > 0) && (image->quality <= 100))
+    return((int) image->quality);
+  if ((image_info->quality > 0) && (image_info->quality <= 100))
+    return((int) image_info->quality);
+  return(0);
+}
+
+static inline uint32_t ScaleQuantumTo10Bit(const Quantum quantum)
+{
+  /*
+    Round 16-bit to 10-bit (instead of truncating) so that the mapping is the
+    inverse of the bit replication used by the reader.
+  */
+  return((uint32_t) (((uint32_t) ScaleQuantumToShort(quantum)*1023U+32767U)/
+    65535U));
+}
+
 static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
   const Image *image,const StringInfo *gainmap_profile,
   MagickBooleanType *transform_status,ExceptionInfo *exception)
@@ -1683,7 +1715,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
   do { \
     const char *v = GetImageProperty(image,"hdrgm:" name,exception); \
     if (v != (const char *) NULL) \
-      gainmap_info.field=atoi(v); \
+      gainmap_info.field=(int) StringToLong(v); \
   } while (0)
 #define GetHDRGMProperty3(name,field0,field1,field2) \
   do { \
@@ -1851,7 +1883,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       {
         (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
           "WidthOrHeightExceedsLimit","%s",image->filename);
-        goto next_image;
+        status=MagickFalse;
+        break;
       }
     bpp = (int) image->depth >= hdrIntentMinDepth ? 2 : 1;
     if (IssRGBCompatibleColorspace(image->colorspace) && !IsGrayColorspace(image->colorspace))
@@ -1884,13 +1917,15 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       {
         (void) ThrowMagickException(exception,GetMagickModule(),
           CorruptImageError,"ImproperImageHeader","%s",image->filename);
-        goto next_image;
+        status=MagickFalse;
+        break;
       }
     if (HeapOverflowSanityCheckGetSize(picSize,bpp,&picSize) != MagickFalse)
       {
         (void) ThrowMagickException(exception,GetMagickModule(),
           CorruptImageError,"ImproperImageHeader","%s",image->filename);
-        goto next_image;
+        status=MagickFalse;
+        break;
       }
     if (bpp < 4)
       {
@@ -1898,7 +1933,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
           {
             (void) ThrowMagickException(exception,GetMagickModule(),
               CorruptImageError,"ImproperImageHeader","%s",image->filename);
-            goto next_image;
+            status=MagickFalse;
+            break;
           }
         picSize/=2;
       }
@@ -2008,7 +2044,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       sdr_profile = GetExifProfile(image, exception);
     }
 
-    for (int y = 0; y < (ssize_t) image->rows; y++)
+    for (ssize_t y = 0; y < (ssize_t) image->rows; y++)
     {
       const Quantum
         *p;
@@ -2032,14 +2068,14 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             uint16_t
               *crBase = crBuffer, *cbBase = cbBuffer, *yBase = yBuffer;
 
-            yBase[y * hdrImgDescriptor.stride[UHDR_PLANE_Y] + x] =
-              ScaleQuantumToShort(GetPixelY(image, p)) & 0xFFC0;
+            yBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_Y] + (size_t) x] =
+              (uint16_t) (ScaleQuantumTo10Bit(GetPixelY(image, p)) << 6);
             if ((y % 2 == 0) && (x % 2 == 0))
             {
-              cbBase[y / 2 * hdrImgDescriptor.stride[UHDR_PLANE_UV] + x] =
-                ScaleQuantumToShort(GetPixelCb(image, p)) & 0xFFC0;
-              crBase[y / 2 * hdrImgDescriptor.stride[UHDR_PLANE_UV] + x] =
-                ScaleQuantumToShort(GetPixelCr(image, p)) & 0xFFC0;
+              cbBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV] + (size_t) x] =
+                (uint16_t) (ScaleQuantumTo10Bit(GetPixelCb(image, p)) << 6);
+              crBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV] + (size_t) x] =
+                (uint16_t) (ScaleQuantumTo10Bit(GetPixelCr(image, p)) << 6);
             }
           }
           else if (hdrImgDescriptor.fmt == UHDR_IMG_FMT_64bppRGBAHalfFloat)
@@ -2055,7 +2091,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             b = SinglePrecisionToHalf(QuantumScale * GetPixelBlue(image, p));
             a = SinglePrecisionToHalf(QuantumScale * GetPixelAlpha(image, p));
 
-            rgbaBase[y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + x] =
+            rgbaBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
                 ((uint64_t)a << 48) | ((uint64_t)b << 32) |
                 ((uint64_t)g << 16) | (uint64_t)r;
           }
@@ -2064,16 +2100,15 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             uint32_t
               *rgbBase = yBuffer;
 
-            unsigned short
+            uint32_t
               r, g, b;
 
-            r = ScaleQuantumToShort(GetPixelRed(image, p)) & 0xFFC0;
-            g = ScaleQuantumToShort(GetPixelGreen(image, p)) & 0xFFC0;
-            b = ScaleQuantumToShort(GetPixelBlue(image, p)) & 0xFFC0;
+            r = ScaleQuantumTo10Bit(GetPixelRed(image, p));
+            g = ScaleQuantumTo10Bit(GetPixelGreen(image, p));
+            b = ScaleQuantumTo10Bit(GetPixelBlue(image, p));
 
-            rgbBase[y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + x] =
-                (0x3U << 30) | ((uint32_t) b << 14) | ((uint32_t) g << 4) |
-                ((uint32_t) r >> 6);
+            rgbBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
+                (0x3U << 30) | (b << 20) | (g << 10) | r;
           }
         }
         else if (image->depth == 8)
@@ -2083,13 +2118,13 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             uint8_t
               *crBase = crBuffer, *cbBase = cbBuffer, *yBase = yBuffer;
 
-            yBase[y * sdrImgDescriptor.stride[UHDR_PLANE_Y] + x] =
+            yBase[(size_t) y * sdrImgDescriptor.stride[UHDR_PLANE_Y] + (size_t) x] =
               ScaleQuantumToChar(GetPixelY(image, p));
             if ((y % 2 == 0) && (x % 2 == 0))
             {
-              cbBase[y / 2 * sdrImgDescriptor.stride[UHDR_PLANE_U] + x / 2] =
+              cbBase[(size_t) (y / 2) * sdrImgDescriptor.stride[UHDR_PLANE_U] + (size_t) x / 2] =
                 ScaleQuantumToChar(GetPixelCb(image, p));
-              crBase[y / 2 * sdrImgDescriptor.stride[UHDR_PLANE_V] + x / 2] =
+              crBase[(size_t) (y / 2) * sdrImgDescriptor.stride[UHDR_PLANE_V] + (size_t) x / 2] =
                 ScaleQuantumToChar(GetPixelCr(image, p));
             }
           }
@@ -2105,7 +2140,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             g = ScaleQuantumToChar(GetPixelGreen(image, p));
             b = ScaleQuantumToChar(GetPixelBlue(image, p));
 
-            rgbBase[y * sdrImgDescriptor.stride[UHDR_PLANE_PACKED] + x] =
+            rgbBase[(size_t) y * sdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
                 ((uint32_t) 0xFF << 24) | ((uint32_t) b << 16) |
                 ((uint32_t) g << 8) | (uint32_t) r;
           }
@@ -2176,30 +2211,36 @@ next_image:
         if (status != MagickFalse && hdrImgDescriptor.planes[UHDR_PLANE_Y])
         {
           CHECK_IF_ERR(uhdr_enc_set_raw_image(handle, &hdrImgDescriptor, UHDR_HDR_IMG))
-          if ((status != MagickFalse) && (hdr_profile.data_sz != 0))
-            CHECK_IF_ERR(uhdr_enc_set_exif_data(handle, &hdr_profile))
         }
 
         if (status != MagickFalse && sdrImgDescriptor.planes[UHDR_PLANE_Y])
         {
           CHECK_IF_ERR(uhdr_enc_set_raw_image(handle, &sdrImgDescriptor, UHDR_SDR_IMG))
-          if ((status != MagickFalse) && (sdr_profile.data_sz != 0))
+        }
+
+        /*
+          EXIF describes the base (SDR) image; fall back on the HDR intent's.
+          The encoder takes a single EXIF block.
+        */
+        if (status != MagickFalse)
+        {
+          if (sdr_profile.data_sz != 0)
             CHECK_IF_ERR(uhdr_enc_set_exif_data(handle, &sdr_profile))
+          else if (hdr_profile.data_sz != 0)
+            CHECK_IF_ERR(uhdr_enc_set_exif_data(handle, &hdr_profile))
         }
       }
 
     /* Configure encoding settings */
-    if (status != MagickFalse && images->quality > 0 && images->quality <= 100)
-      CHECK_IF_ERR(uhdr_enc_set_quality(handle, images->quality, UHDR_BASE_IMG))
-
-    const char
-      *option;
+    if ((status != MagickFalse) && (GetUHDRQuality(image_info,images) > 0))
+      CHECK_IF_ERR(uhdr_enc_set_quality(handle,
+        GetUHDRQuality(image_info,images), UHDR_BASE_IMG))
 
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
     {
       option = GetImageOption(image_info, "uhdr:gainmap-quality");
       if (option != (const char *)NULL)
-        CHECK_IF_ERR(uhdr_enc_set_quality(handle, atoi(option), UHDR_GAIN_MAP_IMG))
+        CHECK_IF_ERR(uhdr_enc_set_quality(handle, (int) StringToLong(option), UHDR_GAIN_MAP_IMG))
     }
 
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
@@ -2216,16 +2257,19 @@ next_image:
     {
       option = GetImageOption(image_info, "uhdr:gainmap-gamma");
       if (option != (const char *)NULL)
-        CHECK_IF_ERR(uhdr_enc_set_gainmap_gamma(handle, atof(option)))
+        CHECK_IF_ERR(uhdr_enc_set_gainmap_gamma(handle,
+          (float) StringToDouble(option,(char **) NULL)))
     }
 
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
     {
       option = GetImageOption(image_info, "uhdr:gainmap-min-content-boost");
-      float minContentBoost = option != (const char *)NULL ? atof(option) : FLT_MIN;
+      float minContentBoost = option != (const char *)NULL ?
+        (float) StringToDouble(option,(char **) NULL) : FLT_MIN;
 
       option = GetImageOption(image_info, "uhdr:gainmap-max-content-boost");
-      float maxContentBoost = option != (const char *)NULL ? atof(option) : FLT_MAX;
+      float maxContentBoost = option != (const char *)NULL ?
+        (float) StringToDouble(option,(char **) NULL) : FLT_MAX;
 
       if (minContentBoost != FLT_MIN || maxContentBoost != FLT_MAX)
         CHECK_IF_ERR(uhdr_enc_set_min_max_content_boost(handle, minContentBoost, maxContentBoost))
@@ -2234,7 +2278,8 @@ next_image:
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
     {
       option = GetImageOption(image_info, "uhdr:target-display-peak-brightness");
-      float targetDispPeakBrightness = option != (const char *)NULL ? atof(option) : -1.0f;
+      float targetDispPeakBrightness = option != (const char *)NULL ?
+        (float) StringToDouble(option,(char **) NULL) : -1.0f;
 
       if (targetDispPeakBrightness > 0.0f)
 
@@ -2248,7 +2293,15 @@ next_image:
     {
       uhdr_compressed_image_t *output = uhdr_get_encoded_stream(handle);
 
-      status=OpenBlob(image_info,images,WriteBinaryBlobMode,exception);
+      if ((output == (uhdr_compressed_image_t *) NULL) ||
+          (output->data == NULL) || (output->data_sz == 0))
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
+            "FailedToEncodeImage","`%s'",images->filename);
+          status=MagickFalse;
+        }
+      else
+        status=OpenBlob(image_info,images,WriteBinaryBlobMode,exception);
       if (status != MagickFalse)
         {
           if (WriteBlob(images,output->data_sz,output->data) !=
@@ -2262,6 +2315,9 @@ next_image:
     }
   }
 #undef CHECK_IF_ERR
+#undef GetHDRGMProperty
+#undef GetHDRGMPropertyInt
+#undef GetHDRGMProperty3
 
 cleanup:
   if (hdrImgDescriptor.planes[UHDR_PLANE_Y])
