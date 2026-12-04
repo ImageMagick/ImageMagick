@@ -61,7 +61,6 @@
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/quantum-private.h"
-#include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -149,7 +148,9 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
 {
   char
     format[MagickPathExtent] = "byte",
+    int_format[MagickPathExtent] = "high",
     keyword[MagickPathExtent],
+    real_format[MagickPathExtent] = "ieee",
     value[MagickPathExtent];
 
   Image
@@ -329,6 +330,10 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
           break;
         if (LocaleCompare(keyword,"FORMAT") == 0)
           (void) CopyMagickString(format,value,MagickPathExtent);
+        if (LocaleCompare(keyword,"INTFMT") == 0)
+          (void) CopyMagickString(int_format,value,MagickPathExtent);
+        if (LocaleCompare(keyword,"REALFMT") == 0)
+          (void) CopyMagickString(real_format,value,MagickPathExtent);
         if (LocaleCompare(keyword,"LABEL_RECORDS") == 0)
           length*=(size_t) StringToLong(value);
         if (LocaleCompare(keyword,"LBLSIZE") == 0)
@@ -359,6 +364,10 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
   }
   if ((image->columns == 0) || (image->rows == 0))
     ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
+  /*
+    VICAR sample formats: BYTE (8-bit unsigned), HALF (16-bit signed),
+    FULL (32-bit signed), REAL (32-bit float), DOUB (64-bit float).
+  */
   image->depth=8;
   if (LocaleCompare(format,"byte") == 0)
     ;
@@ -370,7 +379,10 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
           (LocaleCompare(format,"real") == 0))
         image->depth=32;
       else
-        image->depth=64;
+        if (LocaleCompare(format,"doub") == 0)
+          image->depth=64;
+        else
+          ThrowReaderException(CoderError,"ImageTypeNotSupported");
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);
@@ -394,12 +406,27 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
   length=GetQuantumExtent(image,quantum_info,quantum_type);
   pixels=GetQuantumPixels(quantum_info);
   if (LocaleCompare(format,"byte") == 0)
-    ;  
+    ;
   else
-    if (LocaleCompare(format,"half") == 0)
-      SetQuantumFormat(image,quantum_info,SignedQuantumFormat);
+    if ((LocaleCompare(format,"half") == 0) ||
+        (LocaleCompare(format,"full") == 0))
+      {
+        /*
+          Integer samples: INTFMT=LOW means little-endian.
+        */
+        (void) SetQuantumFormat(image,quantum_info,SignedQuantumFormat);
+        (void) SetQuantumEndian(image,quantum_info,
+          LocaleCompare(int_format,"low") == 0 ? LSBEndian : MSBEndian);
+      }
     else
-      SetQuantumFormat(image,quantum_info,FloatingPointQuantumFormat);
+      {
+        /*
+          Floating point samples: REALFMT=RIEEE means little-endian IEEE.
+        */
+        (void) SetQuantumFormat(image,quantum_info,FloatingPointQuantumFormat);
+        (void) SetQuantumEndian(image,quantum_info,
+          LocaleCompare(real_format,"rieee") == 0 ? LSBEndian : MSBEndian);
+      }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const void
@@ -533,7 +560,7 @@ static MagickBooleanType WriteVICARImage(const ImageInfo *image_info,
   char
     header[MagickPathExtent];
 
-  int
+  ssize_t
     y;
 
   MagickBooleanType
@@ -576,7 +603,17 @@ static MagickBooleanType WriteVICARImage(const ImageInfo *image_info,
     "RECSIZE=%.17g ORG='BSQ' NL=%.17g NS=%.17g NB=1 N1=0 N2=0 N3=0 N4=0 NBB=0 "
     "NLB=0 TASK='ImageMagick'",(double) MagickPathExtent,(double)
     image->columns,(double) image->rows,(double) image->columns);
-  (void) WriteBlob(image,MagickPathExtent,(unsigned char *) header);
+  /*
+    The label is space padded; replace the string terminator so no NUL
+    byte is written into the label.
+  */
+  header[strlen(header)]=' ';
+  if (WriteBlob(image,MagickPathExtent,(unsigned char *) header) !=
+      (ssize_t) MagickPathExtent)
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   /*
     Write VICAR pixels.
   */
@@ -589,7 +626,10 @@ static MagickBooleanType WriteVICARImage(const ImageInfo *image_info,
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
       GrayQuantum,pixels,exception);
     if (WriteBlob(image,length,pixels) != (ssize_t) length)
