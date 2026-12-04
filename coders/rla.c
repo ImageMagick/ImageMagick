@@ -277,6 +277,11 @@ static Image *ReadRLAImage(const ImageInfo *image_info,ExceptionInfo *exception)
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
+  /*
+    Runs are written pixel by pixel and need not cover the whole scanline;
+    initialize the canvas so uncovered pixels never expose stale memory.
+  */
+  (void) SetImageBackgroundColor(image,exception);
   scanlines=(MagickOffsetType *) AcquireQuantumMemory(image->rows,
     sizeof(*scanlines));
   if (scanlines == (MagickOffsetType *) NULL)
