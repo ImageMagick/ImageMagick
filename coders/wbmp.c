@@ -335,7 +335,7 @@ ModuleExport void UnregisterWBMPImage(void)
 %
 */
 
-static void WBMPWriteInteger(Image *image,const size_t value)
+static MagickBooleanType WBMPWriteInteger(Image *image,const size_t value)
 {
   size_t
     i,
@@ -353,7 +353,9 @@ static void WBMPWriteInteger(Image *image,const size_t value)
   buffer[--i]=(unsigned char) (quantum & 0x7f);
   for (quantum>>=7; quantum != 0; quantum>>=7)
     buffer[--i]=(unsigned char) ((quantum & 0x7f) | 0x80);
-  (void) WriteBlob(image,sizeof(buffer)-i,buffer+i);
+  if (WriteBlob(image,sizeof(buffer)-i,buffer+i) != (ssize_t) (sizeof(buffer)-i))
+    return(MagickFalse);
+  return(MagickTrue);
 }
 
 static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
@@ -401,10 +403,11 @@ static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
       (void) CloseBlob(image);
       return(MagickFalse);
     }
-  (void) WriteBlobMSBShort(image,0);
-  WBMPWriteInteger(image,image->columns);
-  WBMPWriteInteger(image,image->rows);
-  for (y=0; y < (ssize_t) image->rows; y++)
+  if ((WriteBlobMSBShort(image,0) != 2) ||
+      (WBMPWriteInteger(image,image->columns) == MagickFalse) ||
+      (WBMPWriteInteger(image,image->rows) == MagickFalse))
+    status=MagickFalse;
+  for (y=0; (status != MagickFalse) && (y < (ssize_t) image->rows); y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
@@ -421,14 +424,23 @@ static MagickBooleanType WriteWBMPImage(const ImageInfo *image_info,
       bit++;
       if (bit == 8)
         {
-          (void) WriteBlobByte(image,byte);
+          if (WriteBlobByte(image,byte) != 1)
+            {
+              status=MagickFalse;
+              break;
+            }
           bit=0;
           byte=0;
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    if (bit != 0)
-      (void) WriteBlobByte(image,byte);
+    if (status == MagickFalse)
+      break;
+    if ((bit != 0) && (WriteBlobByte(image,byte) != 1))
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
