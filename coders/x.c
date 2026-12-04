@@ -99,7 +99,10 @@ static Image *ReadXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   XImportInfo
     ximage_info;
 
-  (void) exception;
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   XGetImportInfo(&ximage_info);
   ximage_info.screen=IsStringTrue(GetImageOption(image_info,"x:screen"));
   ximage_info.silent=IsStringTrue(GetImageOption(image_info,"x:silent"));
@@ -196,8 +199,14 @@ ModuleExport void UnregisterXImage(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+#if defined(MAGICKCORE_X11_DELEGATE)
 static MagickBooleanType WriteXImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   return(DisplayImages(image_info,image,exception));
 }
+#endif
