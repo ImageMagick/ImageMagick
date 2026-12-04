@@ -24,3 +24,10 @@ for format in gif jpg png bmp ico webp tif; do
     zip -rj $format.zip $format/
     cp $format.zip "$OUT/encoder_${format}_fuzzer_seed_corpus.zip"
 done
+
+# write_fuzzer seed corpus: real images with valid magic so the writer
+# phase is reachable from the first generations.
+# NOTE: the extraction directory is the compile CWD's afl_testcases/
+# (same relative path the fleet corpus loop above uses), not $SRC.
+python3 "$MAGICK_SRC/gen_write_seeds.py" afl_testcases \
+    "$OUT/write_fuzzer_seed_corpus.zip"
