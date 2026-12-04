@@ -174,6 +174,8 @@ static Image *ReadUYVYImage(const ImageInfo *image_info,
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
+    if (EOFBlob(image) != MagickFalse)
+      break;
     status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
@@ -306,7 +308,8 @@ static MagickBooleanType WriteUYVYImage(const ImageInfo *image_info,
     *p;
 
   size_t
-    length;
+    length,
+    width;
 
   ssize_t
     x;
@@ -325,12 +328,15 @@ static MagickBooleanType WriteUYVYImage(const ImageInfo *image_info,
   assert(image_info->signature == MagickCoreSignature);
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
-  if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((image->columns % 2) != 0)
-    image->columns++;
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  /*
+    UYVY packs pixel pairs: round the output width up to an even number
+    without altering the caller's image geometry.
+  */
+  width=image->columns+(image->columns & 0x01);
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
@@ -339,9 +345,11 @@ static MagickBooleanType WriteUYVYImage(const ImageInfo *image_info,
   */
   uyvy_image=CloneImage(image,0,0,MagickTrue,exception);
   if (uyvy_image == (Image *) NULL)
-    return(MagickFalse);
-  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,2*
-    sizeof(*pixels));
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
+  pixels=(unsigned char *) AcquireQuantumMemory(width,2*sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
     {
       uyvy_image=DestroyImage(uyvy_image);
@@ -352,11 +360,14 @@ static MagickBooleanType WriteUYVYImage(const ImageInfo *image_info,
   (void) memset(&pixel,0,sizeof(PixelInfo));
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    p=GetVirtualPixels(uyvy_image,0,y,image->columns,1,exception);
+    p=GetVirtualPixels(uyvy_image,0,y,width,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     q=pixels;
-    for (x=0; x < (ssize_t) image->columns; x++)
+    for (x=0; x < (ssize_t) width; x++)
     {
       if (full != MagickFalse)
         {
@@ -379,7 +390,7 @@ static MagickBooleanType WriteUYVYImage(const ImageInfo *image_info,
         status=MagickFalse;
         break;
       }
-    status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
+    status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
