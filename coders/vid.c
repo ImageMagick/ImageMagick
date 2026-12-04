@@ -180,7 +180,19 @@ static Image *ReadVIDImage(const ImageInfo *image_info,ExceptionInfo *exception)
     next_image=ReadImage(read_info,exception);
     CatchException(exception);
     if (next_image == (Image *) NULL)
-      break;
+      continue;  /* skip unreadable files rather than truncating the index */
+    if (GetNextImageInList(next_image) != (Image *) NULL)
+      {
+        Image
+          *frames;
+
+        /*
+          Only the first frame becomes a tile; release the rest, which
+          DestroyImage() below would otherwise leak.
+        */
+        frames=SplitImageList(next_image);
+        frames=DestroyImageList(frames);
+      }
     label=InterpretImageProperties((ImageInfo *) image_info,next_image,
       DefaultTileLabel,exception);
     if (label != (char *) NULL)
