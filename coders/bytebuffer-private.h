@@ -16,9 +16,16 @@
 #ifndef MAGICK_BYTE_BUFFER_PRIVATE_H
 #define MAGICK_BYTE_BUFFER_PRIVATE_H
 
+#include <string.h>
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
+#include "MagickCore/string_.h"
 
+/*
+  Only sizeof(data)-1 bytes are ever filled so that data[count] is always
+  available for a terminating NUL.  The buffer must be zero-initialized
+  (offset=0, count=0) by the caller before first use.
+*/
 typedef struct _MagickByteBuffer
 {
   Image
@@ -34,8 +41,11 @@ typedef struct _MagickByteBuffer
 
 static inline int PeekMagickByteBuffer(MagickByteBuffer *buffer)
 {
-  if ((buffer->offset == buffer->count) && (buffer->offset > 0))
+  if ((buffer->offset >= buffer->count) && (buffer->offset > 0))
     {
+      /*
+        Buffer consumed: a short read means the blob is exhausted.
+      */
       if (buffer->count != (ssize_t) sizeof(buffer->data)-1)
         return(EOF);
       buffer->offset=0;
@@ -43,11 +53,20 @@ static inline int PeekMagickByteBuffer(MagickByteBuffer *buffer)
     }
   if ((buffer->offset == 0) && (buffer->count == 0))
     {
-      buffer->count=ReadBlob(buffer->image,sizeof(buffer->data)-1,
-        buffer->data);
-      if (buffer->count < 1)
-        return(EOF);
+      ssize_t
+        count;
+
+      count=ReadBlob(buffer->image,sizeof(buffer->data)-1,buffer->data);
+      if (count < 1)
+        {
+          buffer->count=0;  /* never leave a negative count behind */
+          return(EOF);
+        }
+      buffer->count=count;
+      buffer->data[buffer->count]='\0';
     }
+  if ((buffer->offset < 0) || (buffer->offset >= buffer->count))
+    return(EOF);
   return((int) buffer->data[buffer->offset]);
 }
 
@@ -68,17 +87,25 @@ static inline char *GetMagickByteBufferDatum(MagickByteBuffer *buffer)
     count,
     i;
 
-  if (buffer->offset != 0)
+  /*
+    Compact unread bytes to the front and top the buffer up.  A fresh buffer
+    (nothing read yet) is filled as well.
+  */
+  if ((buffer->offset != 0) || (buffer->count == 0))
     {
       i=0;
-      while (buffer->offset < buffer->count)
-        buffer->data[i++]=buffer->data[buffer->offset++];
+      if ((buffer->offset > 0) && (buffer->offset < buffer->count))
+        {
+          i=buffer->count-buffer->offset;
+          (void) memmove(buffer->data,buffer->data+buffer->offset,(size_t) i);
+        }
       count=ReadBlob(buffer->image,(size_t) ((ssize_t) sizeof(buffer->data)-1-
         i),buffer->data+i);
       buffer->count=i;
       if (count > 0)
         buffer->count+=count;
       buffer->offset=0;
+      buffer->data[buffer->count]='\0';
     }
   return((char *) buffer->data);
 }
@@ -86,7 +113,7 @@ static inline char *GetMagickByteBufferDatum(MagickByteBuffer *buffer)
 static inline void CheckMagickByteBuffer(MagickByteBuffer *buffer,
   const size_t length)
 {
-  if ((buffer->offset+(ssize_t) length) > (ssize_t) sizeof(buffer->data))
+  if ((buffer->offset+(ssize_t) length) > buffer->count)
     (void) GetMagickByteBufferDatum(buffer);
 }
 
@@ -96,7 +123,11 @@ static inline MagickBooleanType CompareMagickByteBuffer(MagickByteBuffer *buffer
   const char
     *q;
 
+  if (length > (sizeof(buffer->data)-1))
+    return(MagickFalse);
   CheckMagickByteBuffer(buffer,length);
+  if ((buffer->offset+(ssize_t) length) > buffer->count)
+    return(MagickFalse);  /* not enough valid data; don't compare stale bytes */
   q=(const char *) buffer->data+buffer->offset;
   if (LocaleNCompare(p,q,length) != 0)
     return(MagickFalse);
@@ -106,8 +137,10 @@ static inline MagickBooleanType CompareMagickByteBuffer(MagickByteBuffer *buffer
 static inline void SkipMagickByteBuffer(MagickByteBuffer *buffer,
   const size_t length)
 {
+  if (length > (sizeof(buffer->data)-1))
+    return;
   CheckMagickByteBuffer(buffer,length);
-  if ((buffer->offset+(ssize_t) length) < buffer->count)
+  if ((buffer->offset+(ssize_t) length) <= buffer->count)
     buffer->offset+=(ssize_t) length;
 }
 
@@ -117,14 +150,14 @@ static inline MagickBooleanType SkipMagickByteBufferUntilNewline(
   int
     c;
 
-  c=ReadMagickByteBuffer(buffer);
-  while ((c != '\n') && (c != '\r'))
+  for ( ; ; )
   {
     c=ReadMagickByteBuffer(buffer);
     if (c == EOF)
       return(MagickFalse);
+    if ((c == '\n') || (c == '\r'))
+      return(MagickTrue);
   }
-  return(MagickTrue);
 }
 
 #endif

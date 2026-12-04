@@ -74,7 +74,10 @@
 
 #define QOI_MASK_2    0xc0 /* 11000000 */
 
-#define QOI_COLOR_HASH(C) (C.rgba.r*3 + C.rgba.g*5 + C.rgba.b*7 + C.rgba.a*11)
+#define QOI_COLOR_HASH(C) \
+  ((C).rgba.r*3 + (C).rgba.g*5 + (C).rgba.b*7 + (C).rgba.a*11)
+
+#define QOI_PIXELS_MAX ((size_t) 400000000) /* limit recommended by the spec */
 
 /*
   Typedef declarations.
@@ -102,7 +105,7 @@ static MagickBooleanType
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IsQOI()() returns MagickTrue if the image format type, identified by the
+%  IsQOI() returns MagickTrue if the image format type, identified by the
 %  magick string, is QOI.
 %
 %  The format of the IsQOI method is:
@@ -116,11 +119,11 @@ static MagickBooleanType
 %    o length: Specifies the length of the magick string.
 %
 */
-static unsigned int IsQOI(const unsigned char *magick,const size_t length)
+static MagickBooleanType IsQOI(const unsigned char *magick,const size_t length)
 {
   if (length < 4)
     return(MagickFalse);
-  if (LocaleNCompare((const char *) magick, "qoif", 4) == 0)
+  if (memcmp(magick,"qoif",4) == 0)
     return(MagickTrue);
   return(MagickFalse);
 }
@@ -166,6 +169,9 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
      colorspace,
      channels;
 
+  size_t
+    total;
+
   ssize_t
     count,
     i;
@@ -205,12 +211,14 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->endian=MSBEndian;
   image->depth=8;
   count=ReadBlob(image,4,magick);
-  if ((count != 4) || (LocaleNCompare((char *) magick, "qoif", 4) != 0))
+  if ((count != 4) || (memcmp(magick,"qoif",4) != 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   image->columns=(size_t) ReadBlobMSBLong(image);
   image->rows=(size_t) ReadBlobMSBLong(image);
   if (image->columns == 0 || image->rows == 0)
     ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
+  if (image->columns > (QOI_PIXELS_MAX/image->rows))
+    ThrowReaderException(ResourceLimitError,"WidthOrHeightExceedsLimit");
   channels=(size_t) ReadBlobByte(image);
   if (channels == 3)
     SetQuantumImageType(image,RGBQuantum);
@@ -222,6 +230,8 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   else
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   colorspace=(size_t) ReadBlobByte(image);
+  if (EOFBlob(image) != MagickFalse)
+    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   if (colorspace == QOI_SRGB)
     (void) SetImageColorspace(image,sRGBColorspace,exception);
   else if (colorspace == QOI_LINEAR)
@@ -253,7 +263,8 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Actual decoding.
   */
-  for (i=0; i < (ssize_t) (image->rows * image->columns);)
+  total=image->columns*image->rows;
+  for (i=0; i < (ssize_t) total;)
   {
     run = 0;
 
@@ -292,9 +303,9 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     else if ((b & QOI_MASK_2) == QOI_OP_DIFF)
       {
-        px.rgba.r+=((b >> 4) & 0x03) - 2;
-        px.rgba.g+=((b >> 2) & 0x03) - 2;
-        px.rgba.b+=( b       & 0x03) - 2;
+        px.rgba.r+=(unsigned char) (((b >> 4) & 0x03) - 2);
+        px.rgba.g+=(unsigned char) (((b >> 2) & 0x03) - 2);
+        px.rgba.b+=(unsigned char) (( b       & 0x03) - 2);
       }
     else if ((b & QOI_MASK_2) == QOI_OP_LUMA)
       {
@@ -310,26 +321,28 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
         run=b & ~QOI_MASK_2;
       }
     lut[QOI_COLOR_HASH(px) % 64]=px;
+    /*
+      Never run past the end of the pixel buffer, even if the stream says so.
+    */
+    if ((size_t) run >= (total-(size_t) i))
+      run=(int) (total-(size_t) i)-1;
     do
     {
-      if (i < (ssize_t) (image->columns*image->rows))
-        {
-          SetPixelRed(image,ScaleCharToQuantum((unsigned char)px.rgba.r),q);
-          SetPixelGreen(image,ScaleCharToQuantum((unsigned char)px.rgba.g),q);
-          SetPixelBlue(image,ScaleCharToQuantum((unsigned char)px.rgba.b),q);
-          if (channels == 4)
-            SetPixelAlpha(image,ScaleCharToQuantum((unsigned char) px.rgba.a),q);
-        }
+      SetPixelRed(image,ScaleCharToQuantum(px.rgba.r),q);
+      SetPixelGreen(image,ScaleCharToQuantum(px.rgba.g),q);
+      SetPixelBlue(image,ScaleCharToQuantum(px.rgba.b),q);
+      if (channels == 4)
+        SetPixelAlpha(image,ScaleCharToQuantum(px.rgba.a),q);
       q+=(ptrdiff_t) GetPixelChannels(image);
       i++;
     } while (run-- > 0);
-    status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) i,
-      image->rows * image->columns);
+    status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) i,total);
     if (status == MagickFalse)
       break;
   }
-  status=SyncAuthenticPixels(image,exception);
-  if (i < (ssize_t) (image->columns*image->rows))
+  if (SyncAuthenticPixels(image,exception) == MagickFalse)
+    status=MagickFalse;
+  if (i < (ssize_t) total)
     ThrowReaderException(CorruptImageError,"NotEnoughPixelData");
   if (EOFBlob(image) != MagickFalse)
     ThrowFileException(exception,CorruptImageError,
@@ -373,6 +386,7 @@ ModuleExport size_t RegisterQOIImage(void)
   entry->decoder=(DecodeImageHandler *) ReadQOIImage;
   entry->encoder=(EncodeImageHandler *) WriteQOIImage;
   entry->magick=(IsImageFormatHandler *) IsQOI;
+  entry->mime_type=ConstantString("image/qoi");
   entry->flags^=CoderAdjoinFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
@@ -449,12 +463,17 @@ static MagickBooleanType WriteQOIImage(const ImageInfo *image_info,Image *image,
   size_t
     channels,
     colorspace,
-    end,
+    length,
     run;
 
   ssize_t
     idx,
-    i;
+    x,
+    y;
+
+  unsigned char
+    *pixels,
+    *q;
 
   /*
     Open output image file.
@@ -473,7 +492,11 @@ static MagickBooleanType WriteQOIImage(const ImageInfo *image_info,Image *image,
   image->endian=MSBEndian;
   image->depth=8;
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
+    if (TransformImageColorspace(image,sRGBColorspace,exception) == MagickFalse)
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
   if (IsRGBColorspace(image->colorspace) != MagickFalse)
     colorspace=QOI_LINEAR;
   else
@@ -488,6 +511,9 @@ static MagickBooleanType WriteQOIImage(const ImageInfo *image_info,Image *image,
       channels=4;
     else
       ThrowWriterException(ImageError,"ImageTypeNotSupported");
+  if ((image->columns == 0) || (image->rows == 0) ||
+      (image->columns > (QOI_PIXELS_MAX/image->rows)))
+    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   /*
     Write QOI header.
   */
@@ -505,101 +531,133 @@ static MagickBooleanType WriteQOIImage(const ImageInfo *image_info,Image *image,
   px.rgba.a=255;
   memset(lut,0,sizeof(lut));
   run=0;
-  p=GetVirtualPixels(image,0,0,image->columns,image->rows,exception);
-  if (p == (const Quantum *) NULL)
+  /* Allow space for a pending run from the preceding row. */
+  if (image->columns > ((size_t) MAGICK_SSIZE_MAX-1)/5)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns+1,
+    5*sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   /*
     Do the actual encoding.
   */
-  end=image->rows * image->columns;
-  for (i=0; i < (ssize_t) end; i++) {
-    pp=px;
-    px.rgba.r=ScaleQuantumToChar(GetPixelRed(image,p));
-    px.rgba.g=ScaleQuantumToChar(GetPixelGreen(image,p));
-    px.rgba.b=ScaleQuantumToChar(GetPixelBlue(image,p));
-    if (channels == 4)
-      px.rgba.a=ScaleQuantumToChar(GetPixelAlpha(image,p));
-    p+=(ptrdiff_t) GetPixelChannels(image);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
+    q=pixels;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      pp=px;
+      px.rgba.r=ScaleQuantumToChar(GetPixelRed(image,p));
+      px.rgba.g=ScaleQuantumToChar(GetPixelGreen(image,p));
+      px.rgba.b=ScaleQuantumToChar(GetPixelBlue(image,p));
+      if (channels == 4)
+        px.rgba.a=ScaleQuantumToChar(GetPixelAlpha(image,p));
+      p+=(ptrdiff_t) GetPixelChannels(image);
 
-    if (pp.v == px.v)
-      {
-        run++;
-        if (run == 62)
-          {
-            (void) WriteBlobByte(image,QOI_OP_RUN | (unsigned char) (run - 1));
-            run=0;
-          }
-        continue;
-      }
-    if (run > 0)
-      {
-        (void) WriteBlobByte(image,QOI_OP_RUN | (unsigned char) (run - 1));
-        run=0;
-      }
-    idx=QOI_COLOR_HASH(px) % 64;
-    if (lut[idx].v == px.v)
-      {
-        (void) WriteBlobByte(image,QOI_OP_INDEX | (unsigned char) idx);
-        continue;
-      }
-    lut[QOI_COLOR_HASH(px) % 64]=px;
-    if (pp.rgba.a == px.rgba.a)
-      {
-        signed char
-          vr,
-          vg,
-          vb,
-          vg_r,
-          vg_b;
+      if (pp.v == px.v)
+        {
+          run++;
+          if (run == 62)
+            {
+              *q++=(unsigned char) (QOI_OP_RUN | (run-1));
+              run=0;
+            }
+          continue;
+        }
+      if (run > 0)
+        {
+          *q++=(unsigned char) (QOI_OP_RUN | (run-1));
+          run=0;
+        }
+      idx=QOI_COLOR_HASH(px) % 64;
+      if (lut[idx].v == px.v)
+        {
+          *q++=(unsigned char) (QOI_OP_INDEX | idx);
+          continue;
+        }
+      lut[QOI_COLOR_HASH(px) % 64]=px;
+      if (pp.rgba.a == px.rgba.a)
+        {
+          signed char
+            vr,
+            vg,
+            vb,
+            vg_r,
+            vg_b;
 
-        unsigned char
-          diff,
-          luma;
+          unsigned char
+            diff,
+            luma;
 
-        vr=(signed char) (px.rgba.r - pp.rgba.r);
-        vg=(signed char) (px.rgba.g - pp.rgba.g);
-        vb=(signed char) (px.rgba.b - pp.rgba.b);
-        vg_r=(signed char) (vr - vg);
-        vg_b=(signed char) (vb - vg);
+          vr=(signed char) (px.rgba.r - pp.rgba.r);
+          vg=(signed char) (px.rgba.g - pp.rgba.g);
+          vb=(signed char) (px.rgba.b - pp.rgba.b);
+          vg_r=(signed char) (vr - vg);
+          vg_b=(signed char) (vb - vg);
 
-        if ((vr > -3) && (vr < 2) && (vg > -3) && (vg < 2) &&
-            (vb > -3) && (vb < 2))
-          {
-            diff=(unsigned char) ((vr + 2) << 4 | (vg + 2) << 2 | (vb + 2));
-            (void) WriteBlobByte(image,QOI_OP_DIFF | diff);
-          }
-        else if ((vg_r > -9) && (vg_r < 8) && (vg > -33) && (vg < 32) &&
-                 (vg_b > -9) && (vg_b < 8))
-          {
-            luma=(unsigned char) (vg + 32);
-            (void) WriteBlobByte(image,QOI_OP_LUMA | luma);
-            luma=(unsigned char) ((vg_r + 8) << 4 | (vg_b +  8));
-            (void) WriteBlobByte(image,luma);
-          }
-        else
-          {
-            (void) WriteBlobByte(image,QOI_OP_RGB);
-            (void) WriteBlobByte(image,px.rgba.r);
-            (void) WriteBlobByte(image,px.rgba.g);
-            (void) WriteBlobByte(image,px.rgba.b);
-          }
-      }
-    else
+          if ((vr > -3) && (vr < 2) && (vg > -3) && (vg < 2) &&
+              (vb > -3) && (vb < 2))
+            {
+              diff=(unsigned char) ((vr + 2) << 4 | (vg + 2) << 2 | (vb + 2));
+              *q++=(unsigned char) (QOI_OP_DIFF | diff);
+            }
+          else if ((vg_r > -9) && (vg_r < 8) && (vg > -33) && (vg < 32) &&
+                   (vg_b > -9) && (vg_b < 8))
+            {
+              luma=(unsigned char) (vg + 32);
+              *q++=(unsigned char) (QOI_OP_LUMA | luma);
+              luma=(unsigned char) ((vg_r + 8) << 4 | (vg_b +  8));
+              *q++=luma;
+            }
+          else
+            {
+              *q++=QOI_OP_RGB;
+              *q++=px.rgba.r;
+              *q++=px.rgba.g;
+              *q++=px.rgba.b;
+            }
+        }
+      else
+        {
+          *q++=QOI_OP_RGBA;
+          *q++=px.rgba.r;
+          *q++=px.rgba.g;
+          *q++=px.rgba.b;
+          *q++=px.rgba.a;
+        }
+    }
+    if ((y == (ssize_t) image->rows-1) && (run > 0))
+      *q++=(unsigned char) (QOI_OP_RUN | (run-1));
+    length=(size_t) (q-pixels);
+    if (WriteBlob(image,length,pixels) != (ssize_t) length)
       {
-        (void) WriteBlobByte(image,QOI_OP_RGBA);
-        (void) WriteBlobByte(image,px.rgba.r);
-        (void) WriteBlobByte(image,px.rgba.g);
-        (void) WriteBlobByte(image,px.rgba.b);
-        (void) WriteBlobByte(image,px.rgba.a);
+        status=MagickFalse;
+        break;
       }
+    status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
+      image->rows);
+    if (status == MagickFalse)
+      break;
   }
-  if (run > 0)
-    (void) WriteBlobByte(image,QOI_OP_RUN | (unsigned char) (run - 1));
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   /*
     Write the QOI end marker: seven 0x00 bytes followed by 0x01.
   */
-  (void) WriteBlobPadding(image,7,'\0');
-  (void) WriteBlobByte(image,0x01);
+  if (status != MagickFalse)
+    {
+      static const unsigned char
+        end_marker[8] = { 0, 0, 0, 0, 0, 0, 0, 1 };
+
+      if (WriteBlob(image,sizeof(end_marker),end_marker) !=
+          (ssize_t) sizeof(end_marker))
+        status=MagickFalse;
+    }
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

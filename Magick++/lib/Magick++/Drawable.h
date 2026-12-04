@@ -1290,7 +1290,7 @@ private:
   CoordinateList _coordinates;
 };
 
-// Polyline (Coordinate list must contain at least three members)
+// Polyline (Coordinate list must contain at least two members)
 class MagickPPExport DrawablePolyline : public DrawableBase
 {
 public:
@@ -1722,6 +1722,13 @@ private:
   // dasharray_ is an allocated array terminated by value 0.0 or 0.
   // The array is copied so the original does not need to be preserved.
   // Pass a null pointer to clear an existing dash array setting.
+  //
+  // Lifetime note: the pointer returned by dasharray() refers to storage
+  // owned by this object. It remains valid only until this object is
+  // destroyed, assigned to, or its dasharray(const double*) setter is called.
+  // Do not retain it beyond that point. Passing the returned pointer back to
+  // the setter of the same object is safe because the setter copies before
+  // releasing the old array.
   class MagickPPExport DrawableStrokeDashArray : public DrawableBase
   {
   public:
@@ -1738,7 +1745,13 @@ private:
       // Return polymorphic copy of object
       DrawableBase* copy() const;
 
+      // Copies dasharray_ (terminated by 0.0) into internal storage.
+      // dasharray_ may alias this object's own array, but must not be a
+      // dangling pointer from a destroyed or reassigned object.
       void dasharray(const double* dasharray_);
+
+      // Returns a pointer to internal storage (see lifetime note above).
+      // The caller must not modify or free it.
       const double* dasharray(void) const;
 
       DrawableStrokeDashArray& operator=(
