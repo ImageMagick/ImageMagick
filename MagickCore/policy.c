@@ -444,8 +444,11 @@ MagickExport const PolicyInfo **GetPolicyInfoList(const char *pattern,
 
     policy=(const PolicyInfo *) p->value;
     if ((policy->stealth == MagickFalse) &&
-        (policy->name != (char *) NULL) &&
-        (GlobExpression(policy->name,pattern,MagickFalse) != MagickFalse))
+        (((policy->name == (char *) NULL) &&
+          ((pattern == (const char *) NULL) || (*pattern == '\0') ||
+           (LocaleCompare(pattern,"*") == 0))) ||
+         ((policy->name != (char *) NULL) &&
+          (GlobExpression(policy->name,pattern,MagickFalse) != MagickFalse))))
       policies[i++]=policy;
     p=p->next;
   }

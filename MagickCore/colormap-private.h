@@ -36,21 +36,13 @@ static inline ssize_t ConstrainColormapIndex(Image *image,const ssize_t index,
           CorruptImageError,"InvalidColormapIndex","`%s'",image->filename);
       return(0);
     }
-  return((ssize_t) index);
+  return(index);
 }
 
-static inline void ValidateColormapValue(Image *image,const ssize_t index,
-  Quantum *target,ExceptionInfo *exception)
+static inline void ValidateColormapValue(Image *image,const ssize_t index,Quantum *target,
+  ExceptionInfo *exception)
 {
-  if ((index < 0) || (index >= (ssize_t) image->colors))
-    {
-      if (exception->severity != CorruptImageError)
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          CorruptImageError,"InvalidColormapIndex","`%s'",image->filename);
-      *target=(Quantum) 0;
-    }
-  else
-    *target=(Quantum) index;
+  *target=(Quantum) ConstrainColormapIndex(image,index,exception);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
