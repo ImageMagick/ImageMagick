@@ -311,7 +311,8 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
             }
             if ((image->columns % 2) != 0)
               {
-                SetPixelIndex(image,(Quantum)((*p >> 4) & 0x0f),q);
+                /* trailing pixel of an odd-width row is the low nibble */
+                SetPixelIndex(image,(Quantum)((*p >> 0) & 0x0f),q);
                 p++;
                 q+=(ptrdiff_t) GetPixelChannels(image);
               }
@@ -367,7 +368,6 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
             image_info->filename);
         }
       }
-      SyncImage(image,exception);
     }
   else  /* has_clut==false */
     {
@@ -613,8 +613,14 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
           ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
             image_info->filename);
         deshufflePalette(image,oldColormap);
-        RelinquishMagickMemory(oldColormap);
+        oldColormap=(PixelInfo *) RelinquishMagickMemory(oldColormap);
       }
+    /*
+      Color the pixels only now that the real CLUT (with alpha) is loaded;
+      syncing earlier painted them with the placeholder grayscale colormap.
+    */
+    if (SyncImage(image,exception) == MagickFalse)
+      status=MagickFalse;
   }
   return(status);
 }
