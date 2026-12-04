@@ -505,7 +505,10 @@ static Image *ReadRLEImage(const ImageInfo *image_info,ExceptionInfo *exception)
           mask;
 
         /*
-          Apply colormap affineation to image.
+          Apply colormap affineation to image.  The image has no colormap yet
+          (image->colors is 0), so indexes are bounded by the RLE colormap
+          itself: masking keeps each lookup inside its map_length entries,
+          and planes beyond the last colormap (e.g. matte) are left as is.
         */
         mask=(MagickStatusType) (map_length-1);
         p=pixels;
@@ -513,8 +516,7 @@ static Image *ReadRLEImage(const ImageInfo *image_info,ExceptionInfo *exception)
         if (number_colormaps == 1)
           for (i=0; i < (ssize_t) number_pixels; i++)
           {
-            ValidateColormapValue(image,(ssize_t) (*p & mask),&index,exception);
-            *p=colormap[(ssize_t) index];
+            *p=colormap[(ssize_t) (*p & mask)];
             p++;
           }
         else
@@ -522,9 +524,8 @@ static Image *ReadRLEImage(const ImageInfo *image_info,ExceptionInfo *exception)
             for (i=0; i < (ssize_t) number_pixels; i++)
               for (x=0; x < (ssize_t) number_planes; x++)
               {
-                ValidateColormapValue(image,x*(ssize_t) map_length+
-                  (*p & mask),&index,exception);
-                *p=colormap[(ssize_t) index];
+                if (x < (ssize_t) number_colormaps)
+                  *p=colormap[x*(ssize_t) map_length+(ssize_t) (*p & mask)];
                 p++;
               }
         if ((i < (ssize_t) number_pixels) || (x < (ssize_t) number_planes))
