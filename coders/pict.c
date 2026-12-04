@@ -1530,27 +1530,40 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
             columns,
             rows;
 
-          columns=MagickMax(image->columns,tile_image->columns);
-          rows=MagickMax(image->rows,tile_image->rows);
+          /*
+            Enlarge the canvas, if necessary, to hold the tile at its offset.
+          */
+          columns=MagickMax(image->columns,(size_t) frame.left+
+            tile_image->columns);
+          rows=MagickMax(image->rows,(size_t) frame.top+tile_image->rows);
           if ((columns != image->columns) || (rows != image->rows))
             {
+              Image
+                *canvas;
+
+              canvas=CloneImage(image,0,0,MagickTrue,exception);
+              if (canvas == (Image *) NULL)
+                ThrowPICTException(ResourceLimitError,"MemoryAllocationFailed");
               /*
-                Clear added pixels them so they cannot leak process memory.
+                Clear the enlarged canvas so it cannot leak process memory,
+                then restore the prior contents.
               */
-              if ((SetImageExtent(image,columns,rows,exception) == MagickFalse) ||
-                  (ResetImagePixels(image,exception) == MagickFalse))
+              status=SetImageExtent(image,columns,rows,exception);
+              if (status != MagickFalse)
+                status=ResetImagePixels(image,exception);
+              if (status != MagickFalse)
+                status=CompositeImage(image,canvas,CopyCompositeOp,MagickTrue,
+                  0,0,exception);
+              canvas=DestroyImage(canvas);
+              if (status == MagickFalse)
                 ThrowPICTException(ResourceLimitError,"UnableToReadImageData");
             }
         }
-        /*
-          The tile must lie entirely within the canvas.
-        */
-        if ((((MagickSizeType) frame.left+tile_image->columns) > image->columns) ||
-            (((MagickSizeType) frame.top+tile_image->rows) > image->rows))
-          ThrowPICTException(CorruptImageError,"ImproperImageHeader");
-        if (TransformImageColorspace(image,tile_image->colorspace,exception) == MagickFalse)
+        if (TransformImageColorspace(image,tile_image->colorspace,
+            exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
-        if (CompositeImage(image,tile_image,CopyCompositeOp,MagickTrue,(ssize_t) frame.left,(ssize_t) frame.top,exception) == MagickFalse)
+        if (CompositeImage(image,tile_image,CopyCompositeOp,MagickTrue,
+            (ssize_t) frame.left,(ssize_t) frame.top,exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
         image->compression=tile_image->compression;
         tile_image=DestroyImage(tile_image);
