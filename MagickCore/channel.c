@@ -362,14 +362,28 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
         else
           {
             i=ParsePixelChannelOption(token);
-            if (LocaleCompare(token,"alpha") == 0)
-              destination_image->alpha_trait=BlendPixelTrait;
             if ((i < 0) || (i >= (ssize_t) MaxPixelChannels))
               {
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   OptionError,"UnrecognizedChannelType","`%s'",token);
                 destination_image=DestroyImageList(destination_image);
                 return(destination_image);
+              }
+            if (((PixelChannel) i == AlphaPixelChannel) &&
+                ((destination_image->alpha_trait & BlendPixelTrait) == 0))
+              {
+                /*
+                  Setting alpha_trait alone leaves the channel map stale, so
+                  ChannelImage() would see no alpha channel and silently do
+                  nothing; activate it (opaque) and resync the pixel cache.
+                */
+                status=SetImageAlphaChannel(destination_image,OnAlphaChannel,
+                  exception);
+                if (status == MagickFalse)
+                  {
+                    destination_image=DestroyImageList(destination_image);
+                    return(destination_image);
+                  }
               }
           }
         destination_channel=(PixelChannel) i;
@@ -569,15 +583,6 @@ MagickExport Image *CombineImages(const Image *image,
   number_channels=GetImageListLength(image);
   switch (combine_image->colorspace)
   {
-    case UndefinedColorspace:
-    case sRGBColorspace:
-    {
-      if (number_channels > 3)
-        combine_image->alpha_trait=BlendPixelTrait;
-      if (number_channels > 4)
-        status=SetPixelMetaChannels(combine_image,number_channels-4,exception);
-      break;
-    }
     case LinearGRAYColorspace:
     case GRAYColorspace:
     {
@@ -595,9 +600,23 @@ MagickExport Image *CombineImages(const Image *image,
         status=SetPixelMetaChannels(combine_image,number_channels-5,exception);
       break;
     }
+    case UndefinedColorspace:
+    case sRGBColorspace:
     default:
+    {
+      /*
+        Three-channel colorspaces (sRGB, linear RGB, Lab, HSL, YCbCr, ...):
+        a 4th image is alpha, any further images become meta channels.
+      */
+      if (number_channels > 3)
+        combine_image->alpha_trait=BlendPixelTrait;
+      if (number_channels > 4)
+        status=SetPixelMetaChannels(combine_image,number_channels-4,exception);
       break;
+    }
   }
+  if (status != MagickFalse)
+    status=SyncImagePixelCache(combine_image,exception);  /* map before loop */
   if (status == MagickFalse)
     {
       combine_image=DestroyImage(combine_image);
