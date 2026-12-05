@@ -3001,10 +3001,6 @@ static void SVGEndElement(void *context,const xmlChar *name)
           char
             *points;
 
-          /*
-            The points list is emitted unquoted: only validated numbers may
-            reach the MVG stream (prevents MVG command injection).
-          */
           points=SVGSanitizeNumberList(svg_info->vertices,MagickFalse);
           (void) FormatLocaleFile(svg_info->file,"polygon %s\n",points);
           points=DestroyString(points);
