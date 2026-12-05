@@ -1812,10 +1812,10 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
       composite_mask=DestroyImage(composite_mask);
       composite_mask=separate_mask;
       status=NegateImage(composite_mask,MagickFalse,exception);
-      if (status == MagickFalse)
-        composite_mask=DestroyImage(composite_mask);
     }
-  if (status == MagickFalse)
+  else
+    status=MagickFalse;
+  if ((status == MagickFalse) && (composite_mask != (Image *) NULL))
     composite_mask=DestroyImage(composite_mask);
   if (draw_info->debug != MagickFalse)
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"end mask-path");
@@ -3700,17 +3700,30 @@ static MagickBooleanType RenderMVGContent(Image *image,
               }
             if (LocaleCompare("graphic-context",token) == 0)
               {
-                n++;
-                graphic_context=(DrawInfo **) ResizeQuantumMemory(
-                  graphic_context,(size_t) (n+1),sizeof(*graphic_context));
-                if (graphic_context == (DrawInfo **) NULL)
-                  {
-                    (void) ThrowMagickException(exception,GetMagickModule(),
-                      ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                      image->filename);
-                    status=MagickFalse;
-                    break;
-                  }
+                {
+                  DrawInfo
+                    **contexts;
+
+                  /*
+                    Grow the context stack without losing it on failure.
+                  */
+                  contexts=(DrawInfo **) AcquireQuantumMemory((size_t) (n+2),
+                    sizeof(*graphic_context));
+                  if (contexts == (DrawInfo **) NULL)
+                    {
+                      (void) ThrowMagickException(exception,GetMagickModule(),
+                        ResourceLimitError,"MemoryAllocationFailed","`%s'",
+                        image->filename);
+                      status=MagickFalse;
+                      break;
+                    }
+                  (void) memcpy(contexts,graphic_context,(size_t) (n+1)*
+                    sizeof(*graphic_context));
+                  graphic_context=(DrawInfo **)
+                    RelinquishMagickMemory(graphic_context);
+                  graphic_context=contexts;
+                  n++;
+                }
                 graphic_context[n]=CloneDrawInfo((ImageInfo *) NULL,
                   graphic_context[n-1]);
                 if (*q == '"')
@@ -3870,7 +3883,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             angle=GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
-            affine.ry=sin(DegreesToRadians(angle));
+            affine.ry=tan(DegreesToRadians(fmod(angle,360.0)));
             break;
           }
         if (LocaleCompare("skewY",keyword) == 0)
@@ -3879,7 +3892,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             angle=GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
-            affine.rx=(-tan(DegreesToRadians(angle)/2.0));
+            affine.rx=tan(DegreesToRadians(fmod(angle,360.0)));
             break;
           }
         if (LocaleCompare("stop-color",keyword) == 0)
@@ -4193,7 +4206,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
                           DrawError,"NonconformingDrawingPrimitiveDefinition",
                           "`%s'",token);
                         clone_info=DestroyDrawInfo(clone_info);
-                        return(MagickFalse);
+                        status=MagickFalse;
+                        break;
                       }
                     (*draw_info->macro_expansion)++;
                   }
@@ -5022,13 +5036,13 @@ static PolygonInfo **AcquirePolygonTLS(const PrimitiveInfo *primitive_info,
   if (path_info == (PathInfo *) NULL)
     return(DestroyPolygonTLS(polygon_info));
   polygon_info[0]=ConvertPathToPolygon(path_info,exception);
+  path_info=(PathInfo *) RelinquishMagickMemory(path_info);
   if (polygon_info[0] == (PolygonInfo *) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'","");
       return(DestroyPolygonTLS(polygon_info));
     }
-  path_info=(PathInfo *) RelinquishMagickMemory(path_info);
   return(polygon_info);
 }
 
@@ -5545,6 +5559,7 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
   const char
     *methods[] =
     {
+      "undefined",
       "point",
       "replace",
       "floodfill",
@@ -5566,6 +5581,12 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
     coordinates,
     y;
 
+  size_t
+    method;
+
+  method=(size_t) primitive_info->method;
+  if (method > 6)
+    method=6;
   x=CastDoubleToSsizeT(ceil(primitive_info->point.x-0.5));
   y=CastDoubleToSsizeT(ceil(primitive_info->point.y-0.5));
   switch (primitive_info->primitive)
@@ -5574,14 +5595,14 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
     {
       (void) LogMagickEvent(DrawEvent,GetMagickModule(),
         "AlphaPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[primitive_info->method]);
+        methods[method]);
       return;
     }
     case ColorPrimitive:
     {
       (void) LogMagickEvent(DrawEvent,GetMagickModule(),
         "ColorPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[primitive_info->method]);
+        methods[method]);
       return;
     }
     case ImagePrimitive:
@@ -5594,7 +5615,7 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
     {
       (void) LogMagickEvent(DrawEvent,GetMagickModule(),
         "PointPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[primitive_info->method]);
+        methods[method]);
       return;
     }
     case TextPrimitive:

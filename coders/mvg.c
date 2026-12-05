@@ -160,7 +160,8 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
         primitive[MagickPathExtent];
 
       char
-        *p;
+        *p,
+        *q;
 
       SegmentInfo
         bounds;
@@ -175,9 +176,22 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
           count;
 
         for (p=primitive; (*p == ' ') || (*p == '\t'); p++) ;
-        count=MagickSscanf(p,"viewbox %lf %lf %lf %lf",&bounds.x1,&bounds.y1,
+        /*
+          The renderer matches keywords case-insensitively and accepts
+          comma-separated values, so the size probe must too.
+        */
+        if ((LocaleNCompare(p,"viewbox",7) != 0) ||
+            ((p[7] != ' ') && (p[7] != '\t')))
+          continue;
+        for (q=p+7; *q != '\0'; q++)
+          if (*q == ',')
+            *q=' ';
+        count=MagickSscanf(p+7,"%lf %lf %lf %lf",&bounds.x1,&bounds.y1,
           &bounds.x2,&bounds.y2);
         if (count != 4)
+          continue;
+        if ((isfinite(bounds.x1) == 0) || (isfinite(bounds.y1) == 0) ||
+            (isfinite(bounds.x2) == 0) || (isfinite(bounds.y2) == 0))
           continue;
         image->columns=CastDoubleToSizeT(floor((bounds.x2-bounds.x1)+0.5));
         image->rows=CastDoubleToSizeT(floor((bounds.y2-bounds.y1)+0.5));
@@ -195,6 +209,15 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
     96.0;
   image->columns=CastDoubleToSizeT(draw_info->affine.sx*image->columns);
   image->rows=CastDoubleToSizeT(draw_info->affine.sy*image->rows);
+  if (image_info->ping != MagickFalse)
+    {
+      /*
+        Ping only needs the canvas geometry; skip the render.
+      */
+      draw_info=DestroyDrawInfo(draw_info);
+      (void) CloseBlob(image);
+      return(GetFirstImageInList(image));
+    }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     {

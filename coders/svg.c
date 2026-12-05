@@ -1252,7 +1252,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
               break;
             if (GetUserSpaceCoordinateValue(svg_info,0,font_style) == 0)
               (void) FormatLocaleFile(svg_info->file,"font-style \"%s\"\n",
-                style);
+                font_style);
             else
               if (MagickSscanf(value,"%2048s %2048s",font_size,font_family) != 2)
                 break;
@@ -1347,7 +1347,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
         if (LocaleCompare(keyword,"shape-rendering") == 0)
           {
             (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-              LocaleCompare(value,"crispEdges") == 0);
+              LocaleCompare(value,"crispEdges") != 0);
             break;
           }
         if (LocaleCompare(keyword,"stop-color") == 0)
@@ -1363,7 +1363,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
                 break;
               }
             if (LocaleCompare(value,"#000000ff") == 0)
-              (void) FormatLocaleFile(svg_info->file,"fill '#000000'\n");
+              (void) FormatLocaleFile(svg_info->file,"stroke '#000000'\n");
             else
               (void) FormatLocaleFile(svg_info->file,
                 "stroke \"%s\"\n",value);
@@ -1519,6 +1519,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
     {
       (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",name);
+      xmlStopParser((xmlParserCtxtPtr) context);
       return;
     }
   svg_info->scale[svg_info->n]=svg_info->scale[svg_info->n-1];
@@ -2388,7 +2389,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           if (LocaleCompare(keyword,"shape-rendering") == 0)
             {
               (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-                LocaleCompare(value,"crispEdges") == 0);
+                LocaleCompare(value,"crispEdges") != 0);
               break;
             }
           if (LocaleCompare(keyword,"stop-color") == 0)
@@ -3110,8 +3111,19 @@ static void SVGEndElement(void *context,const xmlChar *name)
           {
             keyword=(char *) tokens[j];
             value=(char *) tokens[j+1];
-            (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
-              *keyword == '.' ? keyword+1 : keyword);
+            {
+              char
+                *escaped_class;
+
+              /*
+                CSS selectors are raw document text: escape before quoting.
+              */
+              escaped_class=SVGEscapeString(*keyword == '.' ? keyword+1 :
+                keyword);
+              (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
+                escaped_class);
+              escaped_class=DestroyString(escaped_class);
+            }
             SVGProcessStyleElement(svg_info,name,value);
             (void) FormatLocaleFile(svg_info->file,"pop class\n");
           }
@@ -3187,8 +3199,9 @@ static void SVGEndElement(void *context,const xmlChar *name)
           if ((svg_info->bounds.x != 0.0) || (svg_info->bounds.y != 0.0))
             (void) FormatLocaleFile(svg_info->file,"translate %g,%g\n",
               svg_info->bounds.x,svg_info->bounds.y);
-          (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
-            svg_info->url);
+          if (svg_info->url != (char *) NULL)
+            (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
+              svg_info->url);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -3394,6 +3407,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (svg_info == (SVGInfo *) NULL)
     {
       (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   svg_info->file=file;
@@ -3463,6 +3477,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (parser == (xmlParserCtxtPtr) NULL)
     {
       svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
       image=DestroyImage(image);
       return((Image *) NULL);
@@ -3477,7 +3492,12 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),"end SAX");
   if (fseek(file,0,SEEK_SET) != 0)
-    ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    {
+      svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
+      ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    }
   (void) CloseBlob(image);
   image->columns=svg_info->width;
   image->rows=svg_info->height;
@@ -3508,6 +3528,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
         filename);
       image=ReadImageWithoutPostProcessing(read_info,exception);
       read_info=DestroyImageInfo(read_info);
+      (void) fclose(file);  /* the MVG reader treats a caller FILE as exempt */
       if (image != (Image *) NULL)
         (void) CopyMagickString(image->filename,image_info->filename,
           MagickPathExtent);
@@ -4175,6 +4196,8 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
   if (primitive_info == (PrimitiveInfo *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   GetAffineMatrix(&affine);
+  *name='\0';
+  *type='\0';
   token=AcquireString(value);
   extent=strlen(token)+MagickPathExtent;
   active=MagickFalse;
