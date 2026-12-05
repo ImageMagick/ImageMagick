@@ -31,7 +31,8 @@ typedef struct _DistributeCacheInfo
     file;
 
   uint64_t
-    session_key;
+    session_key,
+    sequence;  /* per-connection data-message counter, bound into each MAC */
 
   char
     hostname[MagickPathExtent];
