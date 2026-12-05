@@ -22,6 +22,14 @@
 extern "C" {
 #endif
 
+/*
+  Ownership: InterpretImageProperties() and RemoveImageProperty() return
+  caller-owned strings (release with DestroyString()).  The const char *
+  results of GetImageProperty(), GetMagickProperty() and
+  GetNextImageProperty() are owned by the image/image_info and may be
+  invalidated by the next property set/delete or by the next
+  GetMagickProperty() call; copy them if they must outlive that.
+*/
 extern MagickExport char
   *InterpretImageProperties(ImageInfo *,Image *,const char *,
     ExceptionInfo *),

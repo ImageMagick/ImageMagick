@@ -302,6 +302,8 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
 */
 MagickExport void DestroyImageProfiles(Image *image)
 {
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   if (image->profiles != (SplayTreeInfo *) NULL)
     image->profiles=DestroySplayTree((SplayTreeInfo *) image->profiles);
 }
@@ -1759,6 +1761,9 @@ static void WriteTo8BimProfile(Image *image,const char *name,
   if ((image->profiles == (SplayTreeInfo *) NULL) ||
       (name == (const char *) NULL))
     return;
+  if ((profile != (const StringInfo *) NULL) &&
+      ((MagickSizeType) profile->length >= (MagickSizeType) 0xffffffffUL))
+    return;  /* 8BIM resource sizes are 32-bit (and padded to even) */
   if (LocaleCompare(name,"icc") == 0)
     profile_id=0x040f;
   else
@@ -2168,6 +2173,20 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
       return(MagickTrue);
     }
   PatchCorruptProfile(name,profile);
+  /*
+    The repair can change the length (EXIF gains a 6-byte header, XMP loses
+    trailing garbage): re-validate and use the new length from here on.
+  */
+  length=GetStringInfoLength(profile);
+  if ((length == 0) || (length > GetMaxProfileSize()))
+    {
+      if (length != 0)
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitWarning,"ProfileSizeExceedsLimit","`%llu'",
+          (unsigned long long) length);
+      profile=DestroyStringInfo(profile);
+      return(MagickTrue);
+    }
   if ((LocaleCompare(name,"xmp") == 0) &&
       (ValidateXMPProfile(image,profile,exception) == MagickFalse))
     {
@@ -2590,8 +2609,8 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
       (void) AddValueToSplayTree(exif_resources,q,q);
       tag_value=(unsigned short) ReadProfileShort(endian,q);
       format=(ssize_t) ReadProfileShort(endian,q+2);
-      if ((format < 0) || ((format-1) >= EXIF_NUM_FORMATS))
-        break;
+      if ((format < 1) || (format > EXIF_NUM_FORMATS))
+        break;  /* corrupt EXIF: format 0 is not a TIFF type */
       components=(int) ReadProfileLong(endian,q+4);
       if (components < 0)
         break;  /* corrupt EXIF */
@@ -2651,27 +2670,31 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
         }
         case 0x0112:
         {
-          if (directory != ifd0)
+          /*
+            Orientation: rewrite only a single SHORT or LONG value; any other
+            type/count would be overwritten with a mis-sized integer.
+          */
+          if ((directory != ifd0) || (components != 1))
             break;
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,(size_t) image->orientation,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) image->orientation,
-            p);
+          if (format == 4)
+            WriteProfileLong(endian,(size_t) image->orientation,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) image->orientation,p);
           break;
         }
         case 0x0128:
         {
-          if (directory != ifd0)
+          /*
+            ResolutionUnit: same single SHORT/LONG restriction.
+          */
+          if ((directory != ifd0) || (components != 1))
             break;
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,((size_t) image->units)+1,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) (image->units+1),p);
+          if (format == 4)
+            WriteProfileLong(endian,((size_t) image->units)+1,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) (image->units+1),p);
           break;
         }
         default:
