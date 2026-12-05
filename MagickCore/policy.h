@@ -18,6 +18,7 @@
 #ifndef MAGICKCORE_POLICY_H
 #define MAGICKCORE_POLICY_H
 
+#include <stdio.h>
 #include "MagickCore/pixel.h"
 #include "MagickCore/exception.h"
 
