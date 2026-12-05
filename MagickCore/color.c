@@ -1256,7 +1256,7 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
   }
   if ((pixel->colorspace == OklchColorspace) && (channel == BluePixelChannel))
     (void) FormatLocaleString(component,MagickPathExtent,"%.*g",
-      GetMagickPrecision(),RadiansToDegrees(scale*QuantumScale*color));
+      GetMagickPrecision(),360.0*scale*QuantumScale*color);
   else
     if ((scale != 100.0) ||
         (IsLabCompatibleColorspace(pixel->colorspace) != MagickFalse))
@@ -1789,7 +1789,7 @@ MagickExport MagickBooleanType IsEquivalentImage(const Image *image,
   target_view=AcquireVirtualCacheView(target_image,exception);
   for (y=(*y_offset); y < (ssize_t) image->rows; y++)
   {
-    for (x=y == 0 ? *x_offset : 0; x < (ssize_t) image->columns; x++)
+    for (x=(y == *y_offset) ? *x_offset : 0; x < (ssize_t) image->columns; x++)
     {
       for (j=0; j < (ssize_t) target_image->rows; j++)
       {
@@ -2179,6 +2179,8 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
       {
         if (LocaleCompare((char *) keyword,"name") == 0)
           {
+            if (color_info->name != (char *) NULL)
+              color_info->name=DestroyString(color_info->name);
             color_info->name=ConstantString(token);
             break;
           }
@@ -2353,7 +2355,7 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
     name=BackgroundColor;
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",name);
-  if (strlen(name) > MagickPathExtent)
+  if (strlen(name) >= MagickPathExtent)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "UnrecognizedColor","`%s'",name);
@@ -2367,11 +2369,12 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       char
         c;
 
-      PixelPacket
-        pixel = { 0, 0, 0, 0, 0 };
-
       QuantumAny
-        range;
+        alpha = 0,
+        blue = 0,
+        green = 0,
+        range,
+        red = 0;
 
       size_t
         depth,
@@ -2385,23 +2388,27 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       if ((n == 3) || (n == 6) || (n == 9) || (n == 12) || (n == 24) ||
           (n == 48))
         {
+          /*
+            Accumulate in 64-bit QuantumAny: 48-digit colors carry 64 bits
+            per channel, which overflowed the 32-bit PixelPacket fields.
+          */
           do
           {
-            pixel.red=pixel.green;
-            pixel.green=pixel.blue;
-            pixel.blue=0;
+            red=green;
+            green=blue;
+            blue=0;
             for (i=(ssize_t) (n/3-1); i >= 0; i--)
             {
               c=(*name++);
-              pixel.blue<<=4;
+              blue<<=4;
               if ((c >= '0') && (c <= '9'))
-                pixel.blue|=(unsigned int) (c-'0');
+                blue|=(QuantumAny) (c-'0');
               else
                 if ((c >= 'A') && (c <= 'F'))
-                  pixel.blue|=(unsigned int) (c-('A'-10));
+                  blue|=(QuantumAny) (c-('A'-10));
                 else
                   if ((c >= 'a') && (c <= 'f'))
-                    pixel.blue|=(unsigned int) (c-('a'-10));
+                    blue|=(QuantumAny) (c-('a'-10));
                   else
                     return(MagickFalse);
             }
@@ -2418,22 +2425,22 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
             }
           do
           {
-            pixel.red=pixel.green;
-            pixel.green=pixel.blue;
-            pixel.blue=pixel.alpha;
-            pixel.alpha=0;
+            red=green;
+            green=blue;
+            blue=alpha;
+            alpha=0;
             for (i=(ssize_t) (n/4-1); i >= 0; i--)
             {
               c=(*name++);
-              pixel.alpha<<=4;
+              alpha<<=4;
               if ((c >= '0') && (c <= '9'))
-                pixel.alpha|=(unsigned int) (c-'0');
+                alpha|=(QuantumAny) (c-'0');
               else
                 if ((c >= 'A') && (c <= 'F'))
-                  pixel.alpha|=(unsigned int) c-('A'-10);
+                  alpha|=(QuantumAny) (c-('A'-10));
                 else
                   if ((c >= 'a') && (c <= 'f'))
-                    pixel.alpha|=(unsigned int) c-('a'-10);
+                    alpha|=(QuantumAny) (c-('a'-10));
                   else
                     return(MagickFalse);
             }
@@ -2444,14 +2451,14 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       color->depth=depth;
       color->alpha_trait=UndefinedPixelTrait;
       range=GetQuantumRange(depth);
-      color->red=(double) ScaleAnyToQuantum(pixel.red,range);
-      color->green=(double) ScaleAnyToQuantum(pixel.green,range);
-      color->blue=(double) ScaleAnyToQuantum(pixel.blue,range);
+      color->red=(double) ScaleAnyToQuantum(red,range);
+      color->green=(double) ScaleAnyToQuantum(green,range);
+      color->blue=(double) ScaleAnyToQuantum(blue,range);
       color->alpha=(double) OpaqueAlpha;
       if ((n % 3) != 0)
         {
           color->alpha_trait=BlendPixelTrait;
-          color->alpha=(double) ScaleAnyToQuantum(pixel.alpha,range);
+          color->alpha=(double) ScaleAnyToQuantum(alpha,range);
         }
       color->black=0.0;
       return(MagickTrue);
@@ -2562,7 +2569,7 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
                 geometry_info.sigma);
            if ((flags & XiValue) != 0)
              color->blue=(MagickRealType) ClampToQuantum((double) QuantumRange*
-                DegreesToRadians(geometry_info.xi));
+                fmod(fmod(geometry_info.xi,360.0)+360.0,360.0)/360.0);
          }
       else
         if (IsLabCompatibleColorspace(color->colorspace) != MagickFalse)

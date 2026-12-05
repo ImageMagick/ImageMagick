@@ -139,8 +139,13 @@ static IlluminantType GetColorspaceIlluminant(const Image *image)
     return(D65Illuminant);
   illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,
     value);
-  if (illuminant_type < 0)
-    return(UndefinedIlluminant);
+  /*
+    The result indexes illuminant_tristimulus[]: reject anything outside the
+    table (A..F11) so a stray option value cannot read past its end.
+  */
+  if ((illuminant_type < (ssize_t) AIlluminant) ||
+      (illuminant_type > (ssize_t) F11Illuminant))
+    return(D65Illuminant);
   return((IlluminantType) illuminant_type);
 }
 
