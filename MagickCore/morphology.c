@@ -3121,8 +3121,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             /*
               Select pixel with maximum intensity within kernel neighbourhood.
 
-              The kernel is not reflected for this operation.
+              The kernel is reflected for this operation.
+
+              Start below any possible intensity (mirrors the Erode case), so
+              an all-black neighbourhood still selects a real neighbour.
             */
+            maximum=(-MagickMaximumValue);
             k=(&kernel->values[kernel->width*kernel->height-1]);
             for (v=0; v < (ssize_t) kernel->height; v++)
             {
@@ -3193,6 +3197,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         }
         if (quantum_pixels != (const Quantum *) NULL)
           {
+            /*
+              Count the change too, otherwise intensity methods always
+              report 0 changes and iterations=-1 stops after one pass.
+            */
+            if (quantum_pixels[i] != p[center+i])
+              changes[id]++;
             SetPixelChannel(morphology_image,channel,quantum_pixels[i],q);
             continue;
           }
@@ -3579,7 +3589,13 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
               }
               pixels+=(image->columns-1)*GetPixelChannels(image);
             }
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
+            /*
+              Reflected kernel element for u=offset.x+1 on the origin row is
+              width*y+x-1 (same as the Distance case above); starting at
+              width*(y+1)-1 applied the wrong weights to the right-hand
+              neighbours.
+            */
+            k=(&kernel->values[(ssize_t) kernel->width*kernel->y+kernel->x-1]);
             pixels=q;
             for (u=offset.x+1; u < (ssize_t) kernel->width; u++)
             {
@@ -4628,7 +4644,7 @@ MagickExport void ScaleKernelInfo(KernelInfo *kernel,
   kernel->minimum *= (kernel->minimum >= 0.0) ? pos_scale : neg_scale;
 
   /* swap kernel settings if user's scaling factor is negative */
-  if ( scaling_factor < MagickEpsilon ) {
+  if ( scaling_factor < 0.0 ) {  /* tiny positive factors must not swap */
     double t;
     t = kernel->positive_range;
     kernel->positive_range = kernel->negative_range;

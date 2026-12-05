@@ -53,6 +53,12 @@ typedef enum
   ShepardsDistortion,
   ResizeDistortion,
   SentinelDistortion,
+  /*
+    RigidAffineDistortion was appended after the sentinel to preserve the
+    ABI, so its value equals InverseColorInterpolate.  This is safe only
+    because SparseColorImage() maps every value >= SentinelDistortion to
+    Shepards before generating coefficients; keep it that way.
+  */
   RigidAffineDistortion
 } DistortMethod;
 

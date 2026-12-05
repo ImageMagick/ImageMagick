@@ -1283,6 +1283,14 @@ static double *GenerateCoefficients(const Image *image,
           coeff[3] *= arguments[2]/coeff[2];
         coeff[2] = arguments[2];
       }
+      if ( number_arguments >= 4 && fabs(coeff[3]) < MagickEpsilon ) {
+        /* top and bottom radius are equal: radial scale would divide by 0 */
+        coeff = (double *) RelinquishMagickMemory(coeff);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+            "InvalidArgument","%s : 'Inner and Outer Radius Are Equal'",
+            CommandOptionToMnemonic(MagickDistortOptions, *method) );
+        return((double *) NULL);
+      }
       coeff[4] = ((double)image->columns-1.0)/2.0;
 
       return(coeff);
@@ -1642,7 +1650,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
       */
       (void) SetImageAlphaChannel(tmp_image,SetAlphaChannel,exception);
       resize_image=DistortImage(tmp_image,AffineDistortion,12,distort_args,
-        MagickTrue,exception),
+        MagickTrue,exception);
       tmp_image=DestroyImage(tmp_image);
       if (resize_image == (Image *) NULL)
         return((Image *) NULL);
@@ -1663,7 +1671,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
       (void) SetImageAlphaChannel(tmp_image,ExtractAlphaChannel,exception);
       (void) SetImageAlphaChannel(tmp_image,OpaqueAlphaChannel,exception);
       resize_alpha=DistortImage(tmp_image,AffineDistortion,12,distort_args,
-        MagickTrue,exception),
+        MagickTrue,exception);
       tmp_image=DestroyImage(tmp_image);
       if (resize_alpha == (Image *) NULL)
         return((Image *) NULL);
@@ -1678,7 +1686,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
       (void) SetImageVirtualPixelMethod(tmp_image,
         TransparentVirtualPixelMethod,exception);
       resize_image=DistortImage(tmp_image,AffineDistortion,12,distort_args,
-        MagickTrue,exception),
+        MagickTrue,exception);
       tmp_image=DestroyImage(tmp_image);
       if (resize_image == (Image *) NULL)
         {
@@ -1993,7 +2001,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
           in the mapping function.
         */
         coeff[1] = (double) (Magick2PI*image->columns/coeff[1]);
-        coeff[3] = (double)image->rows/coeff[3];
+        coeff[3] = (double)image->rows*MagickSafeReciprocal(coeff[3]);
+                   /* coeff[3] is 0 for a single-row source image */
         break;
       }
       case PolarDistortion:
@@ -2851,7 +2860,7 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
               gy = ((3*coeff[4]*r + 2*coeff[5])*r + coeff[6])/r;
               /* adjust functions and scaling for 'inverse' form */
               if ( method == BarrelInverseDistortion ) {
-                fx = 1/fx;  fy = 1/fy;
+                fx = MagickSafeReciprocal(fx);  fy = MagickSafeReciprocal(fy);
                 gx *= -fx*fx;  gy *= -fy*fy;
               }
               /* Set the source pixel to lookup and EWA derivative vectors */
@@ -2928,10 +2937,19 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
           SetPixelViaPixelInfo(distort_image,&invalid,q);
         }
         else {
-          /* resample the source image to find its correct color */
-          status=ResamplePixelColor(resample_filter[id],s.x,s.y,&pixel,
+          /*
+            Resample the source image to find its correct color.  Use a
+            thread-local result: assigning to the shared 'status' here is a
+            data race under OpenMP, lets one pixel's resample failure destroy
+            the whole output image, and lets a later success hide a real
+            cache-sync failure reported by another row.
+          */
+          MagickBooleanType
+            resampled;
+
+          resampled=ResamplePixelColor(resample_filter[id],s.x,s.y,&pixel,
             exception);
-          if (status == MagickFalse)
+          if (resampled == MagickFalse)
             SetPixelViaPixelInfo(distort_image,&invalid,q);
           else
             {
@@ -2974,7 +2992,8 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
   /* Arc does not return an offset unless 'bestfit' is in effect
      And the user has not provided an overriding 'viewport'.
    */
-  if ( method == ArcDistortion && !bestfit && !viewport_given ) {
+  if ( (distort_image != (Image *) NULL) &&
+       method == ArcDistortion && !bestfit && !viewport_given ) {
     distort_image->page.x = 0;
     distort_image->page.y = 0;
   }
@@ -3140,6 +3159,17 @@ MagickExport Image *SparseColorImage(const Image *image,
   if (((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0) &&
       (image->alpha_trait != UndefinedPixelTrait))
     number_colors++;
+  if (number_colors == 0)
+    {
+      /*
+        GenerateCoefficients() treats number_values == 0 as an image
+        distortion (u,v,x,y control points), not a color interpolation.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "InvalidArgument","%s : 'No color channels selected'",
+        CommandOptionToMnemonic(MagickSparseColorOptions,method));
+      return((Image *) NULL);
+    }
 
   /*
     Convert input arguments into mapping coefficients, in this case

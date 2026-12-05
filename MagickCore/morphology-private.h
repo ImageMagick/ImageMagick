@@ -15,8 +15,8 @@
 
   The ImageMagick morphology private methods.
 */
-#ifndef _MAGICK_MORPHOLOGY_PRIVATE_H
-#define _MAGICK_MORPHOLOGY_PRIVATE_H
+#ifndef MAGICKCORE_MORPHOLOGY_PRIVATE_H
+#define MAGICKCORE_MORPHOLOGY_PRIVATE_H
 
 #include "MagickCore/morphology.h"
 
