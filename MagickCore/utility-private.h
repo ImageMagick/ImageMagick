@@ -72,6 +72,23 @@ static inline int access_utf8(const char *path,int mode)
 #define close_utf8 close
 #endif
 
+static inline int fstat_utf8(int file,struct stat *attributes)
+{
+  /*
+    Under Windows, the device, inode, and mode fields match stat_utf8().
+  */
+  if (attributes == (struct stat *) NULL)
+    {
+      errno=EINVAL;
+      return(-1);
+    }
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__CYGWIN__)
+  return(fstat(file,attributes));
+#else
+  return(NTFileStat(file,attributes));
+#endif
+}
+
 static inline FILE *fopen_utf8(const char *path,const char *mode)
 {
   if ((path == (const char *) NULL) || (mode == (const char *) NULL))

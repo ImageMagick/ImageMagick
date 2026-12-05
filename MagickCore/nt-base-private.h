@@ -163,6 +163,7 @@ extern MagickExport FILE
 
 extern MagickExport int
   NTAccessWide(const char *,int),
+  NTFileStat(int,struct stat *),
   NTOpenWide(const char *,int,mode_t),
   NTRemoveWide(const char *),
   NTRenameWide(const char *, const char *),
