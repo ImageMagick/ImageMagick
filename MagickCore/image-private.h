@@ -269,6 +269,8 @@ static inline MagickBooleanType IsValidFormatSpecifier(const char *start,
   length=(size_t) (end-start);
   if ((specifier != 'd') && (specifier != 'x') && (specifier != 'o'))
     return(MagickFalse);
+  if (length > 8)
+    return(MagickFalse);
   if ((length == 1) && (*start == specifier))
     return(MagickTrue);
   if (length >= 2)
