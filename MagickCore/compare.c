@@ -676,6 +676,7 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
     Compute the MSE similarity within tolerance (fuzz).
   */
   fuzz=GetFuzzyColorDistance(image,reconstruct_image);
+  (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
   reconstruct_view=AcquireVirtualCacheView(reconstruct_image,exception);
@@ -962,6 +963,7 @@ static MagickBooleanType GetMEPPSimilarity(Image *image,
   /*
     Compute the mean error per pixel similarity.
   */
+  (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
   reconstruct_view=AcquireVirtualCacheView(reconstruct_image,exception);
@@ -1117,6 +1119,7 @@ static MagickBooleanType GetMSESimilarity(const Image *image,
   /*
     Compute the mean squared error similarity.
   */
+  (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
   reconstruct_view=AcquireVirtualCacheView(reconstruct_image,exception);
@@ -2697,7 +2700,7 @@ MagickExport double *GetImageDistortions(Image *image,
     default: break;
   }
   for (i=0; i <= MaxPixelChannels; i++)
-    if (fabs(distortion[i]) < MagickEpsilon)
+    if ((IsNaN(distortion[i]) != 0) || (fabs(distortion[i]) < MagickEpsilon))
       distortion[i]=0.0;
   (void) FormatImageProperty(image,"distortion","%.*g",GetMagickPrecision(),
     distortion[CompositePixelChannel]);
@@ -3345,7 +3348,7 @@ static MagickBooleanType SIMMaximaImage(const Image *image,double *maxima,
           pixel=0.0;
         if (pixel > channel_maxima.maxima)
           {
-            channel_maxima.maxima=(double) p[i];
+            channel_maxima.maxima=pixel;
             channel_maxima.x=x;
             channel_maxima.y=y;
           }
@@ -4120,6 +4123,8 @@ static Image *DPCSimilarityImage(const Image *image,const Image *reconstruct,
     {
       status=SIMMultiplyImage(dot_product_image,1.0/(QuantumScale*maxima),
         (const ChannelStatistics *) NULL,exception);
+      if (status == MagickFalse)
+        ThrowDPCSimilarityException();
       maxima=(double) QuantumRange;
     }
   *similarity_metric=QuantumScale*maxima;
@@ -4423,6 +4428,8 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
     {
       status=SIMMultiplyImage(ncc_image,1.0/(QuantumScale*maxima),
         (const ChannelStatistics *) NULL,exception);
+      if (status == MagickFalse)
+        ThrowNCCSimilarityException();
       maxima=(double) QuantumRange;
     }
   *similarity_metric=QuantumScale*maxima;
@@ -4785,6 +4792,8 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
 
   assert(image != (const Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(reconstruct != (const Image *) NULL);
+  assert(reconstruct->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   assert(offset != (RectangleInfo *) NULL);
@@ -4868,6 +4877,24 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
   */
   similarity_info.similarity=GetSimilarityMetric(image,reconstruct,metric,
     similarity_info.x,similarity_info.y,exception);
+  if (IsNaN(similarity_info.similarity) != 0)
+    switch (metric)
+    {
+      case DotProductCorrelationErrorMetric:
+      case NormalizedCrossCorrelationErrorMetric:
+      case PeakSignalToNoiseRatioErrorMetric:
+      case PhaseCorrelationErrorMetric:
+      case StructuralSimilarityErrorMetric:
+      {
+        similarity_info.similarity=(-MagickMaximumValue);
+        break;
+      }
+      default:
+      {
+        similarity_info.similarity=MagickMaximumValue;
+        break;
+      }
+    }
   similarity_view=AcquireAuthenticCacheView(similarity_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(similarity_info,status,threshold_trigger) \
@@ -4905,6 +4932,13 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
 
       similarity=GetSimilarityMetric((Image *) image,reconstruct,metric,x,y,
         exception);
+      if (IsNaN(similarity) != 0)
+        similarity=((metric == DotProductCorrelationErrorMetric) ||
+          (metric == NormalizedCrossCorrelationErrorMetric) ||
+          (metric == PeakSignalToNoiseRatioErrorMetric) ||
+          (metric == PhaseCorrelationErrorMetric) ||
+          (metric == StructuralSimilarityErrorMetric)) ? -MagickMaximumValue :
+          MagickMaximumValue;  /* failed crop: worst possible score */
       switch (metric)
       {
         case DotProductCorrelationErrorMetric:

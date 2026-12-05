@@ -1327,8 +1327,13 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     }
     case PixelDifferenceCountErrorMetric:
     {
+      size_t
+        columns,
+        rows;
+
+      SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
       scale=1.0;
-      normal_scale=1.0/(double) image->columns/(double) image->rows;
+      normal_scale=MagickSafeReciprocal((double) columns*(double) rows);
       break;
     }
     default:
@@ -1336,12 +1341,12 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   }
   switch (metric)
   {
-    case DotProductCorrelationErrorMetric:
-    case PhaseCorrelationErrorMetric:
-    case NormalizedCrossCorrelationErrorMetric:
     case PeakSignalToNoiseRatioErrorMetric:
-    case StructuralSimilarityErrorMetric:
     {
+      /*
+        GetImageDistortion() already maps DPC, NCC, phase and SSIM to a
+        dissimilarity (0 == identical); only PSNR remains 1 == identical.
+      */
       if (fabs(distortion) < (1.0-CompareEpsilon))
         similar=MagickFalse;
       break;
