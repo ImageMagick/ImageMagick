@@ -116,11 +116,12 @@ static Image *ReadCLIPImage(const ImageInfo *image_info,
       Image
         *clip_image;
 
-      (void) ClipImage(image,exception);
+      if ((image->channels & WriteMaskChannel) == 0)
+        (void) ClipImage(image,exception);
       clip_image=GetImageMask(image,WritePixelMask,exception);
       if (clip_image == (Image *) NULL)
         ThrowReaderException(CoderError,"ImageDoesNotHaveAClipMask");
-      image=DestroyImage(image);
+      image=DestroyImageList(image);
       image=clip_image;
     }
   return(GetFirstImageInList(image));
@@ -229,13 +230,22 @@ static MagickBooleanType WriteCLIPImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  status=MagickTrue;
   if ((image->channels & WriteMaskChannel) == 0)
     status=ClipImage(image,exception);
-  if ((image->channels & WriteMaskChannel) == 0)
+  if ((status == MagickFalse) || ((image->channels & WriteMaskChannel) == 0))
     ThrowWriterException(CoderError,"ImageDoesNotHaveAClipMask");
   clip_image=GetImageMask(image,WritePixelMask,exception);
   if (clip_image == (Image *) NULL)
-    return(MagickFalse);
+    ThrowWriterException(CoderError,"ImageDoesNotHaveAClipMask");
   (void) CopyMagickString(clip_image->filename,image->filename,
     MagickPathExtent);
   write_info=CloneImageInfo(image_info);
