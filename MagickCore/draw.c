@@ -4409,8 +4409,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
         beta=bounds.y2-bounds.y1;
         radius=hypot(alpha,beta);
         coordinates*=5.0;
-        coordinates+=2.0*((size_t) ceil((double) MagickPI*radius))+6.0*
-          BezierQuantum+360.0;
+        coordinates+=2.0*CastDoubleToSizeT(ceil((double) MagickPI*radius))+
+          6.0*BezierQuantum+360.0;
         break;
       }
       case BezierPrimitive:
@@ -4451,6 +4451,20 @@ static MagickBooleanType RenderMVGContent(Image *image,
     }
     if (status == MagickFalse)
       break;
+    /*
+      A primitive that claims an unrepresentable number of points cannot be
+      drawn; reject it instead of converting the estimate to a size_t (which
+      would overflow for a radius such as inf).
+    */
+    if ((IsNaN(coordinates) != 0) || (coordinates < 0.0) ||
+        (coordinates > ((double) MAGICK_SIZE_MAX/4.0)))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+          "NonconformingDrawingPrimitiveDefinition","`%s'",
+          "primitive point count out of range");
+        status=MagickFalse;
+        break;
+      }
     if (((size_t) (i+coordinates)) >= number_points)
       {
         /*
@@ -6861,6 +6875,14 @@ static MagickBooleanType TraceEllipse(MVGInfo *mvg_info,const PointInfo center,
     y=arc.x;
   angle.y=DegreesToRadians(y);
   coordinates=ceil((angle.y-angle.x)/step+1.0);
+  if ((IsNaN(coordinates) != 0) ||
+      (coordinates > (double) MAGICK_SSIZE_MAX))
+    {
+      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),
+        DrawError,"NonconformingDrawingPrimitiveDefinition","`%s'",
+        "ellipse point count out of range");
+      return(MagickFalse);
+    }
   if (CheckPrimitiveExtent(mvg_info,coordinates+1) == MagickFalse)
     return(MagickFalse);
   i=0;
