@@ -2227,7 +2227,17 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            {
+              if (CastDoubleToSizeTChecked(geometry_info.xi,&tick) ==
+                  MagickFalse)
+                {
+                  source_image=DestroyImage(source_image);
+                  (void) ThrowMagickException(exception,GetMagickModule(),
+                    OptionError,"InvalidArgument","%s : '%g'",
+                    "compose:args tick",geometry_info.xi);
+                  return(MagickFalse);
+                }
+            }
         }
       status=SaliencyBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
         tick,exception);
@@ -2251,7 +2261,17 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            {
+              if (CastDoubleToSizeTChecked(geometry_info.xi,&tick) ==
+                  MagickFalse)
+                {
+                  source_image=DestroyImage(source_image);
+                  (void) ThrowMagickException(exception,GetMagickModule(),
+                    OptionError,"InvalidArgument","%s : '%g'",
+                    "compose:args tick",geometry_info.xi);
+                  return(MagickFalse);
+                }
+            }
         }
       status=SeamlessBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
         tick,exception);

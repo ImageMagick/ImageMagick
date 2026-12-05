@@ -345,7 +345,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
       (void) GetTypeMetrics(image,annotate,&metrics,exception);
     height=CastDoubleToSizeT(metrics.ascent-metrics.descent+0.5);
     if (height == 0)
-      height=(size_t) draw_info->pointsize;
+      height=CastDoubleToSizeT(draw_info->pointsize);
     height=CastDoubleToSizeT(floor((double) height+
       draw_info->interline_spacing+0.5));
     switch (annotate->gravity)

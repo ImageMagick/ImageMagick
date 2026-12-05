@@ -3000,6 +3000,14 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   */
   window_width=MagickMax(width,1);
   window_height=MagickMax(height,1);
+  if (IsWindowExtentRepresentable(window_width,window_height) == MagickFalse)
+    {
+      statistic_image=DestroyImage(statistic_image);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "InvalidArgument","%s : '%gx%g'","statistic window",(double) width,
+        (double) height);
+      return((Image *) NULL);
+    }
   number_columns=image->columns+window_width;
   number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
   use_pixel_list=((type == MedianStatistic) || (type == ModeStatistic) ||
