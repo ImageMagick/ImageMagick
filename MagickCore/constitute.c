@@ -318,7 +318,10 @@ MagickExport Image *PingImage(const ImageInfo *image_info,
   if (image != (Image *) NULL)
     {
       if ((image->columns == 0) || (image->rows == 0))
-        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        {
+          ping_info=DestroyImageInfo(ping_info);
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        }
       ResetTimer(&image->timer);
       if (ping_info->verbose != MagickFalse)
         (void) IdentifyImage(image,stdout,MagickFalse,exception);
@@ -483,6 +486,7 @@ static void InitializeConstituteInfo(const ImageInfo *image_info,
     constitute_info->sync_from_tiff=MagickFalse;
   constitute_info->caption=GetImageOption(image_info,"caption");
   constitute_info->comment=GetImageOption(image_info,"comment");
+  constitute_info->dispose=GetImageOption(image_info,"dispose");
   constitute_info->label=GetImageOption(image_info,"label");
   option=GetImageOption(image_info,"delay");
   if (option != (const char *) NULL)
@@ -656,6 +660,15 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       image_info->filename);
   assert(exception != (ExceptionInfo *) NULL);
   read_info=CloneImageInfo(image_info);
+  if (CheckCoderDepth(read_info,exception) == MagickFalse)
+    {
+      /*
+        Coders that read nested images (e.g. via a cloned image_info) are
+        bounded; read_info is private so the bump needs no release.
+      */
+      read_info=DestroyImageInfo(read_info);
+      return((Image *) NULL);
+    }
   (void) CopyMagickString(magick_filename,read_info->filename,MagickPathExtent);
   (void) SetImageInfo(read_info,0,exception);
   (void) CopyMagickString(filename,read_info->filename,MagickPathExtent);
@@ -681,6 +694,11 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       (GetMagickDecoderSeekableStream(magick_info) != MagickFalse))
     {
       image=AcquireImage(read_info,exception);
+      if (image == (Image *) NULL)
+        {
+          read_info=DestroyImageInfo(read_info);
+          return((Image *) NULL);
+        }
       (void) CopyMagickString(image->filename,read_info->filename,
         MagickPathExtent);
       status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
@@ -757,6 +775,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       image=AcquireImage(read_info,exception);
       if (image == (Image *) NULL)
         {
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
           return((Image *) NULL);
         }
@@ -784,6 +804,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
           else
             ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
               read_info->filename);
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
           return((Image *) NULL);
         }
@@ -826,7 +848,7 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
     {
       for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
       {
-        if ((image->columns == 0) || (image->rows == 0))
+        if ((next->columns == 0) || (next->rows == 0))
           {
             read_info=DestroyImageInfo(read_info);
             ThrowReaderException(ImageError,"NegativeOrZeroImageSize");
@@ -856,9 +878,6 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
     char
       magick_path[MagickPathExtent],
       *property;
-
-    const StringInfo
-      *profile;
 
     next->taint=MagickFalse;
     GetPathComponent(magick_filename,MagickPath,magick_path);
@@ -945,12 +964,6 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
                 }
           }
       }
-    profile=GetImageProfile(next,"icc");
-    if (profile == (const StringInfo *) NULL)
-      profile=GetImageProfile(next,"icm");
-    profile=GetImageProfile(next,"iptc");
-    if (profile == (const StringInfo *) NULL)
-      profile=GetImageProfile(next,"8bim");
     if (IsSourceDataEpochSet() == MagickFalse)
       {
         char
@@ -1245,12 +1258,17 @@ MagickExport Image *ReadInlineImage(const ImageInfo *image_info,
   /*
     Skip over header (e.g. data:image/gif;base64,).
   */
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
   image=NewImageList();
+  if (content == (const char *) NULL)
+    ThrowReaderException(OptionError,"NullInlineImageContent");
   for (p=content; (*p != ',') && (*p != '\0'); p++) ;
   if (*p == '\0')
     ThrowReaderException(CorruptImageError,"CorruptImage");
   blob=Base64Decode(++p,&length);
-  if (length == 0)
+  if ((blob == (unsigned char *) NULL) || (length == 0))
     {
       blob=(unsigned char *) RelinquishMagickMemory(blob);
       ThrowReaderException(CorruptImageError,"CorruptImage");
@@ -1614,11 +1632,11 @@ MagickExport MagickBooleanType WriteImages(const ImageInfo *image_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",images->filename);
   assert(exception != (ExceptionInfo *) NULL);
-  write_info=CloneImageInfo(image_info);
-  *write_info->magick='\0';
   images=GetFirstImageInList(images);
   if (images == (Image *) NULL)
     return(MagickFalse);
+  write_info=CloneImageInfo(image_info);
+  *write_info->magick='\0';
   if (filename != (const char *) NULL)
     for (p=images; p != (Image *) NULL; p=GetNextImageInList(p))
       (void) CopyMagickString(p->filename,filename,MagickPathExtent);
