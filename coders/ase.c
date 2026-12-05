@@ -999,8 +999,7 @@ static Image *ReadASEImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     ase_frame.frame_size=ReadBlobLSBLong(image);
     ase_frame.frame_magic=ReadBlobLSBShort(image);
-    if ((ase_frame.frame_magic != ASE_FRAME_MAGIC) ||
-        (ase_frame.frame_size < 16))
+    if (ase_frame.frame_magic != ASE_FRAME_MAGIC)
       ThrowASEReaderException(CorruptImageError,"InvalidFrameHeader");
     ase_frame.chunk_count=ReadBlobLSBShort(image);
     ase_frame.duration=ReadBlobLSBShort(image);
@@ -1018,6 +1017,12 @@ static Image *ReadASEImage(const ImageInfo *image_info,ExceptionInfo *exception)
       frame_image->delay=ase_frame.duration;
     if (image_info->ping != MagickFalse)
       {
+        /*
+          Only the ping path trusts frame_size (to skip the frame); a full
+          decode walks the chunks, so writers that leave it 0 still work.
+        */
+        if (ase_frame.frame_size < 16)
+          ThrowASEReaderException(CorruptImageError,"InvalidFrameHeader");
         if (SeekBlob(image,(MagickOffsetType) ase_frame.frame_size-16,
             SEEK_CUR) < 0)
           ThrowASEReaderException(CorruptImageError,"InvalidFrameHeader");
