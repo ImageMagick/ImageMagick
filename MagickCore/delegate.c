@@ -220,7 +220,7 @@ static LinkedListInfo *AcquireDelegateCache(const char *filename,
     *cache;
 
   cache=NewLinkedList(0);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
