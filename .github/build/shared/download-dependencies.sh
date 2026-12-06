@@ -52,4 +52,4 @@ if [[ -z "$dependenciesArtifact" ]]; then
   exit 1
 fi
 
-download_dependencies "2026.11.25.1025" "$dependenciesArtifact"
+download_dependencies "2026.12.05.2320" "$dependenciesArtifact"
