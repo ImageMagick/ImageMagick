@@ -123,7 +123,7 @@ static MagickBooleanType
     const MagickBooleanType,ExceptionInfo *);
 
 static void
-  WriteTo8BimProfile(Image *,const char*,const StringInfo *);
+  WriteTo8BimProfile(Image *,const char*,const StringInfo *,ExceptionInfo *);
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -274,7 +274,7 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return(MagickFalse);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
   return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->profiles,name));
 }
 
@@ -1616,7 +1616,7 @@ MagickExport StringInfo *RemoveImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return((StringInfo *) NULL);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
   profile=(StringInfo *) RemoveNodeFromSplayTree((SplayTreeInfo *)
     image->profiles,name);
   return(profile);
@@ -1734,7 +1734,7 @@ static inline void WriteResourceLong(unsigned char *p,
 }
 
 static void WriteTo8BimProfile(Image *image,const char *name,
-  const StringInfo *profile)
+  const StringInfo *profile,ExceptionInfo *exception)
 {
   const unsigned char
     *datum,
@@ -1818,6 +1818,7 @@ static void WriteTo8BimProfile(Image *image,const char *name,
         size_t
           extent,
           extract_extent,
+          max_size,
           offset;
 
         StringInfo
@@ -1825,6 +1826,29 @@ static void WriteTo8BimProfile(Image *image,const char *name,
 
         extract_extent=0;
         extent=(size_t) ((datum+length)-(p+count));
+        if (profile != (StringInfo *) NULL)
+          {
+            /*
+              Enforce max-profile-size limit on the merged result here.
+            */
+            max_size=GetMaxProfileSize();
+            offset=(size_t) (p-datum);
+            extract_extent=profile->length;
+            if ((extract_extent & 0x01) != 0)
+              extract_extent++;
+            if ((extract_extent < profile->length) || ((offset+extent) > max_size) ||
+                (extract_extent > (max_size-(offset+extent))))
+              {
+                /*
+                  If too large do not merge.
+                */
+                if (exception != (ExceptionInfo *) NULL)
+                  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+                    "ProfileSizeExceedsLimit","`%s' (8bim)",name);
+                profile=(const StringInfo *) NULL;
+                extract_extent=0;
+              }
+          }
         if (profile == (StringInfo *) NULL)
           {
             offset=(size_t) (q-datum);
@@ -1848,12 +1872,9 @@ static void WriteTo8BimProfile(Image *image,const char *name,
           p+count,extent);
         SetStringInfoName(extract_profile,"8bim");
         /*
-          The splay tree takes ownership of the new resource block (and
-          releases the old one, which `datum' pointed into; it is not used
-          past this point).
+          The splay tree takes ownership of the new resource block.
         */
-        if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,
-              ConstantString("8bim"),extract_profile) == MagickFalse)
+        if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,ConstantString("8bim"),extract_profile) == MagickFalse)
           extract_profile=DestroyStringInfo(extract_profile);
         break;
       }
@@ -2217,7 +2238,7 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
         GetProfilesFromResourceBlock(image,profile,exception);
       else
         if (recursive == MagickFalse)
-          WriteTo8BimProfile(image,key,profile);
+          WriteTo8BimProfile(image,key,profile,exception);
     }
   return(status);
 }
