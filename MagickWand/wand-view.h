@@ -56,8 +56,7 @@ extern WandExport RectangleInfo
   GetWandViewExtent(const WandView *);
 
 extern WandExport void
-  SetWandViewDescription(WandView *,const char *),
-  SetWandViewThreads(WandView *,const size_t);
+  SetWandViewDescription(WandView *,const char *);
 
 extern WandExport WandView
   *CloneWandView(const WandView *),

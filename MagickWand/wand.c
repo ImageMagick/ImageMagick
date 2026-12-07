@@ -149,8 +149,12 @@ WandExport void RelinquishWandId(const size_t id)
   MagickAddressType
     wand_id = (MagickAddressType) id;
 
+  /*
+    No semaphore means no id tree exists (never created, or already torn down
+    by DestroyWandIds()); do not resurrect -- and leak -- a new semaphore.
+  */
   if (wand_semaphore == (SemaphoreInfo *) NULL)
-    ActivateSemaphoreInfo(&wand_semaphore);
+    return;
   LockSemaphoreInfo(wand_semaphore);
   if (wand_ids != (SplayTreeInfo *) NULL)
     (void) DeleteNodeFromSplayTree(wand_ids,(const void *) wand_id);

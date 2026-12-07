@@ -35,9 +35,11 @@ extern "C" {
   }
 
 #define CLIWandWarnReplaced(message) \
-  if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
-    (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
-       "ReplacedOption", "'%s', use \"%s\"",option,message)
+  do { \
+    if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
+      (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
+         "ReplacedOption", "'%s', use \"%s\"",option,message); \
+  } while (0)
 
 #define CLIWandExceptionFile(severity,tag,context) \
 {  \
@@ -84,7 +86,7 @@ typedef enum
   /* Flag Groups for specific Situations */
   MagickCommandOptionFlags    = 0x8FFF,  /* Magick Command Flags */
   ConvertCommandOptionFlags   = 0x800F,  /* Convert Command Flags */
-  MagickScriptArgsFlags       = 0x000F,  /* Script CLI Process Args Flags */
+  MagickScriptArgsFlags       = 0x000F   /* Script CLI Process Args Flags */
 } ProcessOptionFlags;
 
 

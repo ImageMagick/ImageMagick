@@ -130,9 +130,6 @@ extern WandExport MagickSizeType
 extern WandExport PixelWand
   *MagickGetBackgroundColor(MagickWand *);
 
-extern WandExport OrientationType
-  MagickGetOrientationType(MagickWand *);
-
 extern WandExport size_t
   MagickGetCompressionQuality(MagickWand *);
 
