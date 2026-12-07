@@ -4621,10 +4621,14 @@ static double GetSimilarityMetric(const Image *image,
     *channel_similarity,
     similarity = 0.0;
 
+  const Image
+    *target_image;
+
   ExceptionInfo
     *sans_exception = AcquireExceptionInfo();
 
   Image
+    *overlap_image = (Image *) NULL,
     *similarity_image;
 
   MagickBooleanType
@@ -4643,6 +4647,48 @@ static double GetSimilarityMetric(const Image *image,
   sans_exception=DestroyExceptionInfo(sans_exception);
   if (similarity_image == (Image *) NULL)
     return(NAN);
+  target_image=reconstruct_image;
+  if ((similarity_image->columns < reconstruct_image->columns) ||
+      (similarity_image->rows < reconstruct_image->rows))
+    {
+      /*
+        The crop is clipped by the image edge.
+      */
+      if (metric == PerceptualHashErrorMetric)
+        {
+          RectangleInfo
+            overlap;
+
+          /*
+            A perceptual hash is a global signature: hash only the overlapping
+            region of both images.
+          */
+          SetGeometry(similarity_image,&overlap);
+          overlap.x=0;
+          overlap.y=0;
+          sans_exception=AcquireExceptionInfo();
+          overlap_image=CropImage(reconstruct_image,&overlap,sans_exception);
+          sans_exception=DestroyExceptionInfo(sans_exception);
+          if (overlap_image == (Image *) NULL)
+            {
+              similarity_image=DestroyImage(similarity_image);
+              return(NAN);
+            }
+          target_image=overlap_image;
+        }
+      else
+        if (GetImageArtifact(similarity_image,"compare:virtual-pixels") ==
+            (const char *) NULL)
+          {
+            /*
+              Score across the full reconstruction extent (virtual pixels
+              fill the remainder) so a small overlap cannot masquerade as a
+              near-perfect match.
+            */
+            (void) SetImageArtifact(similarity_image,"compare:virtual-pixels",
+              "true");
+          }
+    }
   /*
     Get image distortion.
   */
@@ -4651,6 +4697,8 @@ static double GetSimilarityMetric(const Image *image,
   if (channel_similarity == (double *) NULL)
     {
       similarity_image=DestroyImage(similarity_image);
+      if (overlap_image != (Image *) NULL)
+        overlap_image=DestroyImage(overlap_image);
       return(NAN);
     }
   (void) memset(channel_similarity,0,length*sizeof(*channel_similarity));
@@ -4658,73 +4706,73 @@ static double GetSimilarityMetric(const Image *image,
   {
     case AbsoluteErrorMetric:
     {
-      status=GetAESimilarity(similarity_image,reconstruct_image,
+      status=GetAESimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case DotProductCorrelationErrorMetric:
     {
-      status=GetDPCSimilarity(similarity_image,reconstruct_image,
+      status=GetDPCSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case FuzzErrorMetric:
     {
-      status=GetFUZZSimilarity(similarity_image,reconstruct_image,
+      status=GetFUZZSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case MeanAbsoluteErrorMetric:
     {
-      status=GetMAESimilarity(similarity_image,reconstruct_image,
+      status=GetMAESimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case MeanErrorPerPixelErrorMetric:
     {
-      status=GetMEPPSimilarity(similarity_image,reconstruct_image,
+      status=GetMEPPSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case MeanSquaredErrorMetric:
     {
-      status=GetMSESimilarity(similarity_image,reconstruct_image,
+      status=GetMSESimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case NormalizedCrossCorrelationErrorMetric:
     {
-      status=GetNCCSimilarity(similarity_image,reconstruct_image,
+      status=GetNCCSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case PeakAbsoluteErrorMetric:
     {
-      status=GetPASimilarity(similarity_image,reconstruct_image,
+      status=GetPASimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case PeakSignalToNoiseRatioErrorMetric:
     {
-      status=GetPSNRSimilarity(similarity_image,reconstruct_image,
+      status=GetPSNRSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case PerceptualHashErrorMetric:
     {
-      status=GetPHASHSimilarity(similarity_image,reconstruct_image,
+      status=GetPHASHSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case PhaseCorrelationErrorMetric:
     {
-      status=GetPHASESimilarity(similarity_image,reconstruct_image,
+      status=GetPHASESimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case PixelDifferenceCountErrorMetric:
     {
-      status=GetPDCSimilarity(similarity_image,reconstruct_image,
+      status=GetPDCSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
@@ -4732,24 +4780,26 @@ static double GetSimilarityMetric(const Image *image,
     case UndefinedErrorMetric:
     default:
     {
-      status=GetRMSESimilarity(similarity_image,reconstruct_image,
+      status=GetRMSESimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case StructuralDissimilarityErrorMetric:
     {
-      status=GetDSSIMSimilarity(similarity_image,reconstruct_image,
+      status=GetDSSIMSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
     case StructuralSimilarityErrorMetric:
     {
-      status=GetSSIMSimilarity(similarity_image,reconstruct_image,
+      status=GetSSIMSimilarity(similarity_image,target_image,
         channel_similarity,exception);
       break;
     }
   }
   similarity_image=DestroyImage(similarity_image);
+  if (overlap_image != (Image *) NULL)
+    overlap_image=DestroyImage(overlap_image);
   similarity=channel_similarity[CompositePixelChannel];
   channel_similarity=(double *) RelinquishMagickMemory(channel_similarity);
   if (status == MagickFalse)
@@ -4773,6 +4823,12 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
 
   CacheView
     *similarity_view;
+
+  const char
+    *overlap_artifact;
+
+  double
+    minimum_overlap = 0.5;
 
   Image
     *similarity_image = (Image *) NULL;
@@ -4862,8 +4918,18 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
     }
 }
 #endif
-  similarity_image=CloneImage(image,image->columns-reconstruct->columns+1,
-    image->rows-reconstruct->rows+1,MagickTrue,exception);
+  /*
+    Search every offset where the reconstruction overlaps the image, not just
+    those where it is fully contained (equal-sized images need this to find a
+    translation).
+  */
+  overlap_artifact=GetImageArtifact(image,"compare:subimage-overlap");
+  if (overlap_artifact != (const char *) NULL)
+    minimum_overlap=StringToDouble(overlap_artifact,(char **) NULL)/
+      ((strchr(overlap_artifact,'%') != (char *) NULL) ? 100.0 : 1.0);
+  minimum_overlap=MagickMin(MagickMax(minimum_overlap,0.0),1.0);
+  similarity_image=CloneImage(image,image->columns,image->rows,MagickTrue,
+    exception);
   if (similarity_image == (Image *) NULL)
     return((Image *) NULL);
   similarity_image->depth=32;
@@ -4930,8 +4996,14 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
       ssize_t
         i;
 
-      similarity=GetSimilarityMetric((Image *) image,reconstruct,metric,x,y,
-        exception);
+      if (((double) MagickMin(reconstruct->columns,image->columns-x)*
+           (double) MagickMin(reconstruct->rows,image->rows-y)) <
+          (minimum_overlap*(double) reconstruct->columns*
+           (double) reconstruct->rows))
+        similarity=NAN;  /* too little overlap to be a reliable match */
+      else
+        similarity=GetSimilarityMetric((Image *) image,reconstruct,metric,x,y,
+          exception);
       if (IsNaN(similarity) != 0)
         similarity=((metric == DotProductCorrelationErrorMetric) ||
           (metric == NormalizedCrossCorrelationErrorMetric) ||
