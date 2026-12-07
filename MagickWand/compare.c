@@ -1348,9 +1348,12 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         columns,
         rows;
 
+      /*
+        The PDC distortion is normalized (fraction of differing pixels);
+        scale it back to a pixel count for display, as for AE.
+      */
       SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
-      scale=1.0;
-      normal_scale=MagickSafeReciprocal((double) columns*(double) rows);
+      scale=(double) columns*(double) rows;
       break;
     }
     default:

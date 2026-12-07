@@ -59,6 +59,7 @@
 #include "MagickCore/property.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/resource_.h"
+#include "MagickCore/semaphore.h"
 #include "MagickCore/string-private.h"
 #include "MagickCore/thread-private.h"
 #if defined(MAGICKCORE_FFTW_DELEGATE)
@@ -69,22 +70,7 @@
 #endif
 #endif
 #if defined(ENABLE_FFTW_DELEGATE)
-#if defined(MAGICKCORE_HAVE_COMPLEX_H)
-#include <complex.h>
-#endif
 #include <fftw3.h>
-#if !defined(MAGICKCORE_HAVE_CABS)
-#define cabs(z)  (sqrt(z[0]*z[0]+z[1]*z[1]))
-#endif
-#if !defined(MAGICKCORE_HAVE_CARG)
-#define carg(z)  (atan2(cimag(z),creal(z)))
-#endif
-#if !defined(MAGICKCORE_HAVE_CIMAG)
-#define cimag(z)  (z[1])
-#endif
-#if !defined(MAGICKCORE_HAVE_CREAL)
-#define creal(z)  (z[0])
-#endif
 #endif
 
 /*
@@ -103,6 +89,15 @@ typedef struct _FourierInfo
     width,
     height;
 } FourierInfo;
+
+#if defined(ENABLE_FFTW_DELEGATE)
+static SemaphoreInfo
+  *fourier_pixel_semaphore = (SemaphoreInfo *) NULL,
+  *fourier_semaphore = (SemaphoreInfo *) NULL;
+
+static size_t
+  fourier_references = 0;
+#endif
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -363,7 +358,7 @@ MagickExport Image *ComplexImages(const Image *images,const ComplexOperator op,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(images,ComplexImageTag,progress,images->rows);
+        proceed=SetImageProgress(images,ComplexImageTag,progress,rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -458,6 +453,40 @@ static MagickBooleanType ForwardQuadrantSwap(const size_t width,
   return(MagickTrue);
 }
 
+static inline void LockFourierSemaphore(SemaphoreInfo **semaphore_info)
+{
+  if (*semaphore_info == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(semaphore_info);
+  LockSemaphoreInfo(*semaphore_info);
+}
+
+static void AcquireFourierReference(void)
+{
+  LockFourierSemaphore(&fourier_semaphore);
+  fourier_references++;
+  UnlockSemaphoreInfo(fourier_semaphore);
+}
+
+static void RelinquishFourierReference(void)
+{
+  LockFourierSemaphore(&fourier_semaphore);
+  if (fourier_references != 0)
+    fourier_references--;
+  if (fourier_references == 0)
+    fftw_cleanup();
+  UnlockSemaphoreInfo(fourier_semaphore);
+}
+
+static inline MagickBooleanType IsValidFourierExtent(const size_t width,
+  const size_t height)
+{
+  if ((width == 0) || (height == 0) || (width >= (size_t) INT_MAX) || (height >= (size_t) INT_MAX))
+    return(MagickFalse);
+  if (width > ((~(size_t) 0)/height/sizeof(fftw_complex)))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
 static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,
   Image *image,double *magnitude,double *phase,ExceptionInfo *exception)
 {
@@ -542,6 +571,7 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,
           i++;
         }
     }
+  LockFourierSemaphore(&fourier_pixel_semaphore);
   magnitude_view=AcquireAuthenticCacheView(magnitude_image,exception);
   i=0L;
   for (y=0L; y < (ssize_t) fourier_info->height; y++)
@@ -549,7 +579,10 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,
     q=GetCacheViewAuthenticPixels(magnitude_view,0L,y,fourier_info->width,1UL,
       exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
       switch (fourier_info->channel)
@@ -596,12 +629,16 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,
   magnitude_view=DestroyCacheView(magnitude_view);
   i=0L;
   phase_view=AcquireAuthenticCacheView(phase_image,exception);
-  for (y=0L; y < (ssize_t) fourier_info->height; y++)
+  for (y=0L; (status != MagickFalse) && (y < (ssize_t) fourier_info->height);
+       y++)
   {
     q=GetCacheViewAuthenticPixels(phase_view,0L,y,fourier_info->width,1UL,
       exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
       switch (fourier_info->channel)
@@ -644,8 +681,9 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,
     status=SyncCacheViewAuthenticPixels(phase_view,exception);
     if (status == MagickFalse)
       break;
-   }
+  }
   phase_view=DestroyCacheView(phase_view);
+  UnlockSemaphoreInfo(fourier_pixel_semaphore);
   phase_info=RelinquishVirtualMemory(phase_info);
   magnitude_info=RelinquishVirtualMemory(magnitude_info);
   return(status);
@@ -665,6 +703,7 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
     *p;
 
   double
+    *forward_values,
     *source_pixels;
 
   fftw_complex
@@ -685,7 +724,8 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
   /*
     Generate the forward Fourier transform.
   */
-  if ((fourier_info->width >= INT_MAX) || (fourier_info->height >= INT_MAX))
+  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) ==
+      MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",image->filename);
@@ -762,11 +802,11 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
       return(MagickFalse);
     }
   forward_pixels=(fftw_complex *) GetVirtualMemoryBlob(forward_info);
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp critical (MagickCore_ForwardFourierTransform)
-#endif
+  forward_values=(double *) forward_pixels;
+  LockFourierSemaphore(&fourier_semaphore);
   fftw_r2c_plan=fftw_plan_dft_r2c_2d((int) fourier_info->height,
     (int) fourier_info->width,source_pixels,forward_pixels,FFTW_ESTIMATE);
+  UnlockSemaphoreInfo(fourier_semaphore);
   if (fftw_r2c_plan == (fftw_plan) NULL)
     {
       forward_info=RelinquishVirtualMemory(forward_info);
@@ -776,7 +816,9 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
       return(MagickFalse);
     }
   fftw_execute_dft_r2c(fftw_r2c_plan,source_pixels,forward_pixels);
+  LockFourierSemaphore(&fourier_semaphore);
   fftw_destroy_plan(fftw_r2c_plan);
+  UnlockSemaphoreInfo(fourier_semaphore);
   source_info=(MemoryInfo *) RelinquishVirtualMemory(source_info);
   value=GetImageArtifact(image,"fourier:normalize");
   if ((value == (const char *) NULL) || (LocaleCompare(value,"forward") == 0))
@@ -793,12 +835,8 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
       for (y=0L; y < (ssize_t) fourier_info->height; y++)
         for (x=0L; x < (ssize_t) fourier_info->center; x++)
         {
-#if defined(MAGICKCORE_HAVE_COMPLEX_H)
-          forward_pixels[i]*=gamma;
-#else
-          forward_pixels[i][0]*=gamma;
-          forward_pixels[i][1]*=gamma;
-#endif
+          forward_values[2*i]*=gamma;
+          forward_values[2*i+1]*=gamma;
           i++;
         }
     }
@@ -810,16 +848,16 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,
     for (y=0L; y < (ssize_t) fourier_info->height; y++)
       for (x=0L; x < (ssize_t) fourier_info->center; x++)
       {
-        magnitude_pixels[i]=cabs(forward_pixels[i]);
-        phase_pixels[i]=carg(forward_pixels[i]);
+        magnitude_pixels[i]=hypot(forward_values[2*i],forward_values[2*i+1]);
+        phase_pixels[i]=atan2(forward_values[2*i+1],forward_values[2*i]);
         i++;
       }
   else
     for (y=0L; y < (ssize_t) fourier_info->height; y++)
       for (x=0L; x < (ssize_t) fourier_info->center; x++)
       {
-        magnitude_pixels[i]=creal(forward_pixels[i]);
-        phase_pixels[i]=cimag(forward_pixels[i]);
+        magnitude_pixels[i]=forward_values[2*i];
+        phase_pixels[i]=forward_values[2*i+1];
         i++;
       }
   forward_info=(MemoryInfo *) RelinquishVirtualMemory(forward_info);
@@ -849,6 +887,13 @@ static MagickBooleanType ForwardFourierTransformChannel(const Image *image,
   fourier_info.center=fourier_info.width/2+1;
   fourier_info.channel=channel;
   fourier_info.modulus=modulus;
+  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) ==
+      MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
+        "WidthOrHeightExceedsLimit","`%s'",image->filename);
+      return(MagickFalse);
+    }
   magnitude_info=AcquireVirtualMemory(fourier_info.height,
     fourier_info.center*sizeof(*magnitude_pixels));
   phase_info=AcquireVirtualMemory(fourier_info.height,fourier_info.center*
@@ -883,6 +928,12 @@ MagickExport Image *ForwardFourierTransformImage(const Image *image,
   Image
     *fourier_image;
 
+  assert(image != (const Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   fourier_image=NewImageList();
 #if !defined(ENABLE_FFTW_DELEGATE)
   (void) modulus;
@@ -923,6 +974,7 @@ MagickExport Image *ForwardFourierTransformImage(const Image *image,
             AppendImageToList(&fourier_image,phase_image);
             status=MagickTrue;
             is_gray=IsImageGray(image);
+            AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
             #pragma omp parallel sections
 #endif
@@ -1002,7 +1054,7 @@ MagickExport Image *ForwardFourierTransformImage(const Image *image,
             }
             if (status == MagickFalse)
               fourier_image=DestroyImageList(fourier_image);
-            fftw_cleanup();
+            RelinquishFourierReference();
           }
       }
   }
@@ -1057,6 +1109,7 @@ static MagickBooleanType InverseFourier(FourierInfo *fourier_info,
     *p;
 
   double
+    *fourier_values,
     *inverse_pixels,
     *magnitude_pixels,
     *phase_pixels;
@@ -1257,29 +1310,21 @@ static MagickBooleanType InverseFourier(FourierInfo *fourier_info,
     Merge two sets.
   */
   i=0L;
+  fourier_values=(double *) fourier_pixels;
   if (fourier_info->modulus != MagickFalse)
     for (y=0L; y < (ssize_t) fourier_info->height; y++)
-       for (x=0L; x < (ssize_t) fourier_info->center; x++)
-       {
-#if defined(MAGICKCORE_HAVE_COMPLEX_H)
-         fourier_pixels[i]=magnitude_pixels[i]*cos(phase_pixels[i])+I*
-           magnitude_pixels[i]*sin(phase_pixels[i]);
-#else
-         fourier_pixels[i][0]=magnitude_pixels[i]*cos(phase_pixels[i]);
-         fourier_pixels[i][1]=magnitude_pixels[i]*sin(phase_pixels[i]);
-#endif
-         i++;
+      for (x=0L; x < (ssize_t) fourier_info->center; x++)
+      {
+        fourier_values[2*i]=magnitude_pixels[i]*cos(phase_pixels[i]);
+        fourier_values[2*i+1]=magnitude_pixels[i]*sin(phase_pixels[i]);
+        i++;
       }
   else
     for (y=0L; y < (ssize_t) fourier_info->height; y++)
       for (x=0L; x < (ssize_t) fourier_info->center; x++)
       {
-#if defined(MAGICKCORE_HAVE_COMPLEX_H)
-        fourier_pixels[i]=magnitude_pixels[i]+I*phase_pixels[i];
-#else
-        fourier_pixels[i][0]=magnitude_pixels[i];
-        fourier_pixels[i][1]=phase_pixels[i];
-#endif
+        fourier_values[2*i]=magnitude_pixels[i];
+        fourier_values[2*i+1]=phase_pixels[i];
         i++;
       }
   magnitude_info=RelinquishVirtualMemory(magnitude_info);
@@ -1297,10 +1342,14 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
     *value;
 
   double
+    *fourier_values,
     *source_pixels;
 
   fftw_plan
     fftw_c2r_plan;
+
+  MagickBooleanType
+    status;
 
   MemoryInfo
     *source_info;
@@ -1309,6 +1358,7 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
     *q;
 
   ssize_t
+    columns,
     i,
     x,
     y;
@@ -1316,7 +1366,8 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
   /*
     Generate the inverse Fourier transform.
   */
-  if ((fourier_info->width >= INT_MAX) || (fourier_info->height >= INT_MAX))
+  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) ==
+      MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",image->filename);
@@ -1341,25 +1392,21 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
         Normalize inverse transform.
       */
       i=0L;
+      fourier_values=(double *) fourier_pixels;
       gamma=MagickSafeReciprocal((double) fourier_info->width*
         fourier_info->height);
       for (y=0L; y < (ssize_t) fourier_info->height; y++)
         for (x=0L; x < (ssize_t) fourier_info->center; x++)
         {
-#if defined(MAGICKCORE_HAVE_COMPLEX_H)
-          fourier_pixels[i]*=gamma;
-#else
-          fourier_pixels[i][0]*=gamma;
-          fourier_pixels[i][1]*=gamma;
-#endif
+          fourier_values[2*i]*=gamma;
+          fourier_values[2*i+1]*=gamma;
           i++;
         }
     }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp critical (MagickCore_InverseFourierTransform)
-#endif
+  LockFourierSemaphore(&fourier_semaphore);
   fftw_c2r_plan=fftw_plan_dft_c2r_2d((int) fourier_info->height,
     (int) fourier_info->width,fourier_pixels,source_pixels,FFTW_ESTIMATE);
+  UnlockSemaphoreInfo(fourier_semaphore);
   if (fftw_c2r_plan == (fftw_plan) NULL)
     {
       source_info=RelinquishVirtualMemory(source_info);
@@ -1368,63 +1415,78 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
       return(MagickFalse);
     }
   fftw_execute_dft_c2r(fftw_c2r_plan,fourier_pixels,source_pixels);
+  LockFourierSemaphore(&fourier_semaphore);
   fftw_destroy_plan(fftw_c2r_plan);
+  UnlockSemaphoreInfo(fourier_semaphore);
+  /*
+    Write back only the pixels that exist in the target image; the pointer is
+    never advanced past the region returned by the pixel cache.
+  */
+  columns=(ssize_t) MagickMin(fourier_info->width,image->columns);
+  status=MagickTrue;
   i=0L;
+  LockFourierSemaphore(&fourier_pixel_semaphore);
   image_view=AcquireAuthenticCacheView(image,exception);
   for (y=0L; y < (ssize_t) fourier_info->height; y++)
   {
     if (y >= (ssize_t) image->rows)
       break;
-    q=GetCacheViewAuthenticPixels(image_view,0L,y,fourier_info->width >
-      image->columns ? image->columns : fourier_info->width,1UL,exception);
+    q=GetCacheViewAuthenticPixels(image_view,0L,y,(size_t) columns,1UL,
+      exception);
     if (q == (Quantum *) NULL)
-      break;
-    for (x=0L; x < (ssize_t) fourier_info->width; x++)
+      {
+        status=MagickFalse;
+        break;
+      }
+    for (x=0L; x < columns; x++)
     {
-      if (x < (ssize_t) image->columns)
-        switch (fourier_info->channel)
+      switch (fourier_info->channel)
+      {
+        case RedPixelChannel:
+        default:
         {
-          case RedPixelChannel:
-          default:
-          {
-            SetPixelRed(image,ClampToQuantum((double) QuantumRange*
-              source_pixels[i]),q);
-            break;
-          }
-          case GreenPixelChannel:
-          {
-            SetPixelGreen(image,ClampToQuantum((double) QuantumRange*
-              source_pixels[i]),q);
-            break;
-          }
-          case BluePixelChannel:
-          {
-            SetPixelBlue(image,ClampToQuantum((double) QuantumRange*
-              source_pixels[i]),q);
-            break;
-          }
-          case BlackPixelChannel:
-          {
-            SetPixelBlack(image,ClampToQuantum((double) QuantumRange*
-              source_pixels[i]),q);
-            break;
-          }
-          case AlphaPixelChannel:
-          {
-            SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*
-              source_pixels[i]),q);
-            break;
-          }
+          SetPixelRed(image,ClampToQuantum((double) QuantumRange*
+            source_pixels[i+x]),q);
+          break;
         }
-      i++;
+        case GreenPixelChannel:
+        {
+          SetPixelGreen(image,ClampToQuantum((double) QuantumRange*
+            source_pixels[i+x]),q);
+          break;
+        }
+        case BluePixelChannel:
+        {
+          SetPixelBlue(image,ClampToQuantum((double) QuantumRange*
+            source_pixels[i+x]),q);
+          break;
+        }
+        case BlackPixelChannel:
+        {
+          SetPixelBlack(image,ClampToQuantum((double) QuantumRange*
+            source_pixels[i+x]),q);
+          break;
+        }
+        case AlphaPixelChannel:
+        {
+          SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*
+            source_pixels[i+x]),q);
+          break;
+        }
+      }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
+    i+=(ssize_t) fourier_info->width;
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
   image_view=DestroyCacheView(image_view);
+  UnlockSemaphoreInfo(fourier_pixel_semaphore);
   source_info=RelinquishVirtualMemory(source_info);
-  return(MagickTrue);
+  return(status);
 }
 
 static MagickBooleanType InverseFourierTransformChannel(
@@ -1449,6 +1511,13 @@ static MagickBooleanType InverseFourierTransformChannel(
   fourier_info.center=fourier_info.width/2+1;
   fourier_info.channel=channel;
   fourier_info.modulus=modulus;
+  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) ==
+      MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
+        "WidthOrHeightExceedsLimit","`%s'",magnitude_image->filename);
+      return(MagickFalse);
+    }
   inverse_info=AcquireVirtualMemory(fourier_info.height,
     fourier_info.center*sizeof(*inverse_pixels));
   if (inverse_info == (MemoryInfo *) NULL)
@@ -1478,6 +1547,8 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
 
   assert(magnitude_image != (Image *) NULL);
   assert(magnitude_image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       magnitude_image->filename);
@@ -1487,6 +1558,7 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
         "ImageSequenceRequired","`%s'",magnitude_image->filename);
       return((Image *) NULL);
     }
+  assert(phase_image->signature == MagickCoreSignature);
   if ((magnitude_image->columns != phase_image->columns) ||
       (magnitude_image->rows != phase_image->rows))
     {
@@ -1514,6 +1586,7 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
         is_gray=IsImageGray(magnitude_image);
         if (is_gray != MagickFalse)
           is_gray=IsImageGray(phase_image);
+        AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
         #pragma omp parallel sections
 #endif
@@ -1591,10 +1664,10 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
               status=thread_status;
           }
         }
+        RelinquishFourierReference();
         if (status == MagickFalse)
           fourier_image=DestroyImage(fourier_image);
       }
-    fftw_cleanup();
   }
 #endif
   return(fourier_image);
