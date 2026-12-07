@@ -104,6 +104,7 @@
 #include "MagickCore/segment.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/thread-private.h"
+#include "MagickCore/timer-private.h"
 
 /*
   Define declarations.
@@ -281,6 +282,9 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     green,
     red;
 
+  MagickBooleanType
+    time_limit_exceeded;
+
   MagickOffsetType
     progress;
 
@@ -366,6 +370,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     Count the pixels for each cluster.
   */
   status=MagickTrue;
+  time_limit_exceeded=MagickFalse;
   count=0;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -380,6 +385,15 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     ssize_t
       x;
 
+    /*
+      Virtual pixel reads do not enforce the time resource limit, so check the
+      deadline here, independently of whether a progress monitor is installed.
+    */
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        break;
+      }
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
@@ -426,6 +440,9 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
   }
   image_view=DestroyCacheView(image_view);
+  if (time_limit_exceeded != MagickFalse)
+    ThrowClassifyException(ResourceLimitError,"TimeLimitExceeded",
+      image->filename);
   /*
     Remove clusters that do not meet minimum cluster threshold.
   */
@@ -587,6 +604,12 @@ static MagickBooleanType Classify(Image *image,short **extrema,
 
     if (status == MagickFalse)
       continue;
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        status=MagickFalse;
+        continue;
+      }
     q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       {
@@ -693,7 +716,11 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
   }
   image_view=DestroyCacheView(image_view);
-  status&=(MagickStatusType) SyncImage(image,exception);
+  if (time_limit_exceeded != MagickFalse)
+    (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+      "TimeLimitExceeded","`%s'",image->filename);
+  else
+    status&=(MagickStatusType) SyncImage(image,exception);
   /*
     Relinquish resources.
   */
@@ -983,7 +1010,8 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     red;
 
   MagickBooleanType
-    proceed;
+    proceed,
+    time_limit_exceeded;
 
   double
     threshold;
@@ -1126,8 +1154,17 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     Count the pixels for each cluster.
   */
   count=0;
+  time_limit_exceeded=MagickFalse;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    /*
+      Virtual pixel reads do not enforce the time resource limit.
+    */
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        break;
+      }
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
@@ -1166,6 +1203,22 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     if (proceed == MagickFalse)
       break;
   }
+  if (time_limit_exceeded != MagickFalse)
+    {
+      for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
+      {
+        next_cluster=cluster->next;
+        cluster=(Cluster *) RelinquishMagickMemory(cluster);
+      }
+      for (i=0; i < MaxDimension; i++)
+      {
+        extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
+        histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
+      }
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"TimeLimitExceeded","`%s'",image->filename);
+      return(MagickFalse);
+    }
   /*
     Remove clusters that do not meet minimum cluster threshold.
   */
