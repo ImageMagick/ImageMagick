@@ -68,7 +68,7 @@ Magick::Blob& Magick::Blob::operator=(const Magick::Blob& blob_)
   return(*this);
 }
 
-void Magick::Blob::base64(const std::string& base64_)
+void Magick::Blob::base64(const std::string base64_)
 {
   size_t
     length;

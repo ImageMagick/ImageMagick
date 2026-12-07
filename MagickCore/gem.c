@@ -162,8 +162,12 @@ MagickPrivate double GenerateDifferentialNoise(RandomInfo *random_info,
       gamma=sqrt(-2.0*log(alpha));
       sigma=gamma*cos((double) (2.0*MagickPI*beta));
       tau=gamma*sin((double) (2.0*MagickPI*beta));
-      noise=(double) pixel+sqrt((double) pixel)*SigmaGaussian*sigma+
-        (double) QuantumRange*TauGaussian*tau;
+      /*
+        HDRI pixels may be negative; sqrt() of a negative value is NaN and
+        would poison the whole channel, so clamp the signal term at zero.
+      */
+      noise=(double) pixel+sqrt(MagickMax((double) pixel,0.0))*SigmaGaussian*
+        sigma+(double) QuantumRange*TauGaussian*tau;
       break;
     }
     case ImpulseNoise:
@@ -214,6 +218,14 @@ MagickPrivate double GenerateDifferentialNoise(RandomInfo *random_info,
       ssize_t
         i;
 
+      if (SigmaPoisson <= MagickEpsilon)
+        {
+          /*
+            Zero attenuation: no noise (the estimator below would yield 0).
+          */
+          noise=(double) pixel;
+          break;
+        }
       poisson=exp(-SigmaPoisson*QuantumScale*(double) pixel);
       for (i=0; alpha > poisson; i++)
       {
@@ -290,7 +302,9 @@ static size_t GetGaussianKernelWidth(const double radius,const double sigma,
     width;
 
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),
+      "radius=%g sigma=%g %s",radius,sigma,two_dimensional != MagickFalse ?
+      "2D" : "1D");
   if (isnan(radius) || isnan(sigma))
     return(3UL);
   if (radius > MagickEpsilon)

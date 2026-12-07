@@ -57,10 +57,20 @@ static inline ResampleFilter **AcquireResampleFilterTLS(const Image *image,
   ResampleFilter
     **filter;
 
+  MagickSizeType
+    limit;
+
   size_t
     number_threads;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  /*
+    Clamp before narrowing: an unlimited or oversized thread limit must not
+    truncate on 32-bit builds or wrap number_threads+1 to zero below.
+  */
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit > (MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*filter)-1))
+    limit=(MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*filter)-1);
+  number_threads=(size_t) limit;
   if (number_threads == 0)
     number_threads=1;
   /*

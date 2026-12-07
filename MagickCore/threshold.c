@@ -116,7 +116,7 @@ struct _ThresholdMap
 /*
   Static declarations.
 */
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   #include "MagickCore/threshold-map.h"
 #else
 static const char *const
@@ -1479,7 +1479,7 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
   map=GetThresholdMapFile(BuiltinMap,"built-in",map_id,exception);
   if (map != (ThresholdMap *) NULL)
     return(map);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;

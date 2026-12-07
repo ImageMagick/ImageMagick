@@ -295,7 +295,8 @@ MagickExport MagickBooleanType DeleteImageProperty(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image->properties == (void *) NULL)
+  if ((image->properties == (void *) NULL) ||
+      (property == (const char *) NULL))
     return(MagickFalse);
   return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->properties,property));
 }
@@ -689,7 +690,15 @@ static MagickBooleanType Get8BIMProperty(const Image *image,const char *key,
     if (resource != (char *) NULL)
       resource=DestroyString(resource);
     count=(ssize_t) ReadPropertyByte(&info,&length);
-    if ((count != 0) && ((size_t) count <= length))
+    if ((count < 0) || ((size_t) count > length))
+      {
+        /*
+          Truncated Pascal resource name: nothing sane follows.
+        */
+        length=0;
+        continue;
+      }
+    if (count != 0)
       {
         if (~((size_t) count) >= (MagickPathExtent-1))
           resource=(char *) AcquireQuantumMemory((size_t) count+
@@ -700,6 +709,8 @@ static MagickBooleanType Get8BIMProperty(const Image *image,const char *key,
               resource[i]=(char) ReadPropertyByte(&info,&length);
             resource[count]='\0';
           }
+        else
+          SkipPropertyBytes(&info,&length,(size_t) count);  /* stay aligned */
       }
     if ((count & 0x01) == 0)
       (void) ReadPropertyByte(&info,&length);
@@ -772,7 +783,7 @@ static MagickBooleanType Get8BIMProperty(const Image *image,const char *key,
     macroman_resource=DestroyString(macroman_resource);
   if (resource != (char *) NULL)
     resource=DestroyString(resource);
-  return(MagickTrue);
+  return(status);
 }
 
 static inline signed int ReadPropertySignedLong(const EndianType endian,
@@ -2090,7 +2101,11 @@ static char *TracePSClippath(const unsigned char *blob,size_t length)
   (void) memset(last,0,sizeof(last));
   knot_count=0;
   in_subpath=MagickFalse;
-  while (length > 0)
+  /*
+    Path records are always 26 bytes (2-byte selector + 24-byte payload); a
+    truncated trailing record would otherwise emit bogus (-1,-1) knots.
+  */
+  while (length >= 26)
   {
     selector=(ssize_t) ReadPropertyMSBShort(&blob,&length);
     switch (selector)
@@ -2286,7 +2301,7 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
   (void) memset(last,0,sizeof(last));
   knot_count=0;
   in_subpath=MagickFalse;
-  while (length != 0)
+  while (length >= 26)  /* whole 26-byte path records only */
   {
     selector=(ssize_t) ReadPropertyMSBShort(&blob,&length);
     switch (selector)
@@ -3359,6 +3374,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
           const MagickInfo
             *magick_info;
 
+          WarnNoImageReturn("\"%%[%s]\"",property);
           magick_info=GetMagickInfo(image->magick,exception);
           if ((magick_info != (const MagickInfo *) NULL) &&
               (GetMagickMimeType(magick_info) != (const char *) NULL))
@@ -3493,7 +3509,8 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
 #endif
               (void) cmsCloseProfile(icc_profile);
             }
-      }
+          break;
+        }
 #endif
       if (LocaleCompare("printsize.x",property) == 0)
         {
@@ -3689,6 +3706,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
   return((char *) NULL);
 }
 #undef WarnNoImageReturn
+#undef WarnNoImageInfoReturn
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -3781,12 +3799,24 @@ MagickExport const char *GetNextImageProperty(const Image *image)
 MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
   const char *embed_text,ExceptionInfo *exception)
 {
+/*
+  The buffer holds extent+MagickPathExtent bytes.  The write offset is kept
+  explicitly across a resize (the old code re-derived it with strlen(), which
+  silently relied on the text being NUL terminated at the cursor), growth is
+  geometric, and every write is bounded by the space actually left.
+*/
+#define InterpretTextRoom() \
+  (extent+MagickPathExtent-(size_t) (q-interpret_text))
+
 #define ExtendInterpretText(string_length) \
 { \
-  size_t length=(string_length); \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
+  size_t \
+    length=(string_length), \
+    used=(size_t) (q-interpret_text); \
+ \
+  if ((used+length+1) >= extent) \
     { \
-      extent+=length; \
+      extent=MagickMax(2*extent,used+length+1); \
       interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
         MagickPathExtent,sizeof(*interpret_text)); \
       if (interpret_text == (char *) NULL) \
@@ -3794,45 +3824,24 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
           status=MagickFalse; \
           goto cleanup; \
         } \
-      q=interpret_text+strlen(interpret_text); \
-   } \
+      q=interpret_text+used; \
+    } \
 }
 
 #define AppendKeyValue2Text(key,value)\
 { \
-  size_t length=strlen(key)+strlen(value)+2; \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
-    { \
-      extent+=length; \
-      interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
-        MagickPathExtent,sizeof(*interpret_text)); \
-      if (interpret_text == (char *) NULL) \
-        { \
-          status=MagickFalse; \
-          goto cleanup; \
-        } \
-      q=interpret_text+strlen(interpret_text); \
-     } \
-   q+=(ptrdiff_t) FormatLocaleString(q,extent,"%s=%s\n",(key),(value)); \
+  ExtendInterpretText(strlen(key)+strlen(value)+2); \
+  q+=(ptrdiff_t) FormatLocaleString(q,InterpretTextRoom(),"%s=%s\n",(key), \
+    (value)); \
 }
 
 #define AppendString2Text(string) \
 { \
-  size_t length = strlen((string)); \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
-    { \
-      extent+=length; \
-      interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
-        MagickPathExtent,sizeof(*interpret_text)); \
-      if (interpret_text == (char *) NULL) \
-        { \
-          status=MagickFalse; \
-          goto cleanup; \
-        } \
-      q=interpret_text+strlen(interpret_text); \
-    } \
-  (void) CopyMagickString(q,(string),extent); \
-  q+=(ptrdiff_t) length; \
+  size_t string_extent = strlen((string)); \
+ \
+  ExtendInterpretText(string_extent); \
+  (void) CopyMagickString(q,(string),InterpretTextRoom()); \
+  q+=(ptrdiff_t) string_extent; \
 }
 
   char
@@ -3914,7 +3923,7 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
       status=MagickFalse;
       goto cleanup;
     }
-  extent=MagickPathExtent;                  /* allocated space in string */
+  extent=strlen(embed_text);  /* AcquireString() added MagickPathExtent */
   number=MagickFalse;                       /* is last char a number? */
   for (q=interpret_text; *p!='\0'; number=isdigit((int) ((unsigned char) *p)) ? MagickTrue : MagickFalse,p++)
   {
@@ -4053,10 +4062,13 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
       depth=1;
       if (*p == ']')
         {
+          /*
+            An empty "%[]" is an unknown property, like any other: warn and
+            keep interpreting rather than discarding the whole string.
+          */
           (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
             "UnknownImageProperty","\"%%[]\"");
-          status=MagickFalse;
-          goto cleanup;
+          continue;
         }
       for (offset=0; offset < (MagickPathExtent-1L) && (*p != '\0'); )
       {
@@ -4422,7 +4434,8 @@ MagickExport char *RemoveImageProperty(Image *image,const char *property)
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image->properties == (void *) NULL)
+  if ((image->properties == (void *) NULL) ||
+      (property == (const char *) NULL))
     return((char *) NULL);
   value=(char *) RemoveNodeFromSplayTree((SplayTreeInfo *) image->properties,
     property);
@@ -4513,6 +4526,16 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((property == (const char *) NULL) || (*property == '\0'))
+    {
+      /*
+        A NULL or empty key cannot be stored (strlen() and the splay-tree
+        string compare would dereference NULL).
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+        "SetReadOnlyProperty","`%s'","(null)");
+      return(MagickFalse);
+    }
   if (image->properties == (void *) NULL)
     image->properties=NewSplayTree(CompareSplayTreeString,
       RelinquishMagickMemory,RelinquishMagickMemory);  /* create splay-tree */

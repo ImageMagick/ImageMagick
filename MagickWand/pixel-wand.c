@@ -1258,12 +1258,15 @@ WandExport void PixelGetQuantumPacket(const PixelWand *wand,PixelInfo *packet)
   packet->alpha_trait=wand->pixel.alpha_trait;
   if (wand->pixel.colorspace == CMYKColorspace)
     {
-      packet->red=(double) ClampToQuantum((double) QuantumRange-(wand->pixel.red*
-        ((double) QuantumRange-wand->pixel.black)+wand->pixel.black));
-      packet->green=(double) ClampToQuantum((double) QuantumRange-(wand->pixel.green*
-        ((double) QuantumRange-wand->pixel.black)+wand->pixel.black));
-      packet->blue=(double) ClampToQuantum((double) QuantumRange-(wand->pixel.blue*
-        ((double) QuantumRange-wand->pixel.black)+wand->pixel.black));
+      packet->red=(double) ClampToQuantum((double) QuantumRange-(QuantumScale*
+        wand->pixel.red*((double) QuantumRange-wand->pixel.black)+
+        wand->pixel.black));
+      packet->green=(double) ClampToQuantum((double) QuantumRange-(QuantumScale*
+        wand->pixel.green*((double) QuantumRange-wand->pixel.black)+
+        wand->pixel.black));
+      packet->blue=(double) ClampToQuantum((double) QuantumRange-(QuantumScale*
+        wand->pixel.blue*((double) QuantumRange-wand->pixel.black)+
+        wand->pixel.black));
       packet->black=(double) ClampToQuantum(wand->pixel.black);
       return;
     }
@@ -1309,13 +1312,16 @@ WandExport void PixelGetQuantumPixel(const Image *image,const PixelWand *wand,
   if (wand->pixel.colorspace == CMYKColorspace)
     {
       SetPixelRed(image,ClampToQuantum((double) QuantumRange-
-        (wand->pixel.red*((double) QuantumRange-wand->pixel.black)+
+        (QuantumScale*wand->pixel.red*((double) QuantumRange-
+        wand->pixel.black)+
         wand->pixel.black)),pixel);
       SetPixelGreen(image,ClampToQuantum((double) QuantumRange-
-        (wand->pixel.green*((double) QuantumRange-wand->pixel.black)+
+        (QuantumScale*wand->pixel.green*((double) QuantumRange-
+        wand->pixel.black)+
         wand->pixel.black)),pixel);
       SetPixelBlue(image,ClampToQuantum((double) QuantumRange-
-        (wand->pixel.blue*((double) QuantumRange-wand->pixel.black)+
+        (QuantumScale*wand->pixel.blue*((double) QuantumRange-
+        wand->pixel.black)+
         wand->pixel.black)),pixel);
       SetPixelBlack(image,ClampToQuantum(wand->pixel.black),pixel);
       return;

@@ -47,7 +47,14 @@ static inline void GetFillColor(const DrawInfo *draw_info,const ssize_t x,
   if (GetOneVirtualPixelInfo(pattern,TileVirtualPixelMethod,x+
         pattern->tile_offset.x,y+pattern->tile_offset.y,fill,
         exception) == MagickFalse)
-    return;
+    {
+      /*
+        Pattern lookup failed: fall back to the solid fill color rather
+        than painting whatever GetOneVirtualPixelInfo() left behind.
+      */
+      *fill=draw_info->fill;
+      return;
+    }
   if (fabs(draw_info->fill_alpha-(double) TransparentAlpha) >= MagickEpsilon)
     fill->alpha*=QuantumScale*draw_info->fill_alpha;
 }
@@ -69,7 +76,14 @@ static inline void GetStrokeColor(const DrawInfo *draw_info,const ssize_t x,
   if (GetOneVirtualPixelInfo(pattern,TileVirtualPixelMethod,x+
         pattern->tile_offset.x,y+pattern->tile_offset.y,stroke,
         exception) == MagickFalse)
-    return;
+    {
+      /*
+        Pattern lookup failed: fall back to the solid stroke color rather
+        than painting whatever GetOneVirtualPixelInfo() left behind.
+      */
+      *stroke=draw_info->stroke;
+      return;
+    }
   if (fabs(draw_info->stroke_alpha-(double) TransparentAlpha) >= MagickEpsilon)
     stroke->alpha*=QuantumScale*draw_info->stroke_alpha;
 }

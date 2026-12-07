@@ -355,6 +355,12 @@ typedef struct _DrawInfo
   ImageInfo
     *image_info;
 
+  /*
+    Borrowed pointer to a shared render-expansion counter (use, mask,
+    clip-path and pattern renders).  CloneDrawInfo() shares it and
+    DestroyDrawInfo() never frees it; leave it NULL or point it at storage
+    that outlives every clone made during the draw.
+  */
   size_t
     *macro_expansion;
 } DrawInfo;

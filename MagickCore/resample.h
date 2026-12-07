@@ -25,9 +25,12 @@ extern "C" {
 #endif
 
 /*
-  WARNING:  The order of this table must also match the order of a table
-  located in AcquireResizeFilter() in "resize.c" otherwise the users filter
-  will not match the actual filter that is setup.
+  WARNING:  The order of this table must also match the order of the
+  "mapping" and "filters" tables located in AcquireResizeFilter() in
+  "resize.c" otherwise the users filter will not match the actual filter that
+  is setup.  Append new filters immediately before SentinelFilter; resize.c
+  rejects at compile time any table whose entry count differs from
+  SentinelFilter.
 */
 typedef enum
 {

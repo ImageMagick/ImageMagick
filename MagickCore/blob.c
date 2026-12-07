@@ -1522,7 +1522,7 @@ MagickExport void *FileToBlob(const char *filename,const size_t extent,
       */
       offset=(MagickOffsetType) lseek(file,0,SEEK_SET);
       quantum=(size_t) MagickMaxBufferExtent;
-      if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+      if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
         quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
       blob=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*blob));
       for (i=0; blob != (unsigned char *) NULL; i+=(size_t) count)
@@ -1720,7 +1720,7 @@ MagickExport MagickBooleanType FileToImage(Image *image,const char *filename,
       ThrowPolicyException(filename,MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   blob=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*blob));
   if (blob == (unsigned char *) NULL)
@@ -1969,7 +1969,7 @@ MagickExport MagickSizeType GetBlobSize(const Image *image)
       file_descriptor=fileno(blob_info->file_info.file);
       if (file_descriptor == -1)
         break;
-      if (fstat(file_descriptor,&blob_info->properties) == 0)
+      if (fstat_utf8(file_descriptor,&blob_info->properties) == 0)
         extent=(MagickSizeType) blob_info->properties.st_size;
       break;
     }
@@ -2448,7 +2448,7 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
       return(MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   buffer=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*buffer));
   if (buffer == (unsigned char *) NULL)
@@ -2901,7 +2901,7 @@ MagickExport MagickBooleanType InjectImageBlob(const ImageInfo *image_info,
       return(MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   buffer=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*buffer));
   if (buffer == (unsigned char *) NULL)
@@ -3593,6 +3593,11 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
             unsigned char
               magick[3];
 
+            /*
+              Take the file identity from the open descriptor, not the path,
+              so the properties describe the file actually being read.
+            */
+            (void) fstat_utf8(file,&blob_info->properties);
             blob_info->type=FileStream;
             (void) SetStreamBuffering(image_info,blob_info);
             (void) memset(magick,0,sizeof(magick));

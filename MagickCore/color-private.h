@@ -28,6 +28,9 @@
 extern "C" {
 #endif
 
+extern MagickExport const ColorInfo
+  *GetColorCompliance(const char *,const ComplianceType,ExceptionInfo *);
+
 extern MagickPrivate MagickBooleanType
   ColorComponentGenesis(void),
   IsEquivalentAlpha(const Image *,const PixelInfo *,const PixelInfo *),
@@ -74,14 +77,19 @@ static inline MagickBooleanType GetColorRange(const char *color,
 
 static inline double GetFuzzyColorDistance(const Image *p,const Image *q)
 {
+  double
+    fuzz;
+
   /*
     Variance-style combined fuzz: the squared fuzz of each image is summed.
+    Either image may be NULL; the result is symmetric in p and q.
   */
-  if (p == (const Image *) NULL)
-    return(0.0);
-  if (q == (const Image *) NULL)
-    return(p->fuzz*p->fuzz);
-  return(p->fuzz*p->fuzz+q->fuzz*q->fuzz);
+  fuzz=0.0;
+  if (p != (const Image *) NULL)
+    fuzz+=p->fuzz*p->fuzz;
+  if (q != (const Image *) NULL)
+    fuzz+=q->fuzz*q->fuzz;
+  return(fuzz);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

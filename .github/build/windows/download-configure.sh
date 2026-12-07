@@ -28,4 +28,4 @@ download_configure()
   cd ..
 }
 
-download_configure "2026.10.31.2344"
+download_configure "2026.12.06.1514"

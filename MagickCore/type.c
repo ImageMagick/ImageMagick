@@ -198,7 +198,7 @@ static SplayTreeInfo *AcquireTypeCache(const char *filename,
     DestroyTypeNode);
   if (cache == (SplayTreeInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     char
       *font_path,

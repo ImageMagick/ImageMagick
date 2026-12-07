@@ -45,7 +45,7 @@ typedef enum
   MagentaChannel = 0x0002,
   aChannel = 0x0002,
   BlueChannel = 0x0004,
-  bChannel = 0x0002,
+  bChannel = 0x0004,                 /* Lab b* is the 3rd channel (was 0x0002) */
   YellowChannel = 0x0004,
   BlackChannel = 0x0008,
   AlphaChannel = 0x0010,

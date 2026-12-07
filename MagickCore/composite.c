@@ -1430,49 +1430,6 @@ static MagickBooleanType SeamlessBlendImage(Image *image,
   return(status);
 }
 
-static MagickBooleanType ResetCompositeCanvas(Image *canvas,
-  ExceptionInfo *exception)
-{
-  CacheView
-    *canvas_view;
-
-  MagickBooleanType
-    status;
-
-  ssize_t
-    y;
-
-  /*
-    Zero every channel (color, alpha and meta) of the intermediate image.
-  */
-  if (SetImageStorageClass(canvas,DirectClass,exception) == MagickFalse)
-    return(MagickFalse);
-  status=MagickTrue;
-  canvas_view=AcquireAuthenticCacheView(canvas,exception);
-  for (y=0; y < (ssize_t) canvas->rows; y++)
-  {
-    Quantum
-      *magick_restrict q;
-
-    q=QueueCacheViewAuthenticPixels(canvas_view,0,y,canvas->columns,1,
-      exception);
-    if (q == (Quantum *) NULL)
-      {
-        status=MagickFalse;
-        break;
-      }
-    (void) memset(q,0,(size_t) canvas->columns*GetPixelChannels(canvas)*
-      sizeof(*q));
-    if (SyncCacheViewAuthenticPixels(canvas_view,exception) == MagickFalse)
-      {
-        status=MagickFalse;
-        break;
-      }
-  }
-  canvas_view=DestroyCacheView(canvas_view);
-  return(status);
-}
-
 MagickExport MagickBooleanType CompositeImage(Image *image,
   const Image *composite,const CompositeOperator compose,
   const MagickBooleanType clip_to_self,const ssize_t x_offset,
@@ -1811,10 +1768,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           source_image=DestroyImage(source_image);
           return(MagickFalse);
         }
-      /*
-        The intermediate image is indexed in source coordinates below.
-      */
-      if (ResetCompositeCanvas(canvas_image,exception) == MagickFalse)
+      if (SetImageStorageClass(canvas_image,DirectClass,exception) == MagickFalse)
         {
           canvas_image=DestroyImage(canvas_image);
           source_image=DestroyImage(source_image);
@@ -1999,10 +1953,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           source_image=DestroyImage(source_image);
           return(MagickFalse);
         }
-      /*
-        The intermediate image is indexed in source coordinates below.
-      */
-      if (ResetCompositeCanvas(canvas_image,exception) == MagickFalse)
+      if (SetImageStorageClass(canvas_image,DirectClass,exception) == MagickFalse)
         {
           canvas_image=DestroyImage(canvas_image);
           source_image=DestroyImage(source_image);

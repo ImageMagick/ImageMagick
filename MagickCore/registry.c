@@ -381,7 +381,10 @@ MagickPrivate void RegistryComponentTerminus(void)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  RemoveImageRegistry() removes a key from the image registry and returns its
-%  value.
+%  value.  The caller owns the returned value and must free it according to
+%  the type it was registered with: DestroyImageList() for ImageRegistryType,
+%  DestroyImageInfo() for ImageInfoRegistryType, or RelinquishMagickMemory()
+%  for StringRegistryType.
 %
 %  The format of the RemoveImageRegistry method is:
 %
@@ -394,6 +397,9 @@ MagickPrivate void RegistryComponentTerminus(void)
 */
 MagickExport void *RemoveImageRegistry(const char *key)
 {
+  RegistryInfo
+    *registry_info;
+
   void
     *value;
 
@@ -408,8 +414,18 @@ MagickExport void *RemoveImageRegistry(const char *key)
       UnlockSemaphoreInfo(registry_semaphore);
       return((void *) NULL);
     }
-  value=RemoveNodeFromSplayTree(registry,key);
+  registry_info=(RegistryInfo *) RemoveNodeFromSplayTree(registry,key);
   UnlockSemaphoreInfo(registry_semaphore);
+  if (registry_info == (RegistryInfo *) NULL)
+    return((void *) NULL);
+  /*
+    Hand the stored value (not the private RegistryInfo wrapper) to the
+    caller, who now owns it, and release the wrapper.
+  */
+  value=registry_info->value;
+  registry_info->value=(void *) NULL;
+  registry_info->signature=(~MagickCoreSignature);
+  registry_info=(RegistryInfo *) RelinquishMagickMemory(registry_info);
   return(value);
 }
 

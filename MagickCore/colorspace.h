@@ -46,7 +46,7 @@ typedef enum
   Rec601YCbCrColorspace,
   Rec709YCbCrColorspace,
   RGBColorspace,           /* Linear RGB colorspace */
-  scRGBColorspace,         /* ??? */
+  scRGBColorspace,         /* linear scene-referred RGB (IEC 61966-2-2) */
   sRGBColorspace,          /* Default: non-linear sRGB colorspace */
   TransparentColorspace,
   xyYColorspace,

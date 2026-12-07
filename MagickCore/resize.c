@@ -838,7 +838,7 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
     FilterType
       filter,
       window;
-  } const mapping[SentinelFilter] =
+  } const mapping[] =
   {
     { UndefinedFilter,     BoxFilter      },  /* Undefined (default to Box)   */
     { PointFilter,         BoxFilter      },  /* SPECIAL: Nearest neighbour   */
@@ -895,7 +895,7 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
                  Typically equal to the location of the first zero crossing. */
       B,C;     /* BC-spline coefficients, ignored if not a CubicBC filter. */
     ResizeWeightingFunctionType weightingFunctionType;
-  } const filters[SentinelFilter] =
+  } const filters[] =
   {
     /*            .---  support window (if used as a Weighting Function)
                   |    .--- first crossing (if used as a Windowing Function)
@@ -937,7 +937,7 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
     { Cosine,    1.0, 1.0, 0.0, 0.0, CosineWeightingFunction },   /* Low level cosine window     */
     { CubicBC,   2.0, 2.0, 1.0, 0.0, CubicBCWeightingFunction },  /* Cubic B-Spline (B=1,C=0)    */
     { SincFast,  3.0, 1.0, 0.0, 0.0, SincFastWeightingFunction }, /* Lanczos, Integer Radius    */
-    { CubicSpline,2.0, 0.5, 0.0, 0.0, BoxWeightingFunction },  /* Spline Lobes 2-lobed */
+    { CubicSpline,2.0, 0.5, 0.0, 0.0, CubicSplineWeightingFunction },  /* Spline Lobes 2-lobed */
     { MagicKernelSharp2013, 2.5, 1.0, 0.0, 0.0, MagicKernelSharpWeightingFunction }, /* MagicKernelSharp2013 */
     { MagicKernelSharp2021, 4.5, 1.0, 0.0, 0.0, MagicKernelSharpWeightingFunction }, /* MagicKernelSharp2021 */
   };
@@ -974,6 +974,20 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
    };
 
   /*
+    Compile-time guards: each table must have exactly one entry per FilterType
+    (a short table would otherwise be silently zero-filled and mis-map every
+    filter after the gap).  A negative array size fails the build.
+  */
+  typedef char
+    mapping_table_matches_FilterType[
+      (sizeof(mapping)/sizeof(mapping[0]) == (size_t) SentinelFilter) ? 1 : -1],
+    filters_table_matches_FilterType[
+      (sizeof(filters)/sizeof(filters[0]) == (size_t) SentinelFilter) ? 1 : -1];
+
+  ssize_t
+    index;
+
+  /*
     Allocate resize filter.
   */
   assert(image != (const Image *) NULL);
@@ -984,22 +998,32 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   (void) exception;
+  (void) sizeof(mapping_table_matches_FilterType);
+  (void) sizeof(filters_table_matches_FilterType);
   resize_filter=(ResizeFilter *) AcquireCriticalMemory(sizeof(*resize_filter));
   (void) memset(resize_filter,0,sizeof(*resize_filter));
   /*
-    Defaults for the requested filter.
+    Defaults for the requested filter.  The assert above vanishes in release
+    builds, so bound the table index here as well.
   */
-  filter_type=mapping[filter].filter;
-  window_type=mapping[filter].window;
+  index=(ssize_t) filter;
+  if ((index < 0) || (index >= (ssize_t) SentinelFilter))
+    index=(ssize_t) UndefinedFilter;
+  filter_type=mapping[index].filter;
+  window_type=mapping[index].window;
   resize_filter->blur=1.0;
   /* Promote 1D Windowed Sinc Filters to a 2D Windowed Jinc filters */
   if ((cylindrical != MagickFalse) && (filter_type == SincFastFilter) &&
       (filter != SincFastFilter))
     filter_type=JincFilter;  /* 1D Windowed Sinc => 2D Windowed Jinc filters */
 
-  /* Expert filter setting override */
+  /*
+    Expert filter setting override.  The value is a filter name (e.g. "Sinc"),
+    so test for presence: IsStringTrue() only accepts "true", "on", "yes" or
+    "1", which made this documented override unreachable.
+  */
   artifact=GetImageArtifact(image,"filter:filter");
-  if (IsStringTrue(artifact) != MagickFalse)
+  if (artifact != (const char *) NULL)
     {
       ssize_t
         option;
@@ -1161,14 +1185,21 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
   artifact=GetImageArtifact(image,"filter:blur");
   if (artifact != (const char *) NULL)
     resize_filter->blur*=StringToDouble(artifact,(char **) NULL);
-  if (resize_filter->blur < MagickEpsilon)
+  /* negated test also rejects a NaN blur ("filter:blur=nan") */
+  if (!(resize_filter->blur >= MagickEpsilon))
     resize_filter->blur=(double) MagickEpsilon;
+  if (resize_filter->blur > MagickMaximumValue)
+    resize_filter->blur=(double) MagickMaximumValue;
   /*
-    Expert override of the support setting.
+    Expert override of the support setting (non-finite values are ignored).
   */
   artifact=GetImageArtifact(image,"filter:support");
   if (artifact != (const char *) NULL)
-    resize_filter->support=fabs(StringToDouble(artifact,(char **) NULL));
+    {
+      value=fabs(StringToDouble(artifact,(char **) NULL));
+      if (value <= MagickMaximumValue)
+        resize_filter->support=value;
+    }
   /*
     Scale windowing function separately to the support 'clipping' window
     that calling operator is planning to actually use. (Expert override)
@@ -1176,7 +1207,11 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
   resize_filter->window_support=resize_filter->support; /* default */
   artifact=GetImageArtifact(image,"filter:win-support");
   if (artifact != (const char *) NULL)
-    resize_filter->window_support=fabs(StringToDouble(artifact,(char **) NULL));
+    {
+      value=fabs(StringToDouble(artifact,(char **) NULL));
+      if (value <= MagickMaximumValue)
+        resize_filter->window_support=value;
+    }
   /*
     Adjust window function scaling to match windowing support for weighting
     function.  This avoids a division on every filter call.
@@ -1234,11 +1269,15 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
 
   /*
     Expert Option Request for verbose details of the resulting filter.
+
+    The test and the DeleteImageArtifact() below are one critical section:
+    "omp single" (used before) is non-conforming when reached by only some
+    threads of a team, and the unguarded lookup raced with the deletion.
   */
-  if (IsStringTrue(GetImageArtifact(image,"filter:verbose")) != MagickFalse)
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-    #pragma omp single
+  #pragma omp critical (MagickCore_AcquireResizeFilter)
 #endif
+  if (IsStringTrue(GetImageArtifact(image,"filter:verbose")) != MagickFalse)
     {
       double
         support,
@@ -3083,6 +3122,16 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
       return((Image *) NULL);
     }
   /*
+    Scale2X and friends write mixed (new) colors; a PseudoClass clone would
+    later be re-synced from its colormap and lose them.
+  */
+  if (SetImageStorageClass(magnify_image,DirectClass,exception) == MagickFalse)
+    {
+      magnify_image=DestroyImage(magnify_image);
+      source_image=DestroyImage(source_image);
+      return((Image *) NULL);
+    }
+  /*
     Magnify the image.
   */
   status=MagickTrue;
@@ -3128,12 +3177,13 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
         i,
         j;
 
-      p=GetCacheViewVirtualPixels(image_view,x-width/2,y-width/2,width,width,
-        exception);
-      if (p == (Quantum *) NULL)
+      /* signed offsets: x-width/2 was computed in unsigned (size_t) math */
+      p=GetCacheViewVirtualPixels(image_view,x-(ssize_t) (width/2),
+        y-(ssize_t) (width/2),width,width,exception);
+      if (p == (const Quantum *) NULL)
         {
           status=MagickFalse;
-          continue;
+          break;  /* row has failed; stop instead of retrying every column */
         }
       channels=GetPixelChannels(source_image);
       scaling_method(source_image,p,r,channels);
@@ -3338,6 +3388,13 @@ typedef struct _ContributionInfo
     pixel;
 } ContributionInfo;
 
+/*
+  The array is allocated with one extra, always-NULL sentinel slot and filled
+  contiguously from index 0 (same scheme as DestroyResampleFilterTLS()).
+  Destroy walks to the sentinel instead of re-reading the thread resource
+  limit, which may have been raised since the array was acquired: that read
+  past the allocation and handed stray pointers to RelinquishAlignedMemory().
+*/
 static ContributionInfo **DestroyContributionTLS(
   ContributionInfo **contribution)
 {
@@ -3345,10 +3402,9 @@ static ContributionInfo **DestroyContributionTLS(
     i;
 
   assert(contribution != (ContributionInfo **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (contribution[i] != (ContributionInfo *) NULL)
-      contribution[i]=(ContributionInfo *) RelinquishAlignedMemory(
-        contribution[i]);
+  for (i=0; contribution[i] != (ContributionInfo *) NULL; i++)
+    contribution[i]=(ContributionInfo *) RelinquishAlignedMemory(
+      contribution[i]);
   contribution=(ContributionInfo **) RelinquishMagickMemory(contribution);
   return(contribution);
 }
@@ -3361,15 +3417,23 @@ static ContributionInfo **AcquireContributionTLS(const size_t count)
   ContributionInfo
     **contribution;
 
+  MagickSizeType
+    limit;
+
   size_t
     number_threads;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  contribution=(ContributionInfo **) AcquireQuantumMemory(number_threads,
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit > (MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*contribution)-1))
+    limit=(MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*contribution)-1);
+  number_threads=(size_t) limit;
+  if (number_threads == 0)
+    number_threads=1;
+  contribution=(ContributionInfo **) AcquireQuantumMemory(number_threads+1,
     sizeof(*contribution));
   if (contribution == (ContributionInfo **) NULL)
     return((ContributionInfo **) NULL);
-  (void) memset(contribution,0,number_threads*sizeof(*contribution));
+  (void) memset(contribution,0,(number_threads+1)*sizeof(*contribution));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     contribution[i]=(ContributionInfo *) MagickAssumeAligned(
@@ -3378,6 +3442,21 @@ static ContributionInfo **AcquireContributionTLS(const size_t count)
       return(DestroyContributionTLS(contribution));
   }
   return(contribution);
+}
+
+/*
+  Number of contribution slots needed per output pixel.  A filter pass uses at
+  most min(2*support+1, extent) source pixels (stop <= extent, start >= 0), so
+  cap the allocation at the source extent.  This also keeps a huge, infinite
+  or NaN support (expert "filter:support"/"filter:blur" defines) out of the
+  undefined double-to-size_t conversion.
+*/
+static inline size_t ContributionCount(const double support,
+  const size_t extent)
+{
+  if (!(support < (double) extent))
+    return(extent+1);
+  return((size_t) (2.0*support+3.0));
 }
 
 static MagickBooleanType HorizontalFilter(
@@ -3424,7 +3503,8 @@ static MagickBooleanType HorizontalFilter(
       support=(double) 0.5;
       scale=1.0;
     }
-  contributions=AcquireContributionTLS((size_t) (2.0*support+3.0));
+  contributions=AcquireContributionTLS(ContributionCount(support,
+    image->columns));
   if (contributions == (ContributionInfo **) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),
@@ -3680,7 +3760,8 @@ static MagickBooleanType VerticalFilter(
       support=(double) 0.5;
       scale=1.0;
     }
-  contributions=AcquireContributionTLS((size_t) (2.0*support+3.0));
+  contributions=AcquireContributionTLS(ContributionCount(support,
+    image->rows));
   if (contributions == (ContributionInfo **) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),

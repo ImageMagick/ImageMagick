@@ -1723,19 +1723,22 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
       current[u].blue=pixel.blue-color.blue;
       if (cube.associate_alpha != MagickFalse)
         current[u].alpha=pixel.alpha-color.alpha;
-      if (image->progress_monitor != (MagickProgressMonitor) NULL)
-        {
-          MagickBooleanType
-            proceed;
-
-          proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,
-            image->rows);
-          if (proceed == MagickFalse)
-            status=MagickFalse;
-        }
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+        /*
+          Report progress once per row, not once per pixel.
+        */
+        proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,
+          image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
   }
   image_view=DestroyCacheView(image_view);
   pixels=DestroyPixelTLS(pixels);
@@ -2310,7 +2313,8 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   image->total_colors=GetNumberColors(image,(FILE *) NULL,exception);
   (void) memset(&image->error,0,sizeof(image->error));
-  if (image->storage_class == DirectClass)
+  if ((image->storage_class == DirectClass) ||
+      (image->colormap == (PixelInfo *) NULL) || (image->colors == 0))
     return(MagickTrue);
   alpha=1.0;
   beta=1.0;
@@ -2337,6 +2341,8 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       index=(ssize_t) GetPixelIndex(image,p);
+      if ((index < 0) || (index >= (ssize_t) image->colors))
+        index=0;  /* corrupt index: never read outside the colormap */
       if (image->alpha_trait != UndefinedPixelTrait)
         {
           alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,p));
@@ -2975,6 +2981,18 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         if ((traits & UpdatePixelTrait) != 0)
           channels++;
       }
+      if (pow((double) levels,(double) channels) > 16777216.0)
+        {
+          /*
+            levels^channels would overflow or exhaust memory (e.g. many
+            meta channels); refuse rather than allocate a gigantic map.
+          */
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"WidthOrHeightExceedsLimit","`%s'",
+            image->filename);
+          status=MagickFalse;
+          break;
+        }
       number_columns=(size_t) pow((double) levels,(double) channels);
       map_image=CloneImage(image,number_columns,1,MagickTrue,exception);
       if (map_image == (Image *) NULL)
@@ -4112,6 +4130,8 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
     colormap_index[(ssize_t) image->colormap[i].alpha]=j;
   }
   image->colors=(size_t) (j+1);
+  for (i=0; i < (ssize_t) image->colors; i++)
+    colormap[i].alpha=(double) OpaqueAlpha;  /* alpha held a sort key */
   image->colormap=(PixelInfo *) RelinquishMagickMemory(image->colormap);
   image->colormap=colormap;
   status=MagickTrue;
@@ -4138,8 +4158,19 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      SetPixelIndex(image,(Quantum) colormap_index[(size_t) ((double)
-        GetPixelIndex(image,q)+0.5)],q);
+      double
+        index;
+
+      /*
+        Clamp the lookup: HDRI indexes are floating point and may be negative
+        or exceed the index table.
+      */
+      index=(double) GetPixelIndex(image,q)+0.5;
+      if ((IsNaN(index) != 0) || (index < 0.0))
+        index=0.0;
+      if (index >= (double) extent)
+        index=(double) (extent-1);
+      SetPixelIndex(image,(Quantum) colormap_index[(size_t) index],q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)

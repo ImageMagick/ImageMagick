@@ -39,26 +39,28 @@ extern MagickPrivate ssize_t
     const char *magick_restrict,va_list)
     magick_attribute((__format__ (__printf__,3,0)));
 
+/*
+  Case folding for MagickCore keywords is defined by the "C" locale, which
+  maps only the ASCII letters A-Z and a-z.  It is implemented directly
+  rather than through tolower()/toupper(), which honor the process locale
+  (e.g. 'I' does not fold to 'i' under a Turkish single-byte locale), and
+  rather than through tolower_l()/toupper_l(), which are spelled differently
+  on Windows (_tolower_l) and need a locale object private to locale.c.
+  Values outside A-Z/a-z, including EOF and bytes >= 0x80, are returned
+  unchanged, exactly as the "C" locale does on every platform.
+*/
 static inline int LocaleToLowercase(const int c)
 {
-  if ((c == EOF) || (c != (unsigned char) c))
-    return(c);
-#if defined(MAGICKCORE_LOCALE_SUPPORT)
-  if (c_locale != (locale_t) NULL)
-    return(tolower_l((int) ((unsigned char) c),c_locale));
-#endif
-  return(tolower((int) ((unsigned char) c)));
+  if ((c >= 'A') && (c <= 'Z'))
+    return(c+('a'-'A'));
+  return(c);
 }
 
 static inline int LocaleToUppercase(const int c)
 {
-  if ((c == EOF) || (c != (unsigned char) c))
-    return(c);
-#if defined(MAGICKCORE_LOCALE_SUPPORT)
-  if (c_locale != (locale_t) NULL)
-    return(toupper_l((int) ((unsigned char) c),c_locale));
-#endif
-  return(toupper((int) ((unsigned char) c)));
+  if ((c >= 'a') && (c <= 'z'))
+    return(c-('a'-'A'));
+  return(c);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

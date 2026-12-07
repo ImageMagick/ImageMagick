@@ -123,7 +123,7 @@ static MagickBooleanType
     const MagickBooleanType,ExceptionInfo *);
 
 static void
-  WriteTo8BimProfile(Image *,const char*,const StringInfo *);
+  WriteTo8BimProfile(Image *,const char*,const StringInfo *,ExceptionInfo *);
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -274,7 +274,7 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return(MagickFalse);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
   return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->profiles,name));
 }
 
@@ -302,6 +302,8 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
 */
 MagickExport void DestroyImageProfiles(Image *image)
 {
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   if (image->profiles != (SplayTreeInfo *) NULL)
     image->profiles=DestroySplayTree((SplayTreeInfo *) image->profiles);
 }
@@ -1614,7 +1616,7 @@ MagickExport StringInfo *RemoveImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return((StringInfo *) NULL);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
   profile=(StringInfo *) RemoveNodeFromSplayTree((SplayTreeInfo *)
     image->profiles,name);
   return(profile);
@@ -1732,7 +1734,7 @@ static inline void WriteResourceLong(unsigned char *p,
 }
 
 static void WriteTo8BimProfile(Image *image,const char *name,
-  const StringInfo *profile)
+  const StringInfo *profile,ExceptionInfo *exception)
 {
   const unsigned char
     *datum,
@@ -1759,6 +1761,9 @@ static void WriteTo8BimProfile(Image *image,const char *name,
   if ((image->profiles == (SplayTreeInfo *) NULL) ||
       (name == (const char *) NULL))
     return;
+  if ((profile != (const StringInfo *) NULL) &&
+      ((MagickSizeType) profile->length >= (MagickSizeType) 0xffffffffUL))
+    return;  /* 8BIM resource sizes are 32-bit (and padded to even) */
   if (LocaleCompare(name,"icc") == 0)
     profile_id=0x040f;
   else
@@ -1813,6 +1818,7 @@ static void WriteTo8BimProfile(Image *image,const char *name,
         size_t
           extent,
           extract_extent,
+          max_size,
           offset;
 
         StringInfo
@@ -1820,6 +1826,29 @@ static void WriteTo8BimProfile(Image *image,const char *name,
 
         extract_extent=0;
         extent=(size_t) ((datum+length)-(p+count));
+        if (profile != (StringInfo *) NULL)
+          {
+            /*
+              Enforce max-profile-size limit on the merged result here.
+            */
+            max_size=GetMaxProfileSize();
+            offset=(size_t) (p-datum);
+            extract_extent=profile->length;
+            if ((extract_extent & 0x01) != 0)
+              extract_extent++;
+            if ((extract_extent < profile->length) || ((offset+extent) > max_size) ||
+                (extract_extent > (max_size-(offset+extent))))
+              {
+                /*
+                  If too large do not merge.
+                */
+                if (exception != (ExceptionInfo *) NULL)
+                  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+                    "ProfileSizeExceedsLimit","`%s' (8bim)",name);
+                profile=(const StringInfo *) NULL;
+                extract_extent=0;
+              }
+          }
         if (profile == (StringInfo *) NULL)
           {
             offset=(size_t) (q-datum);
@@ -1843,12 +1872,9 @@ static void WriteTo8BimProfile(Image *image,const char *name,
           p+count,extent);
         SetStringInfoName(extract_profile,"8bim");
         /*
-          The splay tree takes ownership of the new resource block (and
-          releases the old one, which `datum' pointed into; it is not used
-          past this point).
+          The splay tree takes ownership of the new resource block.
         */
-        if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,
-              ConstantString("8bim"),extract_profile) == MagickFalse)
+        if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,ConstantString("8bim"),extract_profile) == MagickFalse)
           extract_profile=DestroyStringInfo(extract_profile);
         break;
       }
@@ -2168,6 +2194,20 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
       return(MagickTrue);
     }
   PatchCorruptProfile(name,profile);
+  /*
+    The repair can change the length (EXIF gains a 6-byte header, XMP loses
+    trailing garbage): re-validate and use the new length from here on.
+  */
+  length=GetStringInfoLength(profile);
+  if ((length == 0) || (length > GetMaxProfileSize()))
+    {
+      if (length != 0)
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitWarning,"ProfileSizeExceedsLimit","`%llu'",
+          (unsigned long long) length);
+      profile=DestroyStringInfo(profile);
+      return(MagickTrue);
+    }
   if ((LocaleCompare(name,"xmp") == 0) &&
       (ValidateXMPProfile(image,profile,exception) == MagickFalse))
     {
@@ -2198,7 +2238,7 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
         GetProfilesFromResourceBlock(image,profile,exception);
       else
         if (recursive == MagickFalse)
-          WriteTo8BimProfile(image,key,profile);
+          WriteTo8BimProfile(image,key,profile,exception);
     }
   return(status);
 }
@@ -2590,8 +2630,8 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
       (void) AddValueToSplayTree(exif_resources,q,q);
       tag_value=(unsigned short) ReadProfileShort(endian,q);
       format=(ssize_t) ReadProfileShort(endian,q+2);
-      if ((format < 0) || ((format-1) >= EXIF_NUM_FORMATS))
-        break;
+      if ((format < 1) || (format > EXIF_NUM_FORMATS))
+        break;  /* corrupt EXIF: format 0 is not a TIFF type */
       components=(int) ReadProfileLong(endian,q+4);
       if (components < 0)
         break;  /* corrupt EXIF */
@@ -2651,27 +2691,31 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
         }
         case 0x0112:
         {
-          if (directory != ifd0)
+          /*
+            Orientation: rewrite only a single SHORT or LONG value; any other
+            type/count would be overwritten with a mis-sized integer.
+          */
+          if ((directory != ifd0) || (components != 1))
             break;
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,(size_t) image->orientation,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) image->orientation,
-            p);
+          if (format == 4)
+            WriteProfileLong(endian,(size_t) image->orientation,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) image->orientation,p);
           break;
         }
         case 0x0128:
         {
-          if (directory != ifd0)
+          /*
+            ResolutionUnit: same single SHORT/LONG restriction.
+          */
+          if ((directory != ifd0) || (components != 1))
             break;
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,((size_t) image->units)+1,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) (image->units+1),p);
+          if (format == 4)
+            WriteProfileLong(endian,((size_t) image->units)+1,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) (image->units+1),p);
           break;
         }
         default:

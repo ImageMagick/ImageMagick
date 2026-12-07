@@ -56,9 +56,11 @@ extern WandExport double
   DrawGetStrokeDashOffset(const DrawingWand *) magick_attribute((__pure__)),
   DrawGetStrokeOpacity(const DrawingWand *) magick_attribute((__pure__)),
   DrawGetStrokeWidth(const DrawingWand *) magick_attribute((__pure__)),
-  DrawGetTextKerning(DrawingWand *) magick_attribute((__pure__)),
-  DrawGetTextInterlineSpacing(DrawingWand *) magick_attribute((__pure__)),
-  DrawGetTextInterwordSpacing(DrawingWand *) magick_attribute((__pure__));
+  DrawGetTextKerning(const DrawingWand *) magick_attribute((__pure__)),
+  DrawGetTextInterlineSpacing(const DrawingWand *)
+    magick_attribute((__pure__)),
+  DrawGetTextInterwordSpacing(const DrawingWand *)
+    magick_attribute((__pure__));
 
 extern WandExport DrawInfo
   *PeekDrawingWand(const DrawingWand *);

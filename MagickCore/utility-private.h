@@ -72,6 +72,23 @@ static inline int access_utf8(const char *path,int mode)
 #define close_utf8 close
 #endif
 
+static inline int fstat_utf8(int file,struct stat *attributes)
+{
+  /*
+    Under Windows, the device, inode, and mode fields match stat_utf8().
+  */
+  if (attributes == (struct stat *) NULL)
+    {
+      errno=EINVAL;
+      return(-1);
+    }
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__CYGWIN__)
+  return(fstat(file,attributes));
+#else
+  return(NTFileStat(file,attributes));
+#endif
+}
+
 static inline FILE *fopen_utf8(const char *path,const char *mode)
 {
   if ((path == (const char *) NULL) || (mode == (const char *) NULL))
@@ -321,11 +338,15 @@ static inline int set_file_timestamp(const char *path,struct stat *attributes)
       timestamp[2];
 
 #if defined(__APPLE__) || defined(__NetBSD__)
-    timestamp[0]=attributes->st_atimespec;
-    timestamp[1]=attributes->st_mtimespec;
+    timestamp[0].tv_sec=attributes->st_atimespec.tv_sec;
+    timestamp[0].tv_nsec=attributes->st_atimespec.tv_nsec;
+    timestamp[1].tv_sec=attributes->st_mtimespec.tv_sec;
+    timestamp[1].tv_nsec=attributes->st_mtimespec.tv_nsec;
 #else
-    timestamp[0]=attributes->st_atim;
-    timestamp[1]=attributes->st_mtim;
+    timestamp[0].tv_sec=attributes->st_atim.tv_sec;
+    timestamp[0].tv_nsec=attributes->st_atim.tv_nsec;
+    timestamp[1].tv_sec=attributes->st_mtim.tv_sec;
+    timestamp[1].tv_nsec=attributes->st_mtim.tv_nsec;
 #endif
     status=utimensat(AT_FDCWD,path,timestamp,0);
   }

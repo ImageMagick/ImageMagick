@@ -26,12 +26,16 @@
 extern "C" {
 #endif
 
-static inline ssize_t ConstrainColormapIndex(Image *image,const ssize_t index,
-  ExceptionInfo *exception)
+static inline ssize_t ConstrainColormapIndex(const Image *image,
+  const ssize_t index,ExceptionInfo *exception)
 {
   if ((index < 0) || (index >= (ssize_t) image->colors))
     {
-      if (exception->severity != CorruptImageError)
+      /*
+        Report once: skip if an error at least this severe is already
+        recorded, so a corrupt image cannot queue one exception per pixel.
+      */
+      if (exception->severity < CorruptImageError)
         (void) ThrowMagickException(exception,GetMagickModule(),
           CorruptImageError,"InvalidColormapIndex","`%s'",image->filename);
       return(0);
@@ -39,8 +43,8 @@ static inline ssize_t ConstrainColormapIndex(Image *image,const ssize_t index,
   return(index);
 }
 
-static inline void ValidateColormapValue(Image *image,const ssize_t index,Quantum *target,
-  ExceptionInfo *exception)
+static inline void ValidateColormapValue(const Image *image,
+  const ssize_t index,Quantum *target,ExceptionInfo *exception)
 {
   *target=(Quantum) ConstrainColormapIndex(image,index,exception);
 }

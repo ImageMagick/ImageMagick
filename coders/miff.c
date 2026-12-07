@@ -520,7 +520,8 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
     colors=0;
     image->depth=8UL;
     image->compression=NoCompression;
-    while ((isgraph((int) ((unsigned char) c)) != 0) && (c != (int) ':'))
+    while ((c != EOF) && (isgraph((int) ((unsigned char) c)) != 0) &&
+           (c != (int) ':'))
     {
       char
         *p;
@@ -539,7 +540,11 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
           {
             c=ReadBlobByte(image);
             if (c == (int) '\\')
-              c=ReadBlobByte(image);
+              {
+                c=ReadBlobByte(image);
+                if (c == EOF)
+                  break;
+              }
             else
               if ((c == EOF) || (c == (int) '}'))
                 break;
@@ -1115,10 +1120,24 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
           }
         else
           c=ReadBlobByte(image);
-      while (isspace((int) ((unsigned char) c)) != 0)
+      while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
         c=ReadBlobByte(image);
     }
     options=DestroyString(options);
+    if (c == EOF)
+      {
+        /*
+          Header ended before the ':' terminator.
+        */
+        if (profiles != (LinkedListInfo *) NULL)
+          profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+        if (image->previous == (Image *) NULL)
+          ThrowMIFFException(CorruptImageError,"UnexpectedEndOfFile");
+        DeleteImageFromList(&image);
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          CorruptImageError,"UnexpectedEndOfFile","`%s'",image->filename);
+        break;
+      }
     (void) ReadBlobByte(image);
     /*
       Verify that required image information is defined.

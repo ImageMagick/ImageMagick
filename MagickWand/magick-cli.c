@@ -426,7 +426,7 @@ RestoreMSCWarning
 
       if ( count >= 1 ) {
         if (GetScriptToken(token_info) == MagickFalse)
-          CLIWandException(OptionFatalError,"MissingArgument",option);
+          CLIWandExceptionBreak(OptionFatalError,"MissingArgument",option);
         (void) CloneString(&arg1,token_info->token);
       }
       else
@@ -666,8 +666,11 @@ WandExport int ProcessCommandOptions(MagickCLI *cli_wand,int argc,char **argv,
            NOTE: -script may need to use the 'implicit write filename' argument
            so it must be handled specially to prevent a 'missing argument' error.
         */
-        if ( (i+count) >= argc )
+        if ( (i+count) >= argc ) {
+          /* no script filename: argv[i+1] would be NULL/out of range */
           CLIWandException(OptionFatalError,"MissingArgument",option);
+          return(argc);
+        }
         ProcessScriptOptions(cli_wand,argv[i+1],argc,argv,i+count);
         return(argc);  /* Script does not return to CLI -- Yet */
                        /* FUTURE: when it does, their may be no write arg! */
@@ -1119,7 +1122,7 @@ static MagickBooleanType MagickCommandUsage(void)
       "                       virtual pixel access method\n"
       "  -weight type         render text with this font weight\n"
       "  -white-point point   chromaticity white point\n"
-      "  -write-mask filename associate a write mask with the image"
+      "  -write-mask filename associate a write mask with the image\n"
       "  -word-break type     sets whether line breaks appear wherever the text would otherwise overflow",
     stack_operators[] =
       "  -clone indexes       clone an image\n"
@@ -1427,10 +1430,13 @@ Magick_Command_Exit:
         Pop image_info settings from stack.
       */
       node=(CLIStack *) cli_wand->image_info_stack;
-      cli_wand->image_info_stack=node->next;
-      (void) DestroyImageInfo(cli_wand->wand.image_info);
-      cli_wand->wand.image_info=(ImageInfo *) node->data;
-      node=(CLIStack *) RelinquishMagickMemory(node);
+      if (node != (CLIStack *) NULL)
+        {
+          cli_wand->image_info_stack=node->next;
+          (void) DestroyImageInfo(cli_wand->wand.image_info);
+          cli_wand->wand.image_info=(ImageInfo *) node->data;
+          node=(CLIStack *) RelinquishMagickMemory(node);
+        }
     }
 
   /* Handle metadata for ImageMagickObject COM object for Windows VBS */

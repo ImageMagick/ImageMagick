@@ -197,7 +197,7 @@ static SplayTreeInfo *AcquireLocaleSplayTree(const char *filename,
 
   cache=NewSplayTree(CompareSplayTreeString,(void *(*)(void *)) NULL,
     DestroyLocaleNode);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -261,11 +261,16 @@ static SplayTreeInfo *AcquireLocaleSplayTree(const char *filename,
 static void DestroyCLocale(void)
 {
   if (c_locale != (locale_t) NULL)
-#if defined(MAGICKCORE_WINDOWS_SUPPORT)
-    _free_locale(c_locale);
-#else
-    freelocale(c_locale);
+    {
+      /*
+        Release with the same API AcquireCLocale() used to create it.
+      */
+#if defined(MAGICKCORE_HAVE_NEWLOCALE)
+      freelocale(c_locale);
+#elif defined(MAGICKCORE_WINDOWS_SUPPORT) && !defined(__MINGW32__)
+      _free_locale(c_locale);
 #endif
+    }
   c_locale=(locale_t) NULL;
 }
 #endif
@@ -472,8 +477,8 @@ MagickPrivate ssize_t FormatLocaleStringList(char *magick_restrict string,
 #else
   n=(ssize_t) vsnprintf(string,length,format,operands);
 #endif
-  if ((n < 0) && (length != 0))
-    string[length-1]='\0';
+  if ((length != 0) && ((n < 0) || ((size_t) n >= length)))
+    string[length-1]='\0';  /* MSVC _vsnprintf_l may not terminate */
   return(n);
 }
 
@@ -580,7 +585,7 @@ static int LocaleInfoCompare(const void *x,const void *y)
     **p,
     **q;
 
-  p=(const LocaleInfo **) x,
+  p=(const LocaleInfo **) x;
   q=(const LocaleInfo **) y;
   if (LocaleCompare((*p)->path,(*q)->path) == 0)
     return(LocaleCompare((*p)->tag,(*q)->tag));
@@ -636,7 +641,7 @@ MagickExport const LocaleInfo **GetLocaleInfoList(const char *pattern,
   }
   UnlockSemaphoreInfo(locale_semaphore);
   qsort((void *) messages,(size_t) i,sizeof(*messages),LocaleInfoCompare);
-  messages[i]=(LocaleInfo *) NULL;
+  messages[i]=(const LocaleInfo *) NULL;
   *number_messages=(size_t) i;
   return(messages);
 }
@@ -1007,7 +1012,7 @@ MagickExport double InterpretLocaleValue(const char *magick_restrict string,
 
   assert(string != (const char *) NULL);
   if ((*string == '0') && ((string[1] | 0x20)=='x'))
-    value=(double) strtoul(string,&q,16);
+    value=(double) strtoull(string,&q,16);  /* 64-bit on LP64 and LLP64 */
   else
     {
 #if defined(MAGICKCORE_LOCALE_SUPPORT) && defined(MAGICKCORE_HAVE_STRTOD_L)
@@ -1023,6 +1028,20 @@ MagickExport double InterpretLocaleValue(const char *magick_restrict string,
 #else
         value=strtod_l(string,&q,locale);
 #endif
+#elif defined(MAGICKCORE_LOCALE_SUPPORT) && defined(MAGICKCORE_HAVE_USELOCALE)
+      locale_t
+        locale,
+        previous_locale;
+
+      locale=AcquireCLocale();
+      if (locale == (locale_t) NULL)
+        value=strtod(string,&q);
+      else
+        {
+          previous_locale=uselocale(locale);
+          value=strtod(string,&q);
+          uselocale(previous_locale);
+        }
 #else
       value=strtod(string,&q);
 #endif
@@ -1163,6 +1182,33 @@ static void ChopLocaleComponents(char *path,const size_t components)
     *path='\0';
 }
 
+static inline MagickBooleanType IsLocaleAbsolutePath(const char *path)
+{
+  /*
+    Recognize absolute paths: "/x" everywhere; "\\x", "\\\\server\\x" and
+    "C:x" on Windows, where '\\' is a separator rather than a filename byte.
+  */
+  if (*path == '/')
+    return(MagickTrue);
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__CYGWIN__)
+  if (*path == '\\')
+    return(MagickTrue);
+  if ((((*path >= 'A') && (*path <= 'Z')) ||
+       ((*path >= 'a') && (*path <= 'z'))) && (path[1] == ':'))
+    return(MagickTrue);
+#endif
+  return(MagickFalse);
+}
+
+static inline int IsLocaleSpace(const int c)
+{
+  /*
+    ASCII whitespace only: isspace() is locale dependent and can strip
+    trailing bytes of UTF-8 sequences (e.g. 0xA0) on some platforms.
+  */
+  return(((c == ' ') || (c == '\t') || (c == '\n') || (c == '\r') ||
+    (c == '\f') || (c == '\v')) ? 1 : 0);
+}
 
 static void LocaleFatalErrorHandler(const ExceptionType severity,
   const char *reason,const char *description) magick_attribute((__noreturn__));
@@ -1208,7 +1254,8 @@ static MagickBooleanType LoadLocaleCache(SplayTreeInfo *cache,const char *xml,
     *p;
 
   size_t
-    extent;
+    extent,
+    token_length;
 
   /*
     Read the locale configure file.
@@ -1301,7 +1348,7 @@ static MagickBooleanType LoadLocaleCache(SplayTreeInfo *cache,const char *xml,
                 if (*path != '\0')
                   (void) ConcatenateMagickString(path,DirectorySeparator,
                     MagickPathExtent);
-                if (*include_file == *DirectorySeparator)
+                if (IsLocaleAbsolutePath(include_file) != MagickFalse)
                   (void) CopyMagickString(path,include_file,MagickPathExtent);
                 else
                   (void) ConcatenateMagickString(path,include_file,
@@ -1364,10 +1411,10 @@ static MagickBooleanType LoadLocaleCache(SplayTreeInfo *cache,const char *xml,
             }
         }
         for (p=(char *) q; (*q != '<') && (*q != '\0'); q++) ;
-        while (isspace((int) ((unsigned char) *p)) != 0)
+        while (IsLocaleSpace((int) ((unsigned char) *p)) != 0)
           p++;
         q--;
-        while ((isspace((int) ((unsigned char) *q)) != 0) && (q > p))
+        while ((IsLocaleSpace((int) ((unsigned char) *q)) != 0) && (q > p))
           q--;
         (void) CopyMagickString(message,p,MagickMin((size_t) (q-p+2),
           MagickLocaleExtent));
@@ -1387,14 +1434,12 @@ static MagickBooleanType LoadLocaleCache(SplayTreeInfo *cache,const char *xml,
             status=MagickFalse;
             break;
           }
-        (void) ConcatenateMagickString(tag,message,MagickLocaleExtent);
-        (void) ConcatenateMagickString(tag,"\n",MagickLocaleExtent);
         q++;
         continue;
       }
     if (LocaleCompare(keyword,"</message>") == 0)
       {
-        ChopLocaleComponents(tag,2);
+        ChopLocaleComponents(tag,1);
         (void) ConcatenateMagickString(tag,"/",MagickLocaleExtent);
         continue;
       }
@@ -1412,7 +1457,11 @@ static MagickBooleanType LoadLocaleCache(SplayTreeInfo *cache,const char *xml,
               (void) ConcatenateMagickString(tag,"/",MagickLocaleExtent);
             continue;
           }
-        token[strlen(token)-1]='\0';
+        token_length=strlen(token);
+        if (token_length < 2)
+          continue;
+        if (token[token_length-1] == '>')
+          token[token_length-1]='\0';
         (void) memmove(token,token+1,strlen(token+1)+1);
         (void) ConcatenateMagickString(tag,token,MagickLocaleExtent);
         (void) ConcatenateMagickString(tag,"/",MagickLocaleExtent);

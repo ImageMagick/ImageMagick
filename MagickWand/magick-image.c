@@ -9598,7 +9598,7 @@ WandExport MagickBooleanType MagickScaleImage(MagickWand *wand,
 %      smoother second derivative.
 %
 */
-MagickExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
+WandExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
   const ColorspaceType colorspace,const MagickBooleanType verbose,
   const double cluster_threshold,const double smooth_threshold)
 {
@@ -11142,11 +11142,14 @@ WandExport MagickBooleanType MagickSetImagePage(MagickWand *wand,
 WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
   const ssize_t x,const ssize_t y,const PixelWand *color)
 {
-  Quantum
-    *q;
-
   CacheView
     *image_view;
+
+  MagickBooleanType
+    status;
+
+  Quantum
+    *q;
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -11162,8 +11165,13 @@ WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
       return(MagickFalse);
     }
   PixelGetQuantumPixel(wand->images,color,q);
+  /*
+    Commit the write: without a sync the change is lost whenever the pixel
+    cache is not plain heap memory (disk, memory-mapped, distributed, OpenCL).
+  */
+  status=SyncCacheViewAuthenticPixels(image_view,wand->exception);
   image_view=DestroyCacheView(image_view);
-  return(MagickTrue);
+  return(status);
 }
 
 /*

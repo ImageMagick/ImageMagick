@@ -370,6 +370,11 @@ WandExport MagickBooleanType DuplexTransferWandViewIterator(WandView *source,
     destination_pixels=GetCacheViewAuthenticPixels(destination->view,
       destination->extent.x,destination->extent.y+(y-source->extent.y),
       destination->extent.width,1,destination->exception);
+    if (destination_pixels == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
     for (x=0; x < (ssize_t) destination->extent.width; x++)
     {
       PixelGetQuantumPixel(destination->image,destination->pixel_wands[id][x],
@@ -875,7 +880,7 @@ WandExport WandView *NewWandViewExtent(MagickWand *wand,const ssize_t x,
 %    o description: the wand view description.
 %
 */
-MagickExport void SetWandViewDescription(WandView *wand_view,
+WandExport void SetWandViewDescription(WandView *wand_view,
   const char *description)
 {
   char
@@ -1163,6 +1168,11 @@ WandExport MagickBooleanType TransferWandViewIterator(WandView *source,
     destination_pixels=GetCacheViewAuthenticPixels(destination->view,
       destination->extent.x,destination->extent.y+(y-source->extent.y),
       destination->extent.width,1,destination->exception);
+    if (destination_pixels == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
     for (x=0; x < (ssize_t) destination->extent.width; x++)
     {
       PixelGetQuantumPixel(destination->image,destination->pixel_wands[id][x],

@@ -974,8 +974,17 @@ MagickExport void InsertImageInList(Image **images,Image *insert)
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",insert->filename);
   if ((*images) == (Image *) NULL)
-    return;
+    {
+      /*
+        Inserting into an empty list makes the insert the list (as documented)
+        rather than silently dropping, and leaking, the caller's images.
+      */
+      *images=insert;
+      return;
+    }
   assert((*images)->signature == MagickCoreSignature);
+  if (GetFirstImageInList(*images) == GetFirstImageInList(insert))
+    return;  /* inserting a list into itself would create a cycle */
   split=SplitImageList(*images);
   AppendImageToList(images,insert);
   AppendImageToList(images,split);
@@ -1030,6 +1039,10 @@ MagickExport Image *NewImageList(void)
 */
 MagickExport void PrependImageToList(Image **images,Image *prepend)
 {
+  assert(images != (Image **) NULL);
+  if (prepend == (Image *) NULL)
+    return;
+  assert(prepend->signature == MagickCoreSignature);
   if (*images == (Image *) NULL)
     {
       *images=prepend;
@@ -1237,6 +1250,8 @@ MagickExport void ReplaceImageInList(Image **images,Image *replace)
   if ((*images) == (Image *) NULL)
     return;
   assert((*images)->signature == MagickCoreSignature);
+  if (GetFirstImageInList(replace) == GetFirstImageInList(*images))
+    return;  /* replacement already in this list: relinking would free it */
   /*
     Link next pointer.
   */
@@ -1298,6 +1313,8 @@ MagickExport void ReplaceImageInListReturnLast(Image **images,Image *replace)
   if ((*images) == (Image *) NULL)
     return;
   assert((*images)->signature == MagickCoreSignature);
+  if (GetFirstImageInList(replace) == GetFirstImageInList(*images))
+    return;  /* replacement already in this list: relinking would free it */
   /*
     Link previous pointer.
   */

@@ -18,6 +18,8 @@
 #ifndef MAGICKCORE_RESIZE_H
 #define MAGICKCORE_RESIZE_H
 
+#include "MagickCore/resample.h"  /* FilterType, PixelInterpolateMethod */
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif

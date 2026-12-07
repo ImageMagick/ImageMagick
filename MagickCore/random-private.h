@@ -94,21 +94,30 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     **base,
     **random_info;
 
+  MagickSizeType
+    limit;
+
   size_t
     header_slots,
     i,
+    max_threads,
     number_threads;
 
   /*
     Always allocate at least one slot, and guard the header addition against
     size_t overflow (AcquireQuantumMemory only checks the multiplication).
+    The limit is a 64-bit MagickSizeType: range-check it before narrowing so
+    that on 32-bit targets a large limit cannot silently truncate to fewer
+    slots than the thread ids callers will index with.
   */
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  if (number_threads == 0)
-    number_threads=1;
   header_slots=RandomInfoTLSHeaderSlots();
-  if (number_threads > (((size_t) -1)/sizeof(*base))-header_slots)
+  max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit == 0)
+    limit=1;
+  if (limit > (MagickSizeType) max_threads)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  number_threads=(size_t) limit;
   base=(RandomInfo **) AcquireQuantumMemory(number_threads+header_slots,sizeof(*base));
   if (base == (RandomInfo **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
