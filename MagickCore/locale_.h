@@ -42,7 +42,8 @@ extern MagickExport char
   **GetLocaleList(const char *,size_t *,ExceptionInfo *);
 
 extern MagickExport const char
-  *GetLocaleMessage(const char *);
+  *GetLocaleMessage(const char *),
+  *GetLocaleValue(const LocaleInfo *);
 
 extern MagickExport const LocaleInfo
   *GetLocaleInfo_(const char *,ExceptionInfo *),
