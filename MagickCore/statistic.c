@@ -210,6 +210,18 @@ static inline double EvaluateMax(const double x,const double y)
   return(y);
 }
 
+static inline int EvaluateShiftCount(const double value)
+{
+  /*
+    Number of bit positions to shift.
+  */
+  if (!(value > 0.0))
+    return(0);
+  if (value >= 2200.0)
+    return(2200);
+  return((int) value);
+}
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
@@ -243,9 +255,6 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
 {
   double
     result;
-
-  ssize_t
-    i;
 
   result=0.0;
   switch (op)
@@ -322,9 +331,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case LeftShiftEvaluateOperator:
     {
-      result=(double) pixel;
-      for (i=0; i < (ssize_t) value; i++)
-        result*=2.0;
+      result=ldexp((double) pixel,EvaluateShiftCount(value));
       break;
     }
     case LogEvaluateOperator:
@@ -389,9 +396,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case RightShiftEvaluateOperator:
     {
-      result=(double) pixel;
-      for (i=0; i < (ssize_t) value; i++)
-        result/=2.0;
+      result=ldexp((double) pixel,-EvaluateShiftCount(value));
       break;
     }
     case RootMeanSquareEvaluateOperator:
@@ -1236,6 +1241,18 @@ MagickExport MagickBooleanType GetImageEntropy(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static inline size_t ExtremaToSize(const double value)
+{
+  const double
+    limit = (double) (~((size_t) 0));
+
+  if (!(value > 0.0))
+    return(0);
+  if (value >= limit)
+    return(~((size_t) 0));
+  return((size_t) value);
+}
+
 MagickExport MagickBooleanType GetImageExtrema(const Image *image,
   size_t *minima,size_t *maxima,ExceptionInfo *exception)
 {
@@ -1251,8 +1268,12 @@ MagickExport MagickBooleanType GetImageExtrema(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   status=GetImageRange(image,&min,&max,exception);
-  *minima=(size_t) ceil(min-0.5);
-  *maxima=(size_t) floor(max+0.5);
+  /*
+    HDRI images may hold negative (or no) values; converting a negative or
+    NaN double to an unsigned type is undefined, so clamp at zero first.
+  */
+  *minima=ExtremaToSize(ceil(min-0.5));
+  *maxima=ExtremaToSize(floor(max+0.5));
   return(status);
 }
 
@@ -1522,6 +1543,16 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
+  if (y < (ssize_t) image->rows)
+    {
+      /*
+        A read failure here was masked when the second pass completed.
+      */
+      image_view=DestroyCacheView(image_view);
+      channel_moments=(ChannelMoments *) RelinquishMagickMemory(
+        channel_moments);
+      return(channel_moments);
+    }
   for (c=0; c <= MaxPixelChannels; c++)
   {
     /*
@@ -2174,6 +2205,16 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
+  if (y < (ssize_t) image->rows)
+    {
+      /*
+        A read failure here was masked when the median pass completed.
+      */
+      histogram=(double *) RelinquishMagickMemory(histogram);
+      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
+        channel_statistics);
+      return(channel_statistics);
+    }
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
     ChannelStatistics
@@ -2194,7 +2235,7 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
         if (cs->area > 1.0)
           adj_area=cs->area/(cs->area-1.0);
       }
-    cs->sum=(double) cs->sum;
+    cs->sum=(double) cs->sumLD;
     if (cs->M2 == 0.0)
       {
         cs->standard_deviation=0.0;
@@ -3057,7 +3098,8 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
       continue;
     p=GetCacheViewVirtualPixels(image_view,-((ssize_t) window_width/2L),y-
       (ssize_t) (window_height/2L),number_columns,window_height,exception);
-    q=QueueCacheViewAuthenticPixels(statistic_view,0,y,statistic_image->columns,      1,exception);
+    q=QueueCacheViewAuthenticPixels(statistic_view,0,y,statistic_image->columns,
+      1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
@@ -3085,10 +3127,14 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
       PixelTrait traits = GetPixelChannelTraits(image,channel);
       PixelTrait statistic_traits=GetPixelChannelTraits(statistic_image,
         channel);
+      /*
+        The row is queued, not read, so every defined channel must be written.
+      */
+      if ((traits == UndefinedPixelTrait) ||
+          (statistic_traits == UndefinedPixelTrait))
+        continue;
       if (((traits & UpdatePixelTrait) == 0) ||
           ((statistic_traits & UpdatePixelTrait) == 0))
-        continue;
-      if ((statistic_traits & CopyPixelTrait) != 0)
         {
           for (x=0; x < (ssize_t) statistic_image->columns; x++)
             SetPixelChannel(statistic_image,channel,p[center+(ssize_t)
@@ -3164,7 +3210,7 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
           pixel;
 
         pixels=p+(ssize_t) GetPixelChannels(image)*x;
-        if (GetPixelWriteMask(image,pixels) <= (QuantumRange/2))
+        if (GetPixelWriteMask(image,pixels+center) <= (QuantumRange/2))
           SetPixelChannel(statistic_image,channel,pixels[center+i],q+
             (ssize_t) GetPixelChannels(statistic_image)*x);
         else
