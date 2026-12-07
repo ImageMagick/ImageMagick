@@ -46,7 +46,7 @@ namespace Magick
 
     // Update object contents from Base64-encoded string representation.
     // If the string cannot be decoded the object is left unchanged.
-    void base64(const std::string& base64_);
+    void base64(const std::string base64_);
 
     // Return Base64-encoded string representation.
     std::string base64(void) const;
