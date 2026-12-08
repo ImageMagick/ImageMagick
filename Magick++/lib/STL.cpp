@@ -585,6 +585,36 @@ void Magick::gaussianBlurImage::operator()( Magick::Image &image_ ) const
   image_.gaussianBlur( _width, _sigma );
 }
 
+// Guided image filter
+Magick::guidedFilterImage::guidedFilterImage( const double radius_,
+                                              const double epsilon_,
+                                              const size_t subsampling_ )
+  : _guide(),
+    _hasGuide( false ),
+    _radius( radius_ ),
+    _epsilon( epsilon_ ),
+    _subsampling( subsampling_ )
+{
+}
+Magick::guidedFilterImage::guidedFilterImage( const Magick::Image &guide_,
+                                              const double radius_,
+                                              const double epsilon_,
+                                              const size_t subsampling_ )
+  : _guide( guide_ ),
+    _hasGuide( true ),
+    _radius( radius_ ),
+    _epsilon( epsilon_ ),
+    _subsampling( subsampling_ )
+{
+}
+void Magick::guidedFilterImage::operator()( Magick::Image &image_ ) const
+{
+  if ( _hasGuide )
+    image_.guidedFilter( _guide, _radius, _epsilon, _subsampling );
+  else
+    image_.guidedFilter( _radius, _epsilon, _subsampling );
+}
+
 // Apply a color lookup table (Hald CLUT) to the image.
 Magick::haldClutImage::haldClutImage( const Image &haldClutImage_ )
   : _haldClutImage ( haldClutImage_ )

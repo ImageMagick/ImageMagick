@@ -477,6 +477,7 @@
           <option value="#gravity">-gravity</option>
           <option value="#grayscale">-grayscale</option>
           <option value="#green-primary">-green-primary</option>
+          <option value="#guided-filter">-guided-filter</option>
           <option value="#hald-clut">-hald-clut</option>
           <option value="#help">-help</option>
           <option value="#highlight-color">-highlight-color</option>
@@ -4682,6 +4683,46 @@ will not affect other operations that may use that setting.</p>
 </div>
 
 <p class="lead">Green chromaticity primary point.</p>
+
+
+<div class="option-heading">
+  <h2><a class="anchor" id="guided-filter"></a>-guided-filter <var>radius</var>{x<var>epsilon</var>}{<var>+subsampling</var>}</h2>
+</div>
+
+<p class="lead">Apply the edge-preserving guided image filter of He, Sun, and
+Tang.  Each output pixel comes from a local linear model of a guidance image,
+fitted over a box window of (2&times;<var>radius</var>+1)&sup2; pixels.  Flat
+regions are smoothed while edges in the guide are kept.  The cost does not
+depend on the radius.</p>
+
+<p><var>Epsilon</var> (default 0.01) is the regularization, in normalized
+intensity units squared, so it does not depend on the quantum depth.  Larger
+values smooth more.  As epsilon approaches zero, a self-guided filter
+approaches the identity.  Edges with a local variance well above epsilon
+are preserved.</p>
+
+<p><var>Subsampling</var> (default 1) enables the fast guided filter of He
+and Sun: the filter coefficients are computed on images reduced by this factor
+and bilinearly upsampled.  The third value may also be given as
+<code>x</code><var>subsampling</var>, e.g. <code>8x0.01x4</code>.</p>
+
+<p>By default the image is its own guide.  To use a separate guidance image
+of the same size, use <code>-define guided-filter:guide=</code><var>filename</var>
+(this also accepts <code>mpr:</code><var>label</var>).  The guidance mode can
+be set with <code>-define guided-filter:mode=</code><var>channel|gray|color</var>:</p>
+
+<dl class="row">
+  <dt class="col-md-2">channel</dt><dd class="col-md-10">each channel is guided by the same channel of the guide (by itself when there is no guide); the default without a guide</dd>
+  <dt class="col-md-2">gray</dt><dd class="col-md-10">every channel is guided by the intensity of the guide; the default for a grayscale guide</dd>
+  <dt class="col-md-2">color</dt><dd class="col-md-10">every channel is guided by the red, green and blue channels of the guide using a 3&times;3 covariance per window; the default for a color guide</dd>
+</dl>
+
+<p>Use <a href="#channel">-channel</a> to choose the channels to filter.  The
+color channels of an image with transparency are filtered alpha-premultiplied,
+so hidden colors do not bleed.</p>
+
+<pre class="bg-light text-dark mx-4"><samp>magick photo.jpg -guided-filter 8x0.02 smooth.jpg
+magick flash.png -define guided-filter:guide=noflash.png -guided-filter 8x0.001+4 out.png</samp></pre>
 
 
 <div class="option-heading">

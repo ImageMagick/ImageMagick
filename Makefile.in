@@ -333,7 +333,8 @@ am__installdirs = "$(DESTDIR)$(bindir)" "$(DESTDIR)$(codersdir)" \
 	"$(DESTDIR)$(MagickWandincdir)" "$(DESTDIR)$(includedir)" \
 	"$(DESTDIR)$(magickppincdir)" "$(DESTDIR)$(magickpptopincdir)"
 am__EXEEXT_2 = tests/validate$(EXEEXT) tests/drawtest$(EXEEXT) \
-	tests/wandtest$(EXEEXT) tests/resize-filter-pixels$(EXEEXT)
+	tests/wandtest$(EXEEXT) tests/resize-filter-pixels$(EXEEXT) \
+	tests/guided-filter$(EXEEXT)
 am__EXEEXT_3 = Magick++/demo/analyze$(EXEEXT) \
 	Magick++/demo/button$(EXEEXT) Magick++/demo/demo$(EXEEXT) \
 	Magick++/demo/detrans$(EXEEXT) Magick++/demo/flip$(EXEEXT) \
@@ -348,6 +349,7 @@ am__EXEEXT_3 = Magick++/demo/analyze$(EXEEXT) \
 	Magick++/tests/colorHistogram$(EXEEXT) \
 	Magick++/tests/exceptions$(EXEEXT) \
 	Magick++/tests/geometry$(EXEEXT) \
+	Magick++/tests/guidedFilter$(EXEEXT) \
 	Magick++/tests/montageImages$(EXEEXT) \
 	Magick++/tests/morphImages$(EXEEXT) \
 	Magick++/tests/readWriteBlob$(EXEEXT) \
@@ -2138,6 +2140,11 @@ am_Magick___tests_geometry_OBJECTS =  \
 Magick___tests_geometry_OBJECTS =  \
 	$(am_Magick___tests_geometry_OBJECTS)
 Magick___tests_geometry_DEPENDENCIES = $(am__DEPENDENCIES_3)
+am_Magick___tests_guidedFilter_OBJECTS =  \
+	Magick++/tests/guidedFilter-guidedFilter.$(OBJEXT)
+Magick___tests_guidedFilter_OBJECTS =  \
+	$(am_Magick___tests_guidedFilter_OBJECTS)
+Magick___tests_guidedFilter_DEPENDENCIES = $(am__DEPENDENCIES_3)
 am_Magick___tests_montageImages_OBJECTS =  \
 	Magick++/tests/montageImages-montageImages.$(OBJEXT)
 Magick___tests_montageImages_OBJECTS =  \
@@ -2165,6 +2172,15 @@ tests_drawtest_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
 	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
 	$(AM_CFLAGS) $(CFLAGS) $(tests_drawtest_LDFLAGS) $(LDFLAGS) -o \
 	$@
+am_tests_guided_filter_OBJECTS =  \
+	tests/guided_filter-guided-filter.$(OBJEXT)
+tests_guided_filter_OBJECTS = $(am_tests_guided_filter_OBJECTS)
+tests_guided_filter_DEPENDENCIES = $(MAGICKCORE_LIBS) \
+	$(MAGICKWAND_LIBS) $(am__DEPENDENCIES_1)
+tests_guided_filter_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
+	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
+	$(AM_CFLAGS) $(CFLAGS) $(tests_guided_filter_LDFLAGS) \
+	$(LDFLAGS) -o $@
 am_tests_resize_filter_pixels_OBJECTS =  \
 	tests/resize_filter_pixels-resize-filter-pixels.$(OBJEXT)
 tests_resize_filter_pixels_OBJECTS =  \
@@ -2254,6 +2270,7 @@ am__depfiles_remade = ./$(DEPDIR)/dummy.Po \
 	Magick++/tests/$(DEPDIR)/colorHistogram-colorHistogram.Po \
 	Magick++/tests/$(DEPDIR)/exceptions-exceptions.Po \
 	Magick++/tests/$(DEPDIR)/geometry-geometry.Po \
+	Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po \
 	Magick++/tests/$(DEPDIR)/montageImages-montageImages.Po \
 	Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po \
 	Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po \
@@ -2667,6 +2684,7 @@ am__depfiles_remade = ./$(DEPDIR)/dummy.Po \
 	filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo \
 	filters/$(DEPDIR)/analyze_la-analyze.Plo \
 	tests/$(DEPDIR)/drawtest-drawtest.Po \
+	tests/$(DEPDIR)/guided_filter-guided-filter.Po \
 	tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po \
 	tests/$(DEPDIR)/validate-validate.Po \
 	tests/$(DEPDIR)/wandtest-wandtest.Po \
@@ -2800,11 +2818,12 @@ SOURCES = $(Magick___lib_libMagick___@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_
 	$(Magick___tests_colorHistogram_SOURCES) \
 	$(Magick___tests_exceptions_SOURCES) \
 	$(Magick___tests_geometry_SOURCES) \
+	$(Magick___tests_guidedFilter_SOURCES) \
 	$(Magick___tests_montageImages_SOURCES) \
 	$(Magick___tests_morphImages_SOURCES) \
 	$(Magick___tests_readWriteBlob_SOURCES) \
 	$(Magick___tests_readWriteImages_SOURCES) \
-	$(tests_drawtest_SOURCES) \
+	$(tests_drawtest_SOURCES) $(tests_guided_filter_SOURCES) \
 	$(tests_resize_filter_pixels_SOURCES) \
 	$(tests_validate_SOURCES) $(tests_wandtest_SOURCES) \
 	$(utilities_magick_SOURCES) \
@@ -2900,11 +2919,12 @@ DIST_SOURCES = $(Magick___lib_libMagick___@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUF
 	$(Magick___tests_colorHistogram_SOURCES) \
 	$(Magick___tests_exceptions_SOURCES) \
 	$(Magick___tests_geometry_SOURCES) \
+	$(Magick___tests_guidedFilter_SOURCES) \
 	$(Magick___tests_montageImages_SOURCES) \
 	$(Magick___tests_morphImages_SOURCES) \
 	$(Magick___tests_readWriteBlob_SOURCES) \
 	$(Magick___tests_readWriteImages_SOURCES) \
-	$(tests_drawtest_SOURCES) \
+	$(tests_drawtest_SOURCES) $(tests_guided_filter_SOURCES) \
 	$(tests_resize_filter_pixels_SOURCES) \
 	$(tests_validate_SOURCES) $(tests_wandtest_SOURCES) \
 	$(am__utilities_magick_SOURCES_DIST)
@@ -6102,6 +6122,7 @@ MAGICKPP_CHECK_PGRMS_OPT = \
   Magick++/tests/colorHistogram \
   Magick++/tests/exceptions \
   Magick++/tests/geometry \
+  Magick++/tests/guidedFilter \
   Magick++/tests/montageImages \
   Magick++/tests/morphImages \
   Magick++/tests/readWriteBlob \
@@ -6161,6 +6182,9 @@ Magick___tests_exceptions_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 Magick___tests_geometry_SOURCES = Magick++/tests/geometry.cpp
 Magick___tests_geometry_LDADD = $(MAGICKPP_LDADD)
 Magick___tests_geometry_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
+Magick___tests_guidedFilter_SOURCES = Magick++/tests/guidedFilter.cpp
+Magick___tests_guidedFilter_LDADD = $(MAGICKPP_LDADD)
+Magick___tests_guidedFilter_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 Magick___tests_montageImages_SOURCES = Magick++/tests/montageImages.cpp
 Magick___tests_montageImages_LDADD = $(MAGICKPP_LDADD)
 Magick___tests_montageImages_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
@@ -6274,7 +6298,8 @@ TESTS_CHECK_PGRMS = \
   tests/validate \
   tests/drawtest \
   tests/wandtest \
-  tests/resize-filter-pixels
+  tests/resize-filter-pixels \
+  tests/guided-filter
 
 tests_validate_SOURCES = tests/validate.c tests/validate.h
 tests_validate_CPPFLAGS = $(TESTS_CPPFLAGS)
@@ -6292,6 +6317,10 @@ tests_resize_filter_pixels_SOURCES = tests/resize-filter-pixels.c
 tests_resize_filter_pixels_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_resize_filter_pixels_LDFLAGS = $(LDFLAGS)
 tests_resize_filter_pixels_LDADD = $(MAGICKCORE_LIBS) $(MATH_LIBS)
+tests_guided_filter_SOURCES = tests/guided-filter.c
+tests_guided_filter_CPPFLAGS = $(TESTS_CPPFLAGS)
+tests_guided_filter_LDFLAGS = $(LDFLAGS)
+tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 TESTS_TESTS = \
   tests/cli-colorspace.tap \
@@ -6320,6 +6349,7 @@ TESTS_TESTS = \
   tests/validate-montage.tap \
   tests/validate-stream.tap \
   tests/drawtest.tap \
+  tests/guided-filter.tap \
   tests/resize-filter-pixels.tap \
   tests/wandtest.tap
 
@@ -8332,6 +8362,13 @@ Magick++/tests/geometry-geometry.$(OBJEXT):  \
 Magick++/tests/geometry$(EXEEXT): $(Magick___tests_geometry_OBJECTS) $(Magick___tests_geometry_DEPENDENCIES) $(EXTRA_Magick___tests_geometry_DEPENDENCIES) Magick++/tests/$(am__dirstamp)
 	@rm -f Magick++/tests/geometry$(EXEEXT)
 	$(AM_V_CXXLD)$(CXXLINK) $(Magick___tests_geometry_OBJECTS) $(Magick___tests_geometry_LDADD) $(LIBS)
+Magick++/tests/guidedFilter-guidedFilter.$(OBJEXT):  \
+	Magick++/tests/$(am__dirstamp) \
+	Magick++/tests/$(DEPDIR)/$(am__dirstamp)
+
+Magick++/tests/guidedFilter$(EXEEXT): $(Magick___tests_guidedFilter_OBJECTS) $(Magick___tests_guidedFilter_DEPENDENCIES) $(EXTRA_Magick___tests_guidedFilter_DEPENDENCIES) Magick++/tests/$(am__dirstamp)
+	@rm -f Magick++/tests/guidedFilter$(EXEEXT)
+	$(AM_V_CXXLD)$(CXXLINK) $(Magick___tests_guidedFilter_OBJECTS) $(Magick___tests_guidedFilter_LDADD) $(LIBS)
 Magick++/tests/montageImages-montageImages.$(OBJEXT):  \
 	Magick++/tests/$(am__dirstamp) \
 	Magick++/tests/$(DEPDIR)/$(am__dirstamp)
@@ -8372,6 +8409,12 @@ tests/drawtest-drawtest.$(OBJEXT): tests/$(am__dirstamp) \
 tests/drawtest$(EXEEXT): $(tests_drawtest_OBJECTS) $(tests_drawtest_DEPENDENCIES) $(EXTRA_tests_drawtest_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/drawtest$(EXEEXT)
 	$(AM_V_CCLD)$(tests_drawtest_LINK) $(tests_drawtest_OBJECTS) $(tests_drawtest_LDADD) $(LIBS)
+tests/guided_filter-guided-filter.$(OBJEXT): tests/$(am__dirstamp) \
+	tests/$(DEPDIR)/$(am__dirstamp)
+
+tests/guided-filter$(EXEEXT): $(tests_guided_filter_OBJECTS) $(tests_guided_filter_DEPENDENCIES) $(EXTRA_tests_guided_filter_DEPENDENCIES) tests/$(am__dirstamp)
+	@rm -f tests/guided-filter$(EXEEXT)
+	$(AM_V_CCLD)$(tests_guided_filter_LINK) $(tests_guided_filter_OBJECTS) $(tests_guided_filter_LDADD) $(LIBS)
 tests/resize_filter_pixels-resize-filter-pixels.$(OBJEXT):  \
 	tests/$(am__dirstamp) tests/$(DEPDIR)/$(am__dirstamp)
 
@@ -8496,6 +8539,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/colorHistogram-colorHistogram.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/exceptions-exceptions.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/geometry-geometry.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/montageImages-montageImages.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po@am__quote@ # am--include-marker
@@ -8912,6 +8956,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@filters/$(DEPDIR)/analyze_la-analyze.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/drawtest-drawtest.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/guided_filter-guided-filter.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/validate-validate.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/wandtest-wandtest.Po@am__quote@ # am--include-marker
@@ -11838,6 +11883,20 @@ tests/drawtest-drawtest.obj: tests/drawtest.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/drawtest-drawtest.obj `if test -f 'tests/drawtest.c'; then $(CYGPATH_W) 'tests/drawtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/drawtest.c'; fi`
 
+tests/guided_filter-guided-filter.o: tests/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/guided_filter-guided-filter.o -MD -MP -MF tests/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/guided_filter-guided-filter.o `test -f 'tests/guided-filter.c' || echo '$(srcdir)/'`tests/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/$(DEPDIR)/guided_filter-guided-filter.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/guided-filter.c' object='tests/guided_filter-guided-filter.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/guided_filter-guided-filter.o `test -f 'tests/guided-filter.c' || echo '$(srcdir)/'`tests/guided-filter.c
+
+tests/guided_filter-guided-filter.obj: tests/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/guided_filter-guided-filter.obj -MD -MP -MF tests/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/guided_filter-guided-filter.obj `if test -f 'tests/guided-filter.c'; then $(CYGPATH_W) 'tests/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/guided-filter.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/$(DEPDIR)/guided_filter-guided-filter.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/guided-filter.c' object='tests/guided_filter-guided-filter.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/guided_filter-guided-filter.obj `if test -f 'tests/guided-filter.c'; then $(CYGPATH_W) 'tests/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/guided-filter.c'; fi`
+
 tests/resize_filter_pixels-resize-filter-pixels.o: tests/resize-filter-pixels.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/resize_filter_pixels-resize-filter-pixels.o -MD -MP -MF tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo -c -o tests/resize_filter_pixels-resize-filter-pixels.o `test -f 'tests/resize-filter-pixels.c' || echo '$(srcdir)/'`tests/resize-filter-pixels.c
 @am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
@@ -12288,6 +12347,20 @@ Magick++/tests/geometry-geometry.obj: Magick++/tests/geometry.cpp
 @AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_V_CXX)source='Magick++/tests/geometry.cpp' object='Magick++/tests/geometry-geometry.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_geometry_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/geometry-geometry.obj `if test -f 'Magick++/tests/geometry.cpp'; then $(CYGPATH_W) 'Magick++/tests/geometry.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/geometry.cpp'; fi`
+
+Magick++/tests/guidedFilter-guidedFilter.o: Magick++/tests/guidedFilter.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_guidedFilter_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -MT Magick++/tests/guidedFilter-guidedFilter.o -MD -MP -MF Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Tpo -c -o Magick++/tests/guidedFilter-guidedFilter.o `test -f 'Magick++/tests/guidedFilter.cpp' || echo '$(srcdir)/'`Magick++/tests/guidedFilter.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Tpo Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_V_CXX)source='Magick++/tests/guidedFilter.cpp' object='Magick++/tests/guidedFilter-guidedFilter.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_guidedFilter_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/guidedFilter-guidedFilter.o `test -f 'Magick++/tests/guidedFilter.cpp' || echo '$(srcdir)/'`Magick++/tests/guidedFilter.cpp
+
+Magick++/tests/guidedFilter-guidedFilter.obj: Magick++/tests/guidedFilter.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_guidedFilter_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -MT Magick++/tests/guidedFilter-guidedFilter.obj -MD -MP -MF Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Tpo -c -o Magick++/tests/guidedFilter-guidedFilter.obj `if test -f 'Magick++/tests/guidedFilter.cpp'; then $(CYGPATH_W) 'Magick++/tests/guidedFilter.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/guidedFilter.cpp'; fi`
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Tpo Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_V_CXX)source='Magick++/tests/guidedFilter.cpp' object='Magick++/tests/guidedFilter-guidedFilter.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_guidedFilter_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/guidedFilter-guidedFilter.obj `if test -f 'Magick++/tests/guidedFilter.cpp'; then $(CYGPATH_W) 'Magick++/tests/guidedFilter.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/guidedFilter.cpp'; fi`
 
 Magick++/tests/montageImages-montageImages.o: Magick++/tests/montageImages.cpp
 @am__fastdepCXX_TRUE@	$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_montageImages_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -MT Magick++/tests/montageImages-montageImages.o -MD -MP -MF Magick++/tests/$(DEPDIR)/montageImages-montageImages.Tpo -c -o Magick++/tests/montageImages-montageImages.o `test -f 'Magick++/tests/montageImages.cpp' || echo '$(srcdir)/'`Magick++/tests/montageImages.cpp
@@ -13217,6 +13290,7 @@ distclean: distclean-am
 	-rm -f Magick++/tests/$(DEPDIR)/colorHistogram-colorHistogram.Po
 	-rm -f Magick++/tests/$(DEPDIR)/exceptions-exceptions.Po
 	-rm -f Magick++/tests/$(DEPDIR)/geometry-geometry.Po
+	-rm -f Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po
 	-rm -f Magick++/tests/$(DEPDIR)/montageImages-montageImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po
@@ -13633,6 +13707,7 @@ distclean: distclean-am
 	-rm -f filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo
 	-rm -f filters/$(DEPDIR)/analyze_la-analyze.Plo
 	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
+	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
 	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
 	-rm -f tests/$(DEPDIR)/validate-validate.Po
 	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po
@@ -13730,6 +13805,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f Magick++/tests/$(DEPDIR)/colorHistogram-colorHistogram.Po
 	-rm -f Magick++/tests/$(DEPDIR)/exceptions-exceptions.Po
 	-rm -f Magick++/tests/$(DEPDIR)/geometry-geometry.Po
+	-rm -f Magick++/tests/$(DEPDIR)/guidedFilter-guidedFilter.Po
 	-rm -f Magick++/tests/$(DEPDIR)/montageImages-montageImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po
@@ -14146,6 +14222,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo
 	-rm -f filters/$(DEPDIR)/analyze_la-analyze.Plo
 	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
+	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
 	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
 	-rm -f tests/$(DEPDIR)/validate-validate.Po
 	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po

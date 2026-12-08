@@ -891,6 +891,8 @@ static MagickBooleanType MagickCommandUsage(void)
       "                       reduce image noise and reduce detail levels\n"
       "  -geometry geometry   preferred size or location of the image\n"
       "  -grayscale method    convert image to grayscale\n"
+      "  -guided-filter geometry\n"
+      "                       edge-preserving guided image filter\n"
       "  -hough-lines geometry\n"
       "                       identify lines in the image\n"
       "  -identify            identify the format and characteristics of the image\n"

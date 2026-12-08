@@ -3298,6 +3298,63 @@ void Magick::Image::gaussianBlurChannel(const ChannelType channel_,
   ThrowImageException;
 }
 
+void Magick::Image::guidedFilter(const double radius_,const double epsilon_,
+  const size_t subsampling_)
+{
+  MagickCore::Image
+    *newImage;
+
+  GetPPException;
+  newImage=GuidedFilterImage(constImage(),(const MagickCore::Image *) NULL,
+    radius_,epsilon_,subsampling_,exceptionInfo);
+  replaceImage(newImage);
+  ThrowImageException;
+}
+
+void Magick::Image::guidedFilter(const Image &guide_,const double radius_,
+  const double epsilon_,const size_t subsampling_)
+{
+  MagickCore::Image
+    *newImage;
+
+  GetPPException;
+  newImage=GuidedFilterImage(constImage(),guide_.constImage(),radius_,
+    epsilon_,subsampling_,exceptionInfo);
+  replaceImage(newImage);
+  ThrowImageException;
+}
+
+void Magick::Image::guidedFilterChannel(const ChannelType channel_,
+  const double radius_,const double epsilon_,const size_t subsampling_)
+{
+  MagickCore::Image
+    *newImage;
+
+  GetPPException;
+  GetAndSetPPChannelMask(channel_);
+  newImage=GuidedFilterImage(constImage(),(const MagickCore::Image *) NULL,
+    radius_,epsilon_,subsampling_,exceptionInfo);
+  RestorePPChannelMask;
+  replaceImage(newImage);
+  ThrowImageException;
+}
+
+void Magick::Image::guidedFilterChannel(const ChannelType channel_,
+  const Image &guide_,const double radius_,const double epsilon_,
+  const size_t subsampling_)
+{
+  MagickCore::Image
+    *newImage;
+
+  GetPPException;
+  GetAndSetPPChannelMask(channel_);
+  newImage=GuidedFilterImage(constImage(),guide_.constImage(),radius_,
+    epsilon_,subsampling_,exceptionInfo);
+  RestorePPChannelMask;
+  replaceImage(newImage);
+  ThrowImageException;
+}
+
 const Magick::Quantum *Magick::Image::getConstPixels(const ssize_t x_,
   const ssize_t y_,const size_t columns_,const size_t rows_) const
 {

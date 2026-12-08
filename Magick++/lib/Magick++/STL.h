@@ -606,6 +606,29 @@ namespace Magick
     double _sigma;
   };
 
+  // Guided image filter (He, Sun, and Tang), an edge-preserving smoothing
+  // filter.  See Image::guidedFilter.  Without a guide image the image
+  // guides itself.
+  class MagickPPExport guidedFilterImage
+  {
+  public:
+    guidedFilterImage( const double radius_, const double epsilon_ = 0.01,
+                       const size_t subsampling_ = 1 );
+
+    guidedFilterImage( const Image &guide_, const double radius_,
+                       const double epsilon_ = 0.01,
+                       const size_t subsampling_ = 1 );
+
+    void operator()( Image &image_ ) const;
+
+  private:
+    Image  _guide;
+    bool   _hasGuide;
+    double _radius;
+    double _epsilon;
+    size_t _subsampling;
+  };
+
   // Apply a color lookup table (Hald CLUT) to the image.
   class MagickPPExport haldClutImage
   {

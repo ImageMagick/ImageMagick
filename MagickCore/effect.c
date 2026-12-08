@@ -42,11 +42,14 @@
 */
 #include "MagickCore/studio.h"
 #include "MagickCore/accelerate-private.h"
+#include "MagickCore/artifact.h"
+#include "MagickCore/attribute.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/cache-view.h"
 #include "MagickCore/color.h"
 #include "MagickCore/color-private.h"
 #include "MagickCore/colorspace.h"
+#include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
 #include "MagickCore/decorate.h"
 #include "MagickCore/distort.h"
@@ -1752,6 +1755,1010 @@ MagickExport Image *GaussianBlurImage(const Image *image,const double radius,
   return(blur_image);
 }
 
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%     G u i d e d F i l t e r I m a g e                                       %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GuidedFilterImage() applies the guided image filter of He, Sun, and Tang
+%  (ECCV 2010, IEEE TPAMI 2013), an edge-preserving smoothing filter.  For
+%  every box window of (2*radius+1)x(2*radius+1) pixels, the filter output q
+%  is modeled as a linear transform of the guidance image I, q = a*I + b,
+%  where a and b minimize the ridge-regularized squared difference to the
+%  filtering input p.  Every statistic is a box mean computed with running
+%  sums, so the cost is O(N) and independent of the radius.
+%
+%  When subsampling is greater than one, the fast guided filter of He and
+%  Sun (2015) is used: the linear coefficients are computed on I and p
+%  area-averaged by the subsampling factor using a radius of radius /
+%  subsampling, then bilinearly upsampled and applied to the full resolution
+%  guide.
+%
+%  Statistics are computed in normalized [0,1] units, so epsilon does not
+%  depend on the quantum depth (e.g. 0.01 = 0.1^2 is a moderate amount of
+%  smoothing).
+%
+%  The guidance mode is selected with the "guided-filter:mode" artifact:
+%
+%    channel  each channel is guided by the same channel of the guide image,
+%             or by itself when guide_image is NULL.  This is the default
+%             when no guide image is given.
+%    gray     every channel is guided by the intensity of the guide image.
+%             This is the default for a grayscale guide image.
+%    color    every channel is guided by the red, green, and blue channels of
+%             the guide image using the 3x3 covariance of each window.  This
+%             is the default for a color guide image.
+%
+%  Channels with the copy trait (e.g. excluded with -channel) are copied
+%  unchanged.  When the image has an alpha channel, the blended channels are
+%  filtered alpha-premultiplied and normalized by the filtered alpha (which is
+%  computed even if the alpha channel itself is not updated).
+%
+%  The format of the GuidedFilterImage method is:
+%
+%      Image *GuidedFilterImage(const Image *image,const Image *guide_image,
+%        const double radius,const double epsilon,const size_t subsampling,
+%        ExceptionInfo *exception)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image, the filtering input.
+%
+%    o guide_image: the guidance image, or NULL to use the image as its own
+%      guide.  Its dimensions must match the image.
+%
+%    o radius: the box window radius in pixels (at least 1).
+%
+%    o epsilon: the regularization in normalized intensity units squared.
+%      Larger values smooth more; as epsilon approaches zero the self-guided
+%      filter approaches the identity.
+%
+%    o subsampling: the fast guided filter subsampling factor; 1 computes the
+%      exact filter.
+%
+%    o exception: return any errors or warnings in this structure.
+%
+*/
+
+typedef enum
+{
+  ChannelGuidedFilterMode,
+  GrayGuidedFilterMode,
+  ColorGuidedFilterMode
+} GuidedFilterMode;
+
+typedef enum
+{
+  ChannelGuidedPlane,
+  IntensityGuidedPlane,
+  PremultipliedGuidedPlane
+} GuidedPlaneType;
+
+#define GuidedStripWidth  64
+
+static void GuidedBoxMean(const Image *image,const double *source,
+  double *destination,double *buffer,const size_t columns,const size_t rows,
+  const ssize_t radius)
+{
+  ssize_t
+    x,
+    y;
+
+  /*
+    Horizontal running mean, normalized by the window width clipped to the
+    image.  The source and destination may be the same plane.
+  */
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,rows,1)
+#endif
+  for (y=0; y < (ssize_t) rows; y++)
+  {
+    const double
+      *magick_restrict p;
+
+    double
+      count,
+      sum,
+      *magick_restrict q;
+
+    ssize_t
+      i;
+
+    p=source+y*(ssize_t) columns;
+    q=buffer+y*(ssize_t) columns;
+    sum=0.0;
+    count=0.0;
+    for (i=0; (i <= radius) && (i < (ssize_t) columns); i++)
+    {
+      sum+=p[i];
+      count++;
+    }
+    for (i=0; i < (ssize_t) columns; i++)
+    {
+      q[i]=sum/count;
+      if ((i+radius+1) < (ssize_t) columns)
+        {
+          sum+=p[i+radius+1];
+          count++;
+        }
+      if ((i-radius) >= 0)
+        {
+          sum-=p[i-radius];
+          count--;
+        }
+    }
+  }
+  /*
+    Vertical running mean over strips of columns to stay cache friendly.
+  */
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,columns/GuidedStripWidth+1,1)
+#endif
+  for (x=0; x < (ssize_t) columns; x+=GuidedStripWidth)
+  {
+    const double
+      *magick_restrict p;
+
+    double
+      count,
+      gamma,
+      sum[GuidedStripWidth],
+      *magick_restrict q;
+
+    ssize_t
+      i,
+      j,
+      width;
+
+    width=MagickMin((ssize_t) GuidedStripWidth,(ssize_t) columns-x);
+    for (j=0; j < width; j++)
+      sum[j]=0.0;
+    count=0.0;
+    for (i=0; (i <= radius) && (i < (ssize_t) rows); i++)
+    {
+      p=buffer+i*(ssize_t) columns+x;
+      for (j=0; j < width; j++)
+        sum[j]+=p[j];
+      count++;
+    }
+    for (i=0; i < (ssize_t) rows; i++)
+    {
+      gamma=1.0/count;
+      q=destination+i*(ssize_t) columns+x;
+      for (j=0; j < width; j++)
+        q[j]=gamma*sum[j];
+      if ((i+radius+1) < (ssize_t) rows)
+        {
+          p=buffer+(i+radius+1)*(ssize_t) columns+x;
+          for (j=0; j < width; j++)
+            sum[j]+=p[j];
+          count++;
+        }
+      if ((i-radius) >= 0)
+        {
+          p=buffer+(i-radius)*(ssize_t) columns+x;
+          for (j=0; j < width; j++)
+            sum[j]-=p[j];
+          count--;
+        }
+    }
+  }
+}
+
+static void GuidedDownsample(const Image *image,const double *source,
+  const size_t columns,const size_t rows,const size_t factor,
+  double *destination,const size_t sub_columns,const size_t sub_rows)
+{
+  ssize_t
+    y;
+
+  /*
+    Area-average blocks of factor x factor pixels (partial at the edges).
+  */
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,sub_rows,1)
+#endif
+  for (y=0; y < (ssize_t) sub_rows; y++)
+  {
+    ssize_t
+      x,
+      y_end,
+      y_start;
+
+    y_start=y*(ssize_t) factor;
+    y_end=MagickMin(y_start+(ssize_t) factor,(ssize_t) rows);
+    for (x=0; x < (ssize_t) sub_columns; x++)
+    {
+      double
+        sum;
+
+      ssize_t
+        u,
+        v,
+        x_end,
+        x_start;
+
+      x_start=x*(ssize_t) factor;
+      x_end=MagickMin(x_start+(ssize_t) factor,(ssize_t) columns);
+      sum=0.0;
+      for (v=y_start; v < y_end; v++)
+        for (u=x_start; u < x_end; u++)
+          sum+=source[v*(ssize_t) columns+u];
+      destination[y*(ssize_t) sub_columns+x]=sum/(double)
+        ((y_end-y_start)*(x_end-x_start));
+    }
+  }
+}
+
+static MagickBooleanType GuidedImportPlane(const Image *image,
+  const PixelChannel channel,const GuidedPlaneType type,double *plane,
+  ExceptionInfo *exception)
+{
+  CacheView
+    *image_view;
+
+  MagickBooleanType
+    status;
+
+  ssize_t
+    y;
+
+  status=MagickTrue;
+  image_view=AcquireVirtualCacheView(image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(status) \
+    magick_number_threads(image,image,image->rows,1)
+#endif
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    double
+      *magick_restrict q;
+
+    ssize_t
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    q=plane+y*(ssize_t) image->columns;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      switch (type)
+      {
+        case IntensityGuidedPlane:
+        {
+          q[x]=QuantumScale*(double) GetPixelIntensity(image,p);
+          break;
+        }
+        case PremultipliedGuidedPlane:
+        {
+          q[x]=QuantumScale*(double) GetPixelAlpha(image,p)*QuantumScale*
+            (double) GetPixelChannel(image,channel,p);
+          break;
+        }
+        case ChannelGuidedPlane:
+        default:
+        {
+          q[x]=QuantumScale*(double) GetPixelChannel(image,channel,p);
+          break;
+        }
+      }
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  image_view=DestroyCacheView(image_view);
+  return(status);
+}
+
+static void GuidedGuideStatistics(const Image *image,double **guide,
+  const size_t number_guides,double **mean_guide,double **statistics,
+  double *buffer,const size_t columns,const size_t rows,const ssize_t radius,
+  const double epsilon)
+{
+  static const ssize_t
+    pairs[6][2] = { {0,0}, {0,1}, {0,2}, {1,1}, {1,2}, {2,2} };
+
+  size_t
+    number_statistics;
+
+  ssize_t
+    k,
+    y;
+
+  /*
+    Box means of the guide, and of its pairwise products (1 or 6 planes).
+  */
+  number_statistics=number_guides == 1 ? 1 : 6;
+  for (k=0; k < (ssize_t) number_guides; k++)
+    GuidedBoxMean(image,guide[k],mean_guide[k],buffer,columns,rows,radius);
+  for (k=0; k < (ssize_t) number_statistics; k++)
+  {
+    const double
+      *magick_restrict p,
+      *magick_restrict r;
+
+    double
+      *magick_restrict q;
+
+    ssize_t
+      i;
+
+    p=guide[pairs[k][0]];
+    r=guide[pairs[k][1]];
+    q=statistics[k];
+    for (i=0; i < (ssize_t) (columns*rows); i++)
+      q[i]=p[i]*r[i];
+    GuidedBoxMean(image,q,q,buffer,columns,rows,radius);
+  }
+  /*
+    Gray: store 1/(var+epsilon).  Color: store the inverse of the
+    regularized 3x3 covariance (6 unique entries of a symmetric matrix).
+  */
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,rows,1)
+#endif
+  for (y=0; y < (ssize_t) rows; y++)
+  {
+    ssize_t
+      i,
+      x;
+
+    for (x=0; x < (ssize_t) columns; x++)
+    {
+      i=y*(ssize_t) columns+x;
+      if (number_guides == 1)
+        {
+          double
+            variance;
+
+          variance=statistics[0][i]-mean_guide[0][i]*mean_guide[0][i];
+          if (variance < 0.0)
+            variance=0.0;
+          statistics[0][i]=1.0/(variance+epsilon);
+        }
+      else
+        {
+          double
+            a,
+            b,
+            c,
+            d,
+            determinant,
+            e,
+            f,
+            i00,
+            i01,
+            i02,
+            i11,
+            i12,
+            i22;
+
+          a=statistics[0][i]-mean_guide[0][i]*mean_guide[0][i]+epsilon;
+          b=statistics[1][i]-mean_guide[0][i]*mean_guide[1][i];
+          c=statistics[2][i]-mean_guide[0][i]*mean_guide[2][i];
+          d=statistics[3][i]-mean_guide[1][i]*mean_guide[1][i]+epsilon;
+          e=statistics[4][i]-mean_guide[1][i]*mean_guide[2][i];
+          f=statistics[5][i]-mean_guide[2][i]*mean_guide[2][i]+epsilon;
+          i00=d*f-e*e;
+          i01=c*e-b*f;
+          i02=b*e-c*d;
+          i11=a*f-c*c;
+          i12=b*c-a*e;
+          i22=a*d-b*b;
+          determinant=MagickSafeReciprocal(a*i00+b*i01+c*i02);
+          statistics[0][i]=determinant*i00;
+          statistics[1][i]=determinant*i01;
+          statistics[2][i]=determinant*i02;
+          statistics[3][i]=determinant*i11;
+          statistics[4][i]=determinant*i12;
+          statistics[5][i]=determinant*i22;
+        }
+    }
+  }
+}
+
+static void GuidedCoefficients(const Image *image,double **guide,
+  const size_t number_guides,double **mean_guide,double **statistics,
+  const double *input,double *mean_input,double **product,double *buffer,
+  const size_t columns,const size_t rows,const ssize_t radius)
+{
+  ssize_t
+    k,
+    y;
+
+  /*
+    On return product[k] holds mean(a_k) and mean_input holds mean(b).
+  */
+  GuidedBoxMean(image,input,mean_input,buffer,columns,rows,radius);
+  for (k=0; k < (ssize_t) number_guides; k++)
+  {
+    const double
+      *magick_restrict p;
+
+    double
+      *magick_restrict q;
+
+    ssize_t
+      i;
+
+    p=guide[k];
+    q=product[k];
+    for (i=0; i < (ssize_t) (columns*rows); i++)
+      q[i]=p[i]*input[i];
+    GuidedBoxMean(image,q,q,buffer,columns,rows,radius);
+  }
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,rows,1)
+#endif
+  for (y=0; y < (ssize_t) rows; y++)
+  {
+    ssize_t
+      i,
+      x;
+
+    for (x=0; x < (ssize_t) columns; x++)
+    {
+      i=y*(ssize_t) columns+x;
+      if (number_guides == 1)
+        {
+          double
+            a;
+
+          a=(product[0][i]-mean_guide[0][i]*mean_input[i])*statistics[0][i];
+          product[0][i]=a;
+          mean_input[i]-=a*mean_guide[0][i];
+        }
+      else
+        {
+          double
+            a0,
+            a1,
+            a2,
+            c0,
+            c1,
+            c2;
+
+          c0=product[0][i]-mean_guide[0][i]*mean_input[i];
+          c1=product[1][i]-mean_guide[1][i]*mean_input[i];
+          c2=product[2][i]-mean_guide[2][i]*mean_input[i];
+          a0=statistics[0][i]*c0+statistics[1][i]*c1+statistics[2][i]*c2;
+          a1=statistics[1][i]*c0+statistics[3][i]*c1+statistics[4][i]*c2;
+          a2=statistics[2][i]*c0+statistics[4][i]*c1+statistics[5][i]*c2;
+          product[0][i]=a0;
+          product[1][i]=a1;
+          product[2][i]=a2;
+          mean_input[i]-=a0*mean_guide[0][i]+a1*mean_guide[1][i]+a2*
+            mean_guide[2][i];
+        }
+    }
+  }
+  for (k=0; k < (ssize_t) number_guides; k++)
+    GuidedBoxMean(image,product[k],product[k],buffer,columns,rows,radius);
+  GuidedBoxMean(image,mean_input,mean_input,buffer,columns,rows,radius);
+}
+
+static inline double GuidedBilinear(const double *magick_restrict plane,
+  const ssize_t *offsets,const double weight_x,const double weight_y)
+{
+  return((1.0-weight_y)*((1.0-weight_x)*plane[offsets[0]]+weight_x*
+    plane[offsets[1]])+weight_y*((1.0-weight_x)*plane[offsets[2]]+weight_x*
+    plane[offsets[3]]));
+}
+
+MagickExport Image *GuidedFilterImage(const Image *image,
+  const Image *guide_image,const double radius,const double epsilon,
+  const size_t subsampling,ExceptionInfo *exception)
+{
+#define GuidedFilterImageTag  "GuidedFilter/Image"
+
+  CacheView
+    *filter_view;
+
+  const char
+    *artifact;
+
+  const Image
+    *guide;
+
+  double
+    *alpha_plane,
+    *buffer,
+    *guide_planes[3],
+    *guide_sub[3],
+    *input_plane,
+    *input_sub,
+    *mean_guide[3],
+    *mean_input,
+    *pixels,
+    *product[3],
+    regularization,
+    *statistics[6],
+    *weight_x;
+
+  GuidedFilterMode
+    mode;
+
+  Image
+    *filter_image;
+
+  MagickBooleanType
+    blend,
+    load_guide,
+    normalize,
+    status;
+
+  MagickOffsetType
+    progress;
+
+  MemoryInfo
+    *memory_info;
+
+  size_t
+    columns,
+    extent,
+    factor,
+    full_planes,
+    number_guides,
+    number_passes,
+    rows,
+    sub_columns,
+    sub_extent,
+    sub_planes,
+    sub_rows;
+
+  ssize_t
+    i,
+    k,
+    *offset_x,
+    pass,
+    sub_radius,
+    window_radius;
+
+  assert(image != (const Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  guide=image;
+  if (guide_image != (const Image *) NULL)
+    {
+      assert(guide_image->signature == MagickCoreSignature);
+      if ((guide_image->columns != image->columns) ||
+          (guide_image->rows != image->rows))
+        ThrowImageException(ImageError,"ImageSizeDiffers");
+      guide=guide_image;
+    }
+  columns=image->columns;
+  rows=image->rows;
+  /*
+    Select the guidance mode.
+  */
+  mode=ChannelGuidedFilterMode;
+  if (guide_image != (const Image *) NULL)
+    mode=((IsGrayColorspace(guide->colorspace) != MagickFalse) ||
+      (IsImageGray(guide) != MagickFalse)) ? GrayGuidedFilterMode :
+      ColorGuidedFilterMode;
+  artifact=GetImageArtifact(image,"guided-filter:mode");
+  if (artifact != (const char *) NULL)
+    {
+      if (LocaleCompare(artifact,"channel") == 0)
+        mode=ChannelGuidedFilterMode;
+      else
+        if ((LocaleCompare(artifact,"gray") == 0) ||
+            (LocaleCompare(artifact,"grayscale") == 0))
+          mode=GrayGuidedFilterMode;
+        else
+          if ((LocaleCompare(artifact,"color") == 0) ||
+              (LocaleCompare(artifact,"rgb") == 0))
+            mode=ColorGuidedFilterMode;
+          else
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              OptionWarning,"InvalidArgument","`guided-filter:mode=%s'",
+              artifact);
+    }
+  if ((mode == ColorGuidedFilterMode) &&
+      ((GetPixelRedTraits(guide) == UndefinedPixelTrait) ||
+       (GetPixelGreenTraits(guide) == UndefinedPixelTrait) ||
+       (GetPixelBlueTraits(guide) == UndefinedPixelTrait)))
+    mode=GrayGuidedFilterMode;
+  number_guides=mode == ColorGuidedFilterMode ? 3 : 1;
+  load_guide=((mode != ChannelGuidedFilterMode) ||
+    (guide_image != (const Image *) NULL)) ? MagickTrue : MagickFalse;
+  blend=image->alpha_trait != UndefinedPixelTrait ? MagickTrue : MagickFalse;
+  /*
+    Parameters: integral radius >= 1, positive epsilon, subsampling factor
+    no larger than the image.
+  */
+  window_radius=(ssize_t) (MagickMin(MagickMax(radius,1.0),(double)
+    MagickMax(columns,rows))+0.5);
+  regularization=epsilon > MagickEpsilon ? epsilon : MagickEpsilon;
+  factor=MagickMax(subsampling,1);
+  factor=MagickMin(factor,MagickMin(columns,rows));
+  sub_columns=(columns+factor-1)/factor;
+  sub_rows=(rows+factor-1)/factor;
+  sub_radius=(ssize_t) ((double) window_radius/(double) factor+0.5);
+  if (sub_radius < 1)
+    sub_radius=1;
+  /*
+    Allocate the working planes.
+  */
+  extent=columns*rows;
+  sub_extent=sub_columns*sub_rows;
+  full_planes=1+(load_guide != MagickFalse ? number_guides : 0)+
+    (blend != MagickFalse ? 1 : 0);
+  sub_planes=2*number_guides+(number_guides == 1 ? 1 : 6)+2;
+  if (factor > 1)
+    sub_planes+=1+(load_guide != MagickFalse ? number_guides : 0);
+  if ((HeapOverflowSanityCheck(full_planes,extent) != MagickFalse) ||
+      (HeapOverflowSanityCheck(sub_planes,sub_extent) != MagickFalse))
+    ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+  filter_image=CloneImage(image,0,0,MagickTrue,exception);
+  if (filter_image == (Image *) NULL)
+    return((Image *) NULL);
+  if (SetImageStorageClass(filter_image,DirectClass,exception) == MagickFalse)
+    {
+      filter_image=DestroyImage(filter_image);
+      return((Image *) NULL);
+    }
+  memory_info=AcquireVirtualMemory(full_planes*extent+sub_planes*sub_extent,
+    sizeof(*pixels));
+  offset_x=(ssize_t *) AcquireQuantumMemory(columns,sizeof(*offset_x));
+  weight_x=(double *) AcquireQuantumMemory(columns,sizeof(*weight_x));
+  if ((memory_info == (MemoryInfo *) NULL) ||
+      (offset_x == (ssize_t *) NULL) || (weight_x == (double *) NULL))
+    {
+      if (weight_x != (double *) NULL)
+        weight_x=(double *) RelinquishMagickMemory(weight_x);
+      if (offset_x != (ssize_t *) NULL)
+        offset_x=(ssize_t *) RelinquishMagickMemory(offset_x);
+      if (memory_info != (MemoryInfo *) NULL)
+        memory_info=RelinquishVirtualMemory(memory_info);
+      filter_image=DestroyImage(filter_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  pixels=(double *) GetVirtualMemoryBlob(memory_info);
+  for (k=0; k < 3; k++)
+  {
+    guide_planes[k]=(double *) NULL;
+    guide_sub[k]=(double *) NULL;
+    mean_guide[k]=(double *) NULL;
+    product[k]=(double *) NULL;
+  }
+  for (k=0; k < 6; k++)
+    statistics[k]=(double *) NULL;
+  input_plane=pixels;
+  pixels+=extent;
+  alpha_plane=(double *) NULL;
+  if (blend != MagickFalse)
+    {
+      alpha_plane=pixels;
+      pixels+=extent;
+    }
+  for (k=0; k < (ssize_t) number_guides; k++)
+  {
+    guide_planes[k]=input_plane;
+    if (load_guide != MagickFalse)
+      {
+        guide_planes[k]=pixels;
+        pixels+=extent;
+      }
+  }
+  input_sub=input_plane;
+  for (k=0; k < (ssize_t) number_guides; k++)
+    guide_sub[k]=guide_planes[k];
+  if (factor > 1)
+    {
+      input_sub=pixels;
+      pixels+=sub_extent;
+      for (k=0; k < (ssize_t) number_guides; k++)
+      {
+        guide_sub[k]=input_sub;
+        if (load_guide != MagickFalse)
+          {
+            guide_sub[k]=pixels;
+            pixels+=sub_extent;
+          }
+      }
+    }
+  for (k=0; k < (ssize_t) number_guides; k++)
+  {
+    mean_guide[k]=pixels;
+    pixels+=sub_extent;
+    product[k]=pixels;
+    pixels+=sub_extent;
+  }
+  for (k=0; k < (ssize_t) (number_guides == 1 ? 1 : 6); k++)
+  {
+    statistics[k]=pixels;
+    pixels+=sub_extent;
+  }
+  mean_input=pixels;
+  pixels+=sub_extent;
+  buffer=pixels;
+  /*
+    Bilinear upsampling positions: block centers of the subsampled grid.
+  */
+  for (i=0; i < (ssize_t) columns; i++)
+  {
+    double
+      sample;
+
+    offset_x[i]=i;
+    weight_x[i]=0.0;
+    if (factor == 1)
+      continue;
+    sample=((double) i-0.5*((double) factor-1.0))/(double) factor;
+    sample=MagickMax(MagickMin(sample,(double) sub_columns-1.0),0.0);
+    offset_x[i]=(ssize_t) floor(sample);
+    weight_x[i]=sample-(double) offset_x[i];
+  }
+  /*
+    Shared guide (gray or color mode): import once, compute its statistics.
+  */
+  status=MagickTrue;
+  if (mode != ChannelGuidedFilterMode)
+    {
+      if (mode == GrayGuidedFilterMode)
+        status=GuidedImportPlane(guide,UndefinedPixelChannel,
+          IntensityGuidedPlane,guide_planes[0],exception);
+      else
+        {
+          status=GuidedImportPlane(guide,RedPixelChannel,ChannelGuidedPlane,
+            guide_planes[0],exception);
+          if (status != MagickFalse)
+            status=GuidedImportPlane(guide,GreenPixelChannel,
+              ChannelGuidedPlane,guide_planes[1],exception);
+          if (status != MagickFalse)
+            status=GuidedImportPlane(guide,BluePixelChannel,
+              ChannelGuidedPlane,guide_planes[2],exception);
+        }
+      if ((status != MagickFalse) && (factor > 1))
+        for (k=0; k < (ssize_t) number_guides; k++)
+          GuidedDownsample(image,guide_planes[k],columns,rows,factor,
+            guide_sub[k],sub_columns,sub_rows);
+      if (status != MagickFalse)
+        GuidedGuideStatistics(image,guide_sub,number_guides,mean_guide,
+          statistics,buffer,sub_columns,sub_rows,sub_radius,regularization);
+    }
+  /*
+    Count the channels to filter, for the progress monitor.  Blended
+    channels are normalized by the filtered alpha, so alpha is filtered even
+    when it is not itself updated.
+  */
+  normalize=MagickFalse;
+  number_passes=0;
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel
+      channel;
+
+    PixelTrait
+      filter_traits,
+      traits;
+
+    channel=GetPixelChannelChannel(image,i);
+    traits=GetPixelChannelTraits(image,channel);
+    filter_traits=GetPixelChannelTraits(filter_image,channel);
+    if ((traits == UndefinedPixelTrait) ||
+        (filter_traits == UndefinedPixelTrait) ||
+        ((filter_traits & CopyPixelTrait) != 0))
+      continue;
+    number_passes++;
+    if ((blend != MagickFalse) && (channel != AlphaPixelChannel) &&
+        ((traits & BlendPixelTrait) != 0))
+      normalize=MagickTrue;
+  }
+  if ((normalize != MagickFalse) &&
+      ((GetPixelChannelTraits(filter_image,AlphaPixelChannel) &
+        CopyPixelTrait) != 0))
+    number_passes++;
+  /*
+    Guided filter each channel; alpha first so the blended channels can be
+    un-premultiplied by the filtered alpha.
+  */
+  progress=0;
+  for (pass=0; pass < 2; pass++)
+  {
+    for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+    {
+      MagickBooleanType
+        premultiply,
+        update;
+
+      PixelChannel
+        channel;
+
+      PixelTrait
+        filter_traits,
+        traits;
+
+      ssize_t
+        y;
+
+      if (status == MagickFalse)
+        break;
+      channel=GetPixelChannelChannel(image,i);
+      if ((pass == 0) != (channel == AlphaPixelChannel))
+        continue;
+      traits=GetPixelChannelTraits(image,channel);
+      filter_traits=GetPixelChannelTraits(filter_image,channel);
+      if ((traits == UndefinedPixelTrait) ||
+          (filter_traits == UndefinedPixelTrait))
+        continue;
+      update=(filter_traits & CopyPixelTrait) == 0 ? MagickTrue : MagickFalse;
+      if ((update == MagickFalse) && ((channel != AlphaPixelChannel) ||
+          (normalize == MagickFalse)))
+        continue;
+      premultiply=((blend != MagickFalse) && (channel != AlphaPixelChannel) &&
+        ((traits & BlendPixelTrait) != 0)) ? MagickTrue : MagickFalse;
+      status=GuidedImportPlane(image,channel,premultiply != MagickFalse ?
+        PremultipliedGuidedPlane : ChannelGuidedPlane,input_plane,exception);
+      if (status == MagickFalse)
+        break;
+      if (factor > 1)
+        GuidedDownsample(image,input_plane,columns,rows,factor,input_sub,
+          sub_columns,sub_rows);
+      if (mode == ChannelGuidedFilterMode)
+        {
+          if (load_guide != MagickFalse)
+            {
+              status=GuidedImportPlane(guide,channel,
+                GetPixelChannelTraits(guide,channel) != UndefinedPixelTrait ?
+                ChannelGuidedPlane : IntensityGuidedPlane,guide_planes[0],
+                exception);
+              if (status == MagickFalse)
+                break;
+              if (factor > 1)
+                GuidedDownsample(image,guide_planes[0],columns,rows,factor,
+                  guide_sub[0],sub_columns,sub_rows);
+            }
+          GuidedGuideStatistics(image,guide_sub,1,mean_guide,statistics,
+            buffer,sub_columns,sub_rows,sub_radius,regularization);
+        }
+      GuidedCoefficients(image,guide_sub,number_guides,mean_guide,statistics,
+        input_sub,mean_input,product,buffer,sub_columns,sub_rows,sub_radius);
+      /*
+        q = mean(a) . I + mean(b), upsampled when subsampling.
+      */
+      filter_view=AcquireAuthenticCacheView(filter_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+      #pragma omp parallel for schedule(static) shared(status) \
+        magick_number_threads(image,filter_image,rows,1)
+#endif
+      for (y=0; y < (ssize_t) rows; y++)
+      {
+        double
+          weight_y;
+
+        Quantum
+          *magick_restrict q;
+
+        ssize_t
+          offset_y[2],
+          x;
+
+        if (status == MagickFalse)
+          continue;
+        q=GetCacheViewAuthenticPixels(filter_view,0,y,columns,1,exception);
+        if (q == (Quantum *) NULL)
+          {
+            status=MagickFalse;
+            continue;
+          }
+        offset_y[0]=y;
+        offset_y[1]=y;
+        weight_y=0.0;
+        if (factor > 1)
+          {
+            double
+              sample;
+
+            sample=((double) y-0.5*((double) factor-1.0))/(double) factor;
+            sample=MagickMax(MagickMin(sample,(double) sub_rows-1.0),0.0);
+            offset_y[0]=(ssize_t) floor(sample);
+            offset_y[1]=MagickMin(offset_y[0]+1,(ssize_t) sub_rows-1);
+            weight_y=sample-(double) offset_y[0];
+          }
+        for (x=0; x < (ssize_t) columns; x++)
+        {
+          double
+            value;
+
+          ssize_t
+            j,
+            n;
+
+          j=y*(ssize_t) columns+x;
+          if (factor == 1)
+            {
+              value=mean_input[j];
+              for (n=0; n < (ssize_t) number_guides; n++)
+                value+=product[n][j]*guide_planes[n][j];
+            }
+          else
+            {
+              ssize_t
+                offsets[4],
+                x1;
+
+              x1=MagickMin(offset_x[x]+1,(ssize_t) sub_columns-1);
+              offsets[0]=offset_y[0]*(ssize_t) sub_columns+offset_x[x];
+              offsets[1]=offset_y[0]*(ssize_t) sub_columns+x1;
+              offsets[2]=offset_y[1]*(ssize_t) sub_columns+offset_x[x];
+              offsets[3]=offset_y[1]*(ssize_t) sub_columns+x1;
+              value=GuidedBilinear(mean_input,offsets,weight_x[x],weight_y);
+              for (n=0; n < (ssize_t) number_guides; n++)
+                value+=GuidedBilinear(product[n],offsets,weight_x[x],
+                  weight_y)*guide_planes[n][j];
+            }
+          if ((channel == AlphaPixelChannel) &&
+              (alpha_plane != (double *) NULL))
+            {
+              alpha_plane[j]=MagickMax(MagickMin(value,1.0),0.0);
+              if (update == MagickFalse)
+                {
+                  q+=(ptrdiff_t) GetPixelChannels(filter_image);
+                  continue;
+                }
+            }
+          else
+            if (premultiply != MagickFalse)
+              {
+                if (alpha_plane[j] > MagickEpsilon)
+                  value/=alpha_plane[j];
+                else
+                  value=QuantumScale*(double) GetPixelChannel(filter_image,
+                    channel,q);
+              }
+          SetPixelChannel(filter_image,channel,ClampToQuantum((double)
+            QuantumRange*value),q);
+          q+=(ptrdiff_t) GetPixelChannels(filter_image);
+        }
+        if (SyncCacheViewAuthenticPixels(filter_view,exception) == MagickFalse)
+          status=MagickFalse;
+      }
+      filter_view=DestroyCacheView(filter_view);
+      if (image->progress_monitor != (MagickProgressMonitor) NULL)
+        {
+          MagickBooleanType
+            proceed;
+
+          progress++;
+          proceed=SetImageProgress(image,GuidedFilterImageTag,progress,
+            number_passes);
+          if (proceed == MagickFalse)
+            status=MagickFalse;
+        }
+    }
+  }
+  weight_x=(double *) RelinquishMagickMemory(weight_x);
+  offset_x=(ssize_t *) RelinquishMagickMemory(offset_x);
+  memory_info=RelinquishVirtualMemory(memory_info);
+  if (status == MagickFalse)
+    filter_image=DestroyImage(filter_image);
+  return(filter_image);
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %

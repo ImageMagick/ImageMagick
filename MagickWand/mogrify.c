@@ -1671,6 +1671,52 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             (void) GrayscaleImage(*image,method,exception);
             break;
           }
+        if (LocaleCompare("guided-filter",option+1) == 0)
+          {
+            const char
+              *guide;
+
+            Image
+              *guide_image;
+
+            /*
+              Guided filter image: radius[xepsilon][{+|x}subsampling].
+            */
+            (void) SyncImageSettings(mogrify_info,*image,exception);
+            flags=ParseGeometry(argv[i+1],&geometry_info);
+            if ((flags & SigmaValue) == 0)
+              geometry_info.sigma=0.01;
+            if ((flags & XiValue) == 0)
+              {
+                const char
+                  *p;
+
+                geometry_info.xi=1.0;
+                p=strpbrk(argv[i+1],"xX");
+                if (p != (const char *) NULL)
+                  p=strpbrk(p+1,"xX");
+                if (p != (const char *) NULL)
+                  geometry_info.xi=StringToDouble(p+1,(char **) NULL);
+              }
+            if ((geometry_info.xi < 1.0) || (IsNaN(geometry_info.xi) != 0))
+              geometry_info.xi=1.0;
+            geometry_info.xi=MagickMin(geometry_info.xi,(double)
+              MagickMax((*image)->columns,(*image)->rows));
+            guide_image=(Image *) NULL;
+            guide=GetImageOption(mogrify_info,"guided-filter:guide");
+            if (guide != (const char *) NULL)
+              {
+                guide_image=GetImageCache(mogrify_info,guide,exception);
+                if (guide_image == (Image *) NULL)
+                  break;
+              }
+            mogrify_image=GuidedFilterImage(*image,guide_image,
+              geometry_info.rho,geometry_info.sigma,(size_t)
+              (geometry_info.xi+0.5),exception);
+            if (guide_image != (Image *) NULL)
+              guide_image=DestroyImage(guide_image);
+            break;
+          }
         break;
       }
       case 'h':
@@ -3467,6 +3513,8 @@ static MagickBooleanType MogrifyUsage(void)
       "                       reduce image noise and reduce detail levels\n"
       "  -geometry geometry   preferred size or location of the image\n"
       "  -grayscale method    convert image to grayscale\n"
+      "  -guided-filter geometry\n"
+      "                       edge-preserving guided image filter\n"
       "  -hough-lines geometry\n"
       "                       identify lines in the image\n"
       "  -identify            identify the format and characteristics of the image\n"
@@ -5159,6 +5207,17 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
             break;
           }
         if (LocaleCompare("green-primary",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowMogrifyException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowMogrifyInvalidArgumentException(option,argv[i]);
+            break;
+          }
+        if (LocaleCompare("guided-filter",option+1) == 0)
           {
             if (*option == '+')
               break;

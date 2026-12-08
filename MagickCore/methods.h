@@ -637,6 +637,7 @@ extern "C" {
 #define GradientImage  PrependMagickMethod(GradientImage)
 #define GravityAdjustGeometry  PrependMagickMethod(GravityAdjustGeometry)
 #define GrayscaleImage  PrependMagickMethod(GrayscaleImage)
+#define GuidedFilterImage  PrependMagickMethod(GuidedFilterImage)
 #define HaldClutImage  PrependMagickMethod(HaldClutImage)
 #define HoughLineImage  PrependMagickMethod(HoughLineImage)
 #define HuffmanDecodeImage  PrependMagickMethod(HuffmanDecodeImage)

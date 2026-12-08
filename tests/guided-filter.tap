@@ -1,0 +1,53 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Test the guided image filter (GuidedFilterImage, MagickGuidedFilterImage,
+#  and the -guided-filter command line option).
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+echo "1..18"
+./guided-filter || :
+
+# 15. -guided-filter with epsilon -> 0 is the identity.
+${MAGICK} rose: -depth 16 -guided-filter 4x1e-12 guided_filter_identity_out.miff &&
+  ${COMPARE} -metric PAE rose: guided_filter_identity_out.miff null: 2>/dev/null &&
+  echo "ok 15 - -guided-filter identity as epsilon -> 0" ||
+  echo "not ok 15 - -guided-filter identity as epsilon -> 0"
+
+# 16. radius x epsilon x subsampling equals radius x epsilon + subsampling.
+${MAGICK} rose: -guided-filter 4x0.01x2 guided_filter_x_out.miff &&
+  ${MAGICK} rose: -guided-filter 4x0.01+2 guided_filter_plus_out.miff &&
+  ${COMPARE} -metric AE guided_filter_x_out.miff guided_filter_plus_out.miff null: 2>/dev/null &&
+  echo "ok 16 - -guided-filter subsampling syntax" ||
+  echo "not ok 16 - -guided-filter subsampling syntax"
+
+# 17. A guide image of a different size is rejected.
+if ${MAGICK} rose: -define guided-filter:guide=logo: -guided-filter 4 null: 2>/dev/null; then
+  echo "not ok 17 - -define guided-filter:guide size mismatch is rejected"
+else
+  echo "ok 17 - -define guided-filter:guide size mismatch is rejected"
+fi
+
+# 18. mogrify and convert accept the option.
+cp guided_filter_x_out.miff guided_filter_mogrify_out.miff &&
+  ${MAGICK} mogrify -guided-filter 3x0.02 guided_filter_mogrify_out.miff &&
+  ${MAGICK} convert rose: -guided-filter 3x0.02 null: 2>/dev/null &&
+  echo "ok 18 - mogrify and convert accept -guided-filter" ||
+  echo "not ok 18 - mogrify and convert accept -guided-filter"
+rm -f guided_filter_*_out.miff
+:

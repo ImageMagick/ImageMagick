@@ -185,6 +185,8 @@ Image Operators:
                        reduce image noise and reduce detail levels
   \-geometry geometry   preferred size or location of the image
   \-grayscale method    convert image to grayscale
+  \-guided-filter geometry
+                       edge-preserving guided image filter
   \-hough-lines geometry
                        identify lines in the image
   \-identify            identify the format and characteristics of the image

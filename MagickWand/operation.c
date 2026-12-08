@@ -2562,6 +2562,52 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           (void) GrayscaleImage(_image,(PixelIntensityMethod) parse,_exception);
           break;
         }
+      if (LocaleCompare("guided-filter",option+1) == 0)
+        {
+          const char
+            *guide;
+
+          Image
+            *guide_image;
+
+          /*
+            Guided filter: radius[xepsilon][{+|x}subsampling].
+          */
+          flags=ParseGeometry(arg1,&geometry_info);
+          if ((flags & RhoValue) == 0)
+            CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
+          if ((flags & SigmaValue) == 0)
+            geometry_info.sigma=0.01;
+          if ((flags & XiValue) == 0)
+            {
+              const char
+                *p;
+
+              geometry_info.xi=1.0;
+              p=strpbrk(arg1,"xX");
+              if (p != (const char *) NULL)
+                p=strpbrk(p+1,"xX");
+              if (p != (const char *) NULL)
+                geometry_info.xi=StringToDouble(p+1,(char **) NULL);
+            }
+          if ((geometry_info.xi < 1.0) || (IsNaN(geometry_info.xi) != 0))
+            geometry_info.xi=1.0;
+          geometry_info.xi=MagickMin(geometry_info.xi,(double)
+            MagickMax(_image->columns,_image->rows));
+          guide_image=(Image *) NULL;
+          guide=GetImageOption(_image_info,"guided-filter:guide");
+          if (guide != (const char *) NULL)
+            {
+              guide_image=GetImageCache(_image_info,guide,_exception);
+              if (guide_image == (Image *) NULL)
+                break;
+            }
+          new_image=GuidedFilterImage(_image,guide_image,geometry_info.rho,
+            geometry_info.sigma,(size_t) (geometry_info.xi+0.5),_exception);
+          if (guide_image != (Image *) NULL)
+            guide_image=DestroyImage(guide_image);
+          break;
+        }
       CLIWandExceptionBreak(OptionError,"UnrecognizedOption",option);
     }
     case 'h':
