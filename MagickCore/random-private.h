@@ -29,28 +29,11 @@
 extern "C" {
 #endif
 
-extern MagickPrivate double
-  GetRandomInfoNormalize(const RandomInfo *);
-
-extern MagickPrivate MagickBooleanType
-  RandomComponentGenesis(void);
-
-extern MagickPrivate unsigned long
-  *GetRandomInfoSeed(RandomInfo *);
-
-extern MagickPrivate void
-  RandomComponentTerminus(void);
-
-/*
-  The per-thread RandomInfo array carries its own element count in a hidden
-  header that precedes the first slot.  Destruction must use this recorded
-  count rather than re-reading the (process-wide, runtime-writable)
-  ThreadResource limit, which may have changed since the array was acquired.
-  Callers indexing the array should bound-check against
-  GetRandomInfoTLSCount() for the same reason.
-*/
 static inline size_t RandomInfoTLSHeaderSlots(void)
 {
+  /*
+    The per-thread RandomInfo array carries its own element count.
+  */
   return((sizeof(size_t)+sizeof(RandomInfo *)-1)/sizeof(RandomInfo *));
 }
 
@@ -104,11 +87,7 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     number_threads;
 
   /*
-    Always allocate at least one slot, and guard the header addition against
-    size_t overflow (AcquireQuantumMemory only checks the multiplication).
-    The limit is a 64-bit MagickSizeType: range-check it before narrowing so
-    that on 32-bit targets a large limit cannot silently truncate to fewer
-    slots than the thread ids callers will index with.
+    Always allocate at least one slot.
   */
   header_slots=RandomInfoTLSHeaderSlots();
   max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
@@ -128,6 +107,59 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     random_info[i]=AcquireRandomInfo();
   return(random_info);
 }
+
+static inline size_t GetMagickThreadSlotCount(const size_t element_size)
+{
+  MagickSizeType
+    limit;
+
+  size_t
+    max_threads,
+    number_threads;
+
+  /*
+    Per-thread working buffers.
+  */
+  max_threads=(size_t) MAGICK_SSIZE_MAX/(element_size != 0 ? element_size : 1)-1;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit > (MagickSizeType) max_threads)
+    limit=(MagickSizeType) max_threads;
+  number_threads=(size_t) limit;
+  if (number_threads == 0)
+    number_threads=1;
+  return(number_threads);
+}
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+static inline int GetMagickNumberThreadsCapped(const Image *source,const Image *destination,
+  const size_t chunk,const double factor,const size_t slots)
+{
+  int
+    number_threads;
+
+  number_threads=GetMagickNumberThreads(source,destination,chunk,factor);
+  if ((slots < (size_t) INT_MAX) && ((size_t) number_threads > slots))
+    number_threads=(int) slots;
+  if (number_threads < 1)
+    number_threads=1;
+  return(number_threads);
+}
+
+#define magick_number_threads_capped(source,destination,chunk,factor,slots) \
+  num_threads(GetMagickNumberThreadsCapped((source),(destination),(chunk),(factor),(slots)))
+#endif
+
+extern MagickPrivate double
+  GetRandomInfoNormalize(const RandomInfo *);
+
+extern MagickPrivate MagickBooleanType
+  RandomComponentGenesis(void);
+
+extern MagickPrivate unsigned long
+  *GetRandomInfoSeed(RandomInfo *);
+
+extern MagickPrivate void
+  RandomComponentTerminus(void);
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

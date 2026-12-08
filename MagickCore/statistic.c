@@ -139,26 +139,20 @@ typedef struct _PixelChannels
     channel[MaxPixelChannels];
 } PixelChannels;
 
-static PixelChannels **DestroyPixelTLS(const Image *images,
-  PixelChannels **pixels)
+static PixelChannels **DestroyPixelTLS(const Image *magick_unused(images),PixelChannels **pixels)
 {
   ssize_t
     i;
 
-  size_t
-    rows;
-
+  magick_unreferenced(images);
   assert(pixels != (PixelChannels **) NULL);
-  rows=MagickMax(GetImageListLength(images),(size_t)
-    GetMagickResourceLimit(ThreadResource));
-  for (i=0; i < (ssize_t) rows; i++)
-    if (pixels[i] != (PixelChannels *) NULL)
-      pixels[i]=(PixelChannels *) RelinquishMagickMemory(pixels[i]);
+  for (i=0; pixels[i] != (PixelChannels *) NULL; i++)
+    pixels[i]=(PixelChannels *) RelinquishMagickMemory(pixels[i]);
   pixels=(PixelChannels **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
 
-static PixelChannels **AcquirePixelTLS(const Image *images)
+static PixelChannels **AcquirePixelTLS(const Image *images,size_t *number_slots)
 {
   const Image
     *next;
@@ -175,11 +169,15 @@ static PixelChannels **AcquirePixelTLS(const Image *images)
     rows;
 
   number_images=GetImageListLength(images);
-  rows=MagickMax(number_images,(size_t) GetMagickResourceLimit(ThreadResource));
-  pixels=(PixelChannels **) AcquireQuantumMemory(rows,sizeof(*pixels));
+  rows=GetMagickThreadSlotCount(sizeof(*pixels));
+  *number_slots=rows;
+  rows=MagickMax(number_images,rows);
+  if (rows > (size_t) (MAGICK_SSIZE_MAX/sizeof(*pixels)-1))
+    return((PixelChannels **) NULL);
+  pixels=(PixelChannels **) AcquireQuantumMemory(rows+1,sizeof(*pixels));
   if (pixels == (PixelChannels **) NULL)
     return((PixelChannels **) NULL);
-  (void) memset(pixels,0,rows*sizeof(*pixels));
+  (void) memset(pixels,0,(rows+1)*sizeof(*pixels));
   columns=MagickMax(number_images,MaxPixelChannels);
   for (next=images; next != (Image *) NULL; next=next->next)
     columns=MagickMax(next->columns,columns);
@@ -274,14 +272,10 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     case AddModulusEvaluateOperator:
     {
       /*
-        This returns a 'floored modulus' of the addition which is a positive
-        result.  It differs from % or fmod() that returns a 'truncated modulus'
-        result, where floor() is replaced by trunc() and could return a
-        negative result (which is clipped).
+        This returns a 'floored modulus' of the addition which is a positive result.
       */
       result=(double) pixel+value;
-      result-=((double) QuantumRange+1.0)*floor(result/((double)
-        QuantumRange+1.0));
+      result-=((double) QuantumRange+1.0)*floor(result/((double) QuantumRange+1.0));
       break;
     }
     case AndEvaluateOperator:
@@ -291,8 +285,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case CosineEvaluateOperator:
     {
-      result=(double) QuantumRange*(0.5*cos((double) (2.0*MagickPI*
-        QuantumScale*(double) pixel*value))+0.5);
+      result=(double) QuantumRange*(0.5*cos((double) (2.0*MagickPI*QuantumScale*(double)
+        pixel*value))+0.5);
       break;
     }
     case DivideEvaluateOperator:
@@ -307,26 +301,23 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case GaussianNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,GaussianNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,GaussianNoise,value);
       break;
     }
     case ImpulseNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,ImpulseNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,ImpulseNoise,value);
       break;
     }
     case InverseLogEvaluateOperator:
     {
-      result=(double) QuantumRange*pow((value+1.0),QuantumScale*(double)
-        pixel-1.0)*MagickSafeReciprocal(value);
+      result=(double) QuantumRange*pow((value+1.0),QuantumScale*(double) pixel-1.0)*
+        MagickSafeReciprocal(value);
       break;
     }
     case LaplacianNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,
-        LaplacianNoise,value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,LaplacianNoise,value);
       break;
     }
     case LeftShiftEvaluateOperator:
@@ -337,8 +328,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     case LogEvaluateOperator:
     {
       if ((QuantumScale*(double) pixel) >= MagickEpsilon)
-        result=(double) QuantumRange*log(QuantumScale*value*
-          (double) pixel+1.0)/log((double) (value+1.0));
+        result=(double) QuantumRange*log(QuantumScale*value*(double) pixel+1.0)/
+          log((double) (value+1.0));
       break;
     }
     case MaxEvaluateOperator:
@@ -363,8 +354,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case MultiplicativeNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,
-        MultiplicativeGaussianNoise,value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,MultiplicativeGaussianNoise,
+        value);
       break;
     }
     case MultiplyEvaluateOperator:
@@ -379,8 +370,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case PoissonNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,PoissonNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,PoissonNoise,value);
       break;
     }
     case PowEvaluateOperator:
@@ -388,8 +378,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
       if (fabs(value) <= MagickEpsilon)
         break;
       if (((double) pixel < 0.0) && ((value-floor(value)) > MagickEpsilon))
-        result=(double) -((double) QuantumRange*pow(-(QuantumScale*(double)
-          pixel),value));
+        result=(double) -((double) QuantumRange*pow(-(QuantumScale*(double) pixel),value));
       else
         result=(double) QuantumRange*pow(QuantumScale*(double) pixel,value);
       break;
@@ -411,8 +400,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case SineEvaluateOperator:
     {
-      result=(double) QuantumRange*(0.5*sin((double) (2.0*MagickPI*
-        QuantumScale*(double) pixel*value))+0.5);
+      result=(double) QuantumRange*(0.5*sin((double) (2.0*MagickPI*QuantumScale*(double)
+        pixel*value))+0.5);
       break;
     }
     case SubtractEvaluateOperator:
@@ -442,8 +431,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case UniformNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,UniformNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,UniformNoise,value);
       break;
     }
     case XorEvaluateOperator:
@@ -508,7 +496,8 @@ MagickExport Image *EvaluateImages(const Image *images,
     **magick_restrict random_info;
 
   size_t
-    number_images;
+    number_images,
+    number_slots;
 
   ssize_t
     n,
@@ -534,7 +523,7 @@ MagickExport Image *EvaluateImages(const Image *images,
       return((Image *) NULL);
     }
   number_images=GetImageListLength(images);
-  evaluate_pixels=AcquirePixelTLS(images);
+  evaluate_pixels=AcquirePixelTLS(images,&number_slots);
   if (evaluate_pixels == (PixelChannels **) NULL)
     {
       image=DestroyImage(image);
@@ -570,7 +559,8 @@ MagickExport Image *EvaluateImages(const Image *images,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       key=GetRandomSecretKey(random_info[0]);
       #pragma omp parallel for schedule(static) shared(progress,status) \
-        magick_number_threads(image,images,image->rows,key == ~0UL)
+        magick_number_threads_capped(image,images,image->rows,key == ~0UL, \
+          MagickMin(number_slots,GetRandomInfoTLSCount(random_info)))
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -598,20 +588,17 @@ MagickExport Image *EvaluateImages(const Image *images,
         if (p == (const Quantum **) NULL)
           {
             status=MagickFalse;
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'",
-              images->filename);
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'",images->filename);
             continue;
           }
         for (j=0; j < (ssize_t) number_images; j++)
         {
-          p[j]=GetCacheViewVirtualPixels(image_view[j],0,y,image->columns,1,
-            exception);
+          p[j]=GetCacheViewVirtualPixels(image_view[j],0,y,image->columns,1,exception);
           if (p[j] == (const Quantum *) NULL)
             break;
         }
-        q=QueueCacheViewAuthenticPixels(evaluate_view,0,y,image->columns,1,
-          exception);
+        q=QueueCacheViewAuthenticPixels(evaluate_view,0,y,image->columns,1,exception);
         if ((j < (ssize_t) number_images) || (q == (Quantum *) NULL))
           {
             p=(const Quantum **) RelinquishMagickMemory((void *) p);
@@ -640,15 +627,13 @@ MagickExport Image *EvaluateImages(const Image *images,
               if (((traits & UpdatePixelTrait) == 0) ||
                   ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
-              evaluate_pixel[j].channel[i]=ApplyEvaluateOperator(
-                random_info[id],GetPixelChannel(next,channel,p[j]),op,
-                evaluate_pixel[j].channel[i]);
+              evaluate_pixel[j].channel[i]=ApplyEvaluateOperator(random_info[id],
+                GetPixelChannel(next,channel,p[j]),op,evaluate_pixel[j].channel[i]);
             }
             p[j]+=(ptrdiff_t) GetPixelChannels(next);
             next=GetNextImageInList(next);
           }
-          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),
-            IntensityCompare);
+          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),IntensityCompare);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
@@ -683,7 +668,8 @@ MagickExport Image *EvaluateImages(const Image *images,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       key=GetRandomSecretKey(random_info[0]);
       #pragma omp parallel for schedule(static) shared(progress,status) \
-        magick_number_threads(image,images,image->rows,key == ~0UL)
+        magick_number_threads_capped(image,images,image->rows,key == ~0UL, \
+          MagickMin(number_slots,GetRandomInfoTLSCount(random_info)))
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -752,9 +738,9 @@ MagickExport Image *EvaluateImages(const Image *images,
               if (((traits & UpdatePixelTrait) == 0) ||
                   ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
-              evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(
-                random_info[id],GetPixelChannel(next,channel,p[j]),j == 0 ?
-                AddEvaluateOperator : op,evaluate_pixel[x].channel[i]);
+              evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(random_info[id],
+                GetPixelChannel(next,channel,p[j]),j == 0 ? AddEvaluateOperator : op,
+                evaluate_pixel[x].channel[i]);
             }
             p[j]+=(ptrdiff_t) GetPixelChannels(next);
           }
@@ -878,7 +864,8 @@ MagickExport MagickBooleanType EvaluateImage(Image *image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,key == ~0UL)
+    magick_number_threads_capped(image,image,image->rows,key == ~0UL, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2471,7 +2458,8 @@ MagickExport Image *PolynomialImage(const Image *images,
     **magick_restrict polynomial_pixels;
 
   size_t
-    number_images;
+    number_images,
+    number_slots;
 
   ssize_t
     y;
@@ -2492,7 +2480,7 @@ MagickExport Image *PolynomialImage(const Image *images,
       return((Image *) NULL);
     }
   number_images=GetImageListLength(images);
-  polynomial_pixels=AcquirePixelTLS(images);
+  polynomial_pixels=AcquirePixelTLS(images,&number_slots);
   if (polynomial_pixels == (PixelChannels **) NULL)
     {
       image=DestroyImage(image);
@@ -2508,7 +2496,7 @@ MagickExport Image *PolynomialImage(const Image *images,
   polynomial_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads_capped(image,image,image->rows,1,number_slots)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2699,9 +2687,8 @@ static PixelList **DestroyPixelListTLS(PixelList **pixel_list)
     i;
 
   assert(pixel_list != (PixelList **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixel_list[i] != (PixelList *) NULL)
-      pixel_list[i]=DestroyPixelList(pixel_list[i]);
+  for (i=0; pixel_list[i] != (PixelList *) NULL; i++)
+    pixel_list[i]=DestroyPixelList(pixel_list[i]);
   pixel_list=(PixelList **) RelinquishMagickMemory(pixel_list);
   return(pixel_list);
 }
@@ -2727,7 +2714,7 @@ static PixelList *AcquirePixelList(const size_t width,const size_t height)
 }
 
 static PixelList **AcquirePixelListTLS(const size_t width,
-  const size_t height)
+  const size_t height,const size_t number_threads)
 {
   PixelList
     **pixel_list;
@@ -2735,15 +2722,11 @@ static PixelList **AcquirePixelListTLS(const size_t width,
   ssize_t
     i;
 
-  size_t
-    number_threads;
-
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixel_list=(PixelList **) AcquireQuantumMemory(number_threads,
+  pixel_list=(PixelList **) AcquireQuantumMemory(number_threads+1,
     sizeof(*pixel_list));
   if (pixel_list == (PixelList **) NULL)
     return((PixelList **) NULL);
-  (void) memset(pixel_list,0,number_threads*sizeof(*pixel_list));
+  (void) memset(pixel_list,0,(number_threads+1)*sizeof(*pixel_list));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     pixel_list[i]=AcquirePixelList(width,height);
@@ -3042,7 +3025,7 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   window_width=MagickMax(width,1);
   window_height=MagickMax(height,1);
   number_columns=image->columns+window_width;
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  number_threads=GetMagickThreadSlotCount(sizeof(PixelList *));
   use_pixel_list=((type == MedianStatistic) || (type == ModeStatistic) ||
     (type == NonpeakStatistic)) ? MagickTrue : MagickFalse;
   use_sums=((use_pixel_list == MagickFalse) &&
@@ -3052,10 +3035,13 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   pixel_list=(PixelList **) NULL;
   columns=(double *) NULL;
   if (use_pixel_list != MagickFalse)
-    pixel_list=AcquirePixelListTLS(window_width,window_height);
+    pixel_list=AcquirePixelListTLS(window_width,window_height,
+      number_threads);
   else
-    columns=(double *) AcquireQuantumMemory(number_threads*number_columns,
-      4*sizeof(*columns));
+    if (number_threads <= ((size_t) MAGICK_SSIZE_MAX/(4*sizeof(*columns)))/
+        number_columns)
+      columns=(double *) AcquireQuantumMemory(number_threads*number_columns,
+        4*sizeof(*columns));
   if ((pixel_list == (PixelList **) NULL) && (columns == (double *) NULL))
     {
       statistic_image=DestroyImage(statistic_image);
@@ -3072,7 +3058,8 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   statistic_view=AcquireAuthenticCacheView(statistic_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,statistic_image,statistic_image->rows,1)
+    magick_number_threads_capped(image,statistic_image,statistic_image->rows,1, \
+      number_threads)
 #endif
   for (y=0; y < (ssize_t) statistic_image->rows; y++)
   {

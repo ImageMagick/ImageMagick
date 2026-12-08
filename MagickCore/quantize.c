@@ -201,6 +201,7 @@
 #include "MagickCore/quantum.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/random_.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -1478,9 +1479,8 @@ static DoublePixelPacket **DestroyPixelTLS(DoublePixelPacket **pixels)
     i;
 
   assert(pixels != (DoublePixelPacket **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixels[i] != (DoublePixelPacket *) NULL)
-      pixels[i]=(DoublePixelPacket *) RelinquishMagickMemory(pixels[i]);
+  for (i=0; pixels[i] != (DoublePixelPacket *) NULL; i++)
+    pixels[i]=(DoublePixelPacket *) RelinquishMagickMemory(pixels[i]);
   pixels=(DoublePixelPacket **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
@@ -1496,12 +1496,12 @@ static DoublePixelPacket **AcquirePixelTLS(const size_t count)
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixels=(DoublePixelPacket **) AcquireQuantumMemory(number_threads,
+  number_threads=GetMagickThreadSlotCount(sizeof(*pixels));
+  pixels=(DoublePixelPacket **) AcquireQuantumMemory(number_threads+1,
     sizeof(*pixels));
   if (pixels == (DoublePixelPacket **) NULL)
     return((DoublePixelPacket **) NULL);
-  (void) memset(pixels,0,number_threads*sizeof(*pixels));
+  (void) memset(pixels,0,(number_threads+1)*sizeof(*pixels));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     pixels[i]=(DoublePixelPacket *) AcquireQuantumMemory(count,2*
@@ -1582,7 +1582,7 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const int
-      id = GetOpenMPThreadId();
+      id = 0;  /* serial loop: only slot 0 is used */
 
     DoublePixelPacket
       *current,
@@ -2466,9 +2466,8 @@ static KmeansInfo **DestroyKmeansTLS(KmeansInfo **kmeans_info)
     i;
 
   assert(kmeans_info != (KmeansInfo **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (kmeans_info[i] != (KmeansInfo *) NULL)
-      kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
+  for (i=0; kmeans_info[i] != (KmeansInfo *) NULL; i++)
+    kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
   kmeans_info=(KmeansInfo **) RelinquishMagickMemory(kmeans_info);
   return(kmeans_info);
 }
@@ -2488,7 +2487,8 @@ static int DominantColorCompare(const void *x,const void *y)
   return(0);
 }
 
-static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
+static KmeansInfo **AcquireKmeansTLS(const size_t number_colors,
+  size_t *number_slots)
 {
   KmeansInfo
     **kmeans_info;
@@ -2499,12 +2499,13 @@ static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads,
+  number_threads=GetMagickThreadSlotCount(sizeof(*kmeans_info));
+  *number_slots=number_threads;
+  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads+1,
     sizeof(*kmeans_info));
   if (kmeans_info == (KmeansInfo **) NULL)
     return((KmeansInfo **) NULL);
-  (void) memset(kmeans_info,0,number_threads*sizeof(*kmeans_info));
+  (void) memset(kmeans_info,0,(number_threads+1)*sizeof(*kmeans_info));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors,
@@ -2705,13 +2706,13 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
   /*
     Iterative refinement.
   */
-  kmeans_pixels=AcquireKmeansTLS(MagickMax(number_colors,image->colors));
+  kmeans_pixels=AcquireKmeansTLS(MagickMax(number_colors,image->colors),
+    &number_threads);
   if (kmeans_pixels == (KmeansInfo **) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
   previous_tolerance=0.0;
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
   image_view=AcquireAuthenticCacheView(image,exception);
   for (n=0; n < (ssize_t) max_iterations; n++)
   {
@@ -2726,7 +2727,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
       (void) memset(kmeans_pixels[j],0,image->colors*sizeof(*kmeans_pixels[j]));
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp parallel for schedule(dynamic) shared(status) \
-      magick_number_threads(image,image,image->rows,1)
+      magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {
