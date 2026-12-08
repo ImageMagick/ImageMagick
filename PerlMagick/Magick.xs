@@ -588,6 +588,10 @@ static struct
       {"channel", MagickChannelOptions} } },
     { "SortPixels", { { (const char *) NULL, NullReference } } },
     { "Integral", { { (const char *) NULL, NullReference } } },
+    { "GuidedFilter", { {"geometry", StringReference},
+      {"radius", RealReference}, {"epsilon", RealReference},
+      {"subsampling", IntegerReference}, {"guide", ImageReference},
+      {"mode", StringReference}, {"channel", MagickChannelOptions} } },
   };
 
 static SplayTreeInfo
@@ -3644,7 +3648,7 @@ Compare(ref,...)
 #
 #
 void
-ComplexImages(ref)
+ComplexImages(ref,...)
   Image::Magick ref=NO_INIT
   ALIAS:
     ComplexImages   = 1
@@ -3801,7 +3805,7 @@ ComplexImages(ref)
 #
 #
 void
-CompareLayers(ref)
+CompareLayers(ref,...)
   Image::Magick ref=NO_INIT
   ALIAS:
     CompareImagesLayers   = 1
@@ -4099,7 +4103,7 @@ Display(ref,...)
 #
 #
 void
-EvaluateImages(ref)
+EvaluateImages(ref,...)
   Image::Magick ref=NO_INIT
   ALIAS:
     EvaluateImages   = 1
@@ -4432,7 +4436,7 @@ Features(ref,...)
 #
 #
 void
-Flatten(ref)
+Flatten(ref,...)
   Image::Magick ref=NO_INIT
   ALIAS:
     FlattenImage   = 1
@@ -4970,8 +4974,8 @@ Get(ref,...)
                     *sv;
 
                   sv=NULL;
-                  if (image->read_mask == MagickFalse)
-                    ClipImage(image,exception);
+                  if ((image->channels & WriteMaskChannel) == 0)
+                    (void) ClipImage(image,exception);
                   mask_image=GetImageMask(image,ReadPixelMask,exception);
                   if (mask_image != (Image *) NULL)
                     {
@@ -4993,8 +4997,8 @@ Get(ref,...)
                     *sv;
 
                   sv=NULL;
-                  if (image->read_mask != MagickFalse)
-                    ClipImage(image,exception);
+                  if ((image->channels & WriteMaskChannel) == 0)
+                    (void) ClipImage(image,exception);
                   mask_image=GetImageMask(image,ReadPixelMask,exception);
                   if (mask_image != (Image *) NULL)
                     {
@@ -5214,10 +5218,11 @@ Get(ref,...)
             }
           if (LocaleCompare(attribute,"filename") == 0)
             {
-              if (info && *info->image_info->filename)
-                s=newSVpv(info->image_info->filename,0);
               if (image != (Image *) NULL)
                 s=newSVpv(image->filename,0);
+              else
+                if (info && *info->image_info->filename)
+                  s=newSVpv(info->image_info->filename,0);
               PUSHs(s ? sv_2mortal(s) : &sv_undef);
               continue;
             }
@@ -5857,6 +5862,13 @@ Get(ref,...)
             {
               if (info && info->image_info->texture)
                 s=newSVpv(info->image_info->texture,0);
+              PUSHs(s ? sv_2mortal(s) : &sv_undef);
+              continue;
+            }
+          if (LocaleCompare(attribute,"title") == 0)
+            {
+              if (image != (Image *) NULL)
+                s=newSVpv(image->magick_filename,0);
               PUSHs(s ? sv_2mortal(s) : &sv_undef);
               continue;
             }
@@ -7832,6 +7844,8 @@ Mogrify(ref,...)
     SortPixelsImage    = 308
     Integral           = 309
     IntegralImage      = 310
+    GuidedFilter       = 311
+    GuidedFilterImage  = 312
     MogrifyRegion      = 666
   PPCODE:
   {
@@ -11801,16 +11815,16 @@ Mogrify(ref,...)
               if ((flags & SigmaValue) == 0)
                 geometry_info.sigma=geometry_info.rho;
               if ((flags & XiValue) == 0)
-                geometry_info.xi=2.0*sqrt(geometry_info.rho*geometry_info.rho+
+                geometry_info.xi=1.0*sqrt(geometry_info.rho*geometry_info.rho+
                   geometry_info.sigma*geometry_info.sigma);
               if ((flags & PsiValue) == 0)
-                geometry_info.psi=0.5*sqrt(geometry_info.rho*geometry_info.rho+
+                geometry_info.psi=0.25*sqrt(geometry_info.rho*geometry_info.rho+
                   geometry_info.sigma*geometry_info.sigma);
             }
           if (attribute_flag[1] != 0)
-            geometry_info.rho=argument_list[1].integer_reference;
+            geometry_info.rho=(double) argument_list[1].integer_reference;
           if (attribute_flag[2] != 0)
-            geometry_info.sigma=argument_list[2].integer_reference;
+            geometry_info.sigma=(double) argument_list[2].integer_reference;
           if (attribute_flag[3] != 0)
             geometry_info.xi=argument_list[3].real_reference;
           if (attribute_flag[4] != 0)
@@ -11832,6 +11846,59 @@ Mogrify(ref,...)
         case 155:  /* Integral */
         {
           image=IntegralImage(image,exception);
+          break;
+        }
+        case 156:  /* GuidedFilter */
+        {
+          size_t
+            subsampling;
+
+          geometry_info.rho=1.0;
+          geometry_info.sigma=0.01;
+          geometry_info.xi=1.0;
+          if (attribute_flag[0] != 0)
+            {
+              flags=ParseGeometry(argument_list[0].string_reference,
+                &geometry_info);
+              if ((flags & SigmaValue) == 0)
+                geometry_info.sigma=0.01;
+              if ((flags & XiValue) == 0)
+                {
+                  const char
+                    *p;
+
+                  geometry_info.xi=1.0;
+                  p=strpbrk(argument_list[0].string_reference,"xX");
+                  if (p != (const char *) NULL)
+                    p=strpbrk(p+1,"xX");
+                  if (p != (const char *) NULL)
+                    geometry_info.xi=StringToDouble(p+1,(char **) NULL);
+                }
+            }
+          if (attribute_flag[1] != 0)
+            geometry_info.rho=argument_list[1].real_reference;
+          if (attribute_flag[2] != 0)
+            geometry_info.sigma=argument_list[2].real_reference;
+          if (attribute_flag[3] != 0)
+            geometry_info.xi=(double) argument_list[3].integer_reference;
+          if (attribute_flag[5] != 0)
+            (void) SetImageArtifact(image,"guided-filter:mode",
+              argument_list[5].string_reference);
+          if (attribute_flag[6] != 0)
+            channel=(ChannelType) argument_list[6].integer_reference;
+          subsampling=1;
+          if (geometry_info.xi >= 1.0)
+            {
+              if (geometry_info.xi > (double) (image->columns+image->rows))
+                geometry_info.xi=(double) (image->columns+image->rows);
+              subsampling=(size_t) (geometry_info.xi+0.5);
+            }
+          channel_mask=SetImageChannelMask(image,channel);
+          image=GuidedFilterImage(image,attribute_flag[4] != 0 ?
+            argument_list[4].image_reference : (Image *) NULL,
+            geometry_info.rho,geometry_info.sigma,subsampling,exception);
+          if (image != (Image *) NULL)
+            (void) SetImageChannelMask(image,channel_mask);
           break;
         }
       }
