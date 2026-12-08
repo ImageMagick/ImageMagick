@@ -1842,9 +1842,8 @@ typedef enum
 
 #define GuidedStripWidth  64
 
-static void GuidedBoxMean(const Image *image,const double *source,
-  double *destination,double *buffer,const size_t columns,const size_t rows,
-  const ssize_t radius)
+static void GuidedBoxMean(const Image *image,const double *source,double *destination,
+  double *buffer,const size_t columns,const size_t rows,const ssize_t radius)
 {
   ssize_t
     x,
@@ -1854,6 +1853,7 @@ static void GuidedBoxMean(const Image *image,const double *source,
     Horizontal running mean, normalized by the window width clipped to the
     image.  The source and destination may be the same plane.
   */
+  (void) image;
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) \
     magick_number_threads(image,image,rows,1)
@@ -1953,9 +1953,9 @@ static void GuidedBoxMean(const Image *image,const double *source,
   }
 }
 
-static void GuidedDownsample(const Image *image,const double *source,
-  const size_t columns,const size_t rows,const size_t factor,
-  double *destination,const size_t sub_columns,const size_t sub_rows)
+static void GuidedDownsample(const Image *image,const double *source,const size_t columns,
+  const size_t rows,const size_t factor,double *destination,const size_t sub_columns,
+  const size_t sub_rows)
 {
   ssize_t
     y;
@@ -1963,6 +1963,7 @@ static void GuidedDownsample(const Image *image,const double *source,
   /*
     Area-average blocks of factor x factor pixels (partial at the edges).
   */
+  (void) image;
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) \
     magick_number_threads(image,image,sub_rows,1)
