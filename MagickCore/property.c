@@ -1375,6 +1375,7 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
     endian;
 
   size_t
+    alias,
     entry,
     length,
     number_entries,
@@ -1409,6 +1410,7 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
     return(MagickFalse);
   all=0;
   tag=(~0UL);
+  alias=(~0UL);
   switch (*(property+5))
   {
     case '*':
@@ -1470,7 +1472,8 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
     default:
     {
       /*
-        Try to match the text with a tag name instead.
+        Try to match the text with a tag name instead.  A few names are used
+        by two tags (e.g. exif:Gamma is 0x0301 and 0xa500), so match either.
       */
       for (i=0; ; i++)
       {
@@ -1478,8 +1481,12 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
           break;
         if (LocaleCompare(EXIFTag[i].description,property) == 0)
           {
+            if (tag != (~0UL))
+              {
+                alias=(size_t) EXIFTag[i].tag;
+                break;
+              }
             tag=(size_t) EXIFTag[i].tag;
-            break;
           }
       }
       break;
@@ -1603,7 +1610,8 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
             continue;  /* out of bounds (also prevents overflow) */
           p=(unsigned char *) (exif+dir_offset);
         }
-      if ((all != 0) || (tag == (size_t) tag_value))
+      if ((all != 0) || (tag == (size_t) tag_value) ||
+          (alias == (size_t) tag_value))
         {
           char
             buffer[6*sizeof(double)+MagickPathExtent],

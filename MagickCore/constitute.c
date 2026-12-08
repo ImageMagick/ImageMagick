@@ -616,6 +616,153 @@ static void SyncResolutionFromProperties(Image *image,
     }
 }
 
+static MagickBooleanType ParseEXIFRationals(const char *value,
+  const size_t number_values,double *values)
+{
+  const char
+    *p;
+
+  size_t
+    i;
+
+  /*
+    Parse exactly number_values comma separated rationals, e.g. "22/10".
+  */
+  p=value;
+  for (i=0; i < number_values; i++)
+  {
+    char
+      *q;
+
+    double
+      denominator;
+
+    if (i != 0)
+      {
+        while (isspace((int) ((unsigned char) *p)) != 0)
+          p++;
+        if (*p != ',')
+          return(MagickFalse);
+        p++;
+      }
+    values[i]=StringToDouble(p,&q);
+    if (q == p)
+      return(MagickFalse);
+    p=q;
+    denominator=1.0;
+    if (*p == '/')
+      {
+        p++;
+        denominator=StringToDouble(p,&q);
+        if (q == p)
+          return(MagickFalse);
+        p=q;
+      }
+    if (denominator == 0.0)
+      return(MagickFalse);
+    values[i]/=denominator;
+    if ((IsNaN(values[i]) != 0) || (fabs(values[i]) > MagickMaximumValue))
+      return(MagickFalse);
+  }
+  while (isspace((int) ((unsigned char) *p)) != 0)
+    p++;
+  return(*p == '\0' ? MagickTrue : MagickFalse);
+}
+
+static MagickBooleanType IsValidChromaticity(const double *xy,
+  const size_t number_points)
+{
+  size_t
+    i;
+
+  for (i=0; i < (2*number_points); i+=2)
+    if ((xy[i] < 0.0) || (xy[i+1] <= 0.0) || ((xy[i]+xy[i+1]) > 1.0))
+      return(MagickFalse);
+  return(MagickTrue);
+}
+
+static inline void SetChromaticityPoint(PrimaryInfo *point,const double x,
+  const double y)
+{
+  point->x=x;
+  point->y=y;
+  point->z=1.0-x-y;
+}
+
+static MagickBooleanType HasPNGColorChunk(Image *image,const char *chunk,
+  ExceptionInfo *exception)
+{
+  /*
+    PNG 3rd ed. 11.3.4.5: eXIf data may no longer apply to the image data, so
+    the PNG gAMA, cHRM, sRGB and iCCP chunks take precedence over it.
+  */
+  if ((GetImageProperty(image,chunk,exception) != (const char *) NULL) ||
+      (GetImageProperty(image,"png:sRGB",exception) != (const char *) NULL) ||
+      (GetImageProperty(image,"png:iCCP",exception) != (const char *) NULL))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
+static void SyncChromaticityFromProperties(Image *image,
+  ConstituteInfo *constitute_info,ExceptionInfo *exception)
+{
+  const char
+    *value;
+
+  double
+    xy[6];
+
+  if ((constitute_info->sync_from_exif == MagickFalse) ||
+      (HasPNGColorChunk(image,"png:cHRM",exception) != MagickFalse))
+    return;
+  value=GetImageProperty(image,"exif:WhitePoint",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,2,xy) != MagickFalse) &&
+      (IsValidChromaticity(xy,1) != MagickFalse))
+    {
+      SetChromaticityPoint(&image->chromaticity.white_point,xy[0],xy[1]);
+      (void) DeleteImageProperty(image,"exif:WhitePoint");
+    }
+  value=GetImageProperty(image,"exif:PrimaryChromaticities",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,6,xy) != MagickFalse) &&
+      (IsValidChromaticity(xy,3) != MagickFalse))
+    {
+      SetChromaticityPoint(&image->chromaticity.red_primary,xy[0],xy[1]);
+      SetChromaticityPoint(&image->chromaticity.green_primary,xy[2],xy[3]);
+      SetChromaticityPoint(&image->chromaticity.blue_primary,xy[4],xy[5]);
+      (void) DeleteImageProperty(image,"exif:PrimaryChromaticities");
+    }
+}
+
+static void SyncGammaFromProperties(Image *image,
+  ConstituteInfo *constitute_info,ExceptionInfo *exception)
+{
+  const char
+    *value;
+
+  double
+    gamma;
+
+  if ((constitute_info->sync_from_exif == MagickFalse) ||
+      (HasPNGColorChunk(image,"png:gAMA",exception) != MagickFalse))
+    return;
+  value=GetImageProperty(image,"exif:Gamma",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,1,&gamma) != MagickFalse) &&
+      (gamma >= (100000.0/2147483647.0)) && (gamma <= 100000.0))
+    {
+      /*
+        EXIF Gamma is the decoding exponent (output = input^gamma), whereas
+        image->gamma is the encoding gamma, as in the PNG gAMA chunk.  Ignore
+        values whose reciprocal does not fit a gAMA chunk (1 to 2^31-1 in
+        units of 1/100000).
+      */
+      image->gamma=1.0/gamma;
+      (void) DeleteImageProperty(image,"exif:Gamma");
+    }
+}
+
 static Image *ReadImageInternal(const ImageInfo *image_info,
   const MagickBooleanType postprocess,ExceptionInfo *exception)
 {
@@ -902,6 +1049,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
     (void) GetImageProperty(next,"xmp:*",exception);
     SyncOrientationFromProperties(next,&constitute_info,exception);
     SyncResolutionFromProperties(next,&constitute_info,exception);
+    SyncChromaticityFromProperties(next,&constitute_info,exception);
+    SyncGammaFromProperties(next,&constitute_info,exception);
     if (next->page.width == 0)
       next->page.width=next->columns;
     if (next->page.height == 0)
