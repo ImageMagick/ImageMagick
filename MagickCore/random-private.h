@@ -108,47 +108,6 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
   return(random_info);
 }
 
-static inline size_t GetMagickThreadSlotCount(const size_t element_size)
-{
-  MagickSizeType
-    limit;
-
-  size_t
-    max_threads,
-    number_threads;
-
-  /*
-    Per-thread working buffers.
-  */
-  max_threads=(size_t) MAGICK_SSIZE_MAX/(element_size != 0 ? element_size : 1)-1;
-  limit=GetMagickResourceLimit(ThreadResource);
-  if (limit > (MagickSizeType) max_threads)
-    limit=(MagickSizeType) max_threads;
-  number_threads=(size_t) limit;
-  if (number_threads == 0)
-    number_threads=1;
-  return(number_threads);
-}
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-static inline int GetMagickNumberThreadsCapped(const Image *source,const Image *destination,
-  const size_t chunk,const double factor,const size_t slots)
-{
-  int
-    number_threads;
-
-  number_threads=GetMagickNumberThreads(source,destination,chunk,factor);
-  if ((slots < (size_t) INT_MAX) && ((size_t) number_threads > slots))
-    number_threads=(int) slots;
-  if (number_threads < 1)
-    number_threads=1;
-  return(number_threads);
-}
-
-#define magick_number_threads_capped(source,destination,chunk,factor,slots) \
-  num_threads(GetMagickNumberThreadsCapped((source),(destination),(chunk),(factor),(slots)))
-#endif
-
 extern MagickPrivate double
   GetRandomInfoNormalize(const RandomInfo *);
 

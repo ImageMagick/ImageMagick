@@ -84,6 +84,7 @@
 #include "MagickCore/quantize.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/random_.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/segment.h"
@@ -941,7 +942,13 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  /*
+    Snapshot the thread limit once.  number_threads is the capacity of
+    current_depth[] and every parallel region below is capped to it, so a
+    concurrent SetMagickResourceLimit(ThreadResource,...) cannot produce a
+    worker whose GetOpenMPThreadId() indexes past the end of the array.
+  */
+  number_threads=GetMagickThreadSlotCount(sizeof(*current_depth));
   current_depth=(size_t *) AcquireQuantumMemory(number_threads,
     sizeof(*current_depth));
   if (current_depth == (size_t *) NULL)
@@ -954,8 +961,13 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
     {
       for (i=0; i < (ssize_t) image->colors; i++)
       {
+        /*
+          Serial loop: always use slot 0.  GetOpenMPThreadId() could return
+          an enclosing team's thread number, which is not bounded by the
+          capacity of current_depth[].
+        */
         const int
-          id = GetOpenMPThreadId();
+          id = 0;
 
         while (current_depth[id] < MAGICKCORE_QUANTUM_DEPTH)
         {
@@ -1024,7 +1036,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
       }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        magick_number_threads(image,image,image->rows,1)
+        magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -1076,7 +1088,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
   */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
