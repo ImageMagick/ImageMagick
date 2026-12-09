@@ -191,6 +191,8 @@ static MagickOffsetType GetFITSPixelExtrema(Image *image,
   *maxima=(-MagickMaximumValue);
   for (i=0; i < (MagickOffsetType) number_pixels; i++)
   {
+    if (EOFBlob(image) != MagickFalse)
+      break;
     pixel=GetFITSPixel(image,bits_per_pixel);
     if (pixel < *minima)
       *minima=pixel;
@@ -203,6 +205,31 @@ static MagickOffsetType GetFITSPixelExtrema(Image *image,
 static inline double GetFITSPixelRange(const size_t depth)
 {
   return((double) ((MagickOffsetType) GetQuantumRange(depth)));
+}
+
+static MagickBooleanType IsFITSDataAvailable(Image *image,
+  const MagickSizeType number_pixels,const int bits_per_pixel)
+{
+  MagickOffsetType
+    offset;
+
+  MagickSizeType
+    blob_size,
+    bytes_per_pixel;
+
+  /*
+    Verify the blob holds enough data for the declared geometry.
+  */
+  bytes_per_pixel=(MagickSizeType) (MagickAbsoluteValue(bits_per_pixel)/8);
+  if (bytes_per_pixel == 0)
+    return(MagickFalse);
+  offset=TellBlob(image);
+  blob_size=GetBlobSize(image);
+  if ((offset < 0) || ((MagickSizeType) offset > blob_size))
+    return(MagickFalse);
+  if (number_pixels > ((blob_size-(MagickSizeType) offset)/bytes_per_pixel))
+    return(MagickFalse);
+  return(MagickTrue);
 }
 
 static void SetFITSUnsignedPixels(const size_t length,
@@ -469,10 +496,8 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         (fits_info.number_axes > 4) || (number_pixels == 0) ||
         (fits_info.number_planes <= 0))
       {
-        number_pixels=number_pixels*
-          MagickAbsoluteValue(fits_info.bits_per_pixel)/8;
-        number_pixels=((number_pixels+FITSBlocksize-1)/FITSBlocksize)*
-          FITSBlocksize;
+        number_pixels=number_pixels*MagickAbsoluteValue(fits_info.bits_per_pixel)/8;
+        number_pixels=((number_pixels+FITSBlocksize-1)/FITSBlocksize)*FITSBlocksize;
         (void) SeekBlob(image,(MagickOffsetType) number_pixels,SEEK_CUR);
       }
     if (AcquireMagickResource(ListLengthResource,fits_info.number_planes) == MagickFalse)
@@ -488,6 +513,8 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
       if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
         if (image->scene >= (image_info->scene+image_info->number_scenes-1))
           break;
+      if (IsFITSDataAvailable(image,number_pixels,fits_info.bits_per_pixel) == MagickFalse)
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
       status=SetImageExtent(image,image->columns,image->rows,exception);
       if (status == MagickFalse)
         return(DestroyImageList(image));
@@ -506,7 +533,9 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
               fits_info.bits_per_pixel);
         }
       else
-        fits_info.max_data=GetFITSPixelRange((size_t) fits_info.bits_per_pixel);
+        if (fits_info.bits_per_pixel > 0)
+          fits_info.max_data=GetFITSPixelRange((size_t)
+            fits_info.bits_per_pixel);
       /*
         Convert FITS pixels to pixel packets.
       */
