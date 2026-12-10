@@ -292,6 +292,7 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
     c;
 
   MagickBooleanType
+    header_error,
     status;
 
   MagickSizeType
@@ -349,19 +350,36 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
   fits_info.endian=MSBEndian;
   do
   {
+    MagickOffsetType
+      image_offset;
+
     /*
       Decode image header.
     */
+    image_offset=TellBlob(image);
+    header_error=MagickFalse;
     for (comment=(char *) NULL; EOFBlob(image) == MagickFalse; )
     {
+      MagickOffsetType
+        record_offset;
+
+      record_offset=TellBlob(image);
       for ( ; EOFBlob(image) == MagickFalse; )
       {
         char
           *p;
 
+        /*
+          A short read is fatal: a read error (e.g. corrupt compressed stream)
+          does not set the EOF flag, so we must not rely on EOFBlob() alone
+          to terminate header parsing.
+        */
         count=ReadBlob(image,8,(unsigned char *) keyword);
         if (count != 8)
-          break;
+          {
+            header_error=MagickTrue;
+            break;
+          }
         for (i=0; i < 8; i++)
         {
           if (isspace((int) ((unsigned char) keyword[i])) != 0)
@@ -372,7 +390,10 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         count=ReadBlob(image,72,(unsigned char *) value);
         value[72]='\0';
         if (count != 72)
-          break;
+          {
+            header_error=MagickTrue;
+            break;
+          }
         p=value;
         if (*p == '=')
           {
@@ -450,6 +471,16 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         (void) FormatLocaleString(property,MagickPathExtent,"fits:%s",keyword);
         (void) SetImageProperty(image,property,p,exception);
       }
+      if (header_error != MagickFalse)
+        break;
+      if (TellBlob(image) <= record_offset)
+        {
+          /*
+            No forward progress through the stream; bail out rather than spin.
+          */
+          header_error=MagickTrue;
+          break;
+        }
       c=0;
       while (((TellBlob(image) % FITSBlocksize) != 0) && (c != EOF))
         c=ReadBlobByte(image);
@@ -484,7 +515,7 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         (void) SetImageProperty(image,"comment",comment,exception);
         comment=DestroyString(comment);
       }
-    if (EOFBlob(image) != MagickFalse)
+    if ((header_error != MagickFalse) || (EOFBlob(image) != MagickFalse))
       {
         ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
           image->filename);
@@ -605,7 +636,8 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
       c=ReadBlobByte(image);
     if (TellBlob(image) >= (MagickOffsetType) GetBlobSize(image))
       break;
-    if (EOFBlob(image) != MagickFalse)
+    if ((EOFBlob(image) != MagickFalse) || (c == EOF) ||
+        (TellBlob(image) <= image_offset))
       {
         ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
           image->filename);
