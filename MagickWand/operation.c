@@ -857,7 +857,7 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
         {
           (void) SetImageOption(_image_info,"identify:features",
             ArgBooleanString);
-          if (IfSetOption)
+          if (IfSetOption && (_image != (Image *) NULL))
             (void) SetImageArtifact(_image,"verbose","true");
           break;
         }
@@ -1146,7 +1146,7 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
         {
           (void) SetImageOption(_image_info,"identify:moments",
             ArgBooleanString);
-          if (IfSetOption)
+          if (IfSetOption && (_image != (Image *) NULL))
             (void) SetImageArtifact(_image,"verbose","true");
           break;
         }
@@ -4009,7 +4009,8 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
             {
               (void) ThrowMagickException(_exception,GetMagickModule(),
                 OptionError,"ImageSequenceRequired","`%s'",option);
-              new_images=DestroyImage(new_images);
+              PrependImageToList(&_images,new_images);  /* keep user image */
+              new_images=NewImageList();
               status=MagickFalse;
               break;
             }
@@ -4062,7 +4063,7 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
             {
               (void) ThrowMagickException(_exception,GetMagickModule(),
                 OptionError,"ImageSequenceRequired","`%s'",option);
-              image=DestroyImage(image);
+              PrependImageToList(&_images,image);  /* keep user image */
               status=MagickFalse;
               break;
             }
@@ -4128,7 +4129,8 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
             {
               (void) ThrowMagickException(_exception,GetMagickModule(),
                 OptionError,"ImageSequenceRequired","`%s'",option);
-              new_images=DestroyImage(new_images);
+              PrependImageToList(&_images,new_images);  /* keep user image */
+              new_images=NewImageList();
               status=MagickFalse;
               break;
             }
@@ -4395,7 +4397,8 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
             {
               (void) ThrowMagickException(_exception,GetMagickModule(),
                 OptionError,"ImageSequenceRequired","`%s'",option);
-              new_images=DestroyImage(new_images);
+              PrependImageToList(&_images,new_images);  /* keep user image */
+              new_images=NewImageList();
               status=MagickFalse;
               break;
             }
@@ -4419,7 +4422,7 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
             {
               (void) ThrowMagickException(_exception,GetMagickModule(),
                 OptionError,"ImageSequenceRequired","`%s'",option);
-              magnitude_image=DestroyImage(magnitude_image);
+              PrependImageToList(&_images,magnitude_image);  /* keep image */
               status=MagickFalse;
               break;
             }
@@ -4454,7 +4457,7 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
                index_image=GetImageFromList(_images,index-1);
                if (index_image == (Image *) NULL)
                  {
-                   insert_image=DestroyImage(insert_image);
+                   AppendImageToList(&_images,insert_image); /* keep image */
                    CLIWandExceptArgBreak(OptionError,"NoSuchImage",option,arg1);
                  }
               InsertImageInList(&index_image,insert_image);
@@ -4687,7 +4690,7 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
           arguments=StringToArgv(arg1,&number_arguments);
           if (arguments == (char **) NULL)
             break;
-          if (number_arguments == 1)
+          if (number_arguments < 2)
             {
               DestroyArguments(arguments,number_arguments);
               break;
@@ -5167,7 +5170,12 @@ static void CLINoImageOperator(MagickCLI *cli_wand,const char *option,
       cli_wand->wand.image_info = (ImageInfo *)node->data;
       node = (CLIStack *)RelinquishMagickMemory(node);
 
-      GetDrawInfo(cli_wand->wand.image_info, cli_wand->draw_info);
+      /* Release the old draw_info before re-initializing it: GetDrawInfo()
+         overwrites the structure and would leak its strings and fill/stroke
+         pattern images. */
+      cli_wand->draw_info=DestroyDrawInfo(cli_wand->draw_info);
+      cli_wand->draw_info=CloneDrawInfo(cli_wand->wand.image_info,
+        (DrawInfo *) NULL);
       cli_wand->quantize_info=DestroyQuantizeInfo(cli_wand->quantize_info);
       cli_wand->quantize_info=AcquireQuantizeInfo(cli_wand->wand.image_info);
 
