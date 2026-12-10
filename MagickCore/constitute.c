@@ -464,6 +464,17 @@ static MagickBooleanType IsCoderAuthorized(const char *module,
 {
   if (IsRightsAuthorized(CoderPolicyDomain,rights,coder) == MagickFalse)
     ThrowPolicyException(coder,MagickFalse);
+  /*
+    Format aliases (e.g. EPSF, EPI, EPSI for PS; EPDF, PDFA, POCKETMOD, AI for
+    PDF) are registered as distinct coders that share the canonical module.
+    Evaluate coder-domain rules against the canonical module name as well, so
+    a rule written against the canonical coder (e.g. "PS") applies to every
+    alias spelling.  Both checks must authorize the request.
+  */
+  if ((module != (const char *) NULL) && (*module != '\0') &&
+      (LocaleCompare(module,coder) != 0) &&
+      (IsRightsAuthorized(CoderPolicyDomain,rights,module) == MagickFalse))
+    ThrowPolicyException(coder,MagickFalse);
   if (IsRightsAuthorized(ModulePolicyDomain,rights,module) == MagickFalse)
     ThrowPolicyException(module,MagickFalse);
   return(MagickTrue);
