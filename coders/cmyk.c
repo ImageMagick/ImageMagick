@@ -202,12 +202,15 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
       while (image->scene < image_info->scene)
       {
         image->scene++;
+        count=(ssize_t) length;
         for (y=0; y < (ssize_t) (image->rows*(size_t) planes); y++)
         {
           stream=ReadBlobStream(image,length,pixels,&count);
           if (count != (ssize_t) length)
             break;
         }
+        if (count != (ssize_t) length)
+          break;  /* end of data: no more frames to skip */
       }
     }
   count=0;
