@@ -1565,6 +1565,7 @@ static MagickBooleanType GetPDCSimilarity(const Image *image,
     *reconstruct_view;
 
   double
+    area,
     fuzz;
 
   MagickBooleanType
@@ -1575,6 +1576,7 @@ static MagickBooleanType GetPDCSimilarity(const Image *image,
     rows;
 
   ssize_t
+    k,
     y;
 
   /*
@@ -1684,6 +1686,23 @@ static MagickBooleanType GetPDCSimilarity(const Image *image,
   }
   reconstruct_view=DestroyCacheView(reconstruct_view);
   image_view=DestroyCacheView(image_view);
+  /*
+    Normalize the counts to the fraction of differing pixels [0..1], as is
+    done for AE, so the similarity is consistent with the other metrics.
+  */
+  area=MagickSafeReciprocal((double) columns*(double) rows);
+  for (k=0; k < (ssize_t) GetPixelChannels(image); k++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,k);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
+      channel);
+    if (((traits & UpdatePixelTrait) == 0) ||
+        ((reconstruct_traits & UpdatePixelTrait) == 0))
+      continue;
+    similarity[k]*=area;
+  }
+  similarity[CompositePixelChannel]*=area;
   return(status);
 }
 

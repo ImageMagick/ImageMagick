@@ -272,10 +272,12 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
             if ((size_t) (p-keyword) < (MagickPathExtent-1))
               *p++=(char) c;
             c=ReadBlobByte(image);
-          } while (isalnum((int) ((unsigned char) c)) || (c == '_'));
+          } while ((c != EOF) &&
+                   ((isalnum((int) ((unsigned char) c)) != 0) || (c == '_')));
           *p='\0';
           value_expected=MagickFalse;
-          while ((isspace((int) ((unsigned char) c)) != 0) || (c == '='))
+          while ((c != EOF) &&
+                 ((isspace((int) ((unsigned char) c)) != 0) || (c == '=')))
           {
             if (c == '=')
               value_expected=MagickTrue;
@@ -372,7 +374,7 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
           }
         }
     if ((image->columns == 0) && (image->rows == 0))
-      while (isspace((int) ((unsigned char) c)) != 0)
+      while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
         c=ReadBlobByte(image);
   }
   if (LocaleCompare(format,"32-bit_rle_rgbe") == 0)

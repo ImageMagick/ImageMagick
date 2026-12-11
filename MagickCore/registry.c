@@ -601,7 +601,18 @@ MagickExport MagickBooleanType SetImageRegistry(const RegistryType type,
   if (registry == (SplayTreeInfo *) NULL)
     registry=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,
       DestroyRegistryNode);
-  status=AddValueToSplayTree(registry,ConstantString(key),registry_info);
+  {
+    char
+      *registry_key;
+
+    registry_key=ConstantString(key);
+    status=AddValueToSplayTree(registry,registry_key,registry_info);
+    if (status == MagickFalse)
+      {
+        registry_key=DestroyString(registry_key);
+        registry_info=(RegistryInfo *) DestroyRegistryNode(registry_info);
+      }
+  }
   UnlockSemaphoreInfo(registry_semaphore);
   return(status);
 }

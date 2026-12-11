@@ -1937,6 +1937,23 @@ static MagickBooleanType SkipXMPValue(const char *value)
   return(MagickTrue);
 }
 
+static void AddXMPProperty(const Image *image,const char *name,
+  const char *value)
+{
+  char
+    *data,
+    *key;
+
+  key=ConstantString(name);
+  data=ConstantString(value);
+  if (AddValueToSplayTree((SplayTreeInfo *) image->properties,key,data) ==
+      MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+}
+
 static MagickBooleanType GetXMPProperty(const Image *image,const char *property,
  ExceptionInfo *exception)
 {
@@ -2010,8 +2027,7 @@ static MagickBooleanType GetXMPProperty(const Image *image,const char *property,
               if ((xmp_namespace_length <= 2) ||
                   (*(xmp_namespace+(xmp_namespace_length-2)) != ':') ||
                   (*(xmp_namespace+(xmp_namespace_length-1)) != '*'))
-                (void) AddValueToSplayTree((SplayTreeInfo *) image->properties,
-                 ConstantString(xmp_namespace),ConstantString(content));
+                AddXMPProperty(image,xmp_namespace,content);
               xmp_namespace=DestroyString(xmp_namespace);
             }
           while (child != (XMLTreeInfo *) NULL)
@@ -2025,9 +2041,7 @@ static MagickBooleanType GetXMPProperty(const Image *image,const char *property,
                 if ((xmp_namespace_length <= 2) ||
                     (*(xmp_namespace+(xmp_namespace_length-2)) != ':') ||
                     (*(xmp_namespace+(xmp_namespace_length-1)) != '*'))
-                  (void) AddValueToSplayTree((SplayTreeInfo *)
-                    image->properties,ConstantString(xmp_namespace),
-                    ConstantString(content));
+                  AddXMPProperty(image,xmp_namespace,content);
                 xmp_namespace=DestroyString(xmp_namespace);
               }
             child=GetXMLTreeSibling(child);
@@ -4991,8 +5005,20 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
 #endif
   }
   /* Default: not an attribute, add as a property */
-  status=AddValueToSplayTree((SplayTreeInfo *) image->properties,
-    ConstantString(property),ConstantString(value));
+  {
+    char
+      *data,
+      *key;
+
+    key=ConstantString(property);
+    data=ConstantString(value);
+    status=AddValueToSplayTree((SplayTreeInfo *) image->properties,key,data);
+    if (status == MagickFalse)
+      {
+        key=DestroyString(key);
+        data=DestroyString(data);
+      }
+  }
   /* FUTURE: error if status is bad? */
   return(status);
 }

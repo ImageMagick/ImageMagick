@@ -183,6 +183,8 @@ extern WandExport MagickBooleanType
   MagickGetImageRedPrimary(MagickWand *,double *,double *,double *),
   MagickGetImageResolution(MagickWand *,double *,double *),
   MagickGetImageWhitePoint(MagickWand *,double *,double *,double *),
+  MagickGuidedFilterImage(MagickWand *,const MagickWand *,const double,
+    const double,const size_t),
   MagickHaldClutImage(MagickWand *,const MagickWand *),
   MagickHasNextImage(MagickWand *),
   MagickHasPreviousImage(MagickWand *),

@@ -453,7 +453,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -558,7 +558,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -651,7 +651,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= (Quantum) MaxMap)
     return(QuantumRange);
@@ -742,7 +742,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);

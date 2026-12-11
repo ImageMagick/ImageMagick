@@ -1035,7 +1035,13 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
   */
   if ((paths_provisioned != MagickFalse) && (canonical_path == (char *) NULL) &&
       (is_symlink_utf8(pattern) != MagickFalse))
-    status=MagickFalse;
+    {
+      struct stat
+        attributes;
+
+      if (GetPathAttributes(pattern,&attributes) == MagickFalse)
+        status=MagickFalse;
+    }
   if (canonical_directory != (char *) NULL)
     canonical_directory=DestroyString(canonical_directory);
   if (canonical_candidate != (char *) NULL)

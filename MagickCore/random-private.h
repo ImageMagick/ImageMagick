@@ -29,28 +29,11 @@
 extern "C" {
 #endif
 
-extern MagickPrivate double
-  GetRandomInfoNormalize(const RandomInfo *);
-
-extern MagickPrivate MagickBooleanType
-  RandomComponentGenesis(void);
-
-extern MagickPrivate unsigned long
-  *GetRandomInfoSeed(RandomInfo *);
-
-extern MagickPrivate void
-  RandomComponentTerminus(void);
-
-/*
-  The per-thread RandomInfo array carries its own element count in a hidden
-  header that precedes the first slot.  Destruction must use this recorded
-  count rather than re-reading the (process-wide, runtime-writable)
-  ThreadResource limit, which may have changed since the array was acquired.
-  Callers indexing the array should bound-check against
-  GetRandomInfoTLSCount() for the same reason.
-*/
 static inline size_t RandomInfoTLSHeaderSlots(void)
 {
+  /*
+    The per-thread RandomInfo array carries its own element count.
+  */
   return((sizeof(size_t)+sizeof(RandomInfo *)-1)/sizeof(RandomInfo *));
 }
 
@@ -104,11 +87,7 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     number_threads;
 
   /*
-    Always allocate at least one slot, and guard the header addition against
-    size_t overflow (AcquireQuantumMemory only checks the multiplication).
-    The limit is a 64-bit MagickSizeType: range-check it before narrowing so
-    that on 32-bit targets a large limit cannot silently truncate to fewer
-    slots than the thread ids callers will index with.
+    Always allocate at least one slot.
   */
   header_slots=RandomInfoTLSHeaderSlots();
   max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
@@ -128,6 +107,18 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     random_info[i]=AcquireRandomInfo();
   return(random_info);
 }
+
+extern MagickPrivate double
+  GetRandomInfoNormalize(const RandomInfo *);
+
+extern MagickPrivate MagickBooleanType
+  RandomComponentGenesis(void);
+
+extern MagickPrivate unsigned long
+  *GetRandomInfoSeed(RandomInfo *);
+
+extern MagickPrivate void
+  RandomComponentTerminus(void);
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

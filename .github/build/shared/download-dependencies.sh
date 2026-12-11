@@ -21,13 +21,17 @@ download_dependencies()
   cd "Dependencies"
 
   download_release "Dependencies" "$version" "$artifact"
-  unzip -o "$artifact" -d "../Artifacts" || {
-    exit_code=$?
-    if [[ $exit_code -ne 0 && $exit_code -ne 1 ]]; then
-      echo "Unzip failed with exit code $exit_code"
-      exit $exit_code
-    fi
-  }
+  if [[ "$(uname -s)" =~ ^(CYGWIN|MINGW|MSYS) ]]; then
+    7z x -y "$artifact" -o../Artifacts
+  else
+    unzip -o "$artifact" -d "../Artifacts" || {
+      exit_code=$?
+      if [[ $exit_code -ne 0 && $exit_code -ne 1 ]]; then
+        echo "Unzip failed with exit code $exit_code"
+        exit $exit_code
+      fi
+    }
+  fi
 
   cd ..
 }

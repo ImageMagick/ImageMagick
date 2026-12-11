@@ -1239,8 +1239,9 @@ static MagickBooleanType sRGBTransformImage(Image *image,
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
         logmap[i]=ScaleMapToQuantum(((double) MaxMap*(reference_white+
-          log10(black+(1.0*i/MaxMap)*(1.0-black))/((gamma/density)*0.002*
-          MagickSafeReciprocal(film_gamma)))/MaximumLogarithmicColorspace));
+          log10(black+(1.0*i/MaxMap)*(1.0-black))*MagickSafeReciprocal(
+          (gamma/density)*0.002*MagickSafeReciprocal(film_gamma)))/
+          MaximumLogarithmicColorspace));
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
@@ -2532,7 +2533,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         logmap[i]=(Quantum) 0;
       for ( ; i < (ssize_t) (reference_white*MaxMap/
            MaximumLogarithmicColorspace); i++)
-        logmap[i]=ClampToQuantum((double) QuantumRange/(1.0-black)*
+        logmap[i]=ClampToQuantum((double) QuantumRange*
+          MagickSafeReciprocal(1.0-black)*
           (pow(10.0,(MaximumLogarithmicColorspace*i/MaxMap-reference_white)*
           (gamma/density)*0.002*MagickSafeReciprocal(film_gamma))-black));
       for ( ; i <= (ssize_t) MaxMap; i++)

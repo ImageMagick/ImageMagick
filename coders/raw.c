@@ -171,12 +171,15 @@ static Image *ReadRAWImage(const ImageInfo *image_info,ExceptionInfo *exception)
       */
       image->scene++;
       length=GetQuantumExtent(canvas_image,quantum_info,quantum_type);
+      count=(ssize_t) length;
       for (y=0; y < (ssize_t) image->extract_info.height; y++)
       {
         stream=ReadBlobStream(image,length,pixels,&count);
         if (count != (ssize_t) length)
           break;
       }
+      if (count != (ssize_t) length)
+        break;  /* end of data: no more frames to skip */
     }
   scene=0;
   count=0;

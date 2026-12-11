@@ -464,6 +464,17 @@ static MagickBooleanType IsCoderAuthorized(const char *module,
 {
   if (IsRightsAuthorized(CoderPolicyDomain,rights,coder) == MagickFalse)
     ThrowPolicyException(coder,MagickFalse);
+  /*
+    Format aliases (e.g. EPSF, EPI, EPSI for PS; EPDF, PDFA, POCKETMOD, AI for
+    PDF) are registered as distinct coders that share the canonical module.
+    Evaluate coder-domain rules against the canonical module name as well, so
+    a rule written against the canonical coder (e.g. "PS") applies to every
+    alias spelling.  Both checks must authorize the request.
+  */
+  if ((module != (const char *) NULL) && (*module != '\0') &&
+      (LocaleCompare(module,coder) != 0) &&
+      (IsRightsAuthorized(CoderPolicyDomain,rights,module) == MagickFalse))
+    ThrowPolicyException(coder,MagickFalse);
   if (IsRightsAuthorized(ModulePolicyDomain,rights,module) == MagickFalse)
     ThrowPolicyException(module,MagickFalse);
   return(MagickTrue);
@@ -497,7 +508,8 @@ static void InitializeConstituteInfo(const ImageInfo *image_info,
       constitute_info->delay_flags=ParseGeometry(option,&geometry_info);
       if (constitute_info->delay_flags != NoValue)
         {
-          constitute_info->delay=(size_t) floor(geometry_info.rho+0.5);
+          constitute_info->delay=CastDoubleToSizeT(floor(geometry_info.rho+
+            0.5));
           if ((constitute_info->delay_flags & SigmaValue) != 0)
             constitute_info->ticks_per_second=CastDoubleToSsizeT(floor(
               geometry_info.sigma+0.5));
