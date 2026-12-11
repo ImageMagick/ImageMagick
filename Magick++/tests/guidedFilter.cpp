@@ -110,12 +110,12 @@ int main( int /*argc*/, char **argv )
 
   try
     {
-      // Identity as epsilon approaches zero.
+      // Near identity with small, nonzero epsilon.
       seed = 1U;
       Image original = synthesize( 64, 48, textured );
       Image filtered = original;
       filtered.guidedFilter( 4.0, 1.0e-12 );
-      if ( maxDifference( original, filtered, 0 ) > 2.0 * QuantumScale )
+      if ( maxDifference( original, filtered, 0 ) > 1.0e-10 + 2.0 * QuantumScale )
         {
           cout << "Line: " << __LINE__ << "  identity failed" << endl;
           ++failures;

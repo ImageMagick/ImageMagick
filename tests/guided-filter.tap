@@ -24,7 +24,7 @@ echo "1..18"
 ./guided-filter || :
 
 # 15. -guided-filter with epsilon -> 0 is the identity.
-${MAGICK} rose: -depth 16 -guided-filter 4x1e-12 guided_filter_identity_out.miff &&
+${MAGICK} rose: -depth 16 -guided-filter 4x1e-12 -define quantum:format=unsigned guided_filter_identity_out.miff &&
   ${COMPARE} -metric PAE rose: guided_filter_identity_out.miff null: 2>/dev/null &&
   echo "ok 15 - -guided-filter identity as epsilon -> 0" ||
   echo "not ok 15 - -guided-filter identity as epsilon -> 0"

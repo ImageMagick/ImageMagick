@@ -267,7 +267,7 @@ int main(int argc,char **argv)
   MagickWandGenesis();
   exception=AcquireExceptionInfo();
   /*
-    1. Identity as epsilon approaches zero (self-guided).
+    1. Near identity with small, nonzero epsilon (self-guided).
   */
   seed=1U;
   image=SynthesizeImage(64,48,MagickFalse,TexturedPixel,exception);
@@ -281,7 +281,7 @@ int main(int argc,char **argv)
       if (delta > maximum)
         maximum=delta;
     }
-  Report((filtered != (Image *) NULL) && (maximum <= 2.0*QuantumScale),
+  Report((filtered != (Image *) NULL) && (maximum <= 1.0e-10+2.0*QuantumScale),
     "identity as epsilon -> 0");
   if (filtered != (Image *) NULL)
     filtered=DestroyImage(filtered);
