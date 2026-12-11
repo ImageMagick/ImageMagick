@@ -2178,7 +2178,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            tick=CastDoubleToSizeT(geometry_info.xi);
         }
       status=SaliencyBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
         tick,exception);
@@ -2202,7 +2202,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            tick=CastDoubleToSizeT(geometry_info.xi);
         }
       status=SeamlessBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
         tick,exception);

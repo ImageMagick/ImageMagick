@@ -345,7 +345,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
       (void) GetTypeMetrics(image,annotate,&metrics,exception);
     height=CastDoubleToSizeT(metrics.ascent-metrics.descent+0.5);
     if (height == 0)
-      height=(size_t) draw_info->pointsize;
+      height=CastDoubleToSizeT(draw_info->pointsize);
     height=CastDoubleToSizeT(floor((double) height+
       draw_info->interline_spacing+0.5));
     switch (annotate->gravity)
@@ -829,9 +829,9 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
   annotate_info->text=textlist[0];
   status=GetTypeMetrics(image,annotate_info,&extent,exception);
   *metrics=extent;
-  height=(count*(size_t) (metrics->ascent-metrics->descent+
-    0.5)+(count-1)*draw_info->interline_spacing);
-  size=(MagickSizeType) fabs(height);
+  height=((double) count*(double) CastDoubleToSizeT(metrics->ascent-
+    metrics->descent+0.5)+(double) (count-1)*draw_info->interline_spacing);
+  size=(MagickSizeType) CastDoubleToSizeT(fabs(height));
   if (AcquireMagickResource(HeightResource,size) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -848,7 +848,7 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
           break;
         if (extent.width > metrics->width)
           *metrics=extent;
-        size=(MagickSizeType) fabs(extent.width);
+        size=(MagickSizeType) CastDoubleToSizeT(fabs(extent.width));
         if (AcquireMagickResource(WidthResource,size) == MagickFalse)
           {
             (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -1840,9 +1840,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
       if ((geometry_flags & SigmaValue) != 0)
         resolution.y=geometry_info.sigma;
     }
-  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) (64.0*draw_info->pointsize),
-    (FT_F26Dot6) (64.0*draw_info->pointsize),(FT_UInt) resolution.x,
-    (FT_UInt) resolution.y);
+  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_UInt) CastDoubleToUInt(resolution.x),(FT_UInt)
+    CastDoubleToUInt(resolution.y));
   if (ft_status != 0)
     {
       (void) FT_Done_Face(face);
@@ -1925,10 +1926,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   affine.yy=65536L;
   if (draw_info->render != MagickFalse)
     {
-      affine.xx=(FT_Fixed) (65536L*draw_info->affine.sx+0.5);
-      affine.yx=(FT_Fixed) (-65536L*draw_info->affine.rx+0.5);
-      affine.xy=(FT_Fixed) (-65536L*draw_info->affine.ry+0.5);
-      affine.yy=(FT_Fixed) (65536L*draw_info->affine.sy+0.5);
+      affine.xx=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sx+0.5);
+      affine.yx=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.rx+0.5);
+      affine.xy=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.ry+0.5);
+      affine.yy=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sy+0.5);
     }
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   if (annotate_info->dash_pattern != (double *) NULL)
@@ -1978,7 +1979,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     if (glyph.id == 0)
       glyph.id=missing_glyph_id;
     if ((glyph.id != 0) && (last_glyph_id != 0))
-      origin.x+=(FT_Pos) (64.0*draw_info->kerning);
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*draw_info->kerning);
     glyph.origin=origin;
     glyph.origin.x+=(FT_Pos) grapheme[i].x_offset;
     glyph.origin.y+=(FT_Pos) grapheme[i].y_offset;
@@ -2174,7 +2175,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     if ((fabs(draw_info->interword_spacing) >= MagickEpsilon) &&
         (IsUTFSpace(GetUTFCode(p+grapheme[i].cluster)) != MagickFalse) &&
         (IsUTFSpace((int) code) == MagickFalse))
-      origin.x+=(FT_Pos) (64.0*draw_info->interword_spacing);
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*
+        draw_info->interword_spacing);
     else
       if (i == last_character)
         origin.x+=MagickMax((FT_Pos) grapheme[i].x_advance,bounds.xMax);
@@ -2424,7 +2426,7 @@ static MagickBooleanType RenderPostscript(Image *image,
         crop_info;
 
       crop_info=GetImageBoundingBox(annotate_image,exception);
-      crop_info.height=(size_t) ((resolution.y/DefaultResolution)*
+      crop_info.height=CastDoubleToSizeT((resolution.y/DefaultResolution)*
         ExpandAffine(&draw_info->affine)*draw_info->pointsize+0.5);
       crop_info.y=CastDoubleToSsizeT(ceil((resolution.y/DefaultResolution)*
         extent.y/8.0-0.5));
@@ -2512,8 +2514,8 @@ static MagickBooleanType RenderPostscript(Image *image,
       }
       annotate_view=DestroyCacheView(annotate_view);
       (void) CompositeImage(image,annotate_image,OverCompositeOp,MagickTrue,
-        (ssize_t) ceil(offset->x-0.5),(ssize_t) ceil(offset->y-(metrics->ascent+
-        metrics->descent)-0.5),exception);
+        CastDoubleToSsizeT(ceil(offset->x-0.5)),CastDoubleToSsizeT(ceil(
+        offset->y-(metrics->ascent+metrics->descent)-0.5)),exception);
     }
   annotate_image=DestroyImage(annotate_image);
   return(MagickTrue);

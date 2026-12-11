@@ -2041,7 +2041,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
             n++;
             continue;
           }
-        threshold=(ssize_t) (QuantumScale*(double) q[j]*(levels[n]*
+        threshold=CastDoubleToSsizeT(QuantumScale*(double) q[j]*(levels[n]*
           (map->divisor-1)+1));
         level=threshold/(map->divisor-1);
         threshold-=level*(map->divisor-1);

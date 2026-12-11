@@ -2832,7 +2832,10 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  width=(size_t) radius+1;
+  width=CastDoubleToSizeT(radius);
+  if (width >= (MAGICK_SIZE_MAX/2))
+    ThrowImageException(OptionError,"InvalidArgument");
+  width++;
   gaussian_image=BlurImage(image,radius,sigma,exception);
   if (gaussian_image == (Image *) NULL)
     return((Image *) NULL);
@@ -3088,10 +3091,19 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
       contrast_image=DestroyImage(contrast_image);
       return((Image *) NULL);
     }
+  scanLineSize=(ssize_t) MagickMax(image->columns,image->rows);
+  width=CastDoubleToSsizeT((double) scanLineSize*0.002*fabs(radius));
+  if ((width >= ((MAGICK_SSIZE_MAX-scanLineSize)/2)) ||
+      (HeapOverflowSanityCheck(GetOpenMPMaximumThreads(),(size_t)
+       (scanLineSize+2*width)) != MagickFalse) ||
+      (HeapOverflowSanityCheck(image->rows,image->columns+(size_t) (2*width)) !=
+       MagickFalse))
+    {
+      contrast_image=DestroyImage(contrast_image);
+      ThrowImageException(ImageError,"WidthOrHeightExceedsLimit");
+    }
   image_view=AcquireVirtualCacheView(image,exception);
   contrast_view=AcquireAuthenticCacheView(contrast_image,exception);
-  scanLineSize=(ssize_t) MagickMax(image->columns,image->rows);
-  width=(ssize_t) (scanLineSize*0.002*fabs(radius));
   scanLineSize+=(2*width);
   scanline_info=AcquireVirtualMemory(GetOpenMPMaximumThreads()*
     (size_t) scanLineSize,sizeof(*scanline));
@@ -4211,7 +4223,14 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
   blur_center.x=(double) (image->columns-1)/2.0;
   blur_center.y=(double) (image->rows-1)/2.0;
   blur_radius=hypot(blur_center.x,blur_center.y);
-  n=(size_t) fabs(4.0*DegreesToRadians(angle)*sqrt((double) blur_radius))+2UL;
+  n=CastDoubleToSizeT(fabs(4.0*DegreesToRadians(angle)*sqrt((double)
+    blur_radius)));
+  if (n >= (MAGICK_SIZE_MAX/sizeof(double)-2UL))
+    {
+      blur_image=DestroyImage(blur_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  n+=2UL;
   theta=DegreesToRadians(angle)/(double) (n-1);
   cos_theta=(double *) AcquireQuantumMemory((size_t) n,sizeof(*cos_theta));
   sin_theta=(double *) AcquireQuantumMemory((size_t) n,sizeof(*sin_theta));

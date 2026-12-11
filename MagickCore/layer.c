@@ -1676,9 +1676,9 @@ MagickExport void RemoveDuplicateLayers(Image **images,ExceptionInfo *exception)
         size_t
           duration;
 
-        duration=(size_t) (1000.0*image->delay*
+        duration=CastDoubleToSizeT(1000.0*image->delay*
           MagickSafeReciprocal((double) image->ticks_per_second));
-        duration+=(size_t) (1000.0*next->delay*
+        duration+=CastDoubleToSizeT(1000.0*next->delay*
           MagickSafeReciprocal((double) next->ticks_per_second));
         next->ticks_per_second=100L;
         next->delay=duration*(size_t) next->ticks_per_second/1000;

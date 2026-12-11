@@ -4289,10 +4289,10 @@ MagickExport MagickBooleanType SyncImageSettings(const ImageInfo *image_info,
           {
             if (units == PixelsPerInchResolution)
               {
-                image->resolution.x=(double) ((size_t) (100.0*2.54*
-                  image->resolution.x+0.5))/100.0;
-                image->resolution.y=(double) ((size_t) (100.0*2.54*
-                  image->resolution.y+0.5))/100.0;
+                image->resolution.x=(double) CastDoubleToSizeT(100.0*2.54*
+                  image->resolution.x+0.5)/100.0;
+                image->resolution.y=(double) CastDoubleToSizeT(100.0*2.54*
+                  image->resolution.y+0.5)/100.0;
               }
             break;
           }

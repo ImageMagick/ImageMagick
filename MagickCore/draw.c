@@ -1136,7 +1136,7 @@ static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,
           inverse_edge.x2=x;
       }
     else
-      if ((z < 0.0) || ((size_t) floor(z+0.5) >= image->columns))
+      if ((z < 0.0) || (CastDoubleToSizeT(floor(z+0.5)) >= image->columns))
         {
           inverse_edge.x2=edge->x1;
           return(inverse_edge);
@@ -1169,7 +1169,7 @@ static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,
           inverse_edge.x2=x;
       }
     else
-      if ((z < 0.0) || ((size_t) floor(z+0.5) >= image->rows))
+      if ((z < 0.0) || (CastDoubleToSizeT(floor(z+0.5)) >= image->rows))
         {
           inverse_edge.x2=edge->x2;
           return(inverse_edge);
@@ -2294,7 +2294,7 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
             }
           if (offset < 0.0)
             offset=(-offset);
-          if ((ssize_t) fmod(offset,2.0) == 0)
+          if (CastDoubleToSsizeT(fmod(offset,2.0)) == 0)
             offset=fmod(offset,1.0);
           else
             offset=1.0-fmod(offset,1.0);
@@ -4444,7 +4444,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         beta=bounds.y2-bounds.y1;
         radius=hypot(alpha,beta);
         coordinates*=5.0;
-        coordinates+=2.0*((size_t) ceil((double) MagickPI*radius))+6.0*
+        coordinates+=2.0*ceil((double) MagickPI*radius)+6.0*
           BezierQuantum+360.0;
         break;
       }
@@ -4486,6 +4486,17 @@ static MagickBooleanType RenderMVGContent(Image *image,
     }
     if (status == MagickFalse)
       break;
+    if ((IsNaN(coordinates) != 0) || (coordinates < 0.0) ||
+        (coordinates >= ((double) MAGICK_SSIZE_MAX-(double) i-1.0)))
+      {
+        /*
+          Excessive (or NaN) speculative point count, e.g. a huge radius.
+        */
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        status=MagickFalse;
+        break;
+      }
     if (((size_t) (i+coordinates)) >= number_points)
       {
         /*

@@ -382,6 +382,8 @@ static double Kaiser(const double x,const ResizeFilter *resize_filter)
     sqrt((double) (1.0-x*x))));
 }
 
+#define MagickMaxLagrangeOrder  1024
+
 static double Lagrange(const double x,const ResizeFilter *resize_filter)
 {
   double
@@ -406,8 +408,12 @@ static double Lagrange(const double x,const ResizeFilter *resize_filter)
   */
   if (x > resize_filter->support)
     return(0.0);
-  order=(ssize_t) (2.0*resize_filter->window_support);  /* number of pieces */
-  n=(ssize_t) (resize_filter->window_support+x);
+  order=CastDoubleToSsizeT(2.0*resize_filter->window_support);  /* pieces */
+  if (order > MagickMaxLagrangeOrder)
+    order=MagickMaxLagrangeOrder;  /* bound the per-sample loop below */
+  n=CastDoubleToSsizeT(resize_filter->window_support+x);
+  if (n > order)
+    n=order;
   value=1.0f;
   for (i=0; i < order; i++)
     if (i != n)
@@ -3326,11 +3332,12 @@ MagickExport Image *ResampleImage(const Image *image,const double x_resolution,
     0.0 ? DefaultResolution : image->resolution.x)+0.5;
   scaled_height=y_resolution*(double) image->rows/(image->resolution.y ==
     0.0 ? DefaultResolution : image->resolution.y)+0.5;
-  if ((scaled_width >= (double) MAGICK_SSIZE_MAX) ||
-      (scaled_height >= (double) MAGICK_SSIZE_MAX))
+  /* negated tests also reject NaN (e.g. a NaN image resolution) */
+  if (!(scaled_width < (double) MAGICK_SSIZE_MAX) ||
+      !(scaled_height < (double) MAGICK_SSIZE_MAX))
     ThrowImageException(ImageError,"WidthOrHeightExceedsLimit");
-  width=(size_t) scaled_width;
-  height=(size_t) scaled_height;
+  width=CastDoubleToSizeT(scaled_width);
+  height=CastDoubleToSizeT(scaled_height);
   resample_image=ResizeImage(image,width,height,filter,exception);
   if (resample_image != (Image *) NULL)
     {
