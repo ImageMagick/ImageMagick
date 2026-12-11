@@ -3007,6 +3007,10 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  if (((double) GetPixelChannels(image)*((double) image->columns+(double)
+       MagickMax(width,1))*(double) MagickMax(height,1)) >=
+      (double) MAGICK_SSIZE_MAX)
+    ThrowImageException(OptionError,"InvalidArgument");
   statistic_image=CloneImage(image,0,0,MagickTrue,
     exception);
   if (statistic_image == (Image *) NULL)
@@ -3024,14 +3028,6 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   */
   window_width=MagickMax(width,1);
   window_height=MagickMax(height,1);
-  if (IsWindowExtentRepresentable(window_width,window_height) == MagickFalse)
-    {
-      statistic_image=DestroyImage(statistic_image);
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "InvalidArgument","%s : '%gx%g'","statistic window",(double) width,
-        (double) height);
-      return((Image *) NULL);
-    }
   number_columns=image->columns+window_width;
   number_threads=GetMagickThreadSlotCount(sizeof(PixelList *));
   use_pixel_list=((type == MedianStatistic) || (type == ModeStatistic) ||
