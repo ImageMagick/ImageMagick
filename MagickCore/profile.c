@@ -1902,8 +1902,18 @@ static void WriteTo8BimProfile(Image *image,const char *name,
         /*
           The splay tree takes ownership of the new resource block.
         */
-        if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,ConstantString("8bim"),extract_profile) == MagickFalse)
-          extract_profile=DestroyStringInfo(extract_profile);
+        {
+          char
+            *profile_key;
+
+          profile_key=ConstantString("8bim");
+          if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,
+                profile_key,extract_profile) == MagickFalse)
+            {
+              profile_key=DestroyString(profile_key);
+              extract_profile=DestroyStringInfo(extract_profile);
+            }
+        }
         break;
       }
   }
@@ -2174,7 +2184,8 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
   StringInfo *profile,const MagickBooleanType recursive,ExceptionInfo *exception)
 {
   char
-    key[MagickPathExtent];
+    key[MagickPathExtent],
+    *profile_key;
 
   MagickBooleanType
     status;
@@ -2249,9 +2260,14 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
     (void) CopyMagickString(key,"exif",MagickPathExtent);
   else
     LocaleLower(key);
-  status=AddValueToSplayTree((SplayTreeInfo *) image->profiles,ConstantString(key),profile);
+  profile_key=ConstantString(key);
+  status=AddValueToSplayTree((SplayTreeInfo *) image->profiles,profile_key,
+    profile);
   if (status == MagickFalse)
-    profile=DestroyStringInfo(profile);
+    {
+      profile_key=DestroyString(profile_key);
+      profile=DestroyStringInfo(profile);
+    }
   else
     {
       if (LocaleCompare(key,"8bim") == 0)

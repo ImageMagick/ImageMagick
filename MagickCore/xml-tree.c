@@ -2375,7 +2375,10 @@ static char *EncodePredefinedEntities(const char *source,ssize_t offset,
       *destination=(char *) ResizeQuantumMemory(*destination,*extent,
         sizeof(**destination));
       if (*destination == (char *) NULL)
-        return(*destination);
+        {
+          canonical_content=DestroyString(canonical_content);
+          return(*destination);
+        }
     }
   *length+=(size_t) FormatLocaleString(*destination+(*length),*extent,"%s",
     canonical_content);

@@ -2001,7 +2001,12 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
               Extend the file list.
             */
             max_entries<<=1;
-            resized_filelist=(char **) ResizeQuantumMemory(filelist,(size_t)
+            /*
+              Copy rather than ResizeQuantumMemory(): the latter releases
+              filelist on failure, which would leak its strings and then be
+              freed again below.
+            */
+            resized_filelist=(char **) AcquireQuantumMemory((size_t)
               max_entries,sizeof(*filelist));
             if (resized_filelist == (char **) NULL)
               {
@@ -2014,6 +2019,9 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
                 *number_entries=0;
                 break;
               }
+            (void) memcpy(resized_filelist,filelist,*number_entries*
+              sizeof(*filelist));
+            filelist=(char **) RelinquishMagickMemory(filelist);
             filelist=resized_filelist;
           }
 #if defined(vms)

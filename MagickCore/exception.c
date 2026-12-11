@@ -1034,7 +1034,16 @@ MagickExport MagickBooleanType ThrowException(ExceptionInfo *exception,
   if (description != (const char *) NULL)
     p->description=ConstantString(description);
   p->signature=MagickCoreSignature;
-  (void) AppendValueToLinkedList(exceptions,p);
+  if (AppendValueToLinkedList(exceptions,p) == MagickFalse)
+    {
+      UnlockSemaphoreInfo(exception->semaphore);
+      if (p->reason != (char *) NULL)
+        p->reason=DestroyString(p->reason);
+      if (p->description != (char *) NULL)
+        p->description=DestroyString(p->description);
+      p=(ExceptionInfo *) RelinquishMagickMemory(p);
+      return(MagickFalse);
+    }
   if (p->severity > exception->severity)
     {
       exception->severity=p->severity;

@@ -1045,7 +1045,7 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     extrema[i]=(short *) AcquireQuantumMemory(256UL,sizeof(**histogram));
     if ((histogram[i] == (ssize_t *) NULL) || (extrema[i] == (short *) NULL))
       {
-        for (i-- ; i >= 0; i--)
+        for ( ; i >= 0; i--)
         {
           extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
           histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
@@ -1951,7 +1951,7 @@ MagickExport MagickBooleanType SegmentImage(Image *image,
     extrema[i]=(short *) AcquireQuantumMemory(256,sizeof(**extrema));
     if ((histogram[i] == (ssize_t *) NULL) || (extrema[i] == (short *) NULL))
       {
-        for (i-- ; i >= 0; i--)
+        for ( ; i >= 0; i--)
         {
           extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
           histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);

@@ -3545,6 +3545,13 @@ MagickExport void ResetImageOptionIterator(const ImageInfo *image_info)
 MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   const char *option,const char *value)
 {
+  char
+    *data,
+    *key;
+
+  MagickBooleanType
+    status;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
   assert(option != (const char *) NULL);
@@ -3572,6 +3579,13 @@ MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   /*
     Add option to splay-tree.
   */
-  return(AddValueToSplayTree((SplayTreeInfo *) image_info->options,
-    ConstantString(option),ConstantString(value)));
+  key=ConstantString(option);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image_info->options,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+  return(status);
 }

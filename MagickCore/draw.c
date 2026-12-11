@@ -528,6 +528,27 @@ static void ReversePoints(PointInfo *points,const size_t number_points)
   }
 }
 
+static EdgeInfo *ResizePolygonEdges(EdgeInfo *edges,const size_t count,
+  const size_t number_edges)
+{
+  EdgeInfo
+    *resized_edges;
+
+  /*
+    Unlike ResizeQuantumMemory(), keep the original edges on failure so the
+    caller can still release the points that each edge owns.
+  */
+  resized_edges=(EdgeInfo *) AcquireQuantumMemory(number_edges,
+    sizeof(*resized_edges));
+  if (resized_edges == (EdgeInfo *) NULL)
+    return((EdgeInfo *) NULL);
+  if (count != 0)
+    (void) memcpy(resized_edges,edges,MagickMin(count,number_edges)*
+      sizeof(*resized_edges));
+  edges=(EdgeInfo *) RelinquishMagickMemory(edges);
+  return(resized_edges);
+}
+
 static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
   ExceptionInfo *exception)
 {
@@ -610,9 +631,8 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
                   *resized_edges;
 
                 number_edges<<=1;
-                resized_edges=(EdgeInfo *) ResizeQuantumMemory(
-                  polygon_info->edges,(size_t) number_edges,
-                  sizeof(*polygon_info->edges));
+                resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
+                  number_edges);
                 if (resized_edges == (EdgeInfo *) NULL)
                   {
                     (void) ThrowMagickException(exception,GetMagickModule(),
@@ -678,9 +698,8 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
               *resized_edges;
 
             number_edges<<=1;
-            resized_edges=(EdgeInfo *) ResizeQuantumMemory(
-              polygon_info->edges,(size_t) number_edges,
-              sizeof(*polygon_info->edges));
+            resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
+              number_edges);
             if (resized_edges == (EdgeInfo *) NULL)
               {
                 (void) ThrowMagickException(exception,GetMagickModule(),
@@ -732,9 +751,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
           (size_t) number_points,sizeof(*points));
         if (resized_points == (PointInfo *) NULL)
           {
+            /*
+              ResizeQuantumMemory() already released points on failure.
+            */
             (void) ThrowMagickException(exception,GetMagickModule(),
               ResourceLimitError,"MemoryAllocationFailed","`%s'","");
-            points=(PointInfo *) RelinquishMagickMemory(points);
             return(DestroyPolygonInfo(polygon_info));
           }
         points=resized_points;
@@ -759,9 +780,8 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
                 *resized_edges;
 
               number_edges<<=1;
-              resized_edges=(EdgeInfo *) ResizeQuantumMemory(
-                polygon_info->edges,(size_t) number_edges,
-                sizeof(*polygon_info->edges));
+              resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
+                number_edges);
               if (resized_edges == (EdgeInfo *) NULL)
                 {
                   (void) ThrowMagickException(exception,GetMagickModule(),
@@ -794,8 +814,8 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
       EdgeInfo
         *resized_edges;
 
-      resized_edges=(EdgeInfo *) ResizeQuantumMemory(polygon_info->edges,
-        polygon_info->number_edges,sizeof(*polygon_info->edges));
+      resized_edges=ResizePolygonEdges(polygon_info->edges,
+        polygon_info->number_edges,polygon_info->number_edges);
       if (resized_edges == (EdgeInfo *) NULL)
         {
           (void) ThrowMagickException(exception,GetMagickModule(),
@@ -980,10 +1000,16 @@ static PathInfo *ConvertPrimitiveToPath(const PrimitiveInfo *primitive_info,
     PathInfo
       *resized_path;
 
+    /*
+      ResizeQuantumMemory() releases path_info on failure, so it must not be
+      returned unless the resize succeeded.
+    */
     resized_path=(PathInfo *) ResizeQuantumMemory(path_info,(size_t) (n+1),
       sizeof(*path_info));
-    if (resized_path != (PathInfo *) NULL)
-      path_info=resized_path;
+    if (resized_path == (PathInfo *) NULL)
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+    path_info=resized_path;
   }
   return(path_info);
 }
@@ -2594,9 +2620,19 @@ static SplayTreeInfo *GetMVGMacros(const char *primitive,
                   (void) GetNextToken(p,&p,extent,token);
                   if (length > 0)
                     {
+                      char
+                        *macro_name,
+                        *macro_value;
+
                       (void) CopyMagickString(macro,start,length);
-                      (void) AddValueToSplayTree(macros,ConstantString(name),
-                        ConstantString(macro));
+                      macro_name=ConstantString(name);
+                      macro_value=ConstantString(macro);
+                      if (AddValueToSplayTree(macros,macro_name,macro_value) ==
+                          MagickFalse)
+                        {
+                          macro_name=DestroyString(macro_name);
+                          macro_value=DestroyString(macro_value);
+                        }
                     }
                   break;
                 }
