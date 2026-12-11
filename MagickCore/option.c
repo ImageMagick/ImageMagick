@@ -3393,9 +3393,16 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   if (channel >= 0)
     return(channel);
   q=(char *) token;
-  channel=(ssize_t) InterpretLocaleValue(token,&q);
-  if ((q == token) || (channel < 0) || (channel >= MaxPixelChannels))
-    return(-1);
+  {
+    double
+      value;
+
+    value=InterpretLocaleValue(token,&q);
+    if ((q == token) || (IsNaN(value) != 0) || (value < 0.0) ||
+        (value >= (double) MaxPixelChannels))
+      return(-1);
+    channel=(ssize_t) value;
+  }
   return(channel);
 }
 

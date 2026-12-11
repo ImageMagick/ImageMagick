@@ -2832,6 +2832,13 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((IsNaN(radius) != 0) || (radius < 0.0) ||
+      (radius >= (double) MAGICK_SSIZE_MAX))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "InvalidArgument","%s : '%g'","KuwaharaImage radius",radius);
+      return((Image *) NULL);
+    }
   width=(size_t) radius+1;
   gaussian_image=BlurImage(image,radius,sigma,exception);
   if (gaussian_image == (Image *) NULL)
@@ -4211,7 +4218,20 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
   blur_center.x=(double) (image->columns-1)/2.0;
   blur_center.y=(double) (image->rows-1)/2.0;
   blur_radius=hypot(blur_center.x,blur_center.y);
-  n=(size_t) fabs(4.0*DegreesToRadians(angle)*sqrt((double) blur_radius))+2UL;
+  {
+    double
+      steps;
+
+    steps=fabs(4.0*DegreesToRadians(angle)*sqrt((double) blur_radius));
+    if ((IsNaN(steps) != 0) || (steps >= ((double) MAGICK_SIZE_MAX-2.0)))
+      {
+        blur_image=DestroyImage(blur_image);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+          "InvalidArgument","%s : '%g'","RotationalBlurImage angle",angle);
+        return((Image *) NULL);
+      }
+    n=(size_t) steps+2UL;
+  }
   theta=DegreesToRadians(angle)/(double) (n-1);
   cos_theta=(double *) AcquireQuantumMemory((size_t) n,sizeof(*cos_theta));
   sin_theta=(double *) AcquireQuantumMemory((size_t) n,sizeof(*sin_theta));
