@@ -480,10 +480,18 @@ static Image *ReadXPMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     length=MagickMin((size_t) width,MagickPathExtent-1);
     if (CopyXPMColor(key,p,length) != (ssize_t) length)
       break;
-    status=AddValueToSplayTree(xpm_colors,ConstantString(key),(const void *)
-      value);
-    if (status == MagickFalse)
-      break;
+    {
+      char
+        *color_key;
+
+      color_key=ConstantString(key);
+      status=AddValueToSplayTree(xpm_colors,color_key,(const void *) value);
+      if (status == MagickFalse)
+        {
+          color_key=DestroyString(color_key);
+          break;
+        }
+    }
     /*
       Parse color.
     */

@@ -952,8 +952,15 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
                         ThrowMIFFException(ResourceLimitError,
                           "TooManyProfiles");
                       }
-                    (void) AppendValueToLinkedList(profiles,
-                      AcquireString(options));
+                    {
+                      char
+                        *profile_name;
+
+                      profile_name=AcquireString(options);
+                      if (AppendValueToLinkedList(profiles,profile_name) ==
+                          MagickFalse)
+                        profile_name=DestroyString(profile_name);
+                    }
                     break;
                   }
                 (void) SetImageProperty(image,keyword,options,exception);
