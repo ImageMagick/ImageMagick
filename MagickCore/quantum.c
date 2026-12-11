@@ -613,7 +613,10 @@ MagickExport QuantumType GetQuantumType(Image *image,ExceptionInfo *exception)
 */
 MagickPrivate void ResetQuantumState(QuantumInfo *quantum_info)
 {
-  static const unsigned int mask[32] =
+  /*
+    33 entries: the 32-bit packers index mask[n] for n bits, n in [0,32].
+  */
+  static const unsigned int mask[33] =
   {
     0x00000000U, 0x00000001U, 0x00000003U, 0x00000007U, 0x0000000fU,
     0x0000001fU, 0x0000003fU, 0x0000007fU, 0x000000ffU, 0x000001ffU,
@@ -621,7 +624,7 @@ MagickPrivate void ResetQuantumState(QuantumInfo *quantum_info)
     0x00007fffU, 0x0000ffffU, 0x0001ffffU, 0x0003ffffU, 0x0007ffffU,
     0x000fffffU, 0x001fffffU, 0x003fffffU, 0x007fffffU, 0x00ffffffU,
     0x01ffffffU, 0x03ffffffU, 0x07ffffffU, 0x0fffffffU, 0x1fffffffU,
-    0x3fffffffU, 0x7fffffffU
+    0x3fffffffU, 0x7fffffffU, 0xffffffffU
   };
 
   assert(quantum_info != (QuantumInfo *) NULL);
@@ -792,6 +795,8 @@ MagickExport MagickBooleanType SetQuantumExtent(const Image *image,
   QuantumInfo *quantum_info)
 {
   size_t
+    bytes,
+    channels,
     extent,
     quantum;
 
@@ -802,10 +807,20 @@ MagickExport MagickBooleanType SetQuantumExtent(const Image *image,
   assert(image->signature == MagickCoreSignature);
   assert(quantum_info != (QuantumInfo *) NULL);
   assert(quantum_info->signature == MagickCoreSignature);
-  if (quantum_info->pad >= (MAGICK_SSIZE_MAX/(GetPixelChannels(image)+3)))
+  /*
+    Check every multiplication: (channels+pad+3)*bytes*sizeof(double) can wrap
+    long before the final multiplication by the row length does.
+  */
+  channels=GetPixelChannels(image)+3;
+  if (quantum_info->pad >= ((size_t) MAGICK_SSIZE_MAX-channels))
     return(MagickFalse);
-  quantum=(GetPixelChannels(image)+quantum_info->pad+3)*
-    ((quantum_info->depth+7)/8)*sizeof(double);
+  bytes=((quantum_info->depth+7)/8)*sizeof(double);
+  if (bytes == 0)
+    bytes=sizeof(double);
+  quantum=channels+quantum_info->pad;
+  if (quantum > ((size_t) MAGICK_SSIZE_MAX/bytes))
+    return(MagickFalse);
+  quantum*=bytes;
   extent=MagickMax(image->columns,image->rows)*quantum;
   if ((MagickMax(image->columns,image->rows) != 0) &&
       (quantum != (extent/MagickMax(image->columns,image->rows))))
@@ -1042,8 +1057,23 @@ MagickExport MagickBooleanType SetQuantumPad(const Image *image,
   if ((GetImageChannels(image) == 0) ||
       (pad >= (MAGICK_SSIZE_MAX/GetImageChannels(image))))
     return(MagickFalse);
-  quantum_info->pad=pad;
-  return(SetQuantumExtent(image,quantum_info));
+  {
+    size_t
+      previous_pad;
+
+    /*
+      Keep the old pad if the buffer cannot be resized for the new one, so
+      pad and buffer extent never disagree.
+    */
+    previous_pad=quantum_info->pad;
+    quantum_info->pad=pad;
+    if (SetQuantumExtent(image,quantum_info) == MagickFalse)
+      {
+        quantum_info->pad=previous_pad;
+        return(MagickFalse);
+      }
+  }
+  return(MagickTrue);
 }
 
 /*

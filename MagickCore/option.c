@@ -429,6 +429,7 @@ static const OptionInfo
     { "  gamma", 0, UndefinedOptionFlag, MagickFalse },
     { "  gaussian-blur", 0, UndefinedOptionFlag, MagickFalse },
     { "  grayscale", 0, UndefinedOptionFlag, MagickFalse },
+    { "  guided-filter", 0, UndefinedOptionFlag, MagickFalse },
     { "  implode", 0, UndefinedOptionFlag, MagickFalse },
     { "  integral", 0, UndefinedOptionFlag, MagickFalse },
     { "  kmeans", 0, UndefinedOptionFlag, MagickFalse },
@@ -897,6 +898,8 @@ static const OptionInfo
     { "-grayscale", 1L, SimpleOperatorFlag, MagickFalse },
     { "+green-primary", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-green-primary", 1L, ImageInfoOptionFlag, MagickFalse },
+    { "+guided-filter", 1L, DeprecateOptionFlag, MagickTrue },
+    { "-guided-filter", 1L, SimpleOperatorFlag, MagickFalse },
     { "+hald-clut", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-hald-clut", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+highlight-color", 0L, ImageInfoOptionFlag, MagickFalse },
@@ -3390,16 +3393,9 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   if (channel >= 0)
     return(channel);
   q=(char *) token;
-  {
-    double
-      value;
-
-    value=InterpretLocaleValue(token,&q);
-    if ((q == token) || (IsNaN(value) != 0) || (value < 0.0) ||
-        (value >= (double) MaxPixelChannels))
-      return(-1);
-    channel=(ssize_t) value;
-  }
+  channel=CastDoubleToSsizeT(InterpretLocaleValue(token,&q));
+  if ((q == token) || (channel < 0) || (channel >= MaxPixelChannels))
+    return(-1);
   return(channel);
 }
 
@@ -3549,6 +3545,13 @@ MagickExport void ResetImageOptionIterator(const ImageInfo *image_info)
 MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   const char *option,const char *value)
 {
+  char
+    *data,
+    *key;
+
+  MagickBooleanType
+    status;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
   assert(option != (const char *) NULL);
@@ -3576,6 +3579,13 @@ MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   /*
     Add option to splay-tree.
   */
-  return(AddValueToSplayTree((SplayTreeInfo *) image_info->options,
-    ConstantString(option),ConstantString(value)));
+  key=ConstantString(option);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image_info->options,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+  return(status);
 }

@@ -18,14 +18,15 @@
 #ifndef MAGICKCORE_POLICY_PRIVATE_H
 #define MAGICKCORE_POLICY_PRIVATE_H
 
-#if defined(__cplusplus) || defined(c_plusplus)
-extern "C" {
-#endif
-
+#include "MagickCore/policy.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/resource-private.h"
 #include "MagickCore/string-private.h"
 #include "MagickCore/utility-private.h"
+
+#if defined(__cplusplus) || defined(c_plusplus)
+extern "C" {
+#endif
 
 #if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 /*
