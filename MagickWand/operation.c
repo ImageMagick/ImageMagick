@@ -439,6 +439,10 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
     *arg1,
     *arg2;
 
+  char          /* interpreted copies owned by this function, if any */
+    *arg1i,
+    *arg2i;
+
 #define _image_info       (cli_wand->wand.image_info)
 #define _image            (cli_wand->wand.images)
 #define _exception        (cli_wand->wand.exception)
@@ -487,6 +491,12 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
 #undef _process_flags
 #undef _option_type
 #endif
+  /*
+    ArgOption() may later point arg1 at a string literal, so remember the
+    interpreted copies here and release exactly those on exit.
+  */
+  arg1i=(arg1 != arg1n) ? (char *) arg1 : (char *) NULL;
+  arg2i=(arg2 != arg2n) ? (char *) arg2 : (char *) NULL;
 
   switch (*(option+1))
   {
@@ -1613,10 +1623,10 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
   }
 
   /* clean up percent escape interpreted strings */
-  if ((arg1 && arg1n) && (arg1 != arg1n ))
-    arg1=DestroyString((char *) arg1);
-  if ((arg2 && arg2n) && (arg2 != arg2n ))
-    arg2=DestroyString((char *) arg2);
+  if (arg1i != (char *) NULL)
+    arg1i=DestroyString(arg1i);
+  if (arg2i != (char *) NULL)
+    arg2i=DestroyString(arg2i);
 
 #undef _image_info
 #undef _exception

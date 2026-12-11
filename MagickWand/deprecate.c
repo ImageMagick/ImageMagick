@@ -1098,15 +1098,25 @@ WandExport MagickBooleanType ConvertImageCommand(ImageInfo *image_info,
               {
                 i++;
                 if (i == (ssize_t) argc)
-                  ThrowConvertException(OptionError,"MissingArgument",option);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowConvertException(OptionError,"MissingArgument",option);
+                  }
                 if (IsSceneGeometry(argv[i],MagickFalse) == MagickFalse)
-                  ThrowConvertInvalidArgumentException(option,argv[i]);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowConvertInvalidArgumentException(option,argv[i]);
+                  }
                 clone_images=CloneImages(clone_list,argv[i],exception);
               }
+            /*
+              CloneImages() makes its own copies, so the snapshot is no longer
+              needed on either the success or the error path.
+            */
+            clone_list=DestroyImageList(clone_list);
             if (clone_images == (Image *) NULL)
               ThrowConvertException(OptionError,"NoSuchImage",option);
             AppendImageStack(clone_images);
-            clone_list=DestroyImageList(clone_list);
             break;
           }
         if (LocaleCompare("clut",option+1) == 0)
