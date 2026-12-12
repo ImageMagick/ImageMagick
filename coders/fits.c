@@ -449,7 +449,7 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
                    new_comment=(char *) ResizeQuantumMemory(comment,
                      comment_extent,sizeof(*comment));
                    if (new_comment == (char *) NULL)
-                     comment=DestroyString(comment);
+                     comment=(char *) NULL;  /* old block already released */
                    else
                      comment=new_comment;
                  }

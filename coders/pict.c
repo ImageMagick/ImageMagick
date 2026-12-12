@@ -1355,8 +1355,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                       if (tile_image->alpha_trait == UndefinedPixelTrait)
                         {
                           if (p > (pixels+extent+2*image->columns))
-                            ThrowPICTException(CorruptImageError,
-                              "NotEnoughPixelData");
+                            {
+                              pixels=(unsigned char *) RelinquishMagickMemory(
+                                pixels);
+                              ThrowPICTException(CorruptImageError,
+                                "NotEnoughPixelData");
+                            }
                           SetPixelRed(tile_image,ScaleCharToQuantum(*p),q);
                           SetPixelGreen(tile_image,ScaleCharToQuantum(
                             *(p+tile_image->columns)),q);
@@ -1366,8 +1370,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                       else
                         {
                           if (p > (pixels+extent+3*image->columns))
-                            ThrowPICTException(CorruptImageError,
-                              "NotEnoughPixelData");
+                            {
+                              pixels=(unsigned char *) RelinquishMagickMemory(
+                                pixels);
+                              ThrowPICTException(CorruptImageError,
+                                "NotEnoughPixelData");
+                            }
                           SetPixelAlpha(tile_image,ScaleCharToQuantum(*p),q);
                           SetPixelRed(tile_image,ScaleCharToQuantum(
                             *(p+tile_image->columns)),q);
@@ -1957,6 +1965,10 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       jpeg_image=CloneImage(image,0,0,MagickTrue,exception);
       if (jpeg_image == (Image *) NULL)
         {
+          scanline=(unsigned char *) RelinquishMagickMemory(scanline);
+          packed_scanline=(unsigned char *) RelinquishMagickMemory(
+            packed_scanline);
+          buffer=(unsigned char *) RelinquishMagickMemory(buffer);
           (void) CloseBlob(image);
           return(MagickFalse);
         }
@@ -1966,9 +1978,16 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       blob=(unsigned char *) ImageToBlob(jpeg_info,jpeg_image,&length,
         exception);
       jpeg_info=DestroyImageInfo(jpeg_info);
-      if (blob == (unsigned char *) NULL)
-        return(MagickFalse);
       jpeg_image=DestroyImage(jpeg_image);
+      if (blob == (unsigned char *) NULL)
+        {
+          scanline=(unsigned char *) RelinquishMagickMemory(scanline);
+          packed_scanline=(unsigned char *) RelinquishMagickMemory(
+            packed_scanline);
+          buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+          (void) CloseBlob(image);
+          return(MagickFalse);
+        }
       (void) WriteBlobMSBShort(image,PictJPEGOp);
       (void) WriteBlobMSBLong(image,(unsigned int) length+154);
       (void) WriteBlobMSBShort(image,0x0000);
