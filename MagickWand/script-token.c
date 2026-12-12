@@ -220,8 +220,19 @@ WandExport ScriptTokenInfo *AcquireScriptTokenInfo(const char *filename)
 
   if (filename == (const char *) NULL)
     return((ScriptTokenInfo *) NULL);
-  if (IsPathAuthorized(ReadPolicyRights,filename) == MagickFalse)
-    return((ScriptTokenInfo *) NULL);
+  if (LocaleNCompare(filename,"fd:",3) == 0)
+    {
+      /*
+        Reading a script from an inherited descriptor is the same access the
+        FD coder provides, so honour the coder policy for it as ReadImage does.
+      */
+      if (IsRightsAuthorized(CoderPolicyDomain,ReadPolicyRights,"FD") ==
+          MagickFalse)
+        return((ScriptTokenInfo *) NULL);
+    }
+  else
+    if (IsPathAuthorized(ReadPolicyRights,filename) == MagickFalse)
+      return((ScriptTokenInfo *) NULL);
   token_info=(ScriptTokenInfo *) AcquireMagickMemory(sizeof(*token_info));
   if (token_info == (ScriptTokenInfo *) NULL)
     return(token_info);
