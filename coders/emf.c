@@ -463,7 +463,8 @@ static HENHMETAFILE ReadEnhMetaFile(const char *path,ssize_t *width,
       return((HENHMETAFILE) NULL);
     }
   CloseHandle(hFile);
-  if ((((PAPMHEADER) pBits)->dwKey != 0x9ac6cdd7l) ||
+  if ((dwSize < sizeof(APMHEADER)) ||
+      (((PAPMHEADER) pBits)->dwKey != 0x9ac6cdd7l) ||
       (((PAPMHEADER) pBits)->wInch == 0))
     {
       pBits=(LPBYTE) RelinquishMagickMemory(pBits);
