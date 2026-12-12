@@ -308,6 +308,16 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
   /*
     Our best hope for compliance with the SVG standard.
   */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,"svg:decode") == MagickFalse)
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        "svg:decode");
+      return((Image *) NULL);
+    }
   delegate_info=GetDelegateInfo("svg:decode",(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     return((Image *) NULL);

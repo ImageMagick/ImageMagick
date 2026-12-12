@@ -67,6 +67,7 @@
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/pixel-accessor.h"
@@ -261,6 +262,17 @@ static Image *ReadXPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Render Postscript with the Ghostscript delegate.
   */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,"xps:color") == MagickFalse)
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        "xps:color");
+      image=DestroyImageList(image);
+      return((Image *) NULL);
+    }
   delegate_info=GetDelegateInfo("xps:color",(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
