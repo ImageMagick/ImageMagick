@@ -1850,6 +1850,20 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   if ((encode != (const char *) NULL) &&
       (IsRightsAuthorized(DelegatePolicyDomain,rights,encode) == MagickFalse))
     ThrowPolicyException(encode,MagickFalse);
+  /*
+    The delegate reads its input and writes its output through symbolic links
+    (or copies) to the caller's files, so the external program never goes
+    through OpenBlob().  Enforce the path policy here: the input must be
+    readable when decoding and a caller supplied output must be writable when
+    encoding (e.g. the bi-modal delegate in WriteImage()).
+  */
+  if ((decode != (const char *) NULL) && (*image->filename != '\0') &&
+      (IsPathAccessible(image->filename) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,image->filename) == MagickFalse))
+    ThrowPolicyException(image->filename,MagickFalse);
+  if ((encode != (const char *) NULL) && (*image_info->filename != '\0') &&
+      (IsPathAuthorized(WritePolicyRights,image_info->filename) == MagickFalse))
+    ThrowPolicyException(image_info->filename,MagickFalse);
   temporary=(*image->filename == '\0') ? MagickTrue : MagickFalse;
   if ((temporary != MagickFalse) && (AcquireUniqueFilename(image->filename) ==
       MagickFalse))

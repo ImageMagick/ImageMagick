@@ -69,6 +69,7 @@
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
@@ -1743,6 +1744,20 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
         image_info=DestroyImageInfo(image_info);
      }
   /*
+    Authorize the path that is actually opened: the font name checked above
+    may carry a face index (e.g. @font.ttf[1]) and the font file may be a
+    symbolic link, which only IsPathAuthorized() evaluates.
+  */
+  if ((draw_info->font != (char *) NULL) &&
+      ((args.pathname == (char *) NULL) ||
+       (IsPathAuthorized(ReadPolicyRights,args.pathname) == MagickFalse)))
+    {
+      FreetypeDone(memory,library,(FT_StreamRec *) NULL);
+      if (args.pathname != (char *) NULL)
+        args.pathname=DestroyString(args.pathname);
+      ThrowPolicyException(draw_info->font,MagickFalse);
+    }
+  /*
     Configure streaming interface.
   */
   stream=(FT_StreamRec *) AcquireCriticalMemory(sizeof(*stream));
@@ -1766,7 +1781,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     }
   args.pathname=DestroyString(args.pathname);
   if ((draw_info->metrics != (char *) NULL) &&
-      (IsPathAccessible(draw_info->metrics) != MagickFalse))
+      (IsPathAccessible(draw_info->metrics) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,draw_info->metrics) != MagickFalse))
     (void) FT_Attach_File(face,draw_info->metrics);
   encoding_type=FT_ENCODING_UNICODE;
   ft_status=FT_Select_Charmap(face,encoding_type);
