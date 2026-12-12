@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for XCF layer opacity.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+rgb="${SRCDIR}/input_rgb_opacity.xcf"
+gray="${SRCDIR}/input_gray_opacity.xcf"
+alphas='%[fx:round(255*p{0,0}.a)] %[fx:round(255*p{1,0}.a)] %[fx:round(255*p{2,0}.a)]'
+
+check_pixels()
+{
+  expected=$1
+  shift
+  actual=`"${MAGICK}" "$@" info:-` && [ "$actual" = "$expected" ] &&
+    echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
+}
+
+echo "1..5"
+# RLE with a float opacity of 0.5 following its legacy value of 127.
+check_pixels '128 64 64' "${rgb}[1]" -format "$alphas"
+# No layer opacity or stored alpha on the white background.
+check_pixels '255 255 255' "${rgb}[0]" -format "$alphas"
+# Flattening red over white applies the effective alpha once.
+check_pixels '100 50 75' "$rgb" -flatten \
+  -format '%[fx:round(100*p{0,0}.r)] %[fx:round(100*p{0,0}.g)] %[fx:round(100*p{1,0}.g)]'
+# Uncompressed grayscale with legacy layer opacity and varying pixel alpha.
+check_pixels '128 64 0' "${gray}[1]" -format "$alphas"
+# Without an alpha channel, use just the layer opacity.
+check_pixels '64 64 64' "${gray}[0]" -format "$alphas"

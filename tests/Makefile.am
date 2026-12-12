@@ -63,6 +63,7 @@ TESTS_TESTS = \
   tests/cli-uhdr.tap \
   tests/cli-uhdr-encoder.tap \
   tests/cli-uhdr-resize-filter.tap \
+  tests/cli-xcf.tap \
   tests/validate-colorspace.tap \
   tests/validate-compare.tap \
   tests/validate-composite.tap \
@@ -89,6 +90,8 @@ TESTS_EXTRA_DIST = \
   tests/input_256c.miff \
   tests/input_bilevel.miff \
   tests/input_gray.miff \
+  tests/input_gray_opacity.xcf \
+  tests/input_rgb_opacity.xcf \
   tests/input_truecolor.miff \
   tests/sequence.miff \
   tests/resize-filter-pixels.q16.txt \
