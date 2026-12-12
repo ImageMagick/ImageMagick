@@ -2260,7 +2260,7 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
           "          (abs(divy)>=epsilon ? (jj %+.17g*yy)/divy : 0);\n",
           -coeff[1],-coeff[5]);
         (void) FormatLocaleFile(stderr,
-          "       (%s || (abs(divx)<epsilon && abs(divy)<epsilon)) ? red : %s'\n",
+          "       (%s || (abs(divx)<epsilon && abs(divy)<epsilon)) ? red : %s' \\\n",
           fabs(coeff[9]) >= MagickEpsilon ? "rt<0" : "abs(bb)<epsilon",lookup);
         break;
       }
