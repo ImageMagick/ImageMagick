@@ -51,6 +51,7 @@ TESTS_XFAIL_TESTS =
 
 TESTS_TESTS = \
   tests/cli-colorspace.tap \
+  tests/cli-distort.tap \
   tests/cli-exif.tap \
   tests/cli-heic.tap \
   tests/cli-mogrify.tap \
