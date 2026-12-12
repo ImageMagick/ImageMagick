@@ -4025,6 +4025,11 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
         /*
           Trace SVG with tracing delegate.
         */
+        /*
+          The tracing delegate writes the output itself; release the blob
+          that WriteSVGImage() opened so its file handle is not leaked.
+        */
+        (void) CloseBlob(image);
         image_info=AcquireImageInfo();
         (void) CopyMagickString(image_info->magick,"TRACE",MagickPathExtent);
         (void) FormatLocaleString(filename,MagickPathExtent,"trace:%s",
@@ -4052,7 +4057,10 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     (void) WriteBlobString(image,message);
     clone_image=CloneImage(image,0,0,MagickTrue,exception);
     if (clone_image == (Image *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     image_info=AcquireImageInfo();
     (void) CopyMagickString(image_info->magick,"PNG",MagickPathExtent);
     blob_length=2048;
@@ -4061,7 +4069,10 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     clone_image=DestroyImage(clone_image);
     image_info=DestroyImageInfo(image_info);
     if (blob == (unsigned char *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     encode_length=0;
     base64=Base64Encode(blob,blob_length,&encode_length);
     blob=(unsigned char *) RelinquishMagickMemory(blob);

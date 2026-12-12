@@ -1342,17 +1342,16 @@ static MagickBooleanType ReadPSDChannelZip(Image *image,
   if ((MagickSizeType) compact_size > GetBlobSize(image))
     ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
       image->filename);
-  compact_pixels=(unsigned char *) AcquireQuantumMemory(compact_size,
-    sizeof(*compact_pixels));
-  if (compact_pixels == (unsigned char *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
-
   packet_size=GetPSDPacketSize(image);
   if (HeapOverflowSanityCheckGetSize(image->columns,packet_size,&row_size) != MagickFalse)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
   if (HeapOverflowSanityCheckGetSize(image->rows,row_size,&count) != MagickFalse)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  compact_pixels=(unsigned char *) AcquireQuantumMemory(compact_size,
+    sizeof(*compact_pixels));
+  if (compact_pixels == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
   if (((MagickSizeType) count > (MagickSizeType) 0xffffffffU) ||
