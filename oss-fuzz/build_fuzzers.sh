@@ -22,7 +22,7 @@ for item in $("$MAGICK_SRC/encoder_list"); do
     initializer=${info##*:}
     encoder_flags="-DFUZZ_IMAGEMAGICK_ENCODER=$encoder"
     if [ "$initializer" != "" ]; then
-      encoder_flags="$encoder_flags -DFUZZ_IMAGEMAGICK_ENCODER_INITIALIZER=$initializer"
+      encoder_flags="$encoder_flags -DFUZZ_IMAGEMAGICK_INITIALIZER=$initializer"
     fi
 
     if [ "${item:0:1}" == "+" ]; then

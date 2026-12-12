@@ -26,6 +26,8 @@ static std::string getInitializer(const std::string magick_module)
 {
   if ((magick_module == "BGR") || (magick_module == "CMYK") || (magick_module =="RGB") || (magick_module =="YUV"))
     return "interlace";
+  if (magick_module == "GRAY")
+    return "interlace";
   if (magick_module == "PNG")
     return "png";
   return "";
