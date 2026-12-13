@@ -202,6 +202,10 @@
   <!-- <policy domain="system" name="max-profile-size" value="16MiB"/> -->
   <!-- <policy domain="system" name="max-profile-count" value="16"/> -->
 
+  <!-- Maximum glyphs in one text operation and in all text of an SVG
+       document (built-in default 32768 and 65536; this is a hard ceiling). -->
+  <!-- <policy domain="system" name="max-text-glyphs" value="32768"/> -->
+
   <!-- Refuse paths whose basename is a symbolic link. -->
   <!-- <policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
 

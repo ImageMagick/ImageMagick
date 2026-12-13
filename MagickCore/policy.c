@@ -1630,7 +1630,8 @@ static void ClampUserPolicyValue(PolicyInfo *policy_info)
         larger_is_stricter=MagickTrue;
       else
         if ((LocaleCompare(policy_info->name,"max-memory-request") != 0) &&
-            (LocaleCompare(policy_info->name,"max-profile-size") != 0))
+            (LocaleCompare(policy_info->name,"max-profile-size") != 0) &&
+            (LocaleCompare(policy_info->name,"max-text-glyphs") != 0))
           return;
       (void) FormatLocaleString(key,MagickPathExtent,"system:%s",
         policy_info->name);
