@@ -1645,16 +1645,22 @@ MagickExport Image *RollImage(const Image *image,const ssize_t x_offset,
   roll_image=CloneImage(image,0,0,MagickTrue,exception);
   if (roll_image == (Image *) NULL)
     return((Image *) NULL);
-  offset.x=x_offset;
-  offset.y=y_offset;
-  while (offset.x < 0)
+  /*
+    Normalize the offsets into [0,columns) and [0,rows).
+  */
+  if ((image->columns == 0) || (image->rows == 0) ||
+      (image->columns > (size_t) MAGICK_SSIZE_MAX) ||
+      (image->rows > (size_t) MAGICK_SSIZE_MAX))
+    {
+      roll_image=DestroyImage(roll_image);
+      ThrowImageException(ImageError,"NegativeOrZeroImageSize");
+    }
+  offset.x=x_offset % (ssize_t) image->columns;
+  if (offset.x < 0)
     offset.x+=(ssize_t) image->columns;
-  while (offset.x >= (ssize_t) image->columns)
-    offset.x-=(ssize_t) image->columns;
-  while (offset.y < 0)
+  offset.y=y_offset % (ssize_t) image->rows;
+  if (offset.y < 0)
     offset.y+=(ssize_t) image->rows;
-  while (offset.y >= (ssize_t) image->rows)
-    offset.y-=(ssize_t) image->rows;
   /*
     Roll image.
   */

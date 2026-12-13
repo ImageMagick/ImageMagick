@@ -1461,8 +1461,11 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             icon_colormap=(unsigned char *) AcquireQuantumMemory((size_t) 1UL
               << bits_per_pixel,4UL*sizeof(*icon_colormap));
             if (icon_colormap == (unsigned char *) NULL)
-              ThrowICONWriterException(ResourceLimitError,
-                "MemoryAllocationFailed");
+              {
+                pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+                ThrowICONWriterException(ResourceLimitError,
+                  "MemoryAllocationFailed");
+              }
             q=icon_colormap;
             for (i=0; i < (ssize_t) frame->colors; i++)
             {

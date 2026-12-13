@@ -177,6 +177,9 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
   const DelegateInfo
     *delegate_info;
 
+  const char
+    *delegate_name;
+
   Image
     *image,
     *images,
@@ -212,9 +215,25 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
   */
   images=(Image *) NULL;
   read_info=CloneImageInfo(image_info);
-  delegate_info=GetDelegateInfo("video:decode",(char *) NULL,exception);
+  delegate_name="video:decode";
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
-    delegate_info=GetDelegateInfo("mpeg:decode",(char *) NULL,exception);  /* legacy */
+    {
+      delegate_name="mpeg:decode";  /* legacy */
+      delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
+    }
+  if ((delegate_info != (const DelegateInfo *) NULL) &&
+      (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse))
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      read_info=DestroyImageInfo(read_info);
+      return((Image *) NULL);
+    }
   if (delegate_info == (const DelegateInfo *) NULL)
     (void) ThrowMagickException(exception,GetMagickModule(),MissingDelegateError,
       "DelegateLibrarySupportNotBuiltIn","`%s' (video decoder)",
@@ -629,6 +648,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
     filename[MagickPathExtent];
 
   const char
+    *delegate_name,
     *intermediate_format;
 
   const DelegateInfo
@@ -774,9 +794,13 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
   /*
     Convert PAM to VIDEO.
   */
-  delegate_info=GetDelegateInfo((char *) NULL,"video:encode",exception);
+  delegate_name="video:encode";
+  delegate_info=GetDelegateInfo((char *) NULL,delegate_name,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
-    delegate_info=GetDelegateInfo((char *) NULL,"mpeg:encode",exception);  /* legacy */
+    {
+      delegate_name="mpeg:encode";  /* legacy */
+      delegate_info=GetDelegateInfo((char *) NULL,delegate_name,exception);
+    }
   if (status == MagickFalse)
     delegate_info=(const DelegateInfo *) NULL;
   else
@@ -787,6 +811,19 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
           "`%s' (video encoder)",image_info->magick);
         status=MagickFalse;
       }
+    else
+      if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,
+          delegate_name) == MagickFalse)
+        {
+          /*
+            The delegate is run directly rather than through InvokeDelegate(),
+            so enforce the delegate policy on its name here.
+          */
+          (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+            "NotAuthorized","`%s'",delegate_name);
+          delegate_info=(const DelegateInfo *) NULL;
+          status=MagickFalse;
+        }
   if (delegate_info != (const DelegateInfo *) NULL)
     {
       char

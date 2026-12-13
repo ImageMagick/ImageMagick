@@ -581,7 +581,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               default:
               case 0:
               {
-                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 break;
               }
@@ -593,7 +593,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 q+=(ptrdiff_t) GetPixelChannels(image);
                 p+=(ptrdiff_t) quantum_info->pad;
@@ -606,7 +606,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               default:
               case 0:
               {
-                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 break;
               }
@@ -618,7 +618,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 q+=(ptrdiff_t) GetPixelChannels(image);
                 p+=(ptrdiff_t) quantum_info->pad;
@@ -634,7 +634,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               default:
               case 0:
               {
-                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 break;
               }
@@ -646,7 +646,7 @@ static void ImportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                SetPixelBlue(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
+                SetPixelRed(image,ScaleAnyToQuantum((QuantumAny) (pixel >> 4),
                   range),q);
                 q+=(ptrdiff_t) GetPixelChannels(image);
                 p+=(ptrdiff_t) quantum_info->pad;
@@ -2947,7 +2947,7 @@ static void ImportIndexAlphaQuantum(const Image *image,
         SetPixelGray(image,(Quantum) (pixel == 0 ? 0 : QuantumRange),q);
         SetPixelAlpha(image,((*p) & (1UL << (unsigned char) (6-bit))) == 0 ?
           TransparentAlpha : OpaqueAlpha,q);
-        SetPixelIndex(image,(Quantum) (pixel == 0 ? 0 : 1),q);
+        SetPixelIndex(image,PushColormapIndex(image,pixel,&range_exception),q);
         q+=(ptrdiff_t) GetPixelChannels(image);
         }
         p++;
@@ -2962,7 +2962,7 @@ static void ImportIndexAlphaQuantum(const Image *image,
         SetPixelGray(image,(Quantum) (pixel == 0 ? 0 : QuantumRange),q);
         SetPixelAlpha(image,((*p) & (1UL << (unsigned char) (6-bit))) == 0 ?
           TransparentAlpha : OpaqueAlpha,q);
-        SetPixelIndex(image,(Quantum) (pixel == 0 ? 0 : 1),q);
+        SetPixelIndex(image,PushColormapIndex(image,pixel,&range_exception),q);
         q+=(ptrdiff_t) GetPixelChannels(image);
         }
       break;

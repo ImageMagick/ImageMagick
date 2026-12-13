@@ -2748,8 +2748,6 @@ static inline _ino_t MapFileIndexToIno(uint64_t fileIndex)
   return((_ino_t) fileIndex);
 }
 
-MagickExport int NTStatWide(const char *path,struct stat *attributes)
-{
 #ifndef S_IFDIR
   #define S_IFDIR 0040000 /* directory */
 #endif
@@ -2766,6 +2764,32 @@ MagickExport int NTStatWide(const char *path,struct stat *attributes)
   #define S_IXUSR 0000100 /* owner has execute/search permission */
 #endif
 
+static void NTSetFileIdentity(HANDLE handle,struct stat *attributes)
+{
+  BY_HANDLE_FILE_INFORMATION
+    file_info;
+
+  /*
+    POSIX emulation of Windows file attributes.  Shared by NTStatWide() and
+    NTFileStat() so that a path and an open handle to the same file report
+    the same st_dev, st_ino, and st_mode.
+  */
+  if (GetFileInformationByHandle(handle,&file_info) == 0)
+    return;
+  attributes->st_dev=(dev_t) file_info.dwVolumeSerialNumber;
+  attributes->st_ino=MapFileIndexToIno((((uint64_t) file_info.nFileIndexHigh)
+    << 32) | (uint64_t) file_info.nFileIndexLow);
+  attributes->st_mode=0;
+  if ((file_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+    attributes->st_mode|=S_IFDIR | S_IRUSR | S_IWUSR | S_IXUSR;
+  else
+    attributes->st_mode|=S_IFREG | S_IRUSR | S_IWUSR;
+  if ((file_info.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+    attributes->st_mode&=~S_IWUSR;
+}
+
+MagickExport int NTStatWide(const char *path,struct stat *attributes)
+{
   int
     status;
 
@@ -2783,31 +2807,56 @@ MagickExport int NTStatWide(const char *path,struct stat *attributes)
         OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
       if (handle != INVALID_HANDLE_VALUE)
         {
-          BY_HANDLE_FILE_INFORMATION
-            file_info;
-
-          /*
-            POSIX emulation of Windows file attributes.
-          */
-          if (GetFileInformationByHandle(handle,&file_info) != 0)
-            {
-              attributes->st_dev=(dev_t) file_info.dwVolumeSerialNumber;
-              attributes->st_ino=MapFileIndexToIno((((uint64_t)
-                file_info.nFileIndexHigh) << 32) | (uint64_t)
-                file_info.nFileIndexLow);
-              attributes->st_mode=0;
-              if ((file_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-                attributes->st_mode|=S_IFDIR | S_IRUSR | S_IWUSR | S_IXUSR;
-              else
-                attributes->st_mode|=S_IFREG | S_IRUSR | S_IWUSR;
-              if ((file_info.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
-                attributes->st_mode&=~S_IWUSR;
-            }
+          NTSetFileIdentity(handle,attributes);
           CloseHandle(handle);
         }
   }
   path_wide=(WCHAR *) RelinquishMagickMemory(path_wide);
   return(status);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   N T F i l e S t a t                                                       %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  NTFileStat() gets the file attributes for an open file descriptor.  The
+%  device, inode, and mode fields are filled exactly as NTStatWide() fills
+%  them, so the identity of an open file can be compared with that of a path.
+%
+%  The format of the NTFileStat method is:
+%
+%      int NTFileStat(int file,struct stat *attributes)
+%
+%  A description of each parameter follows:
+%
+%    o file: the file descriptor.
+%
+%    o attributes: the file attributes.
+%
+*/
+MagickExport int NTFileStat(int file,struct stat *attributes)
+{
+  HANDLE
+    handle;
+
+  int
+    status;
+
+  status=fstat(file,attributes);
+  if (status != 0)
+    return(status);
+  handle=(HANDLE) _get_osfhandle(file);
+  if (handle == INVALID_HANDLE_VALUE)
+    return(-1);
+  NTSetFileIdentity(handle,attributes);
+  return(0);
 }
 
 /*
