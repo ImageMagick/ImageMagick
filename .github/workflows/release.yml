@@ -25,6 +25,10 @@ permissions:
   contents: read
 
 name: Release
+
+env:
+  DISABLE_SIGNING: 'true'
+
 jobs:
   version:
     name: Set version
@@ -190,7 +194,7 @@ jobs:
           nmake release
 
       - name: Sign executables and libraries
-        if: ${{ needs.version.outputs.publish == 'true' }}
+        if: ${{ needs.version.outputs.publish == 'true' && env.DISABLE_SIGNING != 'true' }}
         uses: ImageMagick/code-signing-action@11c51f7659405bee4dd3529748e1501a0d388911 #v1.0.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -206,7 +210,7 @@ jobs:
           "C:\Program Files (x86)\Inno Setup 6\iscc.exe" Configure\Installer\Inno\ImageMagick.iss
 
       - name: Sign installer
-        if: ${{ needs.version.outputs.publish == 'true' }}
+        if: ${{ needs.version.outputs.publish == 'true' && env.DISABLE_SIGNING != 'true' }}
         uses: ImageMagick/code-signing-action@11c51f7659405bee4dd3529748e1501a0d388911 #v1.0.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -333,7 +337,7 @@ jobs:
           msbuild /m /t:Rebuild /p:Configuration=Release,Platform=${{matrix.architecture}}
 
       - name: Sign executables and libraries
-        if: ${{ needs.version.outputs.publish == 'true' }}
+        if: ${{ needs.version.outputs.publish == 'true' && env.DISABLE_SIGNING != 'true' }}
         uses: ImageMagick/code-signing-action@11c51f7659405bee4dd3529748e1501a0d388911 #v1.0.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -429,7 +433,7 @@ jobs:
           7z x "ImageMagick-$env:VERSION-portable-${{matrix.quantum}}${{matrix.hdri_flag}}-x64.7z"
 
       - name: Azure CLI login with federated credential
-        if: ${{ needs.version.outputs.publish == 'true' }}
+        if: ${{ needs.version.outputs.publish == 'true' && env.DISABLE_SIGNING != 'true' }}
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 #v3.1.0
         with:
           client-id: ${{secrets.AZURE_CLIENT_ID}}
@@ -444,7 +448,7 @@ jobs:
           aip-build-name: Build_MSIX
           aip-commands: |
               SetVersion ${{needs.version.outputs.semantic_version}}
-              ${{ needs.version.outputs.publish == 'true' && 'SetSig' || 'ResetSig' }}
+              ${{ needs.version.outputs.publish == 'true' && env.DISABLE_SIGNING != 'true' && 'SetSig' || 'ResetSig' }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
         with:
