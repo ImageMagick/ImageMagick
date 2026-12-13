@@ -4502,31 +4502,25 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
     geometry;
 
   /*
-    Phase correlation-based image similarity using FFT local statistics.
+    Zero-pad the reconstruction to the target extent so both spectra share the same dimensions.
   */
   target_image=CloneImage(image,0,0,MagickTrue,exception);
   if (target_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   (void) ResetImagePage(target_image,"0x0+0+0");
-  GetPixelInfoRGBA((Quantum) 0,(Quantum) 0,(Quantum) 0,(Quantum) 0,
-    &target_image->background_color);
-  status=SetImageExtent(target_image,2*CastDoubleToSizeT(ceil((double)
-    image->columns/2.0)),2*CastDoubleToSizeT(ceil((double) image->rows/2.0)),
-    exception);
-  if (status == MagickFalse)
-    ThrowPhaseSimilarityException();
-  /*
-    Compute the cross correlation of the target and reconstruct magnitudes.
-  */
-  reconstruct_image=CloneImage(reconstruct,0,0,MagickTrue,exception);
+  reconstruct_image=CloneImage(reconstruct,image->columns,image->rows,
+    MagickTrue,exception);
   if (reconstruct_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   (void) ResetImagePage(reconstruct_image,"0x0+0+0");
   GetPixelInfoRGBA((Quantum) 0,(Quantum) 0,(Quantum) 0,(Quantum) 0,
     &reconstruct_image->background_color);
-  status=SetImageExtent(reconstruct_image,2*CastDoubleToSizeT(ceil((double)
-    image->columns/2.0)),2*CastDoubleToSizeT(ceil((double) image->rows/2.0)),
-    exception);
+  status=SetImageBackgroundColor(reconstruct_image,exception);
+  if (status == MagickFalse)
+    ThrowPhaseSimilarityException();
+  DisableCompositeClampUnlessSpecified(reconstruct_image);
+  status=CompositeImage(reconstruct_image,reconstruct,CopyCompositeOp,
+    MagickTrue,0,0,exception);
   if (status == MagickFalse)
     ThrowPhaseSimilarityException();
   /*
