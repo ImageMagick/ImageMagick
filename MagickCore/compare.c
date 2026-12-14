@@ -3019,7 +3019,8 @@ static Image *SIMDerivativeImage(const Image *image,const char *kernel,
 }
 
 static Image *SIMDivideImage(const Image *numerator_image,
-  const Image *denominator_image,ExceptionInfo *exception)
+  const Image *denominator_image,const double *threshold,
+  ExceptionInfo *exception)
 {
   CacheView
     *denominator_view,
@@ -3035,7 +3036,8 @@ static Image *SIMDivideImage(const Image *numerator_image,
     y;
 
   /*
-    Divide one image into another.
+    Divide one image into another.  If a per-channel threshold is given, any
+    quotient whose denominator does not exceed it is undefined and set to 0.
   */
   divide_image=CloneImage(numerator_image,0,0,MagickTrue,exception);
   if (divide_image == (Image *) NULL)
@@ -3079,11 +3081,21 @@ static Image *SIMDivideImage(const Image *numerator_image,
         PixelTrait traits = GetPixelChannelTraits(divide_image,channel);
         PixelTrait denominator_traits = GetPixelChannelTraits(denominator_image,
           channel);
+        double
+          denominator;
+
         if (((traits & UpdatePixelTrait) == 0) ||
             ((denominator_traits & UpdatePixelTrait) == 0))
           continue;
+        denominator=(double) GetPixelChannel(denominator_image,channel,p);
+        if ((threshold != (const double *) NULL) &&
+            ((IsNaN(denominator) != 0) || (denominator <= threshold[channel])))
+          {
+            q[i]=(Quantum) 0;
+            continue;
+          }
         q[i]=(Quantum) ((double) q[i]*MagickSafeReciprocal(QuantumScale*
-          (double) GetPixelChannel(denominator_image,channel,p)));
+          denominator));
       }
       p+=(ptrdiff_t) GetPixelChannels(denominator_image);
       q+=(ptrdiff_t) GetPixelChannels(divide_image);
@@ -3108,7 +3120,8 @@ static Image *SIMDivideByMagnitude(Image *image,Image *magnitude_image,
   RectangleInfo
     geometry;
 
-  divide_image=SIMDivideImage(image,magnitude_image,exception);
+  divide_image=SIMDivideImage(image,magnitude_image,(const double *) NULL,
+    exception);
   if (divide_image == (Image *) NULL)
     return((Image *) NULL);
   GetPixelInfoRGBA((Quantum) 0,(Quantum) 0,(Quantum) 0,(Quantum) 0,
@@ -3550,6 +3563,103 @@ static MagickBooleanType SIMMultiplyImage(Image *image,const double factor,
   return(status);
 }
 
+static MagickBooleanType SIMDivideSpectrum(Image *image,
+  const Image *magnitude_image,ExceptionInfo *exception)
+{
+#define PhaseMagnitudeEpsilon  1.0e-12
+
+  CacheView
+    *image_view,
+    *magnitude_view;
+
+  ChannelStatistics
+    *channel_statistics;
+
+  double
+    threshold[MaxPixelChannels+1];
+
+  MagickBooleanType
+    status = MagickTrue;
+
+  ssize_t
+    i,
+    y;
+
+  /*
+    Whiten the cross-power spectrum: divide by the product magnitude.  Bins
+    whose magnitude is negligible relative to the channel's peak carry no
+    phase (e.g. a constant channel has only a DC term), so zero them rather
+    than amplifying round-off into a spurious correlation surface.
+  */
+  channel_statistics=GetImageStatistics(magnitude_image,exception);
+  if (channel_statistics == (ChannelStatistics *) NULL)
+    return(MagickFalse);
+  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
+    threshold[i]=PhaseMagnitudeEpsilon*channel_statistics[i].maxima;
+  channel_statistics=(ChannelStatistics *)
+    RelinquishMagickMemory(channel_statistics);
+  image_view=AcquireAuthenticCacheView(image,exception);
+  magnitude_view=AcquireVirtualCacheView(magnitude_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(status) \
+    magick_number_threads(magnitude_image,image,image->rows,1)
+#endif
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    Quantum
+      *magick_restrict q;
+
+    ssize_t
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(magnitude_view,0,y,image->columns,1,
+      exception);
+    q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
+    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
+      {
+        status=MagickFalse;
+        continue;
+      }
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      ssize_t
+        j;
+
+      for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
+      {
+        double
+          magnitude;
+
+        PixelChannel channel = GetPixelChannelChannel(image,j);
+        PixelTrait traits = GetPixelChannelTraits(image,channel);
+        PixelTrait magnitude_traits = GetPixelChannelTraits(magnitude_image,
+          channel);
+        if (((traits & UpdatePixelTrait) == 0) ||
+            ((magnitude_traits & UpdatePixelTrait) == 0))
+          continue;
+        magnitude=(double) GetPixelChannel(magnitude_image,channel,p);
+        if ((IsNaN(magnitude) != 0) || (magnitude <= threshold[channel]) ||
+            (magnitude <= 0.0))
+          q[j]=(Quantum) 0;
+        else
+          q[j]=(Quantum) ((double) QuantumRange*(double) q[j]/magnitude);
+      }
+      p+=(ptrdiff_t) GetPixelChannels(magnitude_image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
+    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      status=MagickFalse;
+  }
+  magnitude_view=DestroyCacheView(magnitude_view);
+  image_view=DestroyCacheView(image_view);
+  return(status);
+}
+
 static Image *SIMPhaseCorrelationImage(const Image *target_image,
   const Image *reconstruct_image,const Image *magnitude_image,
   ExceptionInfo *exception)
@@ -3617,12 +3727,14 @@ static Image *SIMPhaseCorrelationImage(const Image *target_image,
       /*
         Normalize the cross-power spectrum by the product magnitude.
       */
-      DisableCompositeClampUnlessSpecified(complex_multiplication);
-      DisableCompositeClampUnlessSpecified(complex_multiplication->next);
-      (void) CompositeImage(complex_multiplication,magnitude_image,
-        DivideSrcCompositeOp,MagickTrue,0,0,exception);
-      (void) CompositeImage(complex_multiplication->next,magnitude_image,
-        DivideSrcCompositeOp,MagickTrue,0,0,exception);
+      if ((SIMDivideSpectrum(complex_multiplication,magnitude_image,
+             exception) == MagickFalse) ||
+          (SIMDivideSpectrum(complex_multiplication->next,magnitude_image,
+             exception) == MagickFalse))
+        {
+          complex_multiplication=DestroyImageList(complex_multiplication);
+          return((Image *) NULL);
+        }
     }
   /*
     Do the IFT and return the phase-correlation result.
@@ -4298,6 +4410,7 @@ static Image *MSESimilarityImage(const Image *image,const Image *reconstruct,
 static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
   RectangleInfo *offset,double *similarity_metric,ExceptionInfo *exception)
 {
+#define NCCDenominatorEpsilon  1.0e-4
 #define ThrowNCCSimilarityException() \
 { \
   if (alpha_image != (Image *) NULL) \
@@ -4328,7 +4441,8 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
     *channel_statistics = (ChannelStatistics *) NULL;
 
   double
-    maxima = 0.0;
+    maxima = 0.0,
+    threshold[MaxPixelChannels+1];
 
   Image
     *alpha_image = (Image *) NULL,
@@ -4346,6 +4460,9 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
 
   RectangleInfo
     geometry;
+
+  ssize_t
+    i;
 
   /*
     NCC correlation-based image similarity with FFT local statistics.
@@ -4412,9 +4529,20 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
   if (correlation_image == (Image *) NULL)
     ThrowNCCSimilarityException();
   /*
-    Divide the two images.
+    Divide the two images.  Where the local standard deviation is negligible
+    (a flat window, or a flat reconstruction channel) the NCC is undefined;
+    score it 0 rather than letting a near-zero denominator dominate.
   */
-  divide_image=SIMDivideImage(correlation_image,variance_image,exception);
+  channel_statistics=GetImageStatistics(variance_image,exception);
+  if (channel_statistics == (ChannelStatistics *) NULL)
+    ThrowNCCSimilarityException();
+  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
+    threshold[i]=MagickMax(NCCDenominatorEpsilon*
+      channel_statistics[i].maxima,MagickEpsilon);
+  channel_statistics=(ChannelStatistics *)
+    RelinquishMagickMemory(channel_statistics);
+  divide_image=SIMDivideImage(correlation_image,variance_image,threshold,
+    exception);
   correlation_image=DestroyImage(correlation_image);
   variance_image=DestroyImage(variance_image);
   if (divide_image == (Image *) NULL)
@@ -4502,33 +4630,34 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
     geometry;
 
   /*
-    Phase correlation-based image similarity using FFT local statistics.
+    Zero-pad the reconstruction to the target extent so both spectra share the same dimensions.
   */
   target_image=CloneImage(image,0,0,MagickTrue,exception);
   if (target_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   (void) ResetImagePage(target_image,"0x0+0+0");
-  GetPixelInfoRGBA((Quantum) 0,(Quantum) 0,(Quantum) 0,(Quantum) 0,
-    &target_image->background_color);
-  status=SetImageExtent(target_image,2*CastDoubleToSizeT(ceil((double)
-    image->columns/2.0)),2*CastDoubleToSizeT(ceil((double) image->rows/2.0)),
-    exception);
-  if (status == MagickFalse)
-    ThrowPhaseSimilarityException();
   /*
-    Compute the cross correlation of the target and reconstruct magnitudes.
+    Phase correlation is computed on the color channels only: alpha is
+    usually constant (no phase information) and the padded reconstruction's
+    alpha would otherwise correlate as a box against the target's.
   */
-  reconstruct_image=CloneImage(reconstruct,0,0,MagickTrue,exception);
+  (void) SetImageAlphaChannel(target_image,OffAlphaChannel,exception);
+  reconstruct_image=CloneImage(reconstruct,image->columns,image->rows,
+    MagickTrue,exception);
   if (reconstruct_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   (void) ResetImagePage(reconstruct_image,"0x0+0+0");
   GetPixelInfoRGBA((Quantum) 0,(Quantum) 0,(Quantum) 0,(Quantum) 0,
     &reconstruct_image->background_color);
-  status=SetImageExtent(reconstruct_image,2*CastDoubleToSizeT(ceil((double)
-    image->columns/2.0)),2*CastDoubleToSizeT(ceil((double) image->rows/2.0)),
-    exception);
+  status=SetImageBackgroundColor(reconstruct_image,exception);
   if (status == MagickFalse)
     ThrowPhaseSimilarityException();
+  DisableCompositeClampUnlessSpecified(reconstruct_image);
+  status=CompositeImage(reconstruct_image,reconstruct,CopyCompositeOp,
+    MagickTrue,0,0,exception);
+  if (status == MagickFalse)
+    ThrowPhaseSimilarityException();
+  (void) SetImageAlphaChannel(reconstruct_image,OffAlphaChannel,exception);
   /*
     Evaluate phase correlation image and divide by the product magnitude.
   */

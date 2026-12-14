@@ -58,6 +58,7 @@
 #include "MagickCore/composite-private.h"
 #include "MagickCore/geometry-private.h"
 #include "MagickCore/image-private.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/profile-private.h"
 #include "MagickCore/string-private.h"
@@ -3982,6 +3983,21 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
             (void) FormatLocaleString(name,MagickPathExtent,"%s:%s",magic,
               image->filename);
             (void) CopyMagickString(image->filename,name,MagickPathExtent);
+          }
+        if ((LocaleCompare(image->filename,"-") != 0) &&
+            (IsPathAccessible(image->filename) != MagickFalse) &&
+            (IsPathAuthorized(WritePolicyRights,image->filename) == MagickFalse))
+          {
+            /*
+              The image is written to a backup file and then renamed over the
+              original, so WriteImages() only ever sees the backup name.  Check
+              the real destination here so the policy cannot be bypassed.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              PolicyError,"NotAuthorized","`%s'",image->filename);
+            status=MagickFalse;
+            RemoveAllImageStack();
+            continue;
           }
         if ((LocaleCompare(image->filename,"-") != 0) &&
             (strlen(image->filename) < (MagickPathExtent-16)) &&

@@ -1250,19 +1250,52 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
     *output;
 
   MagickBooleanType
+    copied,
     status;
 
-  int
-    c;
+  size_t
+    count;
 
   ssize_t
     i;
 
+  unsigned char
+    buffer[MagickPathExtent];
+
   if (ExpandFilenames(&argc,&argv) == MagickFalse)
-    ThrowFileException(exception,ResourceLimitError,"MemoryAllocationFailed",
-      argv[argc-1]);
+    {
+      ThrowFileException(exception,ResourceLimitError,
+        "MemoryAllocationFailed","-concatenate");
+      return(MagickFalse);
+    }
+  if (argc < 4)
+    {
+      /*
+        Require at least one input and one output: magick -concatenate in out.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "MissingArgument","`%s'","-concatenate");
+      return(MagickFalse);
+    }
   if (IsPathAuthorized(WritePolicyRights,argv[argc-1]) == MagickFalse)
     ThrowPolicyException(argv[argc-1],MagickFalse);
+  for (i=2; i < ((ssize_t) argc-1); i++)
+  {
+    /*
+      Check every input up front: each is read and then removed, so it needs
+      both read and write (delete) rights.  Refuse to truncate an input.
+    */
+    if (IsPathAuthorized(ReadPolicyRights,argv[i]) == MagickFalse)
+      ThrowPolicyException(argv[i],MagickFalse);
+    if (IsPathAuthorized(WritePolicyRights,argv[i]) == MagickFalse)
+      ThrowPolicyException(argv[i],MagickFalse);
+    if (LocaleCompare(argv[i],argv[argc-1]) == 0)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+          "InvalidArgument","'%s': %s","-concatenate",argv[i]);
+        return(MagickFalse);
+      }
+  }
   output=fopen_utf8(argv[argc-1],"wb");
   if (output == (FILE *) NULL)
     {
@@ -1273,24 +1306,41 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
   status=MagickTrue;
   for (i=2; i < ((ssize_t) argc-1); i++)
   {
-    if (IsPathAuthorized(ReadPolicyRights,argv[i]) == MagickFalse)
-      {
-        (void) fclose(output);
-        ThrowPolicyException(argv[i],MagickFalse);
-      }
-      input=fopen_utf8(argv[i],"rb");
+    input=fopen_utf8(argv[i],"rb");
     if (input == (FILE *) NULL)
       {
         ThrowFileException(exception,FileOpenError,"UnableToOpenFile",argv[i]);
+        status=MagickFalse;
         continue;
       }
-    for (c=fgetc(input); c != EOF; c=fgetc(input))
-      if (fputc((char) c,output) != c)
-        status=MagickFalse;
+    copied=MagickTrue;
+    while ((count=fread(buffer,1,sizeof(buffer),input)) > 0)
+      if (fwrite(buffer,1,count,output) != count)
+        {
+          copied=MagickFalse;
+          break;
+        }
+    if (ferror(input) != 0)
+      copied=MagickFalse;
     (void) fclose(input);
-    (void) remove_utf8(argv[i]);
+    if (copied == MagickFalse)
+      {
+        ThrowFileException(exception,FileOpenError,"UnableToWriteFile",
+          argv[argc-1]);
+        status=MagickFalse;
+        break;
+      }
   }
-  (void) fclose(output);
+  if (fclose(output) != 0)
+    status=MagickFalse;
+  if (status != MagickFalse)
+    {
+      /*
+        Only remove the inputs once everything is safely written.
+      */
+      for (i=2; i < ((ssize_t) argc-1); i++)
+        (void) remove_utf8(argv[i]);
+    }
   return(status);
 }
 

@@ -64,6 +64,7 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/property.h"
@@ -162,6 +163,9 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   const DelegateInfo
     *delegate_info;
+
+  const char
+    *delegate_name;
 
   Image
     *image,
@@ -318,12 +322,25 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g",(double)
     page.width,(double) page.height);
   if (image_info->monochrome != MagickFalse)
-    delegate_info=GetDelegateInfo("pcl:mono",(char *) NULL,exception);
+    delegate_name="pcl:mono";
   else
-     if (cmyk != MagickFalse)
-       delegate_info=GetDelegateInfo("pcl:cmyk",(char *) NULL,exception);
-     else
-       delegate_info=GetDelegateInfo("pcl:color",(char *) NULL,exception);
+    if (cmyk != MagickFalse)
+      delegate_name="pcl:cmyk";
+    else
+      delegate_name="pcl:color";
+  /*
+    The delegate is run directly rather than through InvokeDelegate(), so
+    enforce the delegate policy on its name here.
+  */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      (void) RelinquishUniqueFileResource(input_filename);
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
       (void) RelinquishUniqueFileResource(input_filename);
