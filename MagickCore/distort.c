@@ -1097,13 +1097,12 @@ static double *GenerateCoefficients(const Image *image,
             else
               y = -c/b;
 
-            x = ( i - c1*y) / ( c1 - c2*y );
+            x = (i - c1*y) / (c0 + c2*y);
+            or, if that divisor vanishes, x = (j - c5*y) / (c4 + c6*y);
 
          NB: if 'r' is negative there is no solution!
          NB: the sign of the sqrt() should be negative if image becomes
              flipped or flopped, or crosses over itself.
-         NB: technically coefficient c5 is not needed, anymore,
-             but kept for completeness.
 
          See Anthony Thyssen <A.Thyssen@griffith.edu.au>
          or  Fred Weinhaus <fmw@alink.net>  for more details.
@@ -2236,30 +2235,33 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
           "BilinearForward Distort, FX Equivalent:\n");
         (void) FormatLocaleFile(stderr,"%s", image_gen);
         (void) FormatLocaleFile(stderr,
-          "  -fx 'ii=i+page.x%+lf; jj=j+page.y%+lf;\n",0.5-coeff[3],0.5-
+          "  -fx 'ii=i+page.x%+.17g; jj=j+page.y%+.17g;\n",0.5-coeff[3],0.5-
           coeff[7]);
-        (void) FormatLocaleFile(stderr,"       bb=%lf*ii %+lf*jj %+lf;\n",
+        (void) FormatLocaleFile(stderr,"       bb=%.17g*ii %+.17g*jj %+.17g;\n",
           coeff[6], -coeff[2], coeff[8]);
         /* Handle Special degenerate (non-quadratic) or trapezoidal case */
-        if (coeff[9] != 0)
+        if (fabs(coeff[9]) >= MagickEpsilon)
           {
             (void) FormatLocaleFile(stderr,
-              "       rt=bb*bb %+lf*(%lf*ii%+lf*jj);\n",-2*coeff[9],coeff[4],
+              "       rt=bb*bb %+.17g*(%.17g*ii%+.17g*jj);\n",-2*coeff[9],coeff[4],
               -coeff[0]);
-          (void) FormatLocaleFile(stderr,
-            "       yy=( -bb + sqrt(rt) ) / %lf;\n",coeff[9]);
+            (void) FormatLocaleFile(stderr,
+              "       yy=( -bb + sqrt(rt) ) / %.17g;\n",coeff[9]);
           }
         else
-          (void) FormatLocaleFile(stderr,"       yy=(%lf*ii%+lf*jj)/bb;\n",
-            -coeff[4],coeff[0]);
+          (void) FormatLocaleFile(stderr,
+            "       yy=abs(bb)<epsilon ? 0 : (%.17g*ii%+.17g*jj)/bb;\n",
+            -coeff[4], coeff[0]);
         (void) FormatLocaleFile(stderr,
-          "       xx=(ii %+lf*yy)/(%lf %+lf*yy);\n",-coeff[1],coeff[0],
-          coeff[2]);
-        if ( coeff[9] != 0 )
-          (void) FormatLocaleFile(stderr,"       (rt < 0 ) ? red : %s'\n",
-            lookup);
-        else
-          (void) FormatLocaleFile(stderr,"       %s' \\\n", lookup);
+          "       divx=%.17g %+.17g*yy; divy=%.17g %+.17g*yy;\n",
+          coeff[0],coeff[2],coeff[4],coeff[6]);
+        (void) FormatLocaleFile(stderr,
+          "       xx=abs(divx)>=epsilon ? (ii %+.17g*yy)/divx :\n"
+          "          (abs(divy)>=epsilon ? (jj %+.17g*yy)/divy : 0);\n",
+          -coeff[1],-coeff[5]);
+        (void) FormatLocaleFile(stderr,
+          "       (%s || (abs(divx)<epsilon && abs(divy)<epsilon)) ? red : %s' \\\n",
+          fabs(coeff[9]) >= MagickEpsilon ? "rt<0" : "abs(bb)<epsilon",lookup);
         break;
       }
       case BilinearReverseDistortion:
@@ -2684,10 +2686,16 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
             if ( validity > 0.0 )
               {
                 double denom = coeff[0] + coeff[2]*s.y;
-                if ( fabs(denom) < MagickEpsilon )
-                  validity = 0.0;
-                else
+                if ( fabs(denom) >= MagickEpsilon )
                   s.x = ( d.x - coeff[1]*s.y ) / denom;
+                else
+                  {
+                    denom = coeff[4] + coeff[6]*s.y;
+                    if ( fabs(denom) < MagickEpsilon )
+                      validity = 0.0;
+                    else
+                      s.x = ( d.y - coeff[5]*s.y ) / denom;
+                  }
               }
 
             /* NOTE: the sign of the square root should be -ve for parts

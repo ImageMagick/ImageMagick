@@ -111,6 +111,12 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
   /*
     Open output file.
   */
+  if (argc < 4)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "MissingArgument","`%s'","-concatenate");
+      return(MagickFalse);
+    }
   if (IsPathAuthorized(WritePolicyRights,argv[argc-1]) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
@@ -118,6 +124,18 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
       return(MagickFalse);
     }
   for (i=2; i < ((ssize_t) argc-1); i++)
+  {
+    /*
+      Each input is read and then removed, so it needs both read and write
+      (delete) rights; check them all before the output is truncated.
+    */
+    if ((IsPathAuthorized(ReadPolicyRights,argv[i]) == MagickFalse) ||
+        (IsPathAuthorized(WritePolicyRights,argv[i]) == MagickFalse))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+          "NotAuthorized","`%s'",argv[i]);
+        return(MagickFalse);
+      }
     if (LocaleCompare(argv[i],argv[argc-1]) == 0)
       {
         /*
@@ -127,6 +145,7 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
           "InvalidArgument","'%s': %s","-concatenate",argv[i]);
         return(MagickFalse);
       }
+  }
   output=fopen_utf8(argv[argc-1],"wb");
   if (output == (FILE *) NULL)
     {
