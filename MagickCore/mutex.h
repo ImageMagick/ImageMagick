@@ -31,7 +31,7 @@ extern "C" {
 */
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-static MagickBooleanType
+static volatile MagickBooleanType
   translation_unit_initialized = MagickFalse;
 
 static omp_lock_t
@@ -40,7 +40,7 @@ static omp_lock_t
 static pthread_mutex_t
   translation_unit_mutex = PTHREAD_MUTEX_INITIALIZER;
 #elif defined(MAGICKCORE_WINDOWS_SUPPORT)
-static LONG
+static volatile LONG
   translation_unit_mutex = 0;
 #endif
 
@@ -48,8 +48,10 @@ static inline void DestroyMagickMutex(void)
 {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   if (translation_unit_initialized != MagickFalse)
-    omp_destroy_lock(&translation_unit_mutex);
-  translation_unit_initialized=MagickFalse;
+    {
+      omp_destroy_lock(&translation_unit_mutex);
+      translation_unit_initialized=MagickFalse;
+    }
 #endif
 }
 
@@ -57,8 +59,10 @@ static inline void InitializeMagickMutex(void)
 {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   if (translation_unit_initialized == MagickFalse)
-    omp_init_lock(&translation_unit_mutex);
-  translation_unit_initialized=MagickTrue;
+    {
+      omp_init_lock(&translation_unit_mutex);
+      translation_unit_initialized=MagickTrue;
+    }
 #endif
 }
 
@@ -81,7 +85,7 @@ static inline void LockMagickMutex(void)
       }
   }
 #elif defined(MAGICKCORE_WINDOWS_SUPPORT)
-  while (InterlockedCompareExchange(&translation_unit_mutex,1L,0L) != 0)
+  while (InterlockedCompareExchange(&translation_unit_mutex,1L,0L) != 0L)
     Sleep(10);
 #endif
 }
@@ -89,8 +93,7 @@ static inline void LockMagickMutex(void)
 static inline void UnlockMagickMutex(void)
 {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  if (translation_unit_initialized == MagickFalse)
-    InitializeMagickMutex();
+  assert(translation_unit_initialized != MagickFalse);
   omp_unset_lock(&translation_unit_mutex);
 #elif defined(MAGICKCORE_THREAD_SUPPORT)
   {

@@ -553,8 +553,11 @@ MagickExport MagickBooleanType ResamplePixelColor(
   pixel->red = pixel->green = pixel->blue = 0.0;
   if (pixel->colorspace == CMYKColorspace)
     pixel->black = 0.0;
-  if (pixel->alpha_trait != UndefinedPixelTrait)
-    pixel->alpha = 0.0;
+  /*
+    Always clear alpha: the loop below accumulates into it unconditionally,
+    so leaving it uninitialized for alpha-less pixels summed into garbage.
+  */
+  pixel->alpha = 0.0;
 
   /*
     Determine the parallelogram bounding box fitted to the ellipse
@@ -679,8 +682,8 @@ MagickExport MagickBooleanType ResamplePixelColor(
     Finalize results of resampling
   */
   divisor_m = 1.0/divisor_m;
-  if (pixel->alpha_trait != UndefinedPixelTrait)
-    pixel->alpha = (double) ClampToQuantum(divisor_m*pixel->alpha);
+  /* alpha-less images sum OpaqueAlpha here, so this yields OpaqueAlpha */
+  pixel->alpha = (double) ClampToQuantum(divisor_m*pixel->alpha);
   divisor_c = 1.0/divisor_c;
   pixel->red   = (double) ClampToQuantum(divisor_c*pixel->red);
   pixel->green = (double) ClampToQuantum(divisor_c*pixel->green);
@@ -1173,8 +1176,13 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
      In this case some alternative means of pixel sampling, such as
      the average of the whole image is needed to get a reasonable
      result. Calculate only as needed.
+
+     All limit tests below are written in the negated "!(x <= limit)" form so
+     that a NaN coefficient (e.g. from inf*0 in distortion derivatives near a
+     perspective horizon) also trips the limit, instead of slipping past
+     every comparison and producing NaN ellipse bounds.
   */
-  if ( (4*A*C - B*B) > MagickMaximumValue ) {
+  if ( !((4*A*C - B*B) <= MagickMaximumValue) ) {
     resample_filter->limit_reached = MagickTrue;
     return;
   }
@@ -1188,7 +1196,7 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
 
   /* A degenerate (zero area) ellipse cannot be sampled - treat the area as
      too large, as for the limits above */
-  if ( A <= 0.0 || (A*C-0.25*B*B) <= 0.0 ) {
+  if ( !(A > 0.0) || !((A*C-0.25*B*B) > 0.0) || !(F <= MagickMaximumValue) ) {
     resample_filter->limit_reached = MagickTrue;
     return;
   }
@@ -1211,8 +1219,8 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
    * This limit needs more work, as it is too slow for larger images
    * with tiled views of the horizon.
   */
-  if ( (resample_filter->Uwidth * resample_filter->Vlimit)
-         > (4.0*resample_filter->image_area)) {
+  if ( !((resample_filter->Uwidth * resample_filter->Vlimit)
+         <= (4.0*resample_filter->image_area)) ) {
     resample_filter->limit_reached = MagickTrue;
     return;
   }
@@ -1356,8 +1364,14 @@ MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
 #endif
 
 #if FILTER_LUT
+  /*
+    A critical section, not "omp single": single is a worksharing construct
+    with an implied barrier and is non-conforming (can hang) when reached by
+    only some threads of a team, e.g. a per-thread AcquireResampleFilter().
+    Outside a parallel region both behave identically.
+  */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp single
+  #pragma omp critical (MagickCore_SetResampleFilter)
 #endif
   {
     if (IsStringTrue(GetImageArtifact(resample_filter->image,

@@ -18,6 +18,9 @@
 #ifndef MAGICKCORE_PIXEL_PRIVATE_H
 #define MAGICKCORE_PIXEL_PRIVATE_H
 
+#include "MagickCore/exception.h"
+#include "MagickCore/image.h"
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
