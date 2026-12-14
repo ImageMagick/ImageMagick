@@ -429,6 +429,7 @@ static const OptionInfo
     { "  gamma", 0, UndefinedOptionFlag, MagickFalse },
     { "  gaussian-blur", 0, UndefinedOptionFlag, MagickFalse },
     { "  grayscale", 0, UndefinedOptionFlag, MagickFalse },
+    { "  guided-filter", 0, UndefinedOptionFlag, MagickFalse },
     { "  implode", 0, UndefinedOptionFlag, MagickFalse },
     { "  integral", 0, UndefinedOptionFlag, MagickFalse },
     { "  kmeans", 0, UndefinedOptionFlag, MagickFalse },
@@ -897,6 +898,8 @@ static const OptionInfo
     { "-grayscale", 1L, SimpleOperatorFlag, MagickFalse },
     { "+green-primary", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-green-primary", 1L, ImageInfoOptionFlag, MagickFalse },
+    { "+guided-filter", 1L, DeprecateOptionFlag, MagickTrue },
+    { "-guided-filter", 1L, SimpleOperatorFlag, MagickFalse },
     { "+hald-clut", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-hald-clut", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+highlight-color", 0L, ImageInfoOptionFlag, MagickFalse },
@@ -2448,6 +2451,7 @@ MagickExport MagickBooleanType DefineImageOption(ImageInfo *image_info,
     *p;
 
   assert(image_info != (ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
   assert(option != (const char *) NULL);
   (void) CopyMagickString(key,option,MagickPathExtent);
   for (p=key; *p != '\0'; p++)
@@ -2499,6 +2503,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2521,7 +2526,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 %  DestroyImageOptions() destroys all global options and associated memory
 %  attached to the given image_info image list.
 %
-%  The format of the DestroyDefines method is:
+%  The format of the DestroyImageOptions method is:
 %
 %      void DestroyImageOptions(ImageInfo *image_info)
 %
@@ -2574,6 +2579,7 @@ MagickExport const char *GetImageOption(const ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2802,6 +2808,7 @@ MagickExport const OptionInfo *GetCommandOptionInfo(const char *option)
   ssize_t
     i;
 
+  assert(option != (const char *) NULL);
   for (i=0; CommandOptions[i].mnemonic != (char *) NULL; i++)
     if (LocaleCompare(option,CommandOptions[i].mnemonic) == 0)
       break;
@@ -3033,6 +3040,7 @@ MagickExport MagickBooleanType IsOptionMember(const char *option,
   /*
     Is option a member of the options list?
   */
+  assert(option != (const char *) NULL);
   if (options == (const char *) NULL)
     return(MagickFalse);
   string=ConstantString(options);
@@ -3146,6 +3154,8 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   channel=ParseCommandOption(MagickChannelOptions,MagickTrue,channels);
   if (channel >= 0)
     return(channel);
@@ -3194,7 +3204,7 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
       case 'o':
       case 'O':
       {
-        channel|=AlphaChannel; /* depreciate */
+        channel|=AlphaChannel; /* deprecated */
         break;
       }
       case 'R':
@@ -3374,6 +3384,8 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   (void) GetNextToken(channels,(const char **) NULL,MagickPathExtent,token);
   if ((*token == ';') || (*token == '|'))
     return(RedPixelChannel);
@@ -3381,7 +3393,7 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   if (channel >= 0)
     return(channel);
   q=(char *) token;
-  channel=(ssize_t) InterpretLocaleValue(token,&q);
+  channel=CastDoubleToSsizeT(InterpretLocaleValue(token,&q));
   if ((q == token) || (channel < 0) || (channel >= MaxPixelChannels))
     return(-1);
   return(channel);
@@ -3421,6 +3433,7 @@ MagickExport char *RemoveImageOption(ImageInfo *image_info,const char *option)
 
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3532,8 +3545,16 @@ MagickExport void ResetImageOptionIterator(const ImageInfo *image_info)
 MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   const char *option,const char *value)
 {
+  char
+    *data,
+    *key;
+
+  MagickBooleanType
+    status;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3558,6 +3579,13 @@ MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   /*
     Add option to splay-tree.
   */
-  return(AddValueToSplayTree((SplayTreeInfo *) image_info->options,
-    ConstantString(option),ConstantString(value)));
+  key=ConstantString(option);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image_info->options,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+  return(status);
 }

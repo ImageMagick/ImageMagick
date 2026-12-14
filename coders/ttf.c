@@ -254,7 +254,19 @@ static Image *ReadTTFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   y=20;
   draw_info=CloneDrawInfo(image_info,(DrawInfo *) NULL);
   draw_info->font=AcquireString("");
-  (void) ImageToFile(image,draw_info->font,exception);
+  status=ImageToFile(image,draw_info->font,exception);
+  if (status == MagickFalse)
+    {
+      /*
+        Without the temporary font file DrawImage() would silently render
+        the sample with a fallback font.
+      */
+      if (*draw_info->font != '\0')
+        (void) RelinquishUniqueFileResource(draw_info->font);
+      draw_info=DestroyDrawInfo(draw_info);
+      (void) CloseBlob(image);
+      return(DestroyImageList(image));
+    }
   ConcatenateString(&draw_info->primitive,"push graphic-context\n");
   (void) FormatLocaleString(buffer,MagickPathExtent,
     " viewbox 0 0 %.17g %.17g\n",(double) image->columns,(double) image->rows);
@@ -419,6 +431,5 @@ ModuleExport void UnregisterTTFImage(void)
   (void) UnregisterMagickInfo("OTF");
   (void) UnregisterMagickInfo("PFA");
   (void) UnregisterMagickInfo("PFB");
-  (void) UnregisterMagickInfo("PFA");
   (void) UnregisterMagickInfo("DFONT");
 }

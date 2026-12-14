@@ -225,7 +225,7 @@ struct _Image
     ticks_per_second;  /* units for delay time, default 100 for GIF */
 
   size_t
-    iterations,        /* number of interactions for GIF animations */
+    iterations,        /* number of iterations for GIF animations */
     total_colors;
 
   ssize_t
@@ -322,7 +322,7 @@ struct _Image
   struct _ImageInfo
     *image_info;       /* (Optional) Image belongs to this ImageInfo 'list'
                         * For access to 'global options' when no per-image
-                        * attribute, prosperity, or artifact has been set.
+                        * attribute, property, or artifact has been set.
                         */
 
   struct _Image
@@ -352,7 +352,7 @@ struct _Image
 /*
   ImageInfo structure:
     Stores an image list, as well as all global settings used by all images
-    held, -- unless overridden for that specific image.  See SyncImagesettings()
+    held, -- unless overridden for that specific image.  See SyncImageSettings()
     which maps any global setting that always overrides specific image settings.
 */
 struct _ImageInfo
@@ -365,7 +365,7 @@ struct _ImageInfo
 
   MagickBooleanType
     temporary,          /* image file to be deleted after read "ephemeral:" */
-    adjoin,             /* save images to separate scene files */
+    adjoin,             /* save all images to a single multi-image file */
     affirm,
     antialias;
 

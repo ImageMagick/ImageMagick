@@ -142,7 +142,10 @@ static Image *ReadOTBImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Initialize image structure.
   */
-  info=(unsigned char) ReadBlobByte(image);
+  byte=ReadBlobByte(image);
+  if (byte == EOF)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  info=(unsigned char) byte;
   if (GetBit(info,4) == 0)
     {
       image->columns=(size_t) ReadBlobByte(image);
@@ -153,6 +156,8 @@ static Image *ReadOTBImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->columns=(size_t) ReadBlobMSBShort(image);
       image->rows=(size_t) ReadBlobMSBShort(image);
     }
+  if ((image->columns == 0) || (image->rows == 0))
+    ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
   depth=(unsigned char) ReadBlobByte(image);
   if (depth != 1)
     ThrowReaderException(CoderError,"OnlyLevelZerofilesSupported");
@@ -314,6 +319,9 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
   const Quantum
     *p;
 
+  size_t
+    length;
+
   ssize_t
     x;
 
@@ -323,7 +331,9 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
   unsigned char
     bit,
     byte,
-    info;
+    info,
+    *pixels,
+    *q;
 
   /*
     Open output image file.
@@ -339,12 +349,18 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  if ((image->columns > 65535UL) || (image->rows > 65535UL))
+    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
   /*
     Convert image to a bi-level image.
   */
   (void) SetImageType(image,BilevelType,exception);
+  length=image->columns/8+(image->columns % 8 != 0 ? 1 : 0);
+  pixels=(unsigned char *) AcquireQuantumMemory(length,sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   info=0;
   if ((image->columns >= 256) || (image->rows >= 256))
     SetBit(info,4,1);
@@ -364,9 +380,13 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
+    q=pixels;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (GetPixelLuma(image,p) < ((double) QuantumRange/2.0))
@@ -374,14 +394,19 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
       bit++;
       if (bit == 8)
         {
-          (void) WriteBlobByte(image,byte);
+          *q++=byte;
           bit=0;
           byte=0;
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (bit != 0)
-      (void) WriteBlobByte(image,byte);
+      *q++=byte;
+    if (WriteBlob(image,length,pixels) != (ssize_t) length)
+      {
+        status=MagickFalse;
+        break;
+      }
     if (image->previous == (Image *) NULL)
       {
         status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -390,6 +415,7 @@ static MagickBooleanType WriteOTBImage(const ImageInfo *image_info,Image *image,
           break;
       }
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

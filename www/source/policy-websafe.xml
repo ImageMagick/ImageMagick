@@ -32,7 +32,7 @@
     * Prevent indirect file reads via @filename expansion.
     * Prevent use of stdin/stdout and file descriptor paths.
     * Disable all delegates and loadable filters.
-    * Disable selected high-risk modules that provide scripting, vector
+    * Disable selected embedded scripting modules that provide scripting, vector
       graphics processing, or URL access.
 
   This policy does not restrict ImageMagick to a specific image format
@@ -107,7 +107,7 @@
   <!-- Prevent access to Linux process and runtime information. -->
   <policy domain="path" rights="none" pattern="/proc/*"/>
 
-  <!-- Prevent access to Linux kernel and device nformation. -->
+  <!-- Prevent access to Linux kernel and device information. -->
   <policy domain="path" rights="none" pattern="/sys/*"/>
 
   <!-- Disable pipe-based I/O. -->
@@ -123,17 +123,23 @@
   <!-- Disable all loadable image filters. -->
   <policy domain="filter" rights="none" pattern="*"/>
 
-  <!-- ============================================================= -->
-  <!-- High-Risk Module Restrictions                                  -->
-  <!-- ============================================================= -->
+  <!--
+    Restrict embedded scripting coders.
 
-  <!-- Disable the Magick Vector Graphics interpreter. -->
-  <policy domain="module" rights="none" pattern="MVG"/>
+    Certain modules are denied, whereas, read access is denied while write access remains permitted
+    for others.  This allows ImageMagick to generate these formats without accepting potentially
+    untrusted input through them.
+  -->
+  <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  <!--
+    Coder rules match the registered coder name, so format aliases are listed
+    explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in
+    addition to the canonical names.  Current releases also evaluate coder
+    rules against the canonical module, but the explicit list keeps older
+    releases protected when this profile is deployed.
+  -->
+  <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
 
-  <!-- Disable the Magick Scripting Language interpreter. -->
-  <policy domain="module" rights="none" pattern="MSL"/>
-
-  <!-- Disable URL, HTTP, HTTPS, and related network access support. -->
-  <policy domain="module" rights="none" pattern="URL"/>
-
+  <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
+  <policy domain="system" name="filename:literal" value="true"/>
 </policymap>

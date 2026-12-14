@@ -1706,8 +1706,6 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
         */
         if (root->node == (XMLTreeInfo *) NULL)
           {
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              OptionWarning,"ParseError","root tag missing");
             utf8=DestroyString(utf8);
             return(&root->root);
           }
@@ -2377,7 +2375,10 @@ static char *EncodePredefinedEntities(const char *source,ssize_t offset,
       *destination=(char *) ResizeQuantumMemory(*destination,*extent,
         sizeof(**destination));
       if (*destination == (char *) NULL)
-        return(*destination);
+        {
+          canonical_content=DestroyString(canonical_content);
+          return(*destination);
+        }
     }
   *length+=(size_t) FormatLocaleString(*destination+(*length),*extent,"%s",
     canonical_content);

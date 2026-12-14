@@ -38,7 +38,7 @@ my $offset="+10+10";
 # Circle Mask Image (same size as Destination)
 my $circle=Image::Magick->new();
 $circle->Set(size=>'80x80');
-$circle->Read('xc:black');
+$circle->Read('xc:none');
 $circle->Draw(fill=>'white',primitive=>'circle',points=>'39.5,39.5 10,39.5');
 
 my $texture=Image::Magick->new();
@@ -94,9 +94,12 @@ push(@$results, $clone);
 
 $clone=$dest->Clone();
 $clone->Label('Circle Masked\n(three image)');
+my $masked=$src->Clone();
+$masked->Set(alpha=>'Set');
+$masked->Composite(image=>$circle, compose=>'DstIn');
+
 $clone->Composite(
-  image=>$src,
-  mask=>$circle,
+  image=>$masked,
   compose=>'over',
   geometry=>$offset,
 );

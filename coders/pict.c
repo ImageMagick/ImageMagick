@@ -393,6 +393,19 @@ static const unsigned char *UnpackScanline(
   return(scanline);
 }
 
+static inline void CopyDecodedPixels(unsigned char *pixels,const size_t extent,
+  const size_t offset,const unsigned char *magick_restrict p,
+  const MagickSizeType length)
+{
+  /*
+    Copy decoded pixels, clamped to the end of the pixel buffer.
+  */
+  if ((offset >= extent) || (length == 0))
+    return;
+  (void) memcpy(pixels+offset,p,(size_t) MagickMin(length,(MagickSizeType)
+    (extent-offset)));
+}
+
 static unsigned char *DecodeImage(Image *blob,Image *image,
   size_t bytes_per_line,const unsigned int bits_per_pixel,size_t *extent)
 {
@@ -408,13 +421,13 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
   ssize_t
     i;
 
-  unsigned char
-    *q;
-
   size_t
     bytes_per_pixel,
     length,
+    max_scanline_length,
+    offset,
     row_bytes,
+    scanline_extent,
     scanline_length,
     width;
 
@@ -429,10 +442,12 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
     unpack_buffer[8*256];
 
   /*
-    Determine pixel buffer size.
+    Determine pixel buffer size.  The high bit of the on-disk row bytes field
+    is a flag (0x8000 marks a PixMap); it is not part of the row width and
+    must never contribute to the size of the decode buffer.
   */
-  if (bits_per_pixel <= 8)
-    bytes_per_line&=0x7fff;
+  *extent=0;
+  bytes_per_line&=0x7fff;
   width=image->columns;
   bytes_per_pixel=1;
   if (bits_per_pixel == 16)
@@ -445,9 +460,24 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
       width*=image->alpha_trait ? 4 : 3;
   if (bytes_per_line == 0)
     bytes_per_line=width;
-  row_bytes=(size_t) (image->columns | 0x8000);
-  if (image->storage_class == DirectClass)
-    row_bytes=(size_t) ((4*image->columns) | 0x8000);
+  /*
+    Derive the per-row buffer size from the actual image geometry: decoded
+    rows are stored width bytes apart, and the caller consumes at most
+    4 bytes per pixel per row for DirectClass and 1 for PseudoClass.
+  */
+  row_bytes=width;
+  if ((image->storage_class == DirectClass) && (row_bytes < 4*image->columns))
+    row_bytes=4*image->columns;
+  if ((row_bytes == 0) || (image->rows == 0))
+    return((unsigned char *) NULL);
+  /*
+    A packed scanline is prefixed by a byte count (a short when the row is
+    wider than 250 bytes), which bounds the scanline buffer independent of
+    the image size.  Slack past the maximum covers a run that starts near
+    the end of the scanline.
+  */
+  max_scanline_length=bytes_per_line > 250 ? 65535 : 255;
+  scanline_extent=max_scanline_length+2*256+2;
   /*
     Allocate pixel and scanline buffer.
   */
@@ -457,14 +487,15 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
     return((unsigned char *) NULL);
   *extent=row_bytes*image->rows*sizeof(*pixels);
   (void) memset(pixels,0,*extent);
-  scanline=(unsigned char *) AcquireQuantumMemory(row_bytes,2*
+  scanline=(unsigned char *) AcquireQuantumMemory(scanline_extent,
     sizeof(*scanline));
   if (scanline == (unsigned char *) NULL)
     {
       pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      *extent=0;
       return((unsigned char *) NULL);
     }
-  (void) memset(scanline,0,2*row_bytes*sizeof(*scanline));
+  (void) memset(scanline,0,scanline_extent*sizeof(*scanline));
   (void) memset(unpack_buffer,0,sizeof(unpack_buffer));
   status=MagickTrue;
   if (bytes_per_line < 8)
@@ -474,12 +505,7 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
       */
       for (y=0; y < (ssize_t) image->rows; y++)
       {
-        q=pixels+y*(ssize_t) width*(ssize_t) GetPixelChannels(image);
-        if (q < pixels)
-          {
-            status=MagickFalse;
-            break;
-          }
+        offset=(size_t) y*width;
         number_pixels=bytes_per_line;
         count=ReadBlob(blob,(size_t) number_pixels,scanline);
         if (count != (ssize_t) number_pixels)
@@ -488,12 +514,7 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
             break;
           }
         p=UnpackScanline(scanline,bits_per_pixel,unpack_buffer,&number_pixels);
-        if ((q+number_pixels) > (pixels+(*extent)))
-          {
-            status=MagickFalse;
-            break;
-          }
-        (void) memcpy(q,p,(size_t) number_pixels);
+        CopyDecodedPixels(pixels,*extent,offset,p,number_pixels);
       }
       scanline=(unsigned char *) RelinquishMagickMemory(scanline);
       if (status == MagickFalse)
@@ -505,17 +526,12 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
   */
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    q=pixels+y*(ssize_t) width;
-    if (q < pixels)
-      {
-        status=MagickFalse;
-        break;
-      }
+    offset=(size_t) y*width;
     if (bytes_per_line > 250)
       scanline_length=ReadBlobMSBShort(blob);
     else
       scanline_length=(size_t) ReadBlobByte(blob);
-    if ((scanline_length >= row_bytes) || (scanline_length == 0))
+    if ((scanline_length == 0) || (scanline_length > max_scanline_length))
       {
         status=MagickFalse;
         break;
@@ -533,9 +549,8 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
           number_pixels=length*bytes_per_pixel;
           p=UnpackScanline(scanline+j+1,bits_per_pixel,unpack_buffer,
             &number_pixels);
-          if ((size_t) (q-pixels+(ssize_t) number_pixels) <= *extent)
-            (void) memcpy(q,p,(size_t) number_pixels);
-          q+=(ptrdiff_t) number_pixels;
+          CopyDecodedPixels(pixels,*extent,offset,p,number_pixels);
+          offset+=(size_t) number_pixels;
           j+=(ssize_t) (length*bytes_per_pixel+1);
         }
       else
@@ -546,16 +561,18 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
             &number_pixels);
           for (i=0; i < (ssize_t) length; i++)
           {
-            if ((size_t) (q-pixels+(ssize_t) number_pixels) <= *extent)
-              (void) memcpy(q,p,(size_t) number_pixels);
-            q+=(ptrdiff_t) number_pixels;
+            CopyDecodedPixels(pixels,*extent,offset,p,number_pixels);
+            offset+=(size_t) number_pixels;
           }
           j+=(ssize_t) bytes_per_pixel+1;
         }
   }
   scanline=(unsigned char *) RelinquishMagickMemory(scanline);
   if (status == MagickFalse)
-    pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+    {
+      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      *extent=0;
+    }
   return(pixels);
 }
 
@@ -571,7 +588,8 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  EncodeImage compresses an image via Macintosh pack bits encoding
-%  for Macintosh PICT images.
+%  for Macintosh PICT images.  It returns the number of bytes written, or
+%  zero if the write fails.
 %
 %  The format of the EncodeImage method is:
 %
@@ -602,11 +620,9 @@ static size_t EncodeImage(Image *image,const unsigned char *scanline,
   ssize_t
     i;
 
-  unsigned char
-    *q;
-
   size_t
-    length;
+    length,
+    prefix;
 
   ssize_t
     count,
@@ -614,7 +630,9 @@ static size_t EncodeImage(Image *image,const unsigned char *scanline,
     runlength;
 
   unsigned char
-    index;
+    index,
+    *q,
+    *r;
 
   /*
     Pack scanline.
@@ -628,7 +646,8 @@ static size_t EncodeImage(Image *image,const unsigned char *scanline,
   count=0;
   runlength=0;
   p=scanline+(bytes_per_line-1);
-  q=pixels;
+  prefix=bytes_per_line > 250 ? 2 : 1;
+  q=pixels+prefix;
   index=(*p);
   for (i=(ssize_t) bytes_per_line-1; i >= 0; i--)
   {
@@ -698,24 +717,22 @@ static size_t EncodeImage(Image *image,const unsigned char *scanline,
   if (count > 0)
     *q++=(unsigned char) (count-1);
   /*
-    Write the number of and the packed length.
+    Reverse the packed scanline and write it with its length.
   */
-  length=(size_t) (q-pixels);
-  if (bytes_per_line > 250)
-    {
-      (void) WriteBlobMSBShort(image,(unsigned short) length);
-      length+=2;
-    }
-  else
-    {
-      (void) WriteBlobByte(image,(unsigned char) length);
-      length++;
-    }
-  while (q != pixels)
+  length=(size_t) (q-(pixels+prefix));
+  r=pixels+prefix;
+  while (r < --q)
   {
-    q--;
-    (void) WriteBlobByte(image,*q);
+    index=*r;
+    *r++=*q;
+    *q=index;
   }
+  if (prefix == 2)
+    pixels[0]=(unsigned char) (length >> 8);
+  pixels[prefix-1]=(unsigned char) length;
+  length+=prefix;
+  if (WriteBlob(image,length,pixels) != (ssize_t) length)
+    return(0);
   return(length);
 }
 
@@ -1338,8 +1355,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                       if (tile_image->alpha_trait == UndefinedPixelTrait)
                         {
                           if (p > (pixels+extent+2*image->columns))
-                            ThrowPICTException(CorruptImageError,
-                              "NotEnoughPixelData");
+                            {
+                              pixels=(unsigned char *) RelinquishMagickMemory(
+                                pixels);
+                              ThrowPICTException(CorruptImageError,
+                                "NotEnoughPixelData");
+                            }
                           SetPixelRed(tile_image,ScaleCharToQuantum(*p),q);
                           SetPixelGreen(tile_image,ScaleCharToQuantum(
                             *(p+tile_image->columns)),q);
@@ -1349,8 +1370,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                       else
                         {
                           if (p > (pixels+extent+3*image->columns))
-                            ThrowPICTException(CorruptImageError,
-                              "NotEnoughPixelData");
+                            {
+                              pixels=(unsigned char *) RelinquishMagickMemory(
+                                pixels);
+                              ThrowPICTException(CorruptImageError,
+                                "NotEnoughPixelData");
+                            }
                           SetPixelAlpha(tile_image,ScaleCharToQuantum(*p),q);
                           SetPixelRed(tile_image,ScaleCharToQuantum(
                             *(p+tile_image->columns)),q);
@@ -1530,27 +1555,40 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
             columns,
             rows;
 
-          columns=MagickMax(image->columns,tile_image->columns);
-          rows=MagickMax(image->rows,tile_image->rows);
+          /*
+            Enlarge the canvas, if necessary, to hold the tile at its offset.
+          */
+          columns=MagickMax(image->columns,(size_t) frame.left+
+            tile_image->columns);
+          rows=MagickMax(image->rows,(size_t) frame.top+tile_image->rows);
           if ((columns != image->columns) || (rows != image->rows))
             {
+              Image
+                *canvas;
+
+              canvas=CloneImage(image,0,0,MagickTrue,exception);
+              if (canvas == (Image *) NULL)
+                ThrowPICTException(ResourceLimitError,"MemoryAllocationFailed");
               /*
-                Clear added pixels them so they cannot leak process memory.
+                Clear the enlarged canvas so it cannot leak process memory,
+                then restore the prior contents.
               */
-              if ((SetImageExtent(image,columns,rows,exception) == MagickFalse) ||
-                  (ResetImagePixels(image,exception) == MagickFalse))
+              status=SetImageExtent(image,columns,rows,exception);
+              if (status != MagickFalse)
+                status=ResetImagePixels(image,exception);
+              if (status != MagickFalse)
+                status=CompositeImage(image,canvas,CopyCompositeOp,MagickTrue,
+                  0,0,exception);
+              canvas=DestroyImage(canvas);
+              if (status == MagickFalse)
                 ThrowPICTException(ResourceLimitError,"UnableToReadImageData");
             }
         }
-        /*
-          The tile must lie entirely within the canvas.
-        */
-        if ((((MagickSizeType) frame.left+tile_image->columns) > image->columns) ||
-            (((MagickSizeType) frame.top+tile_image->rows) > image->rows))
-          ThrowPICTException(CorruptImageError,"ImproperImageHeader");
-        if (TransformImageColorspace(image,tile_image->colorspace,exception) == MagickFalse)
+        if (TransformImageColorspace(image,tile_image->colorspace,
+            exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
-        if (CompositeImage(image,tile_image,CopyCompositeOp,MagickTrue,(ssize_t) frame.left,(ssize_t) frame.top,exception) == MagickFalse)
+        if (CompositeImage(image,tile_image,CopyCompositeOp,MagickTrue,
+            (ssize_t) frame.left,(ssize_t) frame.top,exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
         image->compression=tile_image->compression;
         tile_image=DestroyImage(tile_image);
@@ -1736,6 +1774,7 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
   size_t
     bytes_per_line,
     count,
+    length,
     row_bytes,
     storage_class;
 
@@ -1833,7 +1872,7 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
     ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   buffer=(unsigned char *) AcquireQuantumMemory(PictInfoSize,sizeof(*buffer));
   packed_scanline=(unsigned char *) AcquireQuantumMemory((size_t)
-   (row_bytes+2*MaxCount),sizeof(*packed_scanline));
+   (row_bytes+2*MaxCount+2),sizeof(*packed_scanline));
   scanline=(unsigned char *) AcquireQuantumMemory(row_bytes,sizeof(*scanline));
   if ((buffer == (unsigned char *) NULL) ||
       (packed_scanline == (unsigned char *) NULL) ||
@@ -1849,7 +1888,7 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     }
   (void) memset(scanline,0,row_bytes);
-  (void) memset(packed_scanline,0,(size_t) (row_bytes+2*MaxCount)*
+  (void) memset(packed_scanline,0,(size_t) (row_bytes+2*MaxCount+2)*
     sizeof(*packed_scanline));
   /*
     Write header, header size, size bounding box, version, and reserved.
@@ -1920,15 +1959,16 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       ImageInfo
         *jpeg_info;
 
-      size_t
-        length;
-
       unsigned char
         *blob;
 
       jpeg_image=CloneImage(image,0,0,MagickTrue,exception);
       if (jpeg_image == (Image *) NULL)
         {
+          scanline=(unsigned char *) RelinquishMagickMemory(scanline);
+          packed_scanline=(unsigned char *) RelinquishMagickMemory(
+            packed_scanline);
+          buffer=(unsigned char *) RelinquishMagickMemory(buffer);
           (void) CloseBlob(image);
           return(MagickFalse);
         }
@@ -1938,9 +1978,16 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       blob=(unsigned char *) ImageToBlob(jpeg_info,jpeg_image,&length,
         exception);
       jpeg_info=DestroyImageInfo(jpeg_info);
-      if (blob == (unsigned char *) NULL)
-        return(MagickFalse);
       jpeg_image=DestroyImage(jpeg_image);
+      if (blob == (unsigned char *) NULL)
+        {
+          scanline=(unsigned char *) RelinquishMagickMemory(scanline);
+          packed_scanline=(unsigned char *) RelinquishMagickMemory(
+            packed_scanline);
+          buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+          (void) CloseBlob(image);
+          return(MagickFalse);
+        }
       (void) WriteBlobMSBShort(image,PictJPEGOp);
       (void) WriteBlobMSBLong(image,(unsigned int) length+154);
       (void) WriteBlobMSBShort(image,0x0000);
@@ -2075,8 +2122,14 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
         scanline[x]=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
         p+=(ptrdiff_t) GetPixelChannels(image);
       }
-      count+=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
+      length=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
         packed_scanline);
+      if (length == 0)
+        {
+          status=MagickFalse;
+          break;
+        }
+      count+=length;
       if (image->previous == (Image *) NULL)
         {
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -2090,8 +2143,16 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       {
         (void) memset(scanline,0,row_bytes);
         for (y=0; y < (ssize_t) image->rows; y++)
-          count+=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
+        {
+          length=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
             packed_scanline);
+          if (length == 0)
+            {
+              status=MagickFalse;
+              break;
+            }
+          count+=length;
+        }
       }
     else
       {
@@ -2129,7 +2190,13 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
               *opacity++=ScaleQuantumToChar((Quantum) (GetPixelAlpha(image,p)));
             p+=(ptrdiff_t) GetPixelChannels(image);
           }
-          count+=EncodeImage(image,scanline,bytes_per_line,packed_scanline);
+          length=EncodeImage(image,scanline,bytes_per_line,packed_scanline);
+          if (length == 0)
+            {
+              status=MagickFalse;
+              break;
+            }
+          count+=length;
           if (image->previous == (Image *) NULL)
             {
               status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,

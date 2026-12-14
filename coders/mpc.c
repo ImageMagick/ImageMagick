@@ -234,7 +234,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
     nonce=DestroyStringInfo(nonce);
     image->depth=8;
     image->compression=NoCompression;
-    while ((isgraph((int) ((unsigned char) c)) != 0) && (c != (int) ':'))
+    while ((c != EOF) && (isgraph((int) ((unsigned char) c)) != 0) &&
+           (c != (int) ':'))
     {
       char
         *p;
@@ -303,7 +304,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
             } while (c != EOF);
             *p='\0';
             p=options;
-            while (isspace((int) ((unsigned char) c)) != 0)
+            while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
               c=ReadBlobByte(image);
             if (c == (int) '=')
               {
@@ -316,8 +317,20 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     *p++=(char) c;
                     c=ReadBlobByte(image);
                   }
-                while ((c != (int) '{') && (c != (int) '}') && (c != EOF))
+                while (c != EOF)
                 {
+                  if (c == (int) '\\')
+                    {
+                      /*
+                        Escaped character: take the next byte literally.
+                      */
+                      c=ReadBlobByte(image);
+                      if (c == EOF)
+                        break;
+                    }
+                  else
+                    if ((c == (int) '{') || (c == (int) '}'))
+                      break;
                   if ((size_t) (p-options+1) >= length)
                     {
                       *p='\0';
@@ -330,15 +343,6 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     }
                   *p++=(char) c;
                   c=ReadBlobByte(image);
-                  if (c == '\\')
-                    {
-                      c=ReadBlobByte(image);
-                      if ((c == (int) '{') || (c == (int) '}'))
-                        {
-                          *p++=(char) c;
-                          c=ReadBlobByte(image);
-                        }
-                    }
                   if (*options != '{')
                     if (isspace((int) ((unsigned char) c)) != 0)
                       break;
@@ -657,8 +661,15 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                         ThrowReaderException(ResourceLimitError,
                           "TooManyProfiles");
                       }
-                    (void) AppendValueToLinkedList(profiles,
-                      AcquireString(options));
+                    {
+                      char
+                        *profile_name;
+
+                      profile_name=AcquireString(options);
+                      if (AppendValueToLinkedList(profiles,profile_name) ==
+                          MagickFalse)
+                        profile_name=DestroyString(profile_name);
+                    }
                     break;
                   }
                 (void) SetImageProperty(image,keyword,options,exception);
@@ -804,10 +815,19 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           }
         else
           c=ReadBlobByte(image);
-      while (isspace((int) ((unsigned char) c)) != 0)
+      while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
         c=ReadBlobByte(image);
     }
     options=DestroyString(options);
+    if (c == EOF)
+      {
+        /*
+          Header ended before the ':' terminator.
+        */
+        if (profiles != (LinkedListInfo *) NULL)
+          profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+      }
     (void) ReadBlobByte(image);
     /*
       Verify that required image information is defined.
@@ -929,7 +949,11 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
         if (status == MagickFalse)
           break;
       }
-    depth=GetImageQuantumDepth(image,MagickFalse);
+    /*
+      WriteMPCImage() stores the colormap at the depth constrained to this
+      build's quantum depth, so read it back the same way.
+    */
+    depth=GetImageQuantumDepth(image,MagickTrue);
     if (image->storage_class == PseudoClass)
       {
         const unsigned char
@@ -945,6 +969,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           Create image colormap.
         */
         packet_size=(size_t) (3UL*depth/8UL);
+        if (image->colors > MaxColormapSize)
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
         if ((packet_size == 0) ||
             ((MagickSizeType) image->colors > (GetBlobSize(image)/packet_size)))
           ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
@@ -1462,20 +1488,27 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
           length=strlen(value);
           for (i=0; i < (ssize_t) length; i++)
             if ((isspace((int) ((unsigned char) value[i])) != 0) ||
-                (value[i] == (int) '{') || (value[i] == (int) '}'))
+                (value[i] == (int) '{') || (value[i] == (int) '}') ||
+                (value[i] == (int) '\\'))
               break;
           if ((i == (ssize_t) length) && (i != 0))
             (void) WriteBlob(image,length,(const unsigned char *) value);
           else
             {
+              /*
+                The reader drops a lone backslash, so escape backslashes too
+                (e.g. Windows paths) along with braces.
+              */
               (void) WriteBlobByte(image,'{');
               if ((strchr(value,'{') == (char *) NULL) &&
-                  (strchr(value,'}') == (char *) NULL))
+                  (strchr(value,'}') == (char *) NULL) &&
+                  (strchr(value,'\\') == (char *) NULL))
                 (void) WriteBlob(image,length,(const unsigned char *) value);
               else
                 for (i=0; i < (ssize_t) length; i++)
                 {
-                  if ((value[i] == (int) '{') || (value[i] == (int) '}'))
+                  if ((value[i] == (int) '{') || (value[i] == (int) '}') ||
+                      (value[i] == (int) '\\'))
                     (void) WriteBlobByte(image,'\\');
                   (void) WriteBlobByte(image,(unsigned char) value[i]);
                 }
@@ -1524,6 +1557,7 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
     if (image->storage_class == PseudoClass)
       {
         size_t
+          count,
           packet_size;
 
         unsigned char
@@ -1534,6 +1568,7 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
           Allocate colormap.
         */
         packet_size=(size_t) (3UL*depth/8UL);
+        count=packet_size*image->colors;
         colormap=(unsigned char *) AcquireQuantumMemory(image->colors,
           packet_size*sizeof(*colormap));
         if (colormap == (unsigned char *) NULL)
@@ -1599,8 +1634,11 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
             }
           }
         }
-        (void) WriteBlob(image,packet_size*image->colors,colormap);
+        if (WriteBlob(image,count,colormap) != (ssize_t) count)
+          status=MagickFalse;
         colormap=(unsigned char *) RelinquishMagickMemory(colormap);
+        if (status == MagickFalse)
+          break;
       }
     /*
       Initialize persistent pixel cache.

@@ -1186,15 +1186,21 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           DestroyCompare();
           return(MagickFalse);
         }
-      if (((metric == NormalizedCrossCorrelationErrorMetric) ||
-           (metric == DotProductCorrelationErrorMetric) ||
-           (metric == PhaseCorrelationErrorMetric) ||
-           (metric == PeakSignalToNoiseRatioErrorMetric) ||
-           (metric == StructuralSimilarityErrorMetric)) ?
-          (similarity_metric < dissimilarity_threshold) :
-          (similarity_metric >= dissimilarity_threshold))
-       (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
-         "ImagesTooDissimilar","`%s'",image->filename);
+      if (metric == PeakSignalToNoiseRatioErrorMetric)
+        {
+          if (similarity_metric < MagickSafeReciprocal(dissimilarity_threshold))
+            (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
+              "ImagesTooDissimilar","`%s'",image->filename);
+        }
+      else
+        if (((metric == NormalizedCrossCorrelationErrorMetric) ||
+            (metric == DotProductCorrelationErrorMetric) ||
+            (metric == PhaseCorrelationErrorMetric) ||
+            (metric == StructuralSimilarityErrorMetric)) ?
+           ((1.0-similarity_metric) >= dissimilarity_threshold) :
+           (similarity_metric >= dissimilarity_threshold))
+        (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
+          "ImagesTooDissimilar","`%s'",image->filename);
     }
   if (similarity_image == (Image *) NULL)
     difference_image=CompareImages(image,reconstruct_image,metric,&distortion,
@@ -1239,12 +1245,35 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               Image
                 *sans_image;
 
+              Image
+                *overlap_image = (Image *) NULL;
+
               (void) SetImageArtifact(distort_image,"compare:virtual-pixels",
                 "false");
-              sans_image=CompareImages(distort_image,reconstruct_image,metric,
+              if ((metric == PerceptualHashErrorMetric) &&
+                  ((distort_image->columns < reconstruct_image->columns) ||
+                   (distort_image->rows < reconstruct_image->rows)))
+                {
+                  RectangleInfo
+                    overlap;
+
+                  /*
+                    A perceptual hash is a global signature: compare only the
+                    overlapping region of both images.
+                  */
+                  SetGeometry(distort_image,&overlap);
+                  overlap.x=0;
+                  overlap.y=0;
+                  overlap_image=CropImage(reconstruct_image,&overlap,
+                    exception);
+                }
+              sans_image=CompareImages(distort_image,overlap_image !=
+                (Image *) NULL ? overlap_image : reconstruct_image,metric,
                 &distortion,exception);
               if (sans_image != (Image *) NULL)
                 sans_image=DestroyImage(sans_image);
+              if (overlap_image != (Image *) NULL)
+                overlap_image=DestroyImage(overlap_image);
               distort_image=DestroyImage(distort_image);
             }
         }
@@ -1306,12 +1335,6 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ImageWarning,CompareConstantColorException,"(%s)",
               CommandOptionToMnemonic(MagickMetricOptions,(ssize_t) metric));
         }
-      if ((subimage_search != MagickFalse) &&
-          (image->columns == reconstruct_image->columns) &&
-          (image->rows == reconstruct_image->rows))
-        (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
-          CompareEqualSizedException,"(%s)",CommandOptionToMnemonic(
-          MagickMetricOptions,(ssize_t) metric));
       break;
     }
     case PeakSignalToNoiseRatioErrorMetric:
@@ -1321,8 +1344,16 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     }
     case PixelDifferenceCountErrorMetric:
     {
-      scale=1.0;
-      normal_scale=1.0/(double) image->columns/(double) image->rows;
+      size_t
+        columns,
+        rows;
+
+      /*
+        The PDC distortion is normalized (fraction of differing pixels);
+        scale it back to a pixel count for display, as for AE.
+      */
+      SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
+      scale=(double) columns*(double) rows;
       break;
     }
     default:
@@ -1330,12 +1361,12 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   }
   switch (metric)
   {
-    case DotProductCorrelationErrorMetric:
-    case PhaseCorrelationErrorMetric:
-    case NormalizedCrossCorrelationErrorMetric:
     case PeakSignalToNoiseRatioErrorMetric:
-    case StructuralSimilarityErrorMetric:
     {
+      /*
+        GetImageDistortion() already maps DPC, NCC, phase and SSIM to a
+        dissimilarity (0 == identical); only PSNR remains 1 == identical.
+      */
       if (fabs(distortion) < (1.0-CompareEpsilon))
         similar=MagickFalse;
       break;
