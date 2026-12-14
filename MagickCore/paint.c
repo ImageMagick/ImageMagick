@@ -58,6 +58,7 @@
 #include "MagickCore/option.h"
 #include "MagickCore/paint.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
@@ -692,14 +693,13 @@ static size_t **DestroyHistogramTLS(size_t **histogram)
     i;
 
   assert(histogram != (size_t **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (histogram[i] != (size_t *) NULL)
-      histogram[i]=(size_t *) RelinquishMagickMemory(histogram[i]);
+  for (i=0; histogram[i] != (size_t *) NULL; i++)
+    histogram[i]=(size_t *) RelinquishMagickMemory(histogram[i]);
   histogram=(size_t **) RelinquishMagickMemory(histogram);
   return(histogram);
 }
 
-static size_t **AcquireHistogramTLS(const size_t count)
+static size_t **AcquireHistogramTLS(const size_t count,size_t *number_slots)
 {
   ssize_t
     i;
@@ -708,11 +708,13 @@ static size_t **AcquireHistogramTLS(const size_t count)
     **histogram,
     number_threads;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  histogram=(size_t **) AcquireQuantumMemory(number_threads,sizeof(*histogram));
+  number_threads=GetMagickThreadSlotCount(sizeof(*histogram));
+  *number_slots=number_threads;
+  histogram=(size_t **) AcquireQuantumMemory(number_threads+1,
+    sizeof(*histogram));
   if (histogram == (size_t **) NULL)
     return((size_t **) NULL);
-  (void) memset(histogram,0,number_threads*sizeof(*histogram));
+  (void) memset(histogram,0,(number_threads+1)*sizeof(*histogram));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     histogram[i]=(size_t *) AcquireQuantumMemory(count,sizeof(**histogram));
@@ -744,6 +746,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
 
   size_t
     **histograms,
+    number_slots,
     width;
 
   ssize_t
@@ -776,7 +779,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
       paint_image=DestroyImage(paint_image);
       return((Image *) NULL);
     }
-  histograms=AcquireHistogramTLS(NumberPaintBins);
+  histograms=AcquireHistogramTLS(NumberPaintBins,&number_slots);
   if (histograms == (size_t **) NULL)
     {
       linear_image=DestroyImage(linear_image);
@@ -794,7 +797,8 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
   paint_view=AcquireAuthenticCacheView(paint_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(linear_image,paint_image,linear_image->rows,1)
+    magick_number_threads_capped(linear_image,paint_image,linear_image->rows,1, \
+      number_slots)
 #endif
   for (y=0; y < (ssize_t) linear_image->rows; y++)
   {

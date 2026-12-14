@@ -109,8 +109,8 @@ static const char
     "  <delegate decode=\"browse\" stealth=\"True\" spawn=\"True\" command=\"" DELEGATE_ESC "xdg-open" DELEGATE_ESC " https://imagemagick.org/; rm " DELEGATE_ESC "%i" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"cdr\" command=\"" DELEGATE_ESC "uniconvertor" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC " " DELEGATE_ESC "%o.svg" DELEGATE_ESC "; mv " DELEGATE_ESC "%o.svg" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"cgm\" command=\"" DELEGATE_ESC "uniconvertor" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC " " DELEGATE_ESC "%o.svg" DELEGATE_ESC "; mv " DELEGATE_ESC "%o.svg" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
-    "  <delegate decode=\"http:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "http:%M" DELEGATE_ESC "\"/>"
-    "  <delegate decode=\"https:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "https:%M" DELEGATE_ESC "\"/>"
+    "  <delegate decode=\"http:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L --proto =http,https --proto-redir =http,https -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "http:%M" DELEGATE_ESC "\"/>"
+    "  <delegate decode=\"https:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L --proto =http,https --proto-redir =http,https -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "https:%M" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"doc\" command=\"" DELEGATE_ESC "soffice" DELEGATE_ESC " --convert-to pdf -outdir `dirname " DELEGATE_ESC "%i" DELEGATE_ESC "` " DELEGATE_ESC "%i" DELEGATE_ESC " 2&gt; " DELEGATE_ESC "%u" DELEGATE_ESC "; mv " DELEGATE_ESC "%i.pdf" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"docx\" command=\"" DELEGATE_ESC "soffice" DELEGATE_ESC " --convert-to pdf -outdir `dirname " DELEGATE_ESC "%i" DELEGATE_ESC "` " DELEGATE_ESC "%i" DELEGATE_ESC " 2&gt; " DELEGATE_ESC "%u" DELEGATE_ESC "; mv " DELEGATE_ESC "%i.pdf" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"dng:decode\" command=\"" DELEGATE_ESC "ufraw-batch" DELEGATE_ESC " --silent --create-id=also --out-type=png --out-depth=16 " DELEGATE_ESC "--output=%u.png" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC "\"/>"
@@ -220,7 +220,7 @@ static LinkedListInfo *AcquireDelegateCache(const char *filename,
     *cache;
 
   cache=NewLinkedList(0);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -449,8 +449,23 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
       (void) fflush(stderr);
     }
   sanitize_command=SanitizeString(command);
+  if (sanitize_command == (char *) NULL)
+    {
+      for (i=0; i < (ssize_t) number_arguments; i++)
+        arguments[i]=DestroyString(arguments[i]);
+      arguments=(char **) RelinquishMagickMemory(arguments);
+      return(-1);
+    }
   if (asynchronous != MagickFalse)
-    (void) ConcatenateMagickString(sanitize_command,"&",MagickPathExtent);
+    {
+      /*
+        SanitizeString() allocates strlen()+MagickPathExtent, so there is
+        always room; bounding by MagickPathExtent silently dropped the '&'
+        (running the command synchronously) for long commands.
+      */
+      (void) ConcatenateMagickString(sanitize_command,"&",
+        strlen(sanitize_command)+2);
+    }
   if (message != (char *) NULL)
     *message='\0';
 #if defined(MAGICKCORE_POSIX_SUPPORT)
@@ -1189,7 +1204,8 @@ MagickExport char *GetDelegateCommand(const ImageInfo *image_info,Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   delegate_info=GetDelegateInfo(decode,encode,exception);
-  if (delegate_info == (const DelegateInfo *) NULL)
+  if ((delegate_info == (const DelegateInfo *) NULL) ||
+      (delegate_info->commands == (char *) NULL))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),DelegateError,
         "NoTagFound","`%s'",decode ? decode : encode);
@@ -1517,7 +1533,11 @@ MagickExport char **GetDelegateList(const char *pattern,
   *number_delegates=0;
   if (IsDelegateCacheInstantiated(exception) == MagickFalse)
     return((char **) NULL);
-  delegates=(char **) AcquireQuantumMemory((size_t)
+  /*
+    Each delegate can contribute both its decode and its encode tag, so the
+    list needs room for two entries per delegate plus the terminator.
+  */
+  delegates=(char **) AcquireQuantumMemory((size_t) 2*
     GetNumberOfElementsInLinkedList(delegate_cache)+1UL,sizeof(*delegates));
   if (delegates == (char **) NULL)
     return((char **) NULL);
@@ -1530,9 +1550,11 @@ MagickExport char **GetDelegateList(const char *pattern,
 
     delegate_info=(const DelegateInfo *) p->value;
     if ((delegate_info->stealth == MagickFalse) &&
-       (GlobExpression(delegate_info->decode,pattern,MagickFalse) != MagickFalse))
+        (delegate_info->decode != (char *) NULL) &&
+        (GlobExpression(delegate_info->decode,pattern,MagickFalse) != MagickFalse))
       delegates[i++]=ConstantString(delegate_info->decode);
     if ((delegate_info->stealth == MagickFalse) &&
+        (delegate_info->encode != (char *) NULL) &&
         (GlobExpression(delegate_info->encode,pattern,MagickFalse) != MagickFalse))
       delegates[i++]=ConstantString(delegate_info->encode);
     p=p->next;
@@ -1714,18 +1736,13 @@ static MagickBooleanType CopyDelegateFile(const char *source,
       (GetPathAttributes(destination,&attributes) != MagickFalse))
     return(MagickTrue);
   if (IsPathAuthorized(WritePolicyRights,destination) == MagickFalse)
+    ThrowPolicyException(destination,MagickFalse);
+  if (IsPathAuthorized(ReadPolicyRights,source) == MagickFalse)
     ThrowPolicyException(source,MagickFalse);
   destination_file=open_utf8(destination,O_WRONLY | O_CLOEXEC | O_BINARY |
     O_CREAT | O_NOFOLLOW,S_MODE);
   if (destination_file == -1)
     return(MagickFalse);
-  if (IsPathAuthorized(WritePolicyRights,destination) == MagickFalse)
-    ThrowPolicyException(destination,MagickFalse);
-  if (IsPathAuthorized(ReadPolicyRights,source) == MagickFalse)
-    {
-      (void) close_utf8(destination_file);
-      ThrowPolicyException(source,MagickFalse);
-    }
   source_file=open_utf8(source,O_RDONLY | O_CLOEXEC | O_BINARY,0);
   if (source_file == -1)
     {
@@ -1833,6 +1850,20 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   if ((encode != (const char *) NULL) &&
       (IsRightsAuthorized(DelegatePolicyDomain,rights,encode) == MagickFalse))
     ThrowPolicyException(encode,MagickFalse);
+  /*
+    The delegate reads its input and writes its output through symbolic links
+    (or copies) to the caller's files, so the external program never goes
+    through OpenBlob().  Enforce the path policy here: the input must be
+    readable when decoding and a caller supplied output must be writable when
+    encoding (e.g. the bi-modal delegate in WriteImage()).
+  */
+  if ((decode != (const char *) NULL) && (*image->filename != '\0') &&
+      (IsPathAccessible(image->filename) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,image->filename) == MagickFalse))
+    ThrowPolicyException(image->filename,MagickFalse);
+  if ((encode != (const char *) NULL) && (*image_info->filename != '\0') &&
+      (IsPathAuthorized(WritePolicyRights,image_info->filename) == MagickFalse))
+    ThrowPolicyException(image_info->filename,MagickFalse);
   temporary=(*image->filename == '\0') ? MagickTrue : MagickFalse;
   if ((temporary != MagickFalse) && (AcquireUniqueFilename(image->filename) ==
       MagickFalse))
@@ -1842,7 +1873,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       return(MagickFalse);
     }
   delegate_info=GetDelegateInfo(decode,encode,exception);
-  if (delegate_info == (DelegateInfo *) NULL)
+  if ((delegate_info == (DelegateInfo *) NULL) ||
+      (delegate_info->commands == (char *) NULL))
     {
       if (temporary != MagickFalse)
         (void) RelinquishUniqueFileResource(image->filename);
@@ -1862,7 +1894,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         }
       image_info->temporary=MagickTrue;
     }
-  if ((delegate_info->mode != 0) && (((decode != (const char *) NULL) &&
+  if ((delegate_info->mode != 0) && (delegate_info->decode != (char *) NULL) &&
+      (((decode != (const char *) NULL) &&
         (delegate_info->encode != (char *) NULL)) ||
        ((encode != (const char *) NULL) &&
         (delegate_info->decode != (char *) NULL))))
@@ -1881,6 +1914,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       */
       if (AcquireUniqueFilename(image_info->unique) == MagickFalse)
         {
+          if (temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(image->filename);
           ThrowFileException(exception,FileOpenError,
             "UnableToCreateTemporaryFile",image_info->unique);
           return(MagickFalse);
@@ -1955,6 +1990,7 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
     (void) AcquireUniqueSymbolicLink(output_filename,image_info->filename);
     if (AcquireUniqueFilename(image_info->unique) == MagickFalse)
       {
+        status=MagickFalse;
         ThrowFileException(exception,FileOpenError,
           "UnableToCreateTemporaryFile",image_info->unique);
         break;
@@ -1971,7 +2007,9 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       }
     status=MagickTrue;
     command=InterpretDelegateProperties(image_info,image,commands[i],exception);
-    if (command != (char *) NULL)
+    if (command == (char *) NULL)
+      status=MagickFalse;
+    else
       {
         /*
           Execute delegate.
@@ -2269,6 +2307,14 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         /*
           Delegate element.
         */
+        if (delegate_info != (DelegateInfo *) NULL)
+          {
+            /*
+              Unterminated element: discard it rather than leak it.
+            */
+            (void) DestroyDelegate(delegate_info);
+            delegate_info=(DelegateInfo *) NULL;
+          }
         delegate_info=(DelegateInfo *) AcquireCriticalMemory(
           sizeof(*delegate_info));
         (void) memset(delegate_info,0,sizeof(*delegate_info));
@@ -2280,13 +2326,28 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
     if (delegate_info == (DelegateInfo *) NULL)
       continue;
     if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+        (LocaleCompare(keyword,"</delegate>") == 0))
       {
-        status=AppendValueToLinkedList(cache,delegate_info);
-        if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",
-            delegate_info->commands);
+        if (delegate_info->commands == (char *) NULL)
+          {
+            /*
+              A delegate without a command cannot be invoked; reject it here
+              so no caller hands a NULL command list to StringToList().
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureWarning,"DelegateMissingCommand","`%s'",filename);
+            (void) DestroyDelegate(delegate_info);
+            delegate_info=(DelegateInfo *) NULL;
+            continue;
+          }
+        if (AppendValueToLinkedList(cache,delegate_info) == MagickFalse)
+          {
+            status=MagickFalse;
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ResourceLimitError,"MemoryAllocationFailed","`%s'",
+              delegate_info->commands);
+            (void) DestroyDelegate(delegate_info);
+          }
         delegate_info=(DelegateInfo *) NULL;
         continue;
       }
@@ -2335,6 +2396,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"decode") == 0)
           {
+            if (delegate_info->decode != (char *) NULL)
+              delegate_info->decode=DestroyString(delegate_info->decode);
             delegate_info->decode=ConstantString(token);
             delegate_info->mode=1;
             break;
@@ -2346,6 +2409,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"encode") == 0)
           {
+            if (delegate_info->encode != (char *) NULL)
+              delegate_info->encode=DestroyString(delegate_info->encode);
             delegate_info->encode=ConstantString(token);
             delegate_info->mode=(-1);
             break;
@@ -2388,7 +2453,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         if (LocaleCompare((char *) keyword,"thread-support") == 0)
           {
             delegate_info->thread_support=IsStringTrue(token);
-            if (delegate_info->thread_support == MagickFalse)
+            if ((delegate_info->thread_support == MagickFalse) &&
+                (delegate_info->semaphore == (SemaphoreInfo *) NULL))
               delegate_info->semaphore=AcquireSemaphoreInfo();
             break;
           }
@@ -2398,6 +2464,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         break;
     }
   }
+  if (delegate_info != (DelegateInfo *) NULL)
+    (void) DestroyDelegate(delegate_info);  /* unterminated last element */
   token=(char *) RelinquishMagickMemory(token);
   return(status);
 }

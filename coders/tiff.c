@@ -1152,6 +1152,195 @@ static void TIFFReadPhotoshopLayers(const ImageInfo *image_info,Image *image,
 }
 #endif
 
+/*
+  Libtiff rejects non-image IFD's in TIFFReadDirectory().  We instead step over these non-image
+  IFDs and tell the reader where the next real image directory starts.
+*/
+#define MaxTIFFNonImageDirectories  64
+
+static inline uint64 DecodeTIFFValue(const unsigned char *p,const size_t n,
+  const MagickBooleanType msb)
+{
+  size_t
+    i;
+
+  uint64
+    value = 0;
+
+  for (i=0; i < n; i++)
+    if (msb != MagickFalse)
+      value=(value << 8) | (uint64) p[i];
+    else
+      value|=(uint64) p[i] << (8*i);
+  return(value);
+}
+
+static MagickBooleanType ReadTIFFDirectoryHeader(Image *image,const uint64 offset,
+  const MagickBooleanType msb,const MagickBooleanType big_tiff,
+  MagickBooleanType *is_image,uint64 *next_offset)
+{
+  const size_t
+    count_size = big_tiff != MagickFalse ? 8 : 2,
+    entry_size = big_tiff != MagickFalse ? 20 : 12,
+    offset_size = big_tiff != MagickFalse ? 8 : 4;
+
+  MagickSizeType
+    extent;
+
+  uint64
+    count,
+    entry,
+    tag;
+
+  unsigned char
+    buffer[20];
+
+  *is_image=MagickFalse;
+  *next_offset=0;
+  extent=GetBlobSize(image);
+  if ((offset == 0) || ((MagickSizeType) offset >= extent) ||
+      (offset > (uint64) MAGICK_SSIZE_MAX))
+    return(MagickFalse);
+  if (SeekBlob(image,(MagickOffsetType) offset,SEEK_SET) < 0)
+    return(MagickFalse);
+  if (ReadBlob(image,count_size,buffer) != (ssize_t) count_size)
+    return(MagickFalse);
+  count=DecodeTIFFValue(buffer,count_size,msb);
+  if (count > 65535)
+    return(MagickFalse);  /* libtiff rejects this as well */
+  if ((count*entry_size+count_size+offset_size) >
+      (uint64) (extent-(MagickSizeType) offset))
+    return(MagickFalse);
+  for (entry=0; entry < count; entry++)
+  {
+    if (ReadBlob(image,entry_size,buffer) != (ssize_t) entry_size)
+      return(MagickFalse);
+    tag=DecodeTIFFValue(buffer,2,msb);
+    if ((tag == TIFFTAG_IMAGEWIDTH) || (tag == TIFFTAG_IMAGELENGTH))
+      *is_image=MagickTrue;
+  }
+  if (ReadBlob(image,offset_size,buffer) != (ssize_t) offset_size)
+    return(MagickFalse);
+  *next_offset=DecodeTIFFValue(buffer,offset_size,msb);
+  return(MagickTrue);
+}
+
+static size_t SkipTIFFNonImageDirectories(TIFF *tiff,Image *image,
+  uint64 *offset)
+{
+  MagickBooleanType
+    big_tiff,
+    is_image,
+    msb;
+
+  MagickOffsetType
+    position;
+
+  size_t
+    number_skipped = 0;
+
+  ssize_t
+    i;
+
+  uint64
+    next,
+    visited[MaxTIFFNonImageDirectories+1];
+
+  unsigned char
+    header[4];
+
+  /*
+    Returns the number of non-image IFDs that directly follow the current
+    directory; *offset is then the next image IFD (0: none left).  On zero
+    the caller simply uses TIFFReadDirectory() as before.
+  */
+  *offset=0;
+  position=TellBlob(image);
+  if ((SeekBlob(image,0,SEEK_SET) < 0) ||
+      (ReadBlob(image,4,header) != 4))
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  if ((header[0] == 'M') && (header[1] == 'M'))
+    msb=MagickTrue;
+  else
+    if ((header[0] == 'I') && (header[1] == 'I'))
+      msb=MagickFalse;
+    else
+      {
+        (void) SeekBlob(image,position,SEEK_SET);
+        return(0);
+      }
+  switch (DecodeTIFFValue(header+2,2,msb))
+  {
+    case 42: big_tiff=MagickFalse; break;
+    case 43: big_tiff=MagickTrue; break;
+    default:
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  }
+  visited[0]=(uint64) TIFFCurrentDirOffset(tiff);
+  if (ReadTIFFDirectoryHeader(image,visited[0],msb,big_tiff,&is_image,
+        &next) == MagickFalse)
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  while (next != 0)
+  {
+    uint64
+      after;
+
+    if (ReadTIFFDirectoryHeader(image,next,msb,big_tiff,&is_image,&after) == MagickFalse)
+      break;  /* unreadable: let libtiff report it as it always did */
+    if (is_image != MagickFalse)
+      break;
+    if (number_skipped >= MaxTIFFNonImageDirectories)
+      break;
+    if (IsEventLogging() != MagickFalse)
+      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+        "skipping TIFF directory at offset %.20g: no image (e.g. C2PA)",
+        (double) next);
+    visited[++number_skipped]=next;
+    for (i=0; i <= (ssize_t) number_skipped; i++)
+      if (visited[i] == after)
+        break;
+    if (i <= (ssize_t) number_skipped)
+      after=0;  /* IFD loop: treat as the end of the chain */
+    next=after;
+  }
+  (void) SeekBlob(image,position,SEEK_SET);
+  *offset=next;
+  return(number_skipped);
+}
+
+static MagickBooleanType ReadNextTIFFDirectory(TIFF *tiff,Image *image)
+{
+  size_t
+    directory,
+    number_skipped;
+
+  uint64
+    offset;
+
+  number_skipped=SkipTIFFNonImageDirectories(tiff,image,&offset);
+  if (number_skipped == 0)
+    return(TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse);
+  if (offset == 0)
+    return(MagickFalse);  /* only non-image IFDs left, e.g. a C2PA IFD */
+  /*
+    Select the next image IFD by its index in the main chain.
+  */
+  directory=(size_t) TIFFCurrentDirectory(tiff)+number_skipped+1;
+  if (directory != (size_t) ((tdir_t) directory))
+    return(MagickFalse);
+  return(TIFFSetDirectory(tiff,(tdir_t) directory) != 0 ? MagickTrue :
+    MagickFalse);
+}
+
 static Image *ReadTIFFImageInternal(const ImageInfo *image_info,
   MagickBooleanType *is_dng,ExceptionInfo *exception)
 {
@@ -1285,7 +1474,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,
         {
           for (i=0; i < (ssize_t) image_info->scene; i++)
           {
-            status=TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse;
+            status=ReadNextTIFFDirectory(tiff,image);
             if (status == MagickFalse)
               {
                 TIFFClose(tiff);
@@ -2258,7 +2447,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,
     if (image_info->number_scenes != 0)
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
-    more_frames=TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse;
+    more_frames=ReadNextTIFFDirectory(tiff,image);
     if (more_frames != MagickFalse)
       {
         /*

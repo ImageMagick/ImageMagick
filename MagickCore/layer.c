@@ -1676,9 +1676,9 @@ MagickExport void RemoveDuplicateLayers(Image **images,ExceptionInfo *exception)
         size_t
           duration;
 
-        duration=(size_t) (1000.0*image->delay*
+        duration=CastDoubleToSizeT(1000.0*image->delay*
           MagickSafeReciprocal((double) image->ticks_per_second));
-        duration+=(size_t) (1000.0*next->delay*
+        duration+=CastDoubleToSizeT(1000.0*next->delay*
           MagickSafeReciprocal((double) next->ticks_per_second));
         next->ticks_per_second=100L;
         next->delay=duration*(size_t) next->ticks_per_second/1000;
@@ -2098,6 +2098,11 @@ MagickExport Image *MergeImageLayers(Image *image,const LayerMethod method,
   canvas=CloneImage(image,width,height,MagickTrue,exception);
   if (canvas == (Image *) NULL)
     return((Image *) NULL);
+  if (SetImageStorageClass(canvas,DirectClass,exception) == MagickFalse)
+    {
+      canvas=DestroyImage(canvas);
+      return((Image *) NULL);
+    }
   canvas->background_color.alpha_trait=BlendPixelTrait;
   (void) SetImageBackgroundColor(canvas,exception);
   canvas->page=page;

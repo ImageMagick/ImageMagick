@@ -69,6 +69,7 @@
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/property.h"
@@ -398,6 +399,9 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   const DelegateInfo
     *delegate_info;
 
+  const char
+    *delegate_name;
+
   GeometryInfo
     geometry_info;
 
@@ -573,12 +577,27 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     Render Postscript with the Ghostscript delegate.
   */
   if (image_info->monochrome != MagickFalse)
-    delegate_info=GetDelegateInfo("ps:mono",(char *) NULL,exception);
+    delegate_name="ps:mono";
   else
-     if (pdf_info.cmyk != MagickFalse)
-       delegate_info=GetDelegateInfo("ps:cmyk",(char *) NULL,exception);
-     else
-       delegate_info=GetDelegateInfo("ps:alpha",(char *) NULL,exception);
+    if (pdf_info.cmyk != MagickFalse)
+      delegate_name="ps:cmyk";
+    else
+      delegate_name="ps:alpha";
+  /*
+    Ghostscript is run directly (or in-process via libgs) rather than through
+    InvokeDelegate(), so enforce the delegate policy on its name here.
+  */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      (void) RelinquishUniqueFileResource(input_filename);
+      (void) RelinquishUniqueFileResource(postscript_filename);
+      CleanupPDFInfo(&pdf_info);
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
       (void) RelinquishUniqueFileResource(input_filename);

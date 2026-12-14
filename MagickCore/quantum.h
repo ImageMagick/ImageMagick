@@ -86,6 +86,8 @@ typedef struct _QuantumInfo
 static inline Quantum ClampToQuantum(const MagickRealType quantum)
 {
 #if defined(MAGICKCORE_HDRI_SUPPORT)
+  if (IsNaN(quantum) != 0)
+    return((Quantum) 0);
   return((Quantum) quantum);
 #else
   if ((IsNaN(quantum) != 0) || (quantum <= 0.0))
@@ -133,7 +135,7 @@ static inline unsigned char ScaleQuantumToChar(const Quantum quantum)
     MagickULLConstant(16843009)));
 #else
   if ((IsNaN(quantum) != 0) || (quantum <= 0.0))
-    return(0);
+    return((unsigned char) 0);
   {
     const Quantum scaled = quantum/16843009.0;
     if (scaled >= 255.0)
@@ -149,7 +151,7 @@ static inline unsigned char ScaleQuantumToChar(const Quantum quantum)
   return((unsigned char) (quantum/72340172838076673.0+0.5));
 #else
   if ((IsNaN(quantum) != 0) || (quantum <= 0.0))
-    return(0);
+    return((unsigned char) 0);
   {
     const Quantum scaled = quantum/72340172838076673.0;
     if (scaled >= 255.0)
@@ -158,6 +160,8 @@ static inline unsigned char ScaleQuantumToChar(const Quantum quantum)
   }
 #endif
 }
+#else
+#error "MAGICKCORE_QUANTUM_DEPTH must be 8, 16, 32, or 64"
 #endif
 
 extern MagickExport EndianType

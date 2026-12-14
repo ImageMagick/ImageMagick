@@ -80,7 +80,7 @@ static MagickBooleanType
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ReadMONOImage() reads an image of raw bites in LSB order and returns
+%  ReadMONOImage() reads an image of raw bits in LSB order and returns
 %  it.  It allocates the memory necessary for the new Image structure and
 %  returns a pointer to the new image.
 %
@@ -102,20 +102,25 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
   Image
     *image;
 
+  int
+    c;
+
   MagickBooleanType
     status;
 
+  MagickSizeType
+    blob_size,
+    length;
+
   Quantum
     *q;
-
-  ssize_t
-    x;
 
   size_t
     bit,
     byte;
 
   ssize_t
+    x,
     y;
 
   /*
@@ -137,9 +142,10 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  if (image->offset < 0)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-    ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-      image->filename);
+    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   /*
     Initialize image colormap.
   */
@@ -155,20 +161,38 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
   if (status == MagickFalse)
     return(DestroyImageList(image));
   /*
+    Reject files that are too small for the requested dimensions before
+    committing to the pixel loop (only when the blob size is known).
+  */
+  length=(MagickSizeType) ((image->columns+7)/8);
+  blob_size=GetBlobSize(image);
+  if ((blob_size != 0) && ((MagickSizeType) image->offset <= blob_size) &&
+      ((MagickSizeType) image->rows > ((blob_size-(MagickSizeType)
+        image->offset)/length)))
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  /*
     Convert bi-level image to pixel packets.
   */
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (bit == 0)
-        byte=(size_t) ReadBlobByte(image);
-      if (image_info->endian == LSBEndian)
+        {
+          c=ReadBlobByte(image);
+          if (c == EOF)
+            break;
+          byte=(size_t) c;
+        }
+      if (image->endian == LSBEndian)
         SetPixelIndex(image,(Quantum) (((byte & 0x01) != 0) ? 0x00 : 0x01),q);
       else
         SetPixelIndex(image,(Quantum) (((byte & 0x01) != 0) ? 0x01 : 0x00),q);
@@ -179,7 +203,12 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
+    if (x < (ssize_t) image->columns)
+      break;  /* premature end of file; reported below */
     status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
@@ -229,7 +258,7 @@ ModuleExport size_t RegisterMONOImage(void)
   entry->encoder=(EncodeImageHandler *) WriteMONOImage;
   entry->flags|=CoderRawSupportFlag;
   entry->flags|=CoderEndianSupportFlag;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -328,8 +357,13 @@ static MagickBooleanType WriteMONOImage(const ImageInfo *image_info,
   /*
     Convert image to a bi-level image.
   */
-  (void) SetImageType(image,BilevelType,exception);
-  length=image->columns/8+(image->columns % 8 != 0 ? 1 : 0);
+  status=SetImageType(image,BilevelType,exception);
+  if (status == MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
+  length=(image->columns+7)/8;
   pixels=(unsigned char *) AcquireQuantumMemory(length,sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
@@ -337,7 +371,10 @@ static MagickBooleanType WriteMONOImage(const ImageInfo *image_info,
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
     q=pixels;
