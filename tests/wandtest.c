@@ -5311,7 +5311,7 @@ do \
     ThrowAPIException(magick_wand);
   background=DestroyPixelWand(background);
   border=DestroyPixelWand(border);
-#if MAGICKCORE_FREETYPE_DELEGATE
+#if defined(MAGICKCORE_FREETYPE_DELEGATE)
   {
     DrawingWand
       *const drawing_wand = NewDrawingWand();

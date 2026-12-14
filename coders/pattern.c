@@ -955,6 +955,13 @@ static Image *ReadPATTERNImage(const ImageInfo *image_info,
   size_t
     extent;
 
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
+      image_info->filename);
   blob_info=CloneImageInfo(image_info);
   image=(Image *) NULL;
   blob=(const void *) NULL;
@@ -974,6 +981,11 @@ static Image *ReadPATTERNImage(const ImageInfo *image_info,
       ThrowReaderException(OptionError,"UnrecognizedImageFormat");
     }
   image=BlobToImage(blob_info,blob,extent,exception);
+  if (image == (Image *) NULL)
+    {
+      blob_info=DestroyImageInfo(blob_info);
+      return((Image *) NULL);
+    }
   if (image_info->size != (char *) NULL)
     {
       Image
@@ -984,10 +996,18 @@ static Image *ReadPATTERNImage(const ImageInfo *image_info,
       */
       pattern_image=image;
       image=AcquireImage(image_info,exception);
-      (void) SetImageBackgroundColor(image,exception);
+      if ((image == (Image *) NULL) ||
+          (SetImageBackgroundColor(image,exception) == MagickFalse))
+        {
+          if (image != (Image *) NULL)
+            image=DestroyImageList(image);
+          pattern_image=DestroyImageList(pattern_image);
+          blob_info=DestroyImageInfo(blob_info);
+          return((Image *) NULL);
+        }
       (void) SetImageAlpha(pattern_image,OpaqueAlpha,exception);
       (void) TextureImage(image,pattern_image,exception);
-      pattern_image=DestroyImage(pattern_image);
+      pattern_image=DestroyImageList(pattern_image);
     }
   blob_info=DestroyImageInfo(blob_info);
   return(GetFirstImageInList(image));

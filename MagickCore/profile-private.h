@@ -24,16 +24,26 @@
 extern "C" {
 #endif
 
+/*
+  SetImageProfilePrivate() takes ownership of the StringInfo in every case:
+  it is stored in the image or destroyed (on rejection or failure), so the
+  caller must not touch it afterwards.  The profile name is taken from the
+  StringInfo itself (SetStringInfoName()).
+*/
 extern MagickExport MagickBooleanType
   SetImageProfilePrivate(Image *,StringInfo *,ExceptionInfo *);
 
 extern MagickExport size_t
   GetMaxProfileCount(void);
 
+/*
+  Both return NULL (with a ResourceLimitWarning) when the length exceeds the
+  policy's maximum profile size; the result is named and zero-padded.
+*/
 extern MagickExport StringInfo
-  *AcquireProfileStringInfo(const char *,const size_t length,ExceptionInfo *),
-  *BlobToProfileStringInfo(const char *,const void *blob,const size_t length,
-    ExceptionInfo *exception);
+  *AcquireProfileStringInfo(const char *,const size_t,ExceptionInfo *),
+  *BlobToProfileStringInfo(const char *,const void *,const size_t,
+    ExceptionInfo *);
 
 extern MagickPrivate void
   AppendImageProfileProperty(Image *,const char *,const char *,const char *,

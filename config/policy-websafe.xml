@@ -99,7 +99,7 @@
   <policy domain="path" rights="none" pattern="@*"/>
 
   <!-- Prevent access to file descriptors (fd:). -->
-  <policy domain="path" rights="none" pattern="[Ff][Dd\\]:*"/>
+  <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
 
   <!-- Prevent access to operating system configuration files. -->
   <policy domain="path" rights="none" pattern="/etc/*"/>
@@ -131,7 +131,14 @@
     untrusted input through them.
   -->
   <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
-  <policy domain="coder" rights="write" pattern="{AI,EPS,MVG,PDF,PS,SVG,TXT,XPS}"/>
+  <!--
+    Coder rules match the registered coder name, so format aliases are listed
+    explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in
+    addition to the canonical names.  Current releases also evaluate coder
+    rules against the canonical module, but the explicit list keeps older
+    releases protected when this profile is deployed.
+  -->
+  <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PCL,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
 
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <policy domain="system" name="filename:literal" value="true"/>

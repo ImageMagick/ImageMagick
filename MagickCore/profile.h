@@ -36,6 +36,13 @@ typedef enum
   RelativeIntent
 } RenderingIntent;
 
+/*
+  Ownership: GetNextImageProfile() and GetImageProfile() return storage owned
+  by the image (do not free; invalid after the profile is set, removed, or the
+  image destroyed).  RemoveImageProfile() hands the profile to the caller, who
+  must release it with DestroyStringInfo().  SetImageProfile() copies its
+  argument.
+*/
 extern MagickExport char
   *GetNextImageProfile(const Image *);
 

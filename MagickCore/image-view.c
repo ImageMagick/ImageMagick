@@ -78,6 +78,26 @@ struct _ImageView
   size_t
     signature;
 };
+
+/*
+  Reject an extent whose height or width cannot be represented as a ssize_t
+  or whose y+height would overflow, so the iterator loop bound
+  (extent.y+extent.height) is always well defined.
+*/
+static MagickBooleanType IsImageViewExtentValid(const ImageView *image_view)
+{
+  if ((image_view->extent.width > (size_t) MAGICK_SSIZE_MAX) ||
+      (image_view->extent.height > (size_t) MAGICK_SSIZE_MAX) ||
+      ((image_view->extent.y > 0) && ((ssize_t) image_view->extent.height >
+       (MAGICK_SSIZE_MAX-image_view->extent.y))))
+    {
+      (void) ThrowMagickException(image_view->exception,GetMagickModule(),
+        OptionError,"GeometryDoesNotContainImage","`%s'",
+        image_view->image->filename);
+      return(MagickFalse);
+    }
+  return(MagickTrue);
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -236,6 +256,10 @@ MagickExport MagickBooleanType DuplexTransferImageViewIterator(
   assert(destination != (ImageView *) NULL);
   assert(destination->signature == MagickCoreSignature);
   if (transfer == (DuplexTransferImageViewMethod) NULL)
+    return(MagickFalse);
+  if ((IsImageViewExtentValid(source) == MagickFalse) ||
+      (IsImageViewExtentValid(duplex) == MagickFalse) ||
+      (IsImageViewExtentValid(destination) == MagickFalse))
     return(MagickFalse);
   source_image=source->image;
   destination_image=destination->image;
@@ -555,6 +579,8 @@ MagickExport MagickBooleanType GetImageViewIterator(ImageView *source,
   assert(source != (ImageView *) NULL);
   assert(source->signature == MagickCoreSignature);
   if (get == (GetImageViewMethod) NULL)
+    return(MagickFalse);
+  if (IsImageViewExtentValid(source) == MagickFalse)
     return(MagickFalse);
   source_image=source->image;
   status=MagickTrue;
@@ -901,6 +927,8 @@ MagickExport MagickBooleanType SetImageViewIterator(ImageView *destination,
   assert(destination->signature == MagickCoreSignature);
   if (set == (SetImageViewMethod) NULL)
     return(MagickFalse);
+  if (IsImageViewExtentValid(destination) == MagickFalse)
+    return(MagickFalse);
   destination_image=destination->image;
   status=SetImageStorageClass(destination_image,DirectClass,
     destination->exception);
@@ -1031,6 +1059,9 @@ MagickExport MagickBooleanType TransferImageViewIterator(ImageView *source,
   assert(destination != (ImageView *) NULL);
   assert(destination->signature == MagickCoreSignature);
   if (transfer == (TransferImageViewMethod) NULL)
+    return(MagickFalse);
+  if ((IsImageViewExtentValid(source) == MagickFalse) ||
+      (IsImageViewExtentValid(destination) == MagickFalse))
     return(MagickFalse);
   source_image=source->image;
   destination_image=destination->image;
@@ -1166,6 +1197,8 @@ MagickExport MagickBooleanType UpdateImageViewIterator(ImageView *source,
   assert(source != (ImageView *) NULL);
   assert(source->signature == MagickCoreSignature);
   if (update == (UpdateImageViewMethod) NULL)
+    return(MagickFalse);
+  if (IsImageViewExtentValid(source) == MagickFalse)
     return(MagickFalse);
   source_image=source->image;
   status=SetImageStorageClass(source_image,DirectClass,source->exception);

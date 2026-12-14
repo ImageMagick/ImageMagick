@@ -6296,6 +6296,74 @@ WandExport double MagickGetImageTotalInkDensity(MagickWand *wand)
 %                                                                             %
 %                                                                             %
 %                                                                             %
+%   M a g i c k G u i d e d F i l t e r I m a g e                             %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  MagickGuidedFilterImage() applies the edge-preserving guided image filter
+%  (He, Sun, and Tang) to the current image, optionally steered by the
+%  current image of a separate guidance wand.
+%
+%  The format of the MagickGuidedFilterImage method is:
+%
+%      MagickBooleanType MagickGuidedFilterImage(MagickWand *wand,
+%        const MagickWand *guide_wand,const double radius,
+%        const double epsilon,const size_t subsampling)
+%
+%  A description of each parameter follows:
+%
+%    o wand: the magick wand.
+%
+%    o guide_wand: the guidance image wand, or NULL to guide the image with
+%      itself.  Its current image must have the same dimensions.
+%
+%    o radius: the box window radius in pixels (at least 1).
+%
+%    o epsilon: the regularization in normalized intensity units squared
+%      (e.g. 0.01).
+%
+%    o subsampling: the fast guided filter subsampling factor (1 = exact).
+%
+*/
+WandExport MagickBooleanType MagickGuidedFilterImage(MagickWand *wand,
+  const MagickWand *guide_wand,const double radius,const double epsilon,
+  const size_t subsampling)
+{
+  const Image
+    *guide_image;
+
+  Image
+    *filter_image;
+
+  assert(wand != (MagickWand *) NULL);
+  assert(wand->signature == MagickWandSignature);
+  if (wand->debug != MagickFalse)
+    (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  if (wand->images == (Image *) NULL)
+    ThrowWandException(WandError,"ContainsNoImages",wand->name);
+  guide_image=(const Image *) NULL;
+  if (guide_wand != (const MagickWand *) NULL)
+    {
+      assert(guide_wand->signature == MagickWandSignature);
+      if (guide_wand->images == (Image *) NULL)
+        ThrowWandException(WandError,"ContainsNoImages",guide_wand->name);
+      guide_image=guide_wand->images;
+    }
+  filter_image=GuidedFilterImage(wand->images,guide_image,radius,epsilon,
+    subsampling,wand->exception);
+  if (filter_image == (Image *) NULL)
+    return(MagickFalse);
+  ReplaceImageInList(&wand->images,filter_image);
+  return(MagickTrue);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 %   M a g i c k H a l d C l u t I m a g e                                     %
 %                                                                             %
 %                                                                             %
@@ -9598,7 +9666,7 @@ WandExport MagickBooleanType MagickScaleImage(MagickWand *wand,
 %      smoother second derivative.
 %
 */
-MagickExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
+WandExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
   const ColorspaceType colorspace,const MagickBooleanType verbose,
   const double cluster_threshold,const double smooth_threshold)
 {
@@ -11142,11 +11210,14 @@ WandExport MagickBooleanType MagickSetImagePage(MagickWand *wand,
 WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
   const ssize_t x,const ssize_t y,const PixelWand *color)
 {
-  Quantum
-    *q;
-
   CacheView
     *image_view;
+
+  MagickBooleanType
+    status;
+
+  Quantum
+    *q;
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -11162,8 +11233,13 @@ WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
       return(MagickFalse);
     }
   PixelGetQuantumPixel(wand->images,color,q);
+  /*
+    Commit the write: without a sync the change is lost whenever the pixel
+    cache is not plain heap memory (disk, memory-mapped, distributed, OpenCL).
+  */
+  status=SyncCacheViewAuthenticPixels(image_view,wand->exception);
   image_view=DestroyCacheView(image_view);
-  return(MagickTrue);
+  return(status);
 }
 
 /*
