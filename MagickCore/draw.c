@@ -2453,6 +2453,24 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
 %
 */
 
+static inline double BoundPrimitivePad(const Image *image,const double pad)
+{
+#define MaxPrimitiveReservePad  65536.0
+
+  double
+    limit;
+
+  /*
+    Bound a reserve pad derived from attacker-controllable geometry.
+  */
+  limit=(double) MagickMax(image->columns,image->rows);
+  limit=MagickMax(limit,PrimitiveExtentPad);
+  limit=MagickMin(limit,MaxPrimitiveReservePad);
+  if (pad > limit)
+    return(limit);
+  return(pad);
+}
+
 static inline MagickBooleanType CheckPrimitiveExtent(MVGInfo *mvg_info,
   const double pad)
 {
@@ -4821,13 +4839,13 @@ static MagickBooleanType RenderMVGContent(Image *image,
     /*
       Sanity check.
     */
-    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,ExpandAffine(
-      &graphic_context[n]->affine));
+    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,
+      BoundPrimitivePad(image,ExpandAffine(&graphic_context[n]->affine)));
     primitive_info=(*mvg_info.primitive_info);
     if (status == 0)
       break;
-    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,(double)
-      graphic_context[n]->stroke_width);
+    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,
+      BoundPrimitivePad(image,(double) graphic_context[n]->stroke_width));
     primitive_info=(*mvg_info.primitive_info);
     if (status == 0)
       break;

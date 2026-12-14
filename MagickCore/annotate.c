@@ -45,6 +45,7 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/annotate.h"
 #include "MagickCore/annotate-private.h"
+#include "MagickCore/artifact.h"
 #include "MagickCore/attribute.h"
 #include "MagickCore/cache-private.h"
 #include "MagickCore/cache-view.h"
@@ -75,6 +76,7 @@
 #include "MagickCore/semaphore.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/token.h"
 #include "MagickCore/token-private.h"
 #include "MagickCore/transform.h"
@@ -228,6 +230,88 @@ MagickPrivate void AnnotateComponentTerminus(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static size_t GetMaxTextGlyphs(const Image *image)
+{
+#define MagickMaxTextGlyphs  32768
+  char
+    *policy;
+
+  const char
+    *option;
+
+  size_t
+    ceiling,
+    limit;
+
+  /*
+    Text glyph budget.
+  */
+  ceiling=(size_t) MAGICK_SSIZE_MAX;
+  limit=MagickMaxTextGlyphs;
+  policy=GetPolicyValue("system:max-text-glyphs");
+  if (policy != (char *) NULL)
+    {
+      if (LocaleCompare(policy,"unlimited") != 0)
+        ceiling=StringToSizeType(policy,100.0);
+      limit=ceiling;
+      policy=DestroyString(policy);
+    }
+  option=(const char *) NULL;
+  if (image != (const Image *) NULL)
+    option=GetImageArtifact(image,"text:max-glyphs");
+  if (option != (const char *) NULL)
+    {
+      if (LocaleCompare(option,"unlimited") == 0)
+        limit=(size_t) MAGICK_SSIZE_MAX;
+      else
+        limit=StringToSizeType(option,100.0);
+    }
+  return(MagickMin(limit,ceiling));
+}
+
+static size_t CountTextGlyphs(const char *text,const size_t limit)
+{
+  const char
+    *p;
+
+  size_t
+    count;
+
+  /*
+    Count code points the way RenderFreetype() will see them.
+  */
+  count=0;
+  for (p=text; GetUTFCode(p) > 0; p+=(ptrdiff_t) GetUTFOctets(p))
+    if (++count > limit)
+      return(count);
+  if (GetUTFCode(p) < 0)
+    {
+      count=0;
+      for (p=text; *p != '\0'; p++)
+        if (++count > limit)
+          break;
+    }
+  return(count);
+}
+
+static MagickBooleanType IsTextWithinGlyphLimit(const Image *image,
+  const char *text,ExceptionInfo *exception)
+{
+  size_t
+    limit;
+
+  if (text == (const char *) NULL)
+    return(MagickTrue);
+  limit=GetMaxTextGlyphs(image);
+  if (CountTextGlyphs(text,limit) <= limit)
+    return(MagickTrue);
+  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+    "TextGlyphLimitExceeded","`%.20g' (raise with -define text:max-glyphs)",
+    (double) limit);
+  return(MagickFalse);
+}
+
 MagickExport MagickBooleanType AnnotateImage(Image *image,
   const DrawInfo *draw_info,ExceptionInfo *exception)
 {
@@ -277,6 +361,8 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     return(MagickFalse);
   if (*draw_info->text == '\0')
     return(MagickTrue);
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   text=annotate->text;
   annotate->text=(char *) NULL;
@@ -809,6 +895,8 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
         "LabelExpected","`%s'",image->filename);
       return(MagickFalse);
     }
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->text=DestroyString(annotate_info->text);
   /*
@@ -936,6 +1024,9 @@ MagickExport MagickBooleanType GetTypeMetrics(Image *image,
   assert(draw_info != (DrawInfo *) NULL);
   assert(draw_info->text != (char *) NULL);
   assert(draw_info->signature == MagickCoreSignature);
+  (void) memset(metrics,0,sizeof(*metrics));
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->render=MagickFalse;
   annotate_info->direction=UndefinedDirection;
