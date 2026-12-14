@@ -56,6 +56,21 @@ static inline void CheckMagickCoreCompatibility(void)
   quantum=GetMagickQuantumDepth(&depth);
   if (depth != MAGICKCORE_QUANTUM_DEPTH)
     ThrowWandFatalException(WandError,"QuantumDepthMismatch",quantum);
+  {
+    const char
+      *features;
+
+    /*
+      A Q16 non-HDRI MagickCore paired with a Q16 HDRI MagickWand (or the
+      reverse) has the same depth but a different Quantum type and ABI; this
+      is easy to hit when mixing prebuilt DLLs or .so files.
+    */
+    features=GetMagickFeatures();
+    if ((features != (const char *) NULL) &&
+        ((strstr(features,"HDRI") != (char *) NULL ? 1 : 0) !=
+         (MAGICKCORE_HDRI_ENABLE != 0 ? 1 : 0)))
+      ThrowWandFatalException(WandError,"HDRIMismatch",features);
+  }
 }
 
 struct _MagickWand

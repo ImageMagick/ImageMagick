@@ -6,7 +6,7 @@
 %    D   D     I     SS       T    R   R    I    B   B  U   U    T    E       %
 %    D   D     I      SSS     T    RRRR     I    BBBB   U   U    T    EEE     %
 %    D   D     I        SS    T    R R      I    B   B  U   U    T    E       %
-%    DDDDA   IIIII   SSSSS    T    R  R   IIIII  BBBB    UUU     T    EEEEE   %
+%    DDDD    IIIII   SSSSS    T    R  R   IIIII  BBBB    UUU     T    EEEEE   %
 %                                                                             %
 %                      CCCC   AAA    CCCC  H   H  EEEEE                       %
 %                     C      A   A  C      H   H  E                           %
@@ -579,10 +579,16 @@ static SOCKET_TYPE ConnectUnixSocket(const char *path,ExceptionInfo *exception)
 }
 #endif
 
+static const char
+  *GetDPCSharedSecret(void);
+
+static inline MagickOffsetType
+  dpc_send(SOCKET_TYPE,const MagickSizeType,const void *magick_restrict);
+
 static int ConnectPixelCacheServer(const char *hostname,const int port,
   uint64_t *session_key,ExceptionInfo *exception)
 {
-  char
+  const char
     *shared_secret;
 
   MagickOffsetType
@@ -641,10 +647,11 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
       return(-1);
     }
   /*
-    Compute keyed hash(shared_secret,nonce).
+    Compute keyed hash(shared_secret,nonce).  Use the same cached secret that
+    DeriveDPCKey() uses so the handshake and channel keys can never disagree.
   */
-  shared_secret=GetPolicyValue("cache:shared-secret");
-  if (shared_secret == (char *) NULL)
+  shared_secret=GetDPCSharedSecret();
+  if (shared_secret == (const char *) NULL)
     {
       CLOSE_SOCKET(client_socket);
       (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
@@ -652,12 +659,10 @@ static int ConnectPixelCacheServer(const char *hostname,const int port,
       return(-1);
     }
   *session_key=GenerateSessionKey(shared_secret,nonce,sizeof(nonce));
-  shared_secret=DestroyString(shared_secret);
   /*
-    Send keyed hash back to client.
+    Send keyed hash back to the server.
   */
-  count=send(client_socket,(char *) session_key,sizeof(*session_key),
-    MSG_NOSIGNAL);
+  count=(ssize_t) dpc_send(client_socket,sizeof(*session_key),session_key);
   if (count != (ssize_t) sizeof(*session_key))
     {
       CLOSE_SOCKET(client_socket);
@@ -1019,9 +1024,9 @@ static void ComputeSHA256Hash(const unsigned char *data,size_t length,
   FinalizeSHA256Hash(&sha256_hash,hash);
 }
 
-static int ComputeHMACSHA256Mac(const void *key,size_t key_length,
-  const void *message,size_t message_length,unsigned char *mac,
-  size_t mac_length)
+static int ComputeHMACSHA256MacParts(const void *key,size_t key_length,
+  const void *header,size_t header_length,const void *message,
+  size_t message_length,unsigned char *mac,size_t mac_length)
 {
   SHA256Hash
     sha256_hash;
@@ -1037,13 +1042,18 @@ static int ComputeHMACSHA256Mac(const void *key,size_t key_length,
     outer_pad[64];
 
   /*
-    If key is longer than 64 bytes, hash it down first.
+    MAC = HMAC-SHA-256(key, header || message).  The header is optional
+    associated data (e.g. the command, region, and sequence number).
   */
   if ((mac == (unsigned char *) NULL)  || (mac_length == 0))
     return(-1);
   if (((key == (const void *) NULL) && (key_length != 0)) ||
+      ((header == (const void *) NULL) && (header_length != 0)) ||
       ((message == (const void *) NULL) && (message_length != 0)))
     return(-1);
+  /*
+    If key is longer than 64 bytes, hash it down first.
+  */
   if (key_length > 64)
     ComputeSHA256Hash((unsigned char *) key,key_length,k_prime);
   else
@@ -1061,7 +1071,9 @@ static int ComputeHMACSHA256Mac(const void *key,size_t key_length,
   */
   InitializeSHA256Hash(&sha256_hash);
   UpdateSHA256Hash(&sha256_hash,inner_pad,64);
-  UpdateSHA256Hash(&sha256_hash,(unsigned char *) message,message_length);
+  UpdateSHA256Hash(&sha256_hash,(const unsigned char *) header,header_length);
+  UpdateSHA256Hash(&sha256_hash,(const unsigned char *) message,
+    message_length);
   FinalizeSHA256Hash(&sha256_hash,inner_hash);
   /*
     Outer hash: SHA256(outer pad || inner hash)
@@ -1081,6 +1093,14 @@ static int ComputeHMACSHA256Mac(const void *key,size_t key_length,
   WipeDPCKey(full_hash,sizeof(full_hash));
   WipeDPCKey((unsigned char *) &sha256_hash,sizeof(sha256_hash));
   return(0);
+}
+
+static int ComputeHMACSHA256Mac(const void *key,size_t key_length,
+  const void *message,size_t message_length,unsigned char *mac,
+  size_t mac_length)
+{
+  return(ComputeHMACSHA256MacParts(key,key_length,(const void *) NULL,0,
+    message,message_length,mac,mac_length));
 }
 
 /*
@@ -1140,7 +1160,7 @@ MagickPrivate DistributeCacheInfo *DestroyDistributeCacheInfo(
 %
 %  The format of the DistributePixelCacheServer() method is:
 %
-%      void DistributePixelCacheServer(const int port)
+%      void DistributePixelCacheServer(const int port,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -1179,12 +1199,25 @@ static inline MagickOffsetType dpc_send(SOCKET_TYPE file,
     count=(ssize_t) send(file,(const char *) message+i,(LENGTH_TYPE) MagickMin(
       length-(MagickSizeType) i,(MagickSizeType) MagickMaxBufferExtent),
       MSG_NOSIGNAL);
-    if (count <= 0)
+    if (count > 0)
+      continue;
+    /*
+      Retry only a genuine interrupted call; a zero-byte send or any other
+      error ends the transfer (errno is not consulted unless send failed).
+    */
+    if (count < 0)
       {
-        count=0;
-        if (errno != EINTR)
-          break;
+#if defined(MAGICKCORE_HAVE_WINSOCK2)
+        if (WSAGetLastError() == WSAEINTR)
+#else
+        if (errno == EINTR)
+#endif
+          {
+            count=0;
+            continue;
+          }
       }
+    break;
   }
   return(i);
 }
@@ -1310,9 +1343,61 @@ static inline int mac_compare(const unsigned char *a,const unsigned char *b,
   return(difference == 0 ? 0 : -1);
 }
 
+#define DPCMaxHeaderLength  (1+8+MagickPathExtent+8)
+
+static size_t FormatDPCHeader(const unsigned char command,
+  const uint64_t session_key,const unsigned char *request,
+  const size_t request_length,const uint64_t sequence,unsigned char *header)
+{
+  size_t
+    i,
+    n;
+
+  /*
+    Associated data bound into every payload MAC:
+
+      command || session key || request (region, length) || sequence (LE)
+
+    Binding the command stops a server reply ('r'/'R') from being reflected
+    back as a write ('w'/'W'); binding the request stops an on-path attacker
+    from redirecting a payload to another region; binding the per-connection
+    sequence number stops replay of an earlier payload, and also makes the
+    MAC (which doubles as the keystream IV) unique for every message.
+  */
+  n=0;
+  header[n++]=command;
+  (void) memcpy(header+n,&session_key,sizeof(session_key));
+  n+=sizeof(session_key);
+  if (request_length > MagickPathExtent)
+    return(0);
+  if (request_length != 0)
+    (void) memcpy(header+n,request,request_length);
+  n+=request_length;
+  for (i=0; i < 8; i++)
+    header[n++]=(unsigned char) (sequence >> (8*i));
+  return(n);
+}
+
+static size_t FormatDPCRequestHeader(DistributeCacheInfo *server_info,
+  const unsigned char *request,const size_t request_length,
+  unsigned char *header)
+{
+  size_t
+    prefix = 1+sizeof(server_info->session_key);
+
+  /*
+    request is the client's wire message: command || session key || region.
+    Every data command consumes one sequence number, matching the server.
+  */
+  if (request_length < prefix)
+    return(0);
+  return(FormatDPCHeader(request[0],server_info->session_key,request+prefix,
+    request_length-prefix,server_info->sequence++,header));
+}
+
 static inline MagickOffsetType dpc_send_mac(SOCKET_TYPE file,
   const MagickSizeType length,const void *magick_restrict message,
-  uint64_t session_key)
+  uint64_t session_key,const unsigned char *header,const size_t header_length)
 {
   const unsigned char
     *p = (const unsigned char *) message;
@@ -1330,14 +1415,14 @@ static inline MagickOffsetType dpc_send_mac(SOCKET_TYPE file,
     stream_key[DPCMacLength];
 
   /*
-    MAC the plaintext, then send MAC || (plaintext XOR keystream).
+    MAC the header and plaintext, then send MAC || (plaintext XOR keystream).
   */
-  if (length > (MagickSizeType) MAGICK_SSIZE_MAX)
+  if ((length > (MagickSizeType) MAGICK_SSIZE_MAX) || (header_length == 0))
     return(-1);
   if ((DeriveDPCKey(session_key,'m',mac_key) != 0) ||
       (DeriveDPCKey(session_key,'e',stream_key) != 0) ||
-      (ComputeHMACSHA256Mac(mac_key,sizeof(mac_key),message,(size_t) length,
-        mac,sizeof(mac)) != 0))
+      (ComputeHMACSHA256MacParts(mac_key,sizeof(mac_key),header,header_length,
+        message,(size_t) length,mac,sizeof(mac)) != 0))
     {
       WipeDPCKey(mac_key,sizeof(mac_key));
       WipeDPCKey(stream_key,sizeof(stream_key));
@@ -1375,7 +1460,7 @@ static inline MagickOffsetType dpc_send_mac(SOCKET_TYPE file,
 
 static inline MagickOffsetType dpc_receive_mac(SOCKET_TYPE file,
   const MagickSizeType length,unsigned char *magick_restrict message,
-  uint64_t session_key)
+  uint64_t session_key,const unsigned char *header,const size_t header_length)
 {
   MagickOffsetType
     count;
@@ -1390,16 +1475,18 @@ static inline MagickOffsetType dpc_receive_mac(SOCKET_TYPE file,
     status;
 
   /*
-    Read MAC || ciphertext, decrypt in place, then verify the MAC.
+    Read MAC || ciphertext, decrypt in place, then verify the MAC.  On any
+    failure the contents of message are undefined and must not be used; see
+    dpc_receive_mac_verified() when message is live (e.g. the pixel cache).
   */
-  if (length > (MagickSizeType) MAGICK_SSIZE_MAX)
+  if ((length > (MagickSizeType) MAGICK_SSIZE_MAX) || (header_length == 0))
     return(-1);
   count=dpc_receive(file,sizeof(received_mac),received_mac);
   if (count != (MagickOffsetType) sizeof(received_mac))
     return(-1);
   count=dpc_receive(file,length,message);
   if (count != (MagickOffsetType) length)
-    return(count);
+    return(-1);
   status=DeriveDPCKey(session_key,'e',stream_key);
   if (status == 0)
     {
@@ -1407,14 +1494,43 @@ static inline MagickOffsetType dpc_receive_mac(SOCKET_TYPE file,
       status=DeriveDPCKey(session_key,'m',mac_key);
     }
   if (status == 0)
-    status=ComputeHMACSHA256Mac(mac_key,sizeof(mac_key),message,
-      (size_t) length,expected_mac,sizeof(expected_mac));
+    status=ComputeHMACSHA256MacParts(mac_key,sizeof(mac_key),header,
+      header_length,message,(size_t) length,expected_mac,sizeof(expected_mac));
   WipeDPCKey(mac_key,sizeof(mac_key));
   WipeDPCKey(stream_key,sizeof(stream_key));
   if (status != 0)
     return(-1);  /* key derivation or HMAC computation failed */
   if (mac_compare(received_mac,expected_mac,sizeof(expected_mac)) != 0)
     return(-1);  /* HMAC verification failed */
+  return(count);
+}
+
+static inline MagickOffsetType dpc_receive_mac_verified(SOCKET_TYPE file,
+  const MagickSizeType length,unsigned char *magick_restrict message,
+  uint64_t session_key,const unsigned char *header,const size_t header_length)
+{
+  MagickOffsetType
+    count;
+
+  unsigned char
+    *buffer;
+
+  /*
+    Receive into a private buffer and copy to message only after the MAC
+    verifies, so forged or truncated data never reaches the destination.
+  */
+  if (length > (MagickSizeType) MAGICK_SSIZE_MAX)
+    return(-1);
+  buffer=(unsigned char *) AcquireMagickMemory((size_t) MagickMax(length,1));
+  if (buffer == (unsigned char *) NULL)
+    return(-1);
+  count=dpc_receive_mac(file,length,buffer,session_key,header,header_length);
+  if (count == (MagickOffsetType) length)
+    (void) memcpy(message,buffer,(size_t) length);
+  else
+    count=(-1);
+  WipeDPCKey(buffer,(size_t) length);
+  buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   return(count);
 }
 
@@ -1512,6 +1628,32 @@ static MagickBooleanType OpenDistributeCache(SplayTreeInfo *registry,
       image=DestroyImage(image);
       return(MagickFalse);
     }
+  if (((size_t) image->alpha_trait & ~((size_t) CopyPixelTrait |
+       (size_t) UpdatePixelTrait | (size_t) BlendPixelTrait)) != 0)
+    {
+      image=DestroyImage(image);
+      return(MagickFalse);
+    }
+  {
+    ssize_t
+      i;
+
+    /*
+      The channel map comes from the peer and its offsets index pixel memory
+      (e.g. virtual-pixel fills), so every entry must stay inside a pixel.
+    */
+    for (i=0; i < (ssize_t) MaxPixelChannels; i++)
+    {
+      if (((size_t) image->channel_map[i].channel >=
+           (size_t) MaxPixelChannels) ||
+          (image->channel_map[i].offset < 0) ||
+          (image->channel_map[i].offset >= (ssize_t) image->number_channels))
+        {
+          image=DestroyImage(image);
+          return(MagickFalse);
+        }
+    }
+  }
   if (SyncImagePixelCache(image,exception) == MagickFalse)
     {
       image=DestroyImage(image);
@@ -1544,7 +1686,8 @@ static inline MagickBooleanType ValidateDistributedPixelCache(
 }
 
 static MagickBooleanType ReadDistributeCacheMetacontent(SplayTreeInfo *registry,
-  SOCKET_TYPE file,const uint64_t session_key,ExceptionInfo *exception)
+  SOCKET_TYPE file,const uint64_t session_key,uint64_t *sequence,
+  ExceptionInfo *exception)
 {
   const Quantum
     *p;
@@ -1568,9 +1711,12 @@ static MagickBooleanType ReadDistributeCacheMetacontent(SplayTreeInfo *registry,
     region;
 
   size_t
-    per_pixel;
+    header_length,
+    per_pixel,
+    request_length;
 
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *q;
 
@@ -1582,6 +1728,7 @@ static MagickBooleanType ReadDistributeCacheMetacontent(SplayTreeInfo *registry,
     return(MagickFalse);
   length=sizeof(region.width)+sizeof(region.height)+sizeof(region.x)+
     sizeof(region.y)+sizeof(length);
+  request_length=(size_t) length;
   count=dpc_receive(file,length,message);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
@@ -1606,14 +1753,18 @@ static MagickBooleanType ReadDistributeCacheMetacontent(SplayTreeInfo *registry,
   metacontent=(const unsigned char *) GetVirtualMetacontent(image);
   if (metacontent == (const unsigned char *) NULL)
     return(MagickFalse);
-  count=dpc_send_mac(file,length,metacontent,session_key);
+  header_length=FormatDPCHeader('R',session_key,message,request_length,
+    (*sequence)++,header);
+  count=dpc_send_mac(file,length,metacontent,session_key,header,
+    header_length);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
   return(MagickTrue);
 }
 
 static MagickBooleanType ReadDistributeCachePixels(SplayTreeInfo *registry,
-  SOCKET_TYPE file,const uint64_t session_key,ExceptionInfo *exception)
+  SOCKET_TYPE file,const uint64_t session_key,uint64_t *sequence,
+  ExceptionInfo *exception)
 {
   const Quantum
     *p;
@@ -1634,9 +1785,12 @@ static MagickBooleanType ReadDistributeCachePixels(SplayTreeInfo *registry,
     region;
 
   size_t
-    per_pixel;
+    header_length,
+    per_pixel,
+    request_length;
 
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *q;
 
@@ -1648,6 +1802,7 @@ static MagickBooleanType ReadDistributeCachePixels(SplayTreeInfo *registry,
     return(MagickFalse);
   length=sizeof(region.width)+sizeof(region.height)+sizeof(region.x)+
     sizeof(region.y)+sizeof(length);
+  request_length=(size_t) length;
   count=dpc_receive(file,length,message);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
@@ -1669,7 +1824,9 @@ static MagickBooleanType ReadDistributeCachePixels(SplayTreeInfo *registry,
     exception);
   if (p == (const Quantum *) NULL)
     return(MagickFalse);
-  count=dpc_send_mac(file,length,p,session_key);
+  header_length=FormatDPCHeader('r',session_key,message,request_length,
+    (*sequence)++,header);
+  count=dpc_send_mac(file,length,p,session_key,header,header_length);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
   return(MagickTrue);
@@ -1682,7 +1839,7 @@ static void *RelinquishImageRegistry(void *image)
 
 static MagickBooleanType WriteDistributeCacheMetacontent(
   SplayTreeInfo *registry,SOCKET_TYPE file,const uint64_t session_key,
-  ExceptionInfo *exception)
+  uint64_t *sequence,ExceptionInfo *exception)
 {
   Image
     *image;
@@ -1703,9 +1860,12 @@ static MagickBooleanType WriteDistributeCacheMetacontent(
     region;
 
   size_t
-    per_pixel;
+    header_length,
+    per_pixel,
+    request_length;
 
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *metacontent,
     *p;
@@ -1718,6 +1878,7 @@ static MagickBooleanType WriteDistributeCacheMetacontent(
     return(MagickFalse);
   length=sizeof(region.width)+sizeof(region.height)+sizeof(region.x)+
     sizeof(region.y)+sizeof(length);
+  request_length=(size_t) length;
   count=dpc_receive(file,length,message);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
@@ -1742,14 +1903,18 @@ static MagickBooleanType WriteDistributeCacheMetacontent(
   metacontent=(unsigned char *) GetAuthenticMetacontent(image);
   if (metacontent == (unsigned char *) NULL)
     return(MagickFalse);
-  count=dpc_receive_mac(file,length,metacontent,session_key);
+  header_length=FormatDPCHeader('W',session_key,message,request_length,
+    (*sequence)++,header);
+  count=dpc_receive_mac_verified(file,length,metacontent,session_key,header,
+    header_length);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
   return(SyncAuthenticPixels(image,exception));
 }
 
 static MagickBooleanType WriteDistributeCachePixels(SplayTreeInfo *registry,
-  SOCKET_TYPE file,const uint64_t session_key,ExceptionInfo *exception)
+  SOCKET_TYPE file,const uint64_t session_key,uint64_t *sequence,
+  ExceptionInfo *exception)
 {
   Image
     *image;
@@ -1770,9 +1935,12 @@ static MagickBooleanType WriteDistributeCachePixels(SplayTreeInfo *registry,
     region;
 
   size_t
-    per_pixel;
+    header_length,
+    per_pixel,
+    request_length;
 
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *p;
 
@@ -1784,6 +1952,7 @@ static MagickBooleanType WriteDistributeCachePixels(SplayTreeInfo *registry,
     return(MagickFalse);
   length=sizeof(region.width)+sizeof(region.height)+sizeof(region.x)+
     sizeof(region.y)+sizeof(length);
+  request_length=(size_t) length;
   count=dpc_receive(file,length,message);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
@@ -1805,7 +1974,10 @@ static MagickBooleanType WriteDistributeCachePixels(SplayTreeInfo *registry,
     exception);
   if (q == (Quantum *) NULL)
     return(MagickFalse);
-  count=dpc_receive_mac(file,length,(unsigned char *) q,session_key);
+  header_length=FormatDPCHeader('w',session_key,message,request_length,
+    (*sequence)++,header);
+  count=dpc_receive_mac_verified(file,length,(unsigned char *) q,session_key,
+    header,header_length);
   if (count != (MagickOffsetType) length)
     return(MagickFalse);
   return(SyncAuthenticPixels(image,exception));
@@ -1864,6 +2036,7 @@ static HANDLER_RETURN_TYPE DistributePixelCacheConnectionHandler(
 
   uint64_t
     key,
+    sequence = 0,
     session_key;
 
   unsigned char
@@ -1942,25 +2115,25 @@ static HANDLER_RETURN_TYPE DistributePixelCacheConnectionHandler(
       case 'r':
       {
         status=ReadDistributeCachePixels(registry,client_socket,session_key,
-          exception);
+          &sequence,exception);
         break;
       }
       case 'R':
       {
         status=ReadDistributeCacheMetacontent(registry,client_socket,
-          session_key,exception);
+          session_key,&sequence,exception);
         break;
       }
       case 'w':
       {
         status=WriteDistributeCachePixels(registry,client_socket,session_key,
-          exception);
+          &sequence,exception);
         break;
       }
       case 'W':
       {
         status=WriteDistributeCacheMetacontent(registry,client_socket,
-          session_key,exception);
+          session_key,&sequence,exception);
         break;
       }
       case 'd':
@@ -2553,7 +2726,11 @@ MagickPrivate MagickOffsetType ReadDistributePixelCacheMetacontent(
   MagickOffsetType
     count;
 
+  size_t
+    header_length;
+
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *p;
 
@@ -2583,8 +2760,10 @@ MagickPrivate MagickOffsetType ReadDistributePixelCacheMetacontent(
   count=dpc_send(server_info->file,(MagickSizeType) (p-message),message);
   if (count != (MagickOffsetType) (p-message))
     return(-1);
+  header_length=FormatDPCRequestHeader(server_info,message,(size_t)
+    (p-message),header);
   return(dpc_receive_mac(server_info->file,length,metacontent,
-    server_info->session_key));
+    server_info->session_key,header,header_length));
 }
 
 /*
@@ -2627,7 +2806,11 @@ MagickPrivate MagickOffsetType ReadDistributePixelCachePixels(
   MagickOffsetType
     count;
 
+  size_t
+    header_length;
+
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *p;
 
@@ -2657,8 +2840,10 @@ MagickPrivate MagickOffsetType ReadDistributePixelCachePixels(
   count=dpc_send(server_info->file,(MagickSizeType) (p-message),message);
   if (count != (MagickOffsetType) (p-message))
     return(-1);
+  header_length=FormatDPCRequestHeader(server_info,message,(size_t)
+    (p-message),header);
   return(dpc_receive_mac(server_info->file,length,pixels,
-    server_info->session_key));
+    server_info->session_key,header,header_length));
 }
 
 /*
@@ -2757,7 +2942,11 @@ MagickPrivate MagickOffsetType WriteDistributePixelCacheMetacontent(
   MagickOffsetType
     count;
 
+  size_t
+    header_length;
+
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *p;
 
@@ -2787,8 +2976,10 @@ MagickPrivate MagickOffsetType WriteDistributePixelCacheMetacontent(
   count=dpc_send(server_info->file,(MagickSizeType) (p-message),message);
   if (count != (MagickOffsetType) (p-message))
     return(-1);
+  header_length=FormatDPCRequestHeader(server_info,message,(size_t)
+    (p-message),header);
   return(dpc_send_mac(server_info->file,length,metacontent,
-    server_info->session_key));
+    server_info->session_key,header,header_length));
 }
 
 /*
@@ -2832,7 +3023,11 @@ MagickPrivate MagickOffsetType WriteDistributePixelCachePixels(
   MagickOffsetType
     count;
 
+  size_t
+    header_length;
+
   unsigned char
+    header[DPCMaxHeaderLength],
     message[MagickPathExtent],
     *p;
 
@@ -2862,6 +3057,8 @@ MagickPrivate MagickOffsetType WriteDistributePixelCachePixels(
   count=dpc_send(server_info->file,(MagickSizeType) (p-message),message);
   if (count != (MagickOffsetType) (p-message))
     return(-1);
+  header_length=FormatDPCRequestHeader(server_info,message,(size_t)
+    (p-message),header);
   return(dpc_send_mac(server_info->file,length,pixels,
-    server_info->session_key));
+    server_info->session_key,header,header_length));
 }

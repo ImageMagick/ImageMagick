@@ -96,11 +96,11 @@ XFAIL_TESTS = \
 
 TOP_EXTRA_DIST = \
   AUTHORS.txt \
-  LICENSE \
+  LICENSE.md \
   NOTICE \
-  Install-mac.txt \
-  Install-unix.txt \
-  Install-windows.txt \
+  MacOSInstallationGuide.md \
+  UnixInstallationGuide.md \
+  WindowsInstallationGuide.md \
   magick.sh.in \
   Magickshr.opt \
   index.html \
@@ -164,7 +164,7 @@ man_MANS = \
   $(UTILITIES_MANS)
 
 doc_DATA = \
-  LICENSE
+  LICENSE.md
 endif
 
 if MAINTAINER_MODE

@@ -431,7 +431,12 @@ static inline Quantum ScaleCharToQuantum(const unsigned char value)
 static inline Quantum ScaleLongToQuantum(const unsigned int value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/16843009UL));
+  /*
+    Round to nearest (as ScaleShortToQuantum does); widen first so the bias
+    cannot overflow 32-bit arithmetic.
+  */
+  return((Quantum) (((MagickSizeType) value+MagickULLConstant(8421504))/
+    MagickULLConstant(16843009)));
 #else
   return((Quantum) (value/16843009.0));
 #endif
@@ -448,7 +453,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -532,7 +537,11 @@ static inline Quantum ScaleCharToQuantum(const unsigned char value)
 static inline Quantum ScaleLongToQuantum(const unsigned int value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/MagickULLConstant(65537)));
+  /*
+    Round to nearest; widen first so the bias cannot overflow.
+  */
+  return((Quantum) (((MagickSizeType) value+MagickULLConstant(32768))/
+    MagickULLConstant(65537)));
 #else
   return((Quantum) (value/65537.0));
 #endif
@@ -549,7 +558,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -642,7 +651,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= (Quantum) MaxMap)
     return(QuantumRange);
@@ -733,7 +742,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);

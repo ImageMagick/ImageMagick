@@ -105,6 +105,7 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
   Image
     *image;
 
+  assert(image_info != (const ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
@@ -152,7 +153,6 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
     ssize_t
       y;
 
-    assert(image_info != (const ImageInfo *) NULL);
     i=0;
     device.cb = sizeof(device);
     image=(Image *) NULL;
@@ -175,7 +175,7 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
           geometry.x=MagickMin(screen->extract_info.x,(ssize_t) geometry.width);
           if (geometry.x < 0)
             {
-              geometry.width=(size_t ) MagickMin(0,(ssize_t) geometry.width+
+              geometry.width=(size_t) MagickMax(0,(ssize_t) geometry.width+
                 geometry.x);
               geometry.x=0;
             }
@@ -185,7 +185,7 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
           geometry.y=MagickMin(screen->extract_info.y,(ssize_t) geometry.height);
           if (geometry.y < 0)
             {
-              geometry.width=(size_t ) MagickMin(0,(ssize_t) geometry.width+
+              geometry.height=(size_t) MagickMax(0,(ssize_t) geometry.height+
                 geometry.y);
               geometry.y=0;
             }
@@ -198,7 +198,11 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
           screen->extract_info.y=0;
         }
       if ((geometry.width == 0) || (geometry.height == 0))
-        ThrowReaderException(OptionError,"InvalidGeometry");
+        {
+          DeleteDC(hDC);
+          screen=DestroyImage(screen);
+          ThrowReaderException(OptionError,"InvalidGeometry");
+        }
       screen->columns=geometry.width;
       screen->rows=geometry.height;
       screen->storage_class=DirectClass;
@@ -208,7 +212,10 @@ static Image *ReadSCREENSHOTImage(const ImageInfo *image_info,
         AppendImageToList(&image,screen);
       status=SetImageExtent(screen,screen->columns,screen->rows,exception);
       if (status == MagickFalse)
-        return(DestroyImageList(image));
+        {
+          DeleteDC(hDC);
+          return(DestroyImageList(image));
+        }
 
       bitmapDC=CreateCompatibleDC(hDC);
       if (bitmapDC == (HDC) NULL)

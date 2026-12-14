@@ -193,6 +193,7 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
 
   ssize_t
     k,
+    quotient,
     y;
 
   static const char
@@ -241,6 +242,8 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
             image->rows*sizeof(*matte_image));
           if (matte_image == (unsigned char *) NULL)
             ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          (void) memset(matte_image,0,(size_t) number_pixels*
+            sizeof(*matte_image));
           for (y=0; y < (ssize_t) image->rows; y++)
           {
             p=GetVirtualPixels(image,0,y,image->columns,1,exception);
@@ -278,6 +281,8 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
               i++;
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
+            if (SyncAuthenticPixels(image,exception) == MagickFalse)
+              break;
           }
         }
       if (matte_image != (unsigned char *) NULL)
@@ -314,25 +319,27 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
   for (i=0; i < (ssize_t) colors; i++)
   {
     /*
-      Define UIL color.
+      Define UIL color.  The extra transparent entry has no colormap slot,
+      so it must not be read from image->colormap.
     */
-    pixel=image->colormap[i];
-    pixel.colorspace=sRGBColorspace;
-    pixel.depth=8;
-    pixel.alpha=(double) OpaqueAlpha;
-    GetColorTuple(&pixel,MagickTrue,name);
-    if (transparent != MagickFalse)
-      if (i == (ssize_t) (colors-1))
-        (void) CopyMagickString(name,"None",MagickPathExtent);
+    if ((transparent != MagickFalse) && (i == (ssize_t) (colors-1)))
+      (void) CopyMagickString(name,"None",MagickPathExtent);
+    else
+      {
+        pixel=image->colormap[i];
+        pixel.colorspace=sRGBColorspace;
+        pixel.depth=8;
+        pixel.alpha=(double) OpaqueAlpha;
+        GetColorTuple(&pixel,MagickTrue,name);
+      }
     /*
       Write UIL color.
     */
-    k=i % MaxCixels;
-    symbol[0]=Cixel[k];
-    for (j=1; j < (int) characters_per_pixel; j++)
+    quotient=i;
+    for (j=0; j < (int) characters_per_pixel; j++)
     {
-      k=((i-k)/MaxCixels) % MaxCixels;
-      symbol[j]=Cixel[k];
+      symbol[j]=Cixel[quotient % MaxCixels];
+      quotient/=MaxCixels;
     }
     symbol[j]='\0';
     (void) SubstituteString(&symbol,"'","''");
@@ -390,16 +397,13 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      k=((ssize_t) GetPixelIndex(image,p) % MaxCixels);
-      if (k < 0)
-        k=0;
-      symbol[0]=Cixel[k];
-      for (j=1; j < (int) characters_per_pixel; j++)
+      quotient=(ssize_t) GetPixelIndex(image,p);
+      if (quotient < 0)
+        quotient=0;
+      for (j=0; j < (int) characters_per_pixel; j++)
       {
-        k=(((int) GetPixelIndex(image,p)-k)/MaxCixels) % MaxCixels;
-        if (k < 0)
-          k=0;
-        symbol[j]=Cixel[k];
+        symbol[j]=Cixel[quotient % MaxCixels];
+        quotient/=MaxCixels;
       }
       symbol[j]='\0';
       (void) CopyMagickString(buffer,symbol,MagickPathExtent);

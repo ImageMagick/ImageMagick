@@ -18,6 +18,8 @@
 #ifndef MAGICKCORE_RESIZE_PRIVATE_H
 #define MAGICKCORE_RESIZE_PRIVATE_H
 
+#include "MagickCore/resize.h"
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
@@ -41,6 +43,11 @@ typedef enum
   LagrangeWeightingFunction,
   CosineWeightingFunction,
   MagicKernelSharpWeightingFunction,
+  /*
+    Appended (not inserted) so the values above, which the OpenCL resize
+    kernels depend on, are unchanged.  Not GPU-accelerated: CPU fallback.
+  */
+  CubicSplineWeightingFunction,
   LastWeightingFunction
 } ResizeWeightingFunctionType;
 
