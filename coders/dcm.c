@@ -3103,6 +3103,62 @@ static inline MagickBooleanType IsDCMLongVR(const char *vr)
   return(MagickFalse);
 }
 
+static MagickBooleanType ReadDCMNextFragment(Image *image,
+  const MagickSizeType blob_size,const size_t extent,
+  const unsigned char *trailer,size_t *length)
+{
+  MagickOffsetType
+    offset;
+
+  size_t
+    fragment_length;
+
+  unsigned char
+    buffer[4];
+
+  unsigned int
+    tag;
+
+  /*
+    A compressed frame may span multiple fragments (DICOM PS3.5 A.4).  Return
+    MagickTrue, with the blob positioned at the fragment data, if the next
+    fragment continues the current frame.  Otherwise the blob position is
+    unchanged.  The trailer is the last 3 bytes of the frame read so far.
+  */
+  if (((trailer[1] == 0xff) && (trailer[2] == 0xd9)) ||
+      ((trailer[0] == 0xff) && (trailer[1] == 0xd9)))
+    return(MagickFalse);  /* EOI / EOC marker, with an optional pad byte */
+  offset=TellBlob(image);
+  tag=((unsigned int) ReadBlobLSBShort(image) << 16) |
+    ReadBlobLSBShort(image);
+  fragment_length=(size_t) ReadBlobLSBLong(image);
+  if ((EOFBlob(image) != MagickFalse) || (tag != 0xFFFEE000) ||
+      ((MagickSizeType) fragment_length > blob_size))
+    {
+      (void) SeekBlob(image,offset,SEEK_SET);
+      return(MagickFalse);
+    }
+  if ((extent != 0) && (fragment_length >= sizeof(buffer)))
+    {
+      /*
+        A start of image (JPEG) or start of codestream (JPEG 2000) marker
+        begins a new frame, even if the current frame has no end marker.
+      */
+      if ((ReadBlob(image,sizeof(buffer),buffer) == (ssize_t) sizeof(buffer)) &&
+          (buffer[0] == 0xff) && (buffer[2] == 0xff) &&
+          ((buffer[1] == 0xd8) ||
+           ((buffer[1] == 0x4f) && (buffer[3] == 0x51))))
+        {
+          (void) SeekBlob(image,offset,SEEK_SET);
+          return(MagickFalse);
+        }
+      if (SeekBlob(image,offset+8,SEEK_SET) != (offset+8))
+        return(MagickFalse);
+    }
+  *length=fragment_length;
+  return(MagickTrue);
+}
+
 static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
 #define ThrowDCMException(exception,message) \
@@ -4005,6 +4061,12 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           int
             unique_file;
 
+          size_t
+            extent;
+
+          unsigned char
+            trailer[3];
+
           unsigned int
             tag;
 
@@ -4040,18 +4102,34 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 "UnableToCreateTemporaryFile",filename);
               break;
             }
-          for (c=EOF; length != 0; length--)
+          /*
+            Gather the fragments of this frame.
+          */
+          c=EOF;
+          extent=0;
+          (void) memset(trailer,0,sizeof(trailer));
+          do
           {
-            c=ReadBlobByte(image);
-            if (c == EOF)
-              {
-                ThrowFileException(exception,CorruptImageError,
-                  "UnexpectedEndOfFile",image->filename);
+            for ( ; length != 0; length--)
+            {
+              c=ReadBlobByte(image);
+              if (c == EOF)
+                {
+                  ThrowFileException(exception,CorruptImageError,
+                    "UnexpectedEndOfFile",image->filename);
+                  break;
+                }
+              if (fputc(c,file) != c)
                 break;
-              }
-            if (fputc(c,file) != c)
+              trailer[0]=trailer[1];
+              trailer[1]=trailer[2];
+              trailer[2]=(unsigned char) c;
+              extent++;
+            }
+            if (length != 0)
               break;
-          }
+          } while (ReadDCMNextFragment(image,blob_size,extent,trailer,
+              &length) != MagickFalse);
           if (c == EOF)
             {
               (void) fclose(file);
