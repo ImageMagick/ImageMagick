@@ -97,7 +97,8 @@ struct _PolicyInfo
   MagickBooleanType
     exempt,
     stealth,
-    debug;
+    debug,
+    user;  /* added by SetMagickSecurityPolicy(): may restrict, not grant */
 
   SemaphoreInfo
     *semaphore;
@@ -193,7 +194,7 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,
   if (cache == (LinkedListInfo *) NULL)
     return((LinkedListInfo *) NULL);
   status=MagickTrue;
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   magick_unreferenced(filename);
   status=LoadPolicyCache(cache,ZeroConfigurationPolicy,"[zero-configuration]",0,
     exception);
@@ -864,6 +865,21 @@ static MagickBooleanType IsPathPolicyMatch(const char *path,const char *pattern)
 #endif
 }
 
+static inline MagickBooleanType IsPolicyRightsGranted(
+  const PolicyRights requested,const PolicyRights granted)
+{
+  if (((requested & ReadPolicyRights) != 0) &&
+      ((granted & ReadPolicyRights) == 0))
+    return(MagickFalse);
+  if (((requested & WritePolicyRights) != 0) &&
+      ((granted & WritePolicyRights) == 0))
+    return(MagickFalse);
+  if (((requested & ExecutePolicyRights) != 0) &&
+      ((granted & ExecutePolicyRights) == 0))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
 MagickExport MagickBooleanType IsRightsAuthorizedByName(
   const PolicyDomain domain,const char *name,const PolicyRights rights,
   const char *pattern)
@@ -872,6 +888,7 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
     *canonical_directory = (char *) NULL,
     *canonical_path = (char *) NULL,
     *canonical_candidate = (char *) NULL,
+    *resolved_path = (char *) NULL,
     directory[MagickPathExtent],
     filename[MagickPathExtent];
 
@@ -882,14 +899,17 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
     *exception;
 
   MagickBooleanType
-    matched_any = MagickFalse,
+    matched_any[2] = { MagickFalse, MagickFalse },
     paths_provisioned = MagickFalse,
-    resolved_matched_any = MagickFalse,
+    resolved_matched_any[2] = { MagickFalse, MagickFalse },
     status;
 
   PolicyRights
-    effective_rights = AllPolicyRights,
-    resolved_rights = AllPolicyRights;
+    effective_rights[2] = { AllPolicyRights, AllPolicyRights },
+    resolved_rights[2] = { AllPolicyRights, AllPolicyRights };
+
+  ssize_t
+    i;
 
   /*
     Load policies.
@@ -941,6 +961,14 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
               canonical_directory,DirectorySeparator,filename);
         }
       canonical_path=realpath_utf8(pattern);
+      /*
+        A target that does not exist yet (e.g. a file about to be written) has
+        no realpath; resolve it as canonical directory plus basename instead so
+        that lexical tricks such as "allowed/../denied/new" are still judged by
+        where the file will actually land.
+      */
+      resolved_path=canonical_path != (char *) NULL ? canonical_path :
+        canonical_candidate;
     }
   /*
     Evaluate policies in order; the last matching policy wins.  A path is
@@ -948,6 +976,11 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
     directory, or canonical directory plus basename) and once by its fully
     resolved path.  Both evaluations must authorize the request, so a symbolic
     link inside an allowed directory cannot reach a target the policy denies.
+
+    Policies added at runtime by SetMagickSecurityPolicy() are evaluated
+    separately (last match wins among themselves) and the result is
+    intersected with the system policy, so a user policy may restrict rights
+    but can never grant a right that policy.xml denies.
   */
   LockSemaphoreInfo(policy_semaphore);
   p=GetHeadElementInLinkedList(policy_cache);
@@ -959,8 +992,12 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
     MagickBooleanType
       match = MagickFalse;
 
+    ssize_t
+      source;
+
     if ((policy->domain != domain) || (policy->pattern == (char *) NULL))
       continue;
+    source=policy->user != MagickFalse ? 1 : 0;
     if ((name != (char *) NULL) && ((policy->name == (char *) NULL) ||
          (LocaleCompare(name,policy->name) != 0)))
       continue;
@@ -977,56 +1014,47 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
         /*
           Match the fully resolved path on its own.
         */
-        if ((canonical_path != (char *) NULL) &&
-            (IsPathPolicyMatch(canonical_path,policy->pattern) != MagickFalse))
+        if ((resolved_path != (char *) NULL) &&
+            (IsPathPolicyMatch(resolved_path,policy->pattern) != MagickFalse))
           {
-            resolved_matched_any=MagickTrue;
-            resolved_rights=policy->rights;
+            resolved_matched_any[source]=MagickTrue;
+            resolved_rights[source]=policy->rights;
           }
       }
     else
       match=GlobExpression(pattern,policy->pattern,MagickFalse);
     if (match == MagickFalse)
       continue;
-    matched_any=MagickTrue;
-    effective_rights=policy->rights;
+    matched_any[source]=MagickTrue;
+    effective_rights[source]=policy->rights;
   }
   UnlockSemaphoreInfo(policy_semaphore);
   /*
     Is rights authorized?
   */
   status=MagickTrue;
-  if (matched_any != MagickFalse)
-    {
-      if (((rights & ReadPolicyRights) != 0) &&
-          ((effective_rights & ReadPolicyRights) == 0))
-        status=MagickFalse;
-      if (((rights & WritePolicyRights) != 0) &&
-          ((effective_rights & WritePolicyRights) == 0))
-        status=MagickFalse;
-      if (((rights & ExecutePolicyRights) != 0) &&
-          ((effective_rights & ExecutePolicyRights) == 0))
-        status=MagickFalse;
-    }
-  if (resolved_matched_any != MagickFalse)
-    {
-      if (((rights & ReadPolicyRights) != 0) &&
-          ((resolved_rights & ReadPolicyRights) == 0))
-        status=MagickFalse;
-      if (((rights & WritePolicyRights) != 0) &&
-          ((resolved_rights & WritePolicyRights) == 0))
-        status=MagickFalse;
-      if (((rights & ExecutePolicyRights) != 0) &&
-          ((resolved_rights & ExecutePolicyRights) == 0))
-        status=MagickFalse;
-    }
+  for (i=0; i < 2; i++)
+  {
+    if ((matched_any[i] != MagickFalse) &&
+        (IsPolicyRightsGranted(rights,effective_rights[i]) == MagickFalse))
+      status=MagickFalse;
+    if ((resolved_matched_any[i] != MagickFalse) &&
+        (IsPolicyRightsGranted(rights,resolved_rights[i]) == MagickFalse))
+      status=MagickFalse;
+  }
   /*
     A symbolic link that does not resolve (dangling or looping) has no target
     to evaluate; following it on write could create a file anywhere.
   */
   if ((paths_provisioned != MagickFalse) && (canonical_path == (char *) NULL) &&
       (is_symlink_utf8(pattern) != MagickFalse))
-    status=MagickFalse;
+    {
+      struct stat
+        attributes;
+
+      if (GetPathAttributes(pattern,&attributes) == MagickFalse)
+        status=MagickFalse;
+    }
   if (canonical_directory != (char *) NULL)
     canonical_directory=DestroyString(canonical_directory);
   if (canonical_candidate != (char *) NULL)
@@ -1550,6 +1578,85 @@ static MagickBooleanType ValidateSecurityPolicy(const char *policy,
   return(MagickTrue);
 }
 
+static MagickSizeType PolicyValueToLimit(const PolicyDomain domain,
+  const char *name,const char *value)
+{
+  if (LocaleCompare(value,"unlimited") == 0)
+    return(MagickResourceInfinity);
+  if ((domain == ResourcePolicyDomain) && (LocaleCompare(name,"time") == 0))
+    return((MagickSizeType) ParseMagickTimeToLive(value));
+  if ((domain == SystemPolicyDomain) && (LocaleCompare(name,"shred") == 0))
+    return((MagickSizeType) MagickMax(StringToInteger(value),0));
+  return(StringToMagickSizeType(value,100.0));
+}
+
+static void ClampUserPolicyValue(PolicyInfo *policy_info)
+{
+  char
+    *current,
+    key[MagickPathExtent];
+
+  MagickBooleanType
+    larger_is_stricter = MagickFalse;
+
+  MagickSizeType
+    current_limit,
+    user_limit;
+
+  /*
+    A user policy may tighten a limit already in force, never loosen it.
+    Clamp the stored value too, because GetPolicyValue() returns the last
+    matching policy and later limit updates are clamped against it.
+  */
+  if ((policy_info->name == (char *) NULL) ||
+      (policy_info->value == (char *) NULL))
+    return;
+  switch (policy_info->domain)
+  {
+    case ResourcePolicyDomain:
+    {
+      if (ParseCommandOption(MagickResourceOptions,MagickFalse,
+            policy_info->name) < 0)
+        return;
+      if (LocaleCompare(policy_info->name,"throttle") == 0)
+        larger_is_stricter=MagickTrue;
+      (void) FormatLocaleString(key,MagickPathExtent,"resource:%s",
+        policy_info->name);
+      break;
+    }
+    case SystemPolicyDomain:
+    {
+      if (LocaleCompare(policy_info->name,"shred") == 0)
+        larger_is_stricter=MagickTrue;
+      else
+        if ((LocaleCompare(policy_info->name,"max-memory-request") != 0) &&
+            (LocaleCompare(policy_info->name,"max-profile-size") != 0) &&
+            (LocaleCompare(policy_info->name,"max-text-glyphs") != 0))
+          return;
+      (void) FormatLocaleString(key,MagickPathExtent,"system:%s",
+        policy_info->name);
+      break;
+    }
+    default:
+      return;
+  }
+  current=GetPolicyValue(key);
+  if (current == (char *) NULL)
+    return;
+  current_limit=PolicyValueToLimit(policy_info->domain,policy_info->name,
+    current);
+  user_limit=PolicyValueToLimit(policy_info->domain,policy_info->name,
+    policy_info->value);
+  if (((larger_is_stricter == MagickFalse) && (user_limit > current_limit)) ||
+      ((larger_is_stricter != MagickFalse) && (user_limit < current_limit)))
+    {
+      policy_info->value=DestroyString(policy_info->value);
+      policy_info->value=current;
+      return;
+    }
+  current=DestroyString(current);
+}
+
 MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
   ExceptionInfo *exception)
 {
@@ -1573,8 +1680,8 @@ MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
   if (IsPolicyCacheInstantiated(exception) == MagickFalse)
     return(MagickFalse);
   /*
-    Parse and synchronize user policies in a single pass before committing
-    them to the live policy_cache.
+    Parse user policies exactly once (an <include/> file is read a single time,
+    so it cannot change between validation and commit).
   */
   user_policies=NewLinkedList(0);
   if (user_policies == (LinkedListInfo *) NULL)
@@ -1585,22 +1692,39 @@ MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
       user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
       return(MagickFalse);
     }
-  LockSemaphoreInfo(policy_semaphore);
-  status=LoadPolicyCache(policy_cache,policy,"[user-policy]",0,exception);
-  UnlockSemaphoreInfo(policy_semaphore);
-  if (status == MagickFalse)
-    {
-      user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
-      return(MagickFalse);
-    }
+  /*
+    Synchronize values before committing, so limits are clamped against the
+    policies already in force (policy.xml) rather than against the user
+    values themselves; a user policy may restrict a limit but not raise it.
+  */
   ResetLinkedListIterator(user_policies);
   p=(PolicyInfo *) GetNextValueInLinkedList(user_policies);
   while (p != (PolicyInfo *) NULL)
   {
+    p->user=MagickTrue;
+    ClampUserPolicyValue(p);
     if ((p->name != (char *) NULL) && (p->value != (char *) NULL))
       (void) SetMagickSecurityPolicyValue(p->domain,p->name,p->value,exception);
     p=(PolicyInfo *) GetNextValueInLinkedList(user_policies);
   }
+  /*
+    Commit the parsed policies to the live cache in order, under one lock.
+  */
+  LockSemaphoreInfo(policy_semaphore);
+  p=(PolicyInfo *) RemoveElementFromLinkedList(user_policies,0);
+  while (p != (PolicyInfo *) NULL)
+  {
+    if (AppendValueToLinkedList(policy_cache,p) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",
+          p->name == (char *) NULL ? "" : p->name);
+        (void) DestroyPolicyElement(p);
+        status=MagickFalse;
+      }
+    p=(PolicyInfo *) RemoveElementFromLinkedList(user_policies,0);
+  }
+  UnlockSemaphoreInfo(policy_semaphore);
   user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
   return(status);
 }

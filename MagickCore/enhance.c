@@ -4261,8 +4261,8 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
   so that the key denominator s(1)-s(0) is about a/4 (a/2 with tanh).
 */
 #define ScaledSigmoidal(a,b,x) (                    \
-  (Sigmoidal((a),(b),(x))-Sigmoidal((a),(b),0.0)) / \
-  (Sigmoidal((a),(b),1.0)-Sigmoidal((a),(b),0.0)) )
+  (Sigmoidal((a),(b),(x))-Sigmoidal((a),(b),0.0)) * \
+  MagickSafeReciprocal(Sigmoidal((a),(b),1.0)-Sigmoidal((a),(b),0.0)) )
 /*
   Inverse of ScaledSigmoidal, used for +sigmoidal-contrast.  Because b
   may be 0 or 1, the argument of the hyperbolic tangent (resp. logistic
@@ -4333,7 +4333,7 @@ MagickExport MagickBooleanType SigmoidalContrastImage(Image *image,
     Side effect: may clamp values unless contrast<MagickEpsilon, in which
     case nothing is done.
   */
-  if (contrast < MagickEpsilon)
+  if (!(contrast >= MagickEpsilon))  /* also rejects a NaN contrast */
     return(MagickTrue);
   /*
     Sigmoidal-contrast enhance colormap.

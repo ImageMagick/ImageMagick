@@ -71,13 +71,21 @@ RestoreMSCWarning \
   image_info=image_stack[0].image_info; \
   image=image_stack[0].image; \
 }
+/*
+  Slot image_stack[MaxImageStackDepth] is reserved for the caller's original
+  image_info (see NewImageStack), so the deepest usable level is
+  MaxImageStackDepth-1.  Never push into the reserved slot.
+*/
 #define PushImageStack() \
 { \
-  k++; \
-  image_stack[k].image_info=CloneImageInfo(image_stack[k-1].image_info); \
-  image_stack[k].image=NewImageList(); \
-  image_info=image_stack[k].image_info; \
-  image=image_stack[k].image; \
+  if (k < (MaxImageStackDepth-1)) \
+    { \
+      k++; \
+      image_stack[k].image_info=CloneImageInfo(image_stack[k-1].image_info); \
+      image_stack[k].image=NewImageList(); \
+      image_info=image_stack[k].image_info; \
+      image=image_stack[k].image; \
+    } \
 }
 #define PopImageStack() \
 { \
@@ -104,6 +112,7 @@ RestoreMSCWarning \
 { \
   if (image_stack[k].image != (Image *) NULL) \
     image_stack[k].image=DestroyImageList(image_stack[k].image); \
+  image=image_stack[k].image; \
 }
 #define SetImageStack(image) \
 { \

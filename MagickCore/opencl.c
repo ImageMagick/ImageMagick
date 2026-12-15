@@ -755,7 +755,7 @@ MagickPrivate cl_kernel AcquireOpenCLKernel(MagickCLDevice device,
 %
 */
 
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 static MagickCLDeviceBenchmark* RelinquishDeviceBenchmark(
   MagickCLDeviceBenchmark *device_benchmark)
 {
@@ -934,7 +934,7 @@ static MagickBooleanType CanWriteProfileToFile(const char *filename)
 
 static MagickBooleanType LoadOpenCLBenchmarks(MagickCLEnv clEnv)
 {
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   char
     filename[MagickPathExtent];
 
@@ -962,7 +962,7 @@ static MagickBooleanType LoadOpenCLBenchmarks(MagickCLEnv clEnv)
       SelectOpenCLDevice(clEnv,CL_DEVICE_TYPE_GPU);
       return(MagickFalse);
     }
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   option=ConfigureFileToStringInfo(filename);
   if (option != (StringInfo *) NULL)
     {

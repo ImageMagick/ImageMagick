@@ -59,17 +59,27 @@ static inline MagickBooleanType CheckCoderDepth(ImageInfo *image_info,
   return(MagickTrue);
 }
 
-static inline Image *StrictReadImage(ImageInfo *image_info,
+/*
+  Release one level of coder nesting acquired with CheckCoderDepth().  The
+  Strict*() wrappers below call this once the nested read returns, so the
+  counter measures nesting depth rather than the total number of reads made
+  with the same image_info (a coder that reads many sub-images in a loop must
+  not trip the limit).
+*/
+static inline void ReleaseCoderDepth(ImageInfo *image_info)
+{
+  assert(image_info != (ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  if (image_info->coder_depth > 0)
+    image_info->coder_depth--;
+}
+
+static inline Image *StrictReadImageInternal(ImageInfo *image_info,
   ExceptionInfo *exception)
 {
   char
     magic[MagickPathExtent];
 
-  assert(image_info != (ImageInfo *) NULL);
-  assert(image_info->signature == MagickCoreSignature);
-  assert(exception != (ExceptionInfo *) NULL);
-  if (CheckCoderDepth(image_info,exception) == MagickFalse)
-    return((Image *) NULL);
   *magic='\0';
   (void) GetPathComponent(image_info->filename,MagickPath,magic);
   if (*magic != '\0')
@@ -100,21 +110,49 @@ static inline Image *StrictReadImage(ImageInfo *image_info,
   return(ReadImage(image_info,exception));
 }
 
-static inline Image *StrictReadInlineImage(ImageInfo *image_info,
-  const char *content,ExceptionInfo *exception)
+static inline Image *StrictReadImage(ImageInfo *image_info,
+  ExceptionInfo *exception)
 {
+  Image
+    *image;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   if (CheckCoderDepth(image_info,exception) == MagickFalse)
-    return((Image *) NULL);
+    {
+      ReleaseCoderDepth(image_info);
+      return((Image *) NULL);
+    }
+  image=StrictReadImageInternal(image_info,exception);
+  ReleaseCoderDepth(image_info);
+  return(image);
+}
+
+static inline Image *StrictReadInlineImage(ImageInfo *image_info,
+  const char *content,ExceptionInfo *exception)
+{
+  Image
+    *image;
+
+  assert(image_info != (ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  if (CheckCoderDepth(image_info,exception) == MagickFalse)
+    {
+      ReleaseCoderDepth(image_info);
+      return((Image *) NULL);
+    }
   if (content == (const char *) NULL)
     {
+      ReleaseCoderDepth(image_info);
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
         "NullInlineImageContent","`%s'",image_info->filename);
       return((Image *) NULL);
     }
-  return(ReadInlineImage(image_info,content,exception));
+  image=ReadInlineImage(image_info,content,exception);
+  ReleaseCoderDepth(image_info);
+  return(image);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

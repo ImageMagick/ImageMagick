@@ -99,7 +99,8 @@ typedef enum
   PROP_PARASITES             = 21,
   PROP_UNIT                  = 22,
   PROP_PATHS                 = 23,
-  PROP_USER_UNIT             = 24
+  PROP_USER_UNIT             = 24,
+  PROP_FLOAT_OPACITY         = 33
 } PropType;
 
 typedef enum
@@ -141,7 +142,6 @@ typedef struct
     width,
     height,
     type,
-    alpha,
     visible,
     linked,
     preserve_trans,
@@ -149,6 +149,9 @@ typedef struct
     show_mask,
     edit_mask,
     floating_offset;
+
+  double
+    opacity;
 
   ssize_t
     offset_x,
@@ -485,7 +488,7 @@ static MagickBooleanType load_tile(Image *image,Image *tile_image,
       ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
         image->filename);
     }
-  alpha=ScaleCharToQuantum((unsigned char) inLayerInfo->alpha);
+  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
   status=MagickTrue;
   p=pixels;
   for (y=0; y < (ssize_t) tile_image->rows; y++)
@@ -502,7 +505,7 @@ static MagickBooleanType load_tile(Image *image,Image *tile_image,
         {
           SetPixelGray(tile_image,ScaleCharToQuantum(p[0]),q);
           SetPixelAlpha(tile_image,bytes_per_pixel > 1 ?
-            ScaleCharToQuantum(p[1]) : alpha,q);
+            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[1])) : alpha,q);
         }
       else
         {
@@ -510,7 +513,7 @@ static MagickBooleanType load_tile(Image *image,Image *tile_image,
           SetPixelGreen(tile_image,ScaleCharToQuantum(p[1]),q);
           SetPixelBlue(tile_image,ScaleCharToQuantum(p[2]),q);
           SetPixelAlpha(tile_image,bytes_per_pixel > 3 ?
-            ScaleCharToQuantum(p[3]) : alpha,q);
+            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[3])) : alpha,q);
         }
       p+=bytes_per_pixel;
       q+=(ptrdiff_t) GetPixelChannels(tile_image);
@@ -568,7 +571,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
   if (count <= 0)
     goto bogus_rle;
   xcfdatalimit=xcfodata+count-1;
-  alpha=ScaleCharToQuantum((unsigned char) inLayerInfo->alpha);
+  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
   for (i=0; i < bytes_per_pixel; i++)
   {
     q=GetAuthenticPixels(tile_image,0,0,tile_image->columns,tile_image->rows,
@@ -620,7 +623,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               case 1:
               {
                 if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,data,q);
+                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 else
                   SetPixelGreen(tile_image,data,q);
                 break;
@@ -632,7 +635,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               }
               case 3:
               {
-                SetPixelAlpha(tile_image,data,q);
+                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 break;
               }
             }
@@ -676,7 +679,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               case 1:
               {
                 if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,data,q);
+                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 else
                   SetPixelGreen(tile_image,data,q);
                 break;
@@ -688,7 +691,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               }
               case 3:
               {
-                SetPixelAlpha(tile_image,data,q);
+                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 break;
               }
             }
@@ -954,6 +957,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
 
   /* clear the block! */
   (void) memset( outLayer, 0, sizeof( XCFLayerInfo ) );
+  outLayer->opacity=1.0;
   /* read in the layer width, height, type and name */
   outLayer->width = ReadBlobMSBLong(image);
   outLayer->height = ReadBlobMSBLong(image);
@@ -983,7 +987,10 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       outLayer->floating_offset = ReadBlobMSBLong(image);
       break;
     case PROP_OPACITY:
-      outLayer->alpha = ReadBlobMSBLong(image);
+      outLayer->opacity=ReadBlobMSBLong(image)/255.0;
+      break;
+    case PROP_FLOAT_OPACITY:
+      outLayer->opacity=ReadBlobFloat(image);
       break;
     case PROP_VISIBLE:
       outLayer->visible = ReadBlobMSBLong(image);
@@ -1060,6 +1067,8 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       image->filename);
   if (foundPropEnd == MagickFalse)
     return(MagickFalse);
+  if (!((outLayer->opacity >= 0.0) && (outLayer->opacity <= 1.0)))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",image->filename);
   /* allocate the image for this layer */
   if (image_info->number_scenes != 0)
     {
@@ -1100,8 +1109,8 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
     }
   /* clear the image based on the layer opacity */
   outLayer->image->background_color.alpha=
-    ScaleCharToQuantum((unsigned char) outLayer->alpha);
-  if (outLayer->alpha != 255U)
+    ClampToQuantum(QuantumRange*outLayer->opacity);
+  if (outLayer->opacity != 1.0)
     {
       outLayer->image->background_color.alpha_trait=BlendPixelTrait;
       outLayer->image->alpha_trait=BlendPixelTrait;
@@ -1218,6 +1227,7 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   magick[sizeof(magick)-1]='\0';
   (void) memset(&doc_info,0,sizeof(XCFDocInfo));
+  image->endian=MSBEndian;
   doc_info.version=StringToUnsignedLong(magick+10);
   doc_info.width=ReadBlobMSBLong(image);
   doc_info.height=ReadBlobMSBLong(image);

@@ -96,7 +96,7 @@ XFAIL_TESTS = \
 
 TOP_EXTRA_DIST = \
   AUTHORS.txt \
-  LICENSE \
+  LICENSE.md \
   NOTICE \
   MacOSInstallationGuide.md \
   UnixInstallationGuide.md \
@@ -164,7 +164,7 @@ man_MANS = \
   $(UTILITIES_MANS)
 
 doc_DATA = \
-  LICENSE
+  LICENSE.md
 endif
 
 if MAINTAINER_MODE

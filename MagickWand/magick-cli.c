@@ -426,7 +426,7 @@ RestoreMSCWarning
 
       if ( count >= 1 ) {
         if (GetScriptToken(token_info) == MagickFalse)
-          CLIWandException(OptionFatalError,"MissingArgument",option);
+          CLIWandExceptionBreak(OptionFatalError,"MissingArgument",option);
         (void) CloneString(&arg1,token_info->token);
       }
       else
@@ -666,8 +666,11 @@ WandExport int ProcessCommandOptions(MagickCLI *cli_wand,int argc,char **argv,
            NOTE: -script may need to use the 'implicit write filename' argument
            so it must be handled specially to prevent a 'missing argument' error.
         */
-        if ( (i+count) >= argc )
+        if ( (i+count) >= argc ) {
+          /* no script filename: argv[i+1] would be NULL/out of range */
           CLIWandException(OptionFatalError,"MissingArgument",option);
+          return(argc);
+        }
         ProcessScriptOptions(cli_wand,argv[i+1],argc,argv,i+count);
         return(argc);  /* Script does not return to CLI -- Yet */
                        /* FUTURE: when it does, their may be no write arg! */
@@ -888,6 +891,8 @@ static MagickBooleanType MagickCommandUsage(void)
       "                       reduce image noise and reduce detail levels\n"
       "  -geometry geometry   preferred size or location of the image\n"
       "  -grayscale method    convert image to grayscale\n"
+      "  -guided-filter geometry\n"
+      "                       edge-preserving guided image filter\n"
       "  -hough-lines geometry\n"
       "                       identify lines in the image\n"
       "  -identify            identify the format and characteristics of the image\n"
@@ -1119,7 +1124,7 @@ static MagickBooleanType MagickCommandUsage(void)
       "                       virtual pixel access method\n"
       "  -weight type         render text with this font weight\n"
       "  -white-point point   chromaticity white point\n"
-      "  -write-mask filename associate a write mask with the image"
+      "  -write-mask filename associate a write mask with the image\n"
       "  -word-break type     sets whether line breaks appear wherever the text would otherwise overflow",
     stack_operators[] =
       "  -clone indexes       clone an image\n"
@@ -1245,19 +1250,52 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
     *output;
 
   MagickBooleanType
+    copied,
     status;
 
-  int
-    c;
+  size_t
+    count;
 
   ssize_t
     i;
 
+  unsigned char
+    buffer[MagickPathExtent];
+
   if (ExpandFilenames(&argc,&argv) == MagickFalse)
-    ThrowFileException(exception,ResourceLimitError,"MemoryAllocationFailed",
-      argv[argc-1]);
+    {
+      ThrowFileException(exception,ResourceLimitError,
+        "MemoryAllocationFailed","-concatenate");
+      return(MagickFalse);
+    }
+  if (argc < 4)
+    {
+      /*
+        Require at least one input and one output: magick -concatenate in out.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "MissingArgument","`%s'","-concatenate");
+      return(MagickFalse);
+    }
   if (IsPathAuthorized(WritePolicyRights,argv[argc-1]) == MagickFalse)
     ThrowPolicyException(argv[argc-1],MagickFalse);
+  for (i=2; i < ((ssize_t) argc-1); i++)
+  {
+    /*
+      Check every input up front: each is read and then removed, so it needs
+      both read and write (delete) rights.  Refuse to truncate an input.
+    */
+    if (IsPathAuthorized(ReadPolicyRights,argv[i]) == MagickFalse)
+      ThrowPolicyException(argv[i],MagickFalse);
+    if (IsPathAuthorized(WritePolicyRights,argv[i]) == MagickFalse)
+      ThrowPolicyException(argv[i],MagickFalse);
+    if (LocaleCompare(argv[i],argv[argc-1]) == 0)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+          "InvalidArgument","'%s': %s","-concatenate",argv[i]);
+        return(MagickFalse);
+      }
+  }
   output=fopen_utf8(argv[argc-1],"wb");
   if (output == (FILE *) NULL)
     {
@@ -1268,24 +1306,41 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
   status=MagickTrue;
   for (i=2; i < ((ssize_t) argc-1); i++)
   {
-    if (IsPathAuthorized(ReadPolicyRights,argv[i]) == MagickFalse)
-      {
-        (void) fclose(output);
-        ThrowPolicyException(argv[i],MagickFalse);
-      }
-      input=fopen_utf8(argv[i],"rb");
+    input=fopen_utf8(argv[i],"rb");
     if (input == (FILE *) NULL)
       {
         ThrowFileException(exception,FileOpenError,"UnableToOpenFile",argv[i]);
+        status=MagickFalse;
         continue;
       }
-    for (c=fgetc(input); c != EOF; c=fgetc(input))
-      if (fputc((char) c,output) != c)
-        status=MagickFalse;
+    copied=MagickTrue;
+    while ((count=fread(buffer,1,sizeof(buffer),input)) > 0)
+      if (fwrite(buffer,1,count,output) != count)
+        {
+          copied=MagickFalse;
+          break;
+        }
+    if (ferror(input) != 0)
+      copied=MagickFalse;
     (void) fclose(input);
-    (void) remove_utf8(argv[i]);
+    if (copied == MagickFalse)
+      {
+        ThrowFileException(exception,FileOpenError,"UnableToWriteFile",
+          argv[argc-1]);
+        status=MagickFalse;
+        break;
+      }
   }
-  (void) fclose(output);
+  if (fclose(output) != 0)
+    status=MagickFalse;
+  if (status != MagickFalse)
+    {
+      /*
+        Only remove the inputs once everything is safely written.
+      */
+      for (i=2; i < ((ssize_t) argc-1); i++)
+        (void) remove_utf8(argv[i]);
+    }
   return(status);
 }
 
@@ -1427,10 +1482,13 @@ Magick_Command_Exit:
         Pop image_info settings from stack.
       */
       node=(CLIStack *) cli_wand->image_info_stack;
-      cli_wand->image_info_stack=node->next;
-      (void) DestroyImageInfo(cli_wand->wand.image_info);
-      cli_wand->wand.image_info=(ImageInfo *) node->data;
-      node=(CLIStack *) RelinquishMagickMemory(node);
+      if (node != (CLIStack *) NULL)
+        {
+          cli_wand->image_info_stack=node->next;
+          (void) DestroyImageInfo(cli_wand->wand.image_info);
+          cli_wand->wand.image_info=(ImageInfo *) node->data;
+          node=(CLIStack *) RelinquishMagickMemory(node);
+        }
     }
 
   /* Handle metadata for ImageMagickObject COM object for Windows VBS */

@@ -197,6 +197,9 @@ static int MVGPrintf(DrawingWand *wand,const char *format,...)
         sizeof(*wand->mvg));
       if (wand->mvg == (char *) NULL)
         {
+          wand->mvg_alloc=0;
+          wand->mvg_length=0;
+          wand->mvg_width=0;
           ThrowDrawException(ResourceLimitError,"MemoryAllocationFailed",
             wand->name);
           return(-1);
@@ -228,8 +231,41 @@ static int MVGPrintf(DrawingWand *wand,const char *format,...)
         count=vsnprintf(wand->mvg+wand->mvg_length,(size_t) offset,format,argp);
         va_end(argp);
       }
-    if ((count < 0) || (count > (int) offset))
-      ThrowDrawException(DrawError,"UnableToPrint",format)
+    if ((count >= 0) && ((ssize_t) count >= offset))
+      {
+        char
+          *mvg;
+
+        /*
+          Output was truncated (vsnprintf returns the length it needed, and
+          writing exactly 'offset' characters already drops the last one):
+          grow the buffer to fit and format again.  Restarting the va_list
+          with va_start is portable C89, unlike va_copy.
+        */
+        extent=wand->mvg_length+(size_t) count+10UL*MagickPathExtent;
+        mvg=(char *) ResizeQuantumMemory(wand->mvg,extent,sizeof(*wand->mvg));
+        if (mvg == (char *) NULL)
+          {
+            wand->mvg=(char *) NULL;  /* old block was released */
+            wand->mvg_alloc=0;
+            wand->mvg_length=0;
+            wand->mvg_width=0;
+            ThrowDrawException(ResourceLimitError,"MemoryAllocationFailed",
+              wand->name);
+            return(-1);
+          }
+        wand->mvg=mvg;
+        wand->mvg_alloc=extent;
+        offset=(ssize_t) (wand->mvg_alloc-wand->mvg_length-1);
+        va_start(argp,format);
+        count=vsnprintf(wand->mvg+wand->mvg_length,(size_t) offset,format,argp);
+        va_end(argp);
+      }
+    if ((count < 0) || ((ssize_t) count >= offset))
+      {
+        wand->mvg[wand->mvg_length]='\0';  /* discard any partial output */
+        ThrowDrawException(DrawError,"UnableToPrint",format)
+      }
     else
       {
         wand->mvg_length+=(size_t) count;
@@ -262,7 +298,12 @@ static int MVGAutoWrapPrintf(DrawingWand *wand,const char *format,...)
     ThrowDrawException(DrawError,"UnableToPrint",format)
   else
     {
-      if (((wand->mvg_width+(size_t) count) > 78) && (buffer[count-1] != '\n'))
+      size_t
+        length;
+
+      length=strlen(buffer);  /* bounded by sizeof(buffer)-1, may be 0 */
+      if (((wand->mvg_width+length) > 78) && (length != 0) &&
+          (buffer[length-1] != '\n'))
         (void) MVGPrintf(wand, "\n");
       (void) MVGPrintf(wand,"%s",buffer);
     }
@@ -489,7 +530,9 @@ WandExport DrawingWand *CloneDrawingWand(const DrawingWand *wand)
   clone_wand->mvg_length=strlen(clone_wand->mvg);
   clone_wand->mvg_alloc=wand->mvg_length+1;
   clone_wand->mvg_width=wand->mvg_width;
-  clone_wand->pattern_id=AcquireString(wand->pattern_id);
+  clone_wand->pattern_id=(char *) NULL;
+  if (wand->pattern_id != (char *) NULL)
+    clone_wand->pattern_id=AcquireString(wand->pattern_id);
   clone_wand->pattern_offset=wand->pattern_offset;
   clone_wand->pattern_bounds=wand->pattern_bounds;
   clone_wand->index=wand->index;
@@ -1021,13 +1064,18 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
   image_info=AcquireImageInfo();
   (void) CopyMagickString(image_info->magick,"MIFF",MagickPathExtent);
   media_type=MagickToMime(image_info->magick);
+  if (media_type == (char *) NULL)
+    media_type=AcquireString("image/x-miff");
   blob_length=2048;
   blob=(unsigned char *) ImageToBlob(image_info,clone_image,&blob_length,
     wand->exception);
   image_info=DestroyImageInfo(image_info);
   clone_image=DestroyImageList(clone_image);
   if (blob == (void *) NULL)
-    return(MagickFalse);
+    {
+      media_type=DestroyString(media_type);
+      return(MagickFalse);
+    }
   encoded_length=0;
   base64=Base64Encode(blob,blob_length,&encoded_length);
   blob=(unsigned char *) RelinquishMagickMemory(blob);
@@ -1039,7 +1087,8 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
       (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g bytes",(double)
         (4L*blob_length/3L+4L));
       ThrowDrawException(ResourceLimitWarning,"MemoryAllocationFailed",
-        wand->name);
+        buffer);
+      media_type=DestroyString(media_type);
       return(MagickFalse);
     }
   mode=CommandOptionToMnemonic(MagickComposeOptions,(ssize_t) compose);
@@ -1085,6 +1134,10 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
 */
 WandExport void DrawComment(DrawingWand *wand,const char *comment)
 {
+  assert(wand != (DrawingWand *) NULL);
+  assert(wand->signature == MagickWandSignature);
+  if (comment == (const char *) NULL)
+    return;
   (void) MVGPrintf(wand,"#%s\n",comment);
 }
 
@@ -2328,14 +2381,14 @@ WandExport char *DrawGetTextEncoding(const DrawingWand *wand)
 %
 %  The format of the DrawSetFontKerning method is:
 %
-%      double DrawGetTextKerning(DrawingWand *wand)
+%      double DrawGetTextKerning(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextKerning(DrawingWand *wand)
+WandExport double DrawGetTextKerning(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -2360,14 +2413,14 @@ WandExport double DrawGetTextKerning(DrawingWand *wand)
 %
 %  The format of the DrawGetTextInterlineSpacing method is:
 %
-%      double DrawGetTextInterlineSpacing(DrawingWand *wand)
+%      double DrawGetTextInterlineSpacing(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextInterlineSpacing(DrawingWand *wand)
+WandExport double DrawGetTextInterlineSpacing(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -2391,14 +2444,14 @@ WandExport double DrawGetTextInterlineSpacing(DrawingWand *wand)
 %
 %  The format of the DrawSetFontKerning method is:
 %
-%      double DrawGetTextInterwordSpacing(DrawingWand *wand)
+%      double DrawGetTextInterwordSpacing(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextInterwordSpacing(DrawingWand *wand)
+WandExport double DrawGetTextInterwordSpacing(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -4121,6 +4174,8 @@ WandExport MagickBooleanType DrawPopPattern(DrawingWand *wand)
   (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g%+.20g%+.20g",
     (double) wand->pattern_bounds.width,(double) wand->pattern_bounds.height,
     (double) wand->pattern_bounds.x,(double) wand->pattern_bounds.y);
+  (void) FormatLocaleString(key,MagickPathExtent,"%s-geometry",
+    wand->pattern_id);
   (void) SetImageArtifact(wand->image,key,geometry);
   wand->pattern_id=DestroyString(wand->pattern_id);
   wand->pattern_offset=0;
@@ -6115,7 +6170,7 @@ WandExport void DrawSetTextKerning(DrawingWand *wand,const double kerning)
 
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  if ((wand->filter_off != MagickFalse) &&
+  if ((wand->filter_off != MagickFalse) ||
       (fabs((CurrentContext->kerning-kerning)) >= MagickEpsilon))
     {
       CurrentContext->kerning=kerning;
@@ -6353,7 +6408,7 @@ WandExport MagickBooleanType DrawSetVectorGraphics(DrawingWand *wand,
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
         CurrentContext->fill.alpha=(double) ClampToQuantum((double)
-          QuantumRange*(1.0-StringToDouble(value,(char **) NULL)));
+          QuantumRange*StringToDouble(value,(char **) NULL));
     }
   child=GetXMLTreeChild(xml_info,"fill-rule");
   if (child != (XMLTreeInfo *) NULL)
@@ -6525,22 +6580,14 @@ WandExport MagickBooleanType DrawSetVectorGraphics(DrawingWand *wand,
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
         CurrentContext->stroke.alpha=(double) ClampToQuantum((double)
-          QuantumRange*(1.0-StringToDouble(value,(char **) NULL)));
+          QuantumRange*StringToDouble(value,(char **) NULL));
     }
   child=GetXMLTreeChild(xml_info,"stroke-width");
   if (child != (XMLTreeInfo *) NULL)
     {
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
-        {
-          ssize_t
-            weight;
-
-          weight=ParseCommandOption(MagickWeightOptions,MagickFalse,value);
-          if (weight == -1)
-            weight=(ssize_t) StringToUnsignedLong(value);
-          CurrentContext->stroke_width=(double) weight;
-        }
+        CurrentContext->stroke_width=StringToDouble(value,(char **) NULL);
     }
   child=GetXMLTreeChild(xml_info,"text-align");
   if (child != (XMLTreeInfo *) NULL)

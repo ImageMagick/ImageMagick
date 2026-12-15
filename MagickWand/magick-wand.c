@@ -1161,7 +1161,7 @@ WandExport MagickWand *NewMagickWandFromImage(const Image *image)
 %      MagickBooleanType IsMagickWandInstantiated(void)
 %
 */
-MagickExport MagickBooleanType IsMagickWandInstantiated(void)
+WandExport MagickBooleanType IsMagickWandInstantiated(void)
 {
   return(IsMagickCoreInstantiated());
 }

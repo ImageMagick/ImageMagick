@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..1"
+
+# A quarter-turned trapezoid has a destination x that depends only on source y.
+result=`${MAGICK} -size 6x4 xc:black -fill white -draw 'point 4,3 point 0,0' \
+  -filter point -interpolate nearest-neighbor -mattecolor black \
+  -define distort:viewport=4x4+0+0 \
+  -distort BilinearForward '0,4 0,0  0,0 4,0  4,0 4,4  6,4 0,4' \
+  -format '%[fx:p{0,3}.r],%[fx:p{3,0}.r],%[fx:p{0,0}.r],%[fx:p{3,3}.r]' info:`
+[ "X$result" = "X1,1,0,0" ] && echo "ok" || echo "not ok"
+:

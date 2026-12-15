@@ -20,6 +20,7 @@
 #include "MagickCore/delegate-private.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/image-private.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/profile-private.h"
 #include "coders/bytebuffer-private.h"
 
@@ -265,12 +266,27 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
   if (argv == (char **) NULL)
     {
       (ghost_info->delete_instance)(interpreter);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",command);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",command);
       return(MagickFalse);
     }
-  (void) (ghost_info->set_stdio)(interpreter,(int (MagickDLLCall *)(void *,
-    char *,int)) NULL,GhostscriptDelegateMessage,GhostscriptDelegateMessage);
+  if ((argc < 2) ||
+      (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,argv[1]) == MagickFalse))
+    {
+      /*
+        The in-process library bypasses ExternalDelegateCommand(), so apply
+        the same delegate policy check to the program name (e.g. gs).
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        argc < 2 ? command : argv[1]);
+      (ghost_info->delete_instance)(interpreter);
+      for (i=0; i < (ssize_t) argc; i++)
+        argv[i]=DestroyString(argv[i]);
+      argv=(char **) RelinquishMagickMemory(argv);
+      return(MagickFalse);
+    }
+  (void) (ghost_info->set_stdio)(interpreter,(int (MagickDLLCall *)(void *,char *,int)) NULL,
+    GhostscriptDelegateMessage,GhostscriptDelegateMessage);
   if (ghost_info->set_arg_encoding != (int (MagickDLLCall *)(gs_main_instance *,int)) NULL)
     (void) (ghost_info->set_arg_encoding)(interpreter,1);
   status=(ghost_info->init_with_args)(interpreter,argc-1,argv+1);
