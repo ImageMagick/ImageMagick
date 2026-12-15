@@ -131,6 +131,36 @@ static double GetChannelValue(const Image *image,const ssize_t x,
   return(QuantumScale*(double) GetPixelChannel(image,channel,p));
 }
 
+static MagickBooleanType ChannelsEqual(const Image *a,const Image *b,
+  const PixelChannel channel,ExceptionInfo *exception)
+{
+  ssize_t
+    x,
+    y;
+
+  if ((a->columns != b->columns) || (a->rows != b->rows))
+    return(MagickFalse);
+  for (y=0; y < (ssize_t) a->rows; y++)
+    for (x=0; x < (ssize_t) a->columns; x++)
+    {
+      const Quantum
+        *p;
+
+      Quantum
+        value;
+
+      p=GetVirtualPixels(a,x,y,1,1,exception);
+      if (p == (const Quantum *) NULL)
+        return(MagickFalse);
+      value=GetPixelChannel(a,channel,p);
+      p=GetVirtualPixels(b,x,y,1,1,exception);
+      if ((p == (const Quantum *) NULL) ||
+          (value != GetPixelChannel(b,channel,p)))
+        return(MagickFalse);
+    }
+  return(MagickTrue);
+}
+
 static double MaxAbsoluteDifference(const Image *a,const Image *b,
   const PixelChannel channel,ExceptionInfo *exception)
 {
@@ -399,9 +429,9 @@ int main(int argc,char **argv)
     if (filtered != (Image *) NULL)
       (void) SetImageChannelMask(filtered,channel_mask);
     Report((filtered != (Image *) NULL) &&
-      (MaxAbsoluteDifference(image,filtered,GreenPixelChannel,exception) == 0.0)
-      && (MaxAbsoluteDifference(image,filtered,BluePixelChannel,exception) ==
-      0.0) && (MaxAbsoluteDifference(image,filtered,RedPixelChannel,
+      (ChannelsEqual(image,filtered,GreenPixelChannel,exception) != MagickFalse)
+      && (ChannelsEqual(image,filtered,BluePixelChannel,exception) !=
+      MagickFalse) && (MaxAbsoluteDifference(image,filtered,RedPixelChannel,
       exception) > 0.01),"-channel R filters red only");
     if (filtered != (Image *) NULL)
       filtered=DestroyImage(filtered);
