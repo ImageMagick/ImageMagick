@@ -1207,8 +1207,11 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             images=DestroyImageList(images);
             return(MagickFalse);
           }
-        directory->icons[scene]->width=0;
-        directory->icons[scene]->height=0;
+        /* Keep the zero marker for dimensions of 256 pixels or more. */
+        directory->icons[scene]->width=(frame->columns < 256) ?
+          (unsigned char) frame->columns : 0;
+        directory->icons[scene]->height=(frame->rows < 256) ?
+          (unsigned char) frame->rows : 0;
         directory->icons[scene]->colors=0;
         directory->icons[scene]->reserved=0;
         directory->icons[scene]->planes=1;

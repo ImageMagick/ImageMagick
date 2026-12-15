@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..1"
+echo "1..2"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -35,4 +35,16 @@ ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
   }
 
 rm -f png_palette_out.png png_palette_out.ppm
+
+# Check the ICO directory directly since decoding uses the embedded PNG sizes.
+${MAGICK} -size 16x24 xc:red -size 256x256 xc:blue \
+  -define icon:png-compression-size=16 png_icons.ico &&
+  first=$(od -An -tx1 -j6 -N2 png_icons.ico | tr -d ' \n') &&
+  second=$(od -An -tx1 -j22 -N2 png_icons.ico | tr -d ' \n') &&
+  [ "$first" = "1018" ] && [ "$second" = "0000" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected ICO dimensions 1018 and 0000, got '$first' and '$second'"
+  }
+
+rm -f png_icons.ico
 :
