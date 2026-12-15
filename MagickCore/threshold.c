@@ -116,7 +116,7 @@ struct _ThresholdMap
 /*
   Static declarations.
 */
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   #include "MagickCore/threshold-map.h"
 #else
 static const char *const
@@ -1479,7 +1479,7 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
   map=GetThresholdMapFile(BuiltinMap,"built-in",map_id,exception);
   if (map != (ThresholdMap *) NULL)
     return(map);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -2041,7 +2041,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
             n++;
             continue;
           }
-        threshold=(ssize_t) (QuantumScale*(double) q[j]*(levels[n]*
+        threshold=CastDoubleToSsizeT(QuantumScale*(double) q[j]*(levels[n]*
           (map->divisor-1)+1));
         level=threshold/(map->divisor-1);
         threshold-=level*(map->divisor-1);
@@ -2298,7 +2298,8 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,key == ~0UL ? 0 : 1)
+    magick_number_threads_capped(image,image,image->rows,key == ~0UL ? 0 : 1, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {

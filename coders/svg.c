@@ -102,7 +102,7 @@
 #include "librsvg/librsvg-features.h"
 #endif
 #if defined(LIBRSVG_CHECK_VERSION)
-#if LIBRSVG_CHECK_VERSION(2,32,0)
+#if LIBRSVG_CHECK_VERSION(2,46,0)
 #define MagickRSVGHaveReadStream  1
 #endif
 #if LIBRSVG_CHECK_VERSION(2,52,0)
@@ -115,6 +115,8 @@
   Define declarations.
 */
 #define DefaultSVGDensity  96.0
+#define DefaultRSVGDensity  90.0  /* librsvg default, used when no DPI is set */
+#define DefaultRSVGFontSize  12.0  /* librsvg default font size in pixels */
 
 /*
   Typedef declarations.
@@ -194,6 +196,10 @@ typedef struct _SVGInfo
 
   ssize_t
     svgDepth;
+
+  size_t
+    text_glyphs,
+    max_text_glyphs;
 } SVGInfo;
 
 /*
@@ -308,6 +314,16 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
   /*
     Our best hope for compliance with the SVG standard.
   */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,"svg:decode") == MagickFalse)
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        "svg:decode");
+      return((Image *) NULL);
+    }
   delegate_info=GetDelegateInfo("svg:decode",(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     return((Image *) NULL);
@@ -367,37 +383,172 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
 
 #if defined(MAGICKCORE_RSVG_DELEGATE)
 #if defined(MAGICKCORE_CAIRO_DELEGATE)
+#if defined(MagickRSVGHaveRenderDocument)
+static MagickBooleanType RSVGLengthToPixels(const RsvgLength *length,
+  const double dpi,double *pixels)
+{
+  switch (length->unit)
+  {
+    case RSVG_UNIT_PX:
+    {
+      *pixels=length->length;
+      break;
+    }
+    case RSVG_UNIT_IN:
+    {
+      *pixels=length->length*dpi;
+      break;
+    }
+    case RSVG_UNIT_CM:
+    {
+      *pixels=length->length*dpi/2.54;
+      break;
+    }
+    case RSVG_UNIT_MM:
+    {
+      *pixels=length->length*dpi/25.4;
+      break;
+    }
+    case RSVG_UNIT_PT:
+    {
+      *pixels=length->length*dpi/72.0;
+      break;
+    }
+    case RSVG_UNIT_PC:
+    {
+      *pixels=length->length*dpi/6.0;
+      break;
+    }
+    /*
+      librsvg does not expose the font size of the root element, assume its
+      default.
+    */
+    case RSVG_UNIT_EM:
+    {
+      *pixels=length->length*DefaultRSVGFontSize;
+      break;
+    }
+    case RSVG_UNIT_EX:
+#if LIBRSVG_CHECK_VERSION(2,58,0)
+    case RSVG_UNIT_CH:
+#endif
+    {
+      *pixels=length->length*DefaultRSVGFontSize/2.0;
+      break;
+    }
+    default:
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+#endif
 static MagickBooleanType GetRSVGIntrinsicSize(RsvgHandle *svg_handle,
-  double *width,double *height)
+  double dpi_x,double dpi_y,double *width,double *height)
 {
 #if defined(MagickRSVGHaveRenderDocument)
   gboolean
-    has_viewbox;
+    has_height,
+    has_viewbox,
+    has_width,
+    status;
+
+  RsvgLength
+    height_length,
+    width_length;
 
   RsvgRectangle
-    viewbox;
+    ink_rect,
+    logical_rect,
+    viewbox,
+    viewport;
 
+  /*
+    The natural size of the document as computed by the deprecated
+    rsvg_handle_get_dimensions(): the width and height of the <svg> element,
+    the viewBox for percentage units, or else the extents of the drawing,
+    rounded to whole pixels.
+  */
   *width=0.0;
   *height=0.0;
-  if (rsvg_handle_get_intrinsic_size_in_pixels(svg_handle,width,height) != FALSE)
-    return(MagickTrue);
-  /*
-    No absolute intrinsic size; fall back to the viewBox, if any.
-  */
-  has_viewbox=FALSE;
-  (void) memset(&viewbox,0,sizeof(viewbox));
-  rsvg_handle_get_intrinsic_dimensions(svg_handle,(gboolean *) NULL,
-    (RsvgLength *) NULL,(gboolean *) NULL,(RsvgLength *) NULL,&has_viewbox,
-    &viewbox);
-  if (has_viewbox == FALSE)
+  if ((fabs(dpi_x) < MagickEpsilon) || (fabs(dpi_y) < MagickEpsilon))
+    dpi_x=dpi_y=0.0;
+  if (dpi_x <= 0.0)
+    dpi_x=DefaultRSVGDensity;
+  if (dpi_y <= 0.0)
+    dpi_y=DefaultRSVGDensity;
+  status=rsvg_handle_get_intrinsic_size_in_pixels(svg_handle,width,height);
+  if (status == FALSE)
+    {
+      (void) memset(&viewbox,0,sizeof(viewbox));
+      rsvg_handle_get_intrinsic_dimensions(svg_handle,&has_width,&width_length,
+        &has_height,&height_length,&has_viewbox,&viewbox);
+      /*
+        A missing width or height defaults to 100%; older librsvg versions
+        leave the length unset in that case.
+      */
+      if (has_width == FALSE)
+        {
+          width_length.length=1.0;
+          width_length.unit=RSVG_UNIT_PERCENT;
+        }
+      if (has_height == FALSE)
+        {
+          height_length.length=1.0;
+          height_length.unit=RSVG_UNIT_PERCENT;
+        }
+      if ((has_viewbox != FALSE) &&
+          ((width_length.unit == RSVG_UNIT_PERCENT) ||
+           (height_length.unit == RSVG_UNIT_PERCENT)))
+        {
+          status=TRUE;
+          if ((fabs(viewbox.width) <= DBL_EPSILON) ||
+              (fabs(viewbox.height) <= DBL_EPSILON))
+            *width=*height=0.0;
+          else if ((width_length.unit == RSVG_UNIT_PERCENT) &&
+                   (height_length.unit == RSVG_UNIT_PERCENT))
+            {
+              *width=viewbox.width;
+              *height=viewbox.height;
+            }
+          else if (height_length.unit == RSVG_UNIT_PERCENT)
+            {
+              if (RSVGLengthToPixels(&width_length,dpi_x,width) == MagickFalse)
+                status=FALSE;
+              *height=(*width)*viewbox.height/viewbox.width;
+            }
+          else
+            {
+              if (RSVGLengthToPixels(&height_length,dpi_y,height) == MagickFalse)
+                status=FALSE;
+              *width=(*height)*viewbox.width/viewbox.height;
+            }
+        }
+    }
+  if (status == FALSE)
+    {
+      viewport.x=0.0;
+      viewport.y=0.0;
+      viewport.width=1.0;
+      viewport.height=1.0;
+      if (rsvg_handle_get_geometry_for_layer(svg_handle,(const char *) NULL,
+            &viewport,&ink_rect,&logical_rect,(GError **) NULL) == FALSE)
+        return(MagickFalse);
+      *width=ink_rect.width;
+      *height=ink_rect.height;
+    }
+  *width=round(*width);
+  *height=round(*height);
+  if ((!(*width >= 0.0)) || (!(*height >= 0.0)) ||
+      (*width > (double) INT_MAX) || (*height > (double) INT_MAX))
     return(MagickFalse);
-  *width=viewbox.width;
-  *height=viewbox.height;
   return(MagickTrue);
 #else
   RsvgDimensionData
     dimension_info;
 
+  (void) dpi_x;
+  (void) dpi_y;
   rsvg_handle_get_dimensions(svg_handle,&dimension_info);
   *width=(double) dimension_info.width;
   *height=(double) dimension_info.height;
@@ -503,7 +654,12 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
 
     chunk=(guchar *) g_try_malloc((gsize) n);
     if (chunk == (guchar *) NULL)
-      break;
+      {
+        buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+        g_object_unref(stream);
+        g_object_unref(svg_handle);
+        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+      }
     (void) memcpy(chunk,buffer,(size_t) n);
     g_memory_input_stream_add_data(G_MEMORY_INPUT_STREAM(stream),chunk,
       (gssize) n,g_free);
@@ -544,7 +700,8 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
 #endif
 #if defined(MAGICKCORE_CAIRO_DELEGATE)
   apply_density=MagickTrue;
-  if ((GetRSVGIntrinsicSize(svg_handle,&intrinsic_width,&intrinsic_height) == MagickFalse) ||
+  if ((GetRSVGIntrinsicSize(svg_handle,image->resolution.x,
+       image->resolution.y,&intrinsic_width,&intrinsic_height) == MagickFalse) ||
       (ceil(intrinsic_width) <= 0.0) || (ceil(intrinsic_height) <= 0.0))
     {
       g_object_unref(svg_handle);
@@ -564,7 +721,8 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
       */
       rsvg_handle_set_dpi_x_y(svg_handle,image->resolution.x*256,
         image->resolution.y*256);
-      if ((GetRSVGIntrinsicSize(svg_handle,&dpi_width,&dpi_height) != MagickFalse) &&
+      if ((GetRSVGIntrinsicSize(svg_handle,image->resolution.x*256,
+           image->resolution.y*256,&dpi_width,&dpi_height) != MagickFalse) &&
           ((fabs(ceil(dpi_width)-dimension_width) >= MagickEpsilon) ||
            (fabs(ceil(dpi_height)-dimension_height) >= MagickEpsilon)))
         apply_density=MagickFalse;
@@ -606,8 +764,14 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
     }
   pixel_info=(MemoryInfo *) NULL;
 #else
+#if LIBRSVG_CHECK_VERSION(2,59,0)
+  pixel_buffer=rsvg_handle_get_pixbuf_and_error(svg_handle,(GError **) NULL);
+#else
   pixel_buffer=rsvg_handle_get_pixbuf(svg_handle);
+#endif
   g_object_unref(svg_handle);
+  if (pixel_buffer == (GdkPixbuf *) NULL)
+    ThrowReaderException(CorruptImageError,"UnableToReadImageData");
   image->columns=gdk_pixbuf_get_width(pixel_buffer);
   image->rows=gdk_pixbuf_get_height(pixel_buffer);
 #endif
@@ -1247,8 +1411,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
               font_size[MagickPathExtent],
               font_style[MagickPathExtent];
 
-            if (MagickSscanf(value,"%2048s %2048s %2048s",font_style,font_size,
-                  font_family) != 3)
+            if (MagickSscanf(value,"%2048s %2048s %2048s",font_style,font_size,font_family) != 3)
               break;
             if (GetUserSpaceCoordinateValue(svg_info,0,font_style) == 0)
               (void) FormatLocaleFile(svg_info->file,"font-style \"%s\"\n",
@@ -1347,7 +1510,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
         if (LocaleCompare(keyword,"shape-rendering") == 0)
           {
             (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-              LocaleCompare(value,"crispEdges") == 0);
+              LocaleCompare(value,"crispEdges") != 0);
             break;
           }
         if (LocaleCompare(keyword,"stop-color") == 0)
@@ -1363,7 +1526,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
                 break;
               }
             if (LocaleCompare(value,"#000000ff") == 0)
-              (void) FormatLocaleFile(svg_info->file,"fill '#000000'\n");
+              (void) FormatLocaleFile(svg_info->file,"stroke '#000000'\n");
             else
               (void) FormatLocaleFile(svg_info->file,
                 "stroke \"%s\"\n",value);
@@ -1459,6 +1622,83 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
   tokens=(char **) RelinquishMagickMemory(tokens);
 }
 
+static size_t GetSVGMaxTextGlyphs(const ImageInfo *image_info)
+{
+#define SVGMaxTextGlyphs  65536
+
+  char
+    *policy;
+
+  const char
+    *option;
+
+  size_t
+    ceiling,
+    limit;
+
+  /*
+    SVG text budget.
+
+  */
+  ceiling=(size_t) MAGICK_SSIZE_MAX;
+  limit=SVGMaxTextGlyphs;
+  policy=GetPolicyValue("system:max-text-glyphs");
+  if (policy != (char *) NULL)
+    {
+      if (LocaleCompare(policy,"unlimited") != 0)
+        ceiling=StringToSizeType(policy,100.0);
+      limit=MagickMin(limit,ceiling);
+      policy=DestroyString(policy);
+    }
+  option=GetImageOption(image_info,"svg:max-text-glyphs");
+  if (option != (const char *) NULL)
+    {
+      if (LocaleCompare(option,"unlimited") == 0)
+        limit=(size_t) MAGICK_SSIZE_MAX;
+      else
+        limit=StringToSizeType(option,100.0);
+    }
+  return(MagickMin(limit,ceiling));
+}
+
+static void SVGWriteText(xmlParserCtxtPtr parser,SVGInfo *svg_info,
+  const double x,const double y)
+{
+  char
+    *text;
+
+  const unsigned char
+    *p;
+
+  size_t
+    glyphs;
+
+  /*
+    Count UTF-8 code points (libxml2 always delivers UTF-8) and charge them
+    against the per-document budget before emitting the MVG primitive.
+  */
+  glyphs=0;
+  for (p=(const unsigned char *) svg_info->text; *p != '\0'; p++)
+    if ((*p & 0xc0) != 0x80)
+      glyphs++;
+  if ((glyphs > svg_info->max_text_glyphs) ||
+      (svg_info->text_glyphs > (svg_info->max_text_glyphs-glyphs)))
+    {
+      (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
+        ResourceLimitError,"SVGTextGlyphLimitExceeded",
+        "`%.20g' (raise with -define svg:max-text-glyphs)",(double)
+        svg_info->max_text_glyphs);
+      *svg_info->text='\0';
+      xmlStopParser(parser);
+      return;
+    }
+  svg_info->text_glyphs+=glyphs;
+  text=EscapeString(svg_info->text,'\"');
+  (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",x,y,text);
+  text=DestroyString(text);
+  *svg_info->text='\0';
+}
+
 static void SVGStartElement(void *context,const xmlChar *name,
   const xmlChar **attributes)
 {
@@ -1519,6 +1759,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
     {
       (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",name);
+      xmlStopParser((xmlParserCtxtPtr) context);
       return;
     }
   svg_info->scale[svg_info->n]=svg_info->scale[svg_info->n-1];
@@ -1865,16 +2106,8 @@ static void SVGStartElement(void *context,const xmlChar *name,
       if (LocaleCompare((const char *) name,"tspan") == 0)
         {
           if (*svg_info->text != '\0')
-            {
-              char
-                *text;
-
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->text_offset.x,svg_info->text_offset.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
-            }
+            SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+              svg_info->text_offset.x,svg_info->text_offset.y);
           PushGraphicContext(id);
           break;
         }
@@ -2388,7 +2621,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           if (LocaleCompare(keyword,"shape-rendering") == 0)
             {
               (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-                LocaleCompare(value,"crispEdges") == 0);
+                LocaleCompare(value,"crispEdges") != 0);
               break;
             }
           if (LocaleCompare(keyword,"stop-color") == 0)
@@ -3001,10 +3234,6 @@ static void SVGEndElement(void *context,const xmlChar *name)
           char
             *points;
 
-          /*
-            The points list is emitted unquoted: only validated numbers may
-            reach the MVG stream (prevents MVG command injection).
-          */
           points=SVGSanitizeNumberList(svg_info->vertices,MagickFalse);
           (void) FormatLocaleFile(svg_info->file,"polygon %s\n",points);
           points=DestroyString(points);
@@ -3112,11 +3341,21 @@ static void SVGEndElement(void *context,const xmlChar *name)
             break;
           for (j=0; j < ((ssize_t) number_tokens-1); j+=2)
           {
-            keyword=SVGEscapeString((const char *) tokens[j]);
+            keyword=(char *) tokens[j];
             value=(char *) tokens[j+1];
-            (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
-              *keyword == '.' ? keyword+1 : keyword);
-            keyword=DestroyString(keyword);
+            {
+              char
+                *escaped_class;
+
+              /*
+                CSS selectors are raw document text: escape before quoting.
+              */
+              escaped_class=SVGEscapeString(*keyword == '.' ? keyword+1 :
+                keyword);
+              (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
+                escaped_class);
+              escaped_class=DestroyString(escaped_class);
+            }
             SVGProcessStyleElement(svg_info,name,value);
             (void) FormatLocaleFile(svg_info->file,"pop class\n");
           }
@@ -3145,15 +3384,9 @@ static void SVGEndElement(void *context,const xmlChar *name)
         {
           if (*svg_info->text != '\0')
             {
-              char
-                *text;
-
               SVGStripString(MagickTrue,svg_info->text);
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->text_offset.x,svg_info->text_offset.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
+              SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+                svg_info->text_offset.x,svg_info->text_offset.y);
             }
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
@@ -3161,16 +3394,8 @@ static void SVGEndElement(void *context,const xmlChar *name)
       if (LocaleCompare((const char *) name,"tspan") == 0)
         {
           if (*svg_info->text != '\0')
-            {
-              char
-                *text;
-
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->bounds.x,svg_info->bounds.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
-            }
+            SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+              svg_info->bounds.x,svg_info->bounds.y);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -3192,8 +3417,9 @@ static void SVGEndElement(void *context,const xmlChar *name)
           if ((svg_info->bounds.x != 0.0) || (svg_info->bounds.y != 0.0))
             (void) FormatLocaleFile(svg_info->file,"translate %g,%g\n",
               svg_info->bounds.x,svg_info->bounds.y);
-          (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
-            svg_info->url);
+          if (svg_info->url != (char *) NULL)
+            (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
+              svg_info->url);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -3399,6 +3625,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (svg_info == (SVGInfo *) NULL)
     {
       (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   svg_info->file=file;
@@ -3408,6 +3635,8 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   svg_info->bounds.width=(double) image->columns;
   svg_info->bounds.height=(double) image->rows;
   svg_info->svgDepth=0;
+  svg_info->text_glyphs=0;
+  svg_info->max_text_glyphs=GetSVGMaxTextGlyphs(image_info);
   if (image_info->size != (char *) NULL)
     (void) CloneString(&svg_info->size,image_info->size);
   if (image->debug != MagickFalse)
@@ -3468,6 +3697,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (parser == (xmlParserCtxtPtr) NULL)
     {
       svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
       image=DestroyImage(image);
       return((Image *) NULL);
@@ -3482,7 +3712,12 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),"end SAX");
   if (fseek(file,0,SEEK_SET) != 0)
-    ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    {
+      svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
+      ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    }
   (void) CloseBlob(image);
   image->columns=svg_info->width;
   image->rows=svg_info->height;
@@ -3513,6 +3748,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
         filename);
       image=ReadImageWithoutPostProcessing(read_info,exception);
       read_info=DestroyImageInfo(read_info);
+      (void) fclose(file);  /* the MVG reader treats a caller FILE as exempt */
       if (image != (Image *) NULL)
         (void) CopyMagickString(image->filename,image_info->filename,
           MagickPathExtent);
@@ -4009,6 +4245,11 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
         /*
           Trace SVG with tracing delegate.
         */
+        /*
+          The tracing delegate writes the output itself; release the blob
+          that WriteSVGImage() opened so its file handle is not leaked.
+        */
+        (void) CloseBlob(image);
         image_info=AcquireImageInfo();
         (void) CopyMagickString(image_info->magick,"TRACE",MagickPathExtent);
         (void) FormatLocaleString(filename,MagickPathExtent,"trace:%s",
@@ -4036,7 +4277,10 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     (void) WriteBlobString(image,message);
     clone_image=CloneImage(image,0,0,MagickTrue,exception);
     if (clone_image == (Image *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     image_info=AcquireImageInfo();
     (void) CopyMagickString(image_info->magick,"PNG",MagickPathExtent);
     blob_length=2048;
@@ -4045,7 +4289,10 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     clone_image=DestroyImage(clone_image);
     image_info=DestroyImageInfo(image_info);
     if (blob == (unsigned char *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     encode_length=0;
     base64=Base64Encode(blob,blob_length,&encode_length);
     blob=(unsigned char *) RelinquishMagickMemory(blob);
@@ -4180,6 +4427,8 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
   if (primitive_info == (PrimitiveInfo *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   GetAffineMatrix(&affine);
+  *name='\0';
+  *type='\0';
   token=AcquireString(value);
   extent=strlen(token)+MagickPathExtent;
   active=MagickFalse;

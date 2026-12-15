@@ -32,10 +32,16 @@ typedef struct _RandomInfo
 
 /*
   Method declarations.
+
+  Note: GetPseudoRandomValue() is declared without magick_restrict here.  A
+  top-level qualifier on a parameter does not affect prototype compatibility
+  (C99 6.7.5.3), so the definition keeps the restrict hint while this public
+  header stays valid for C89, C++, and MSVC consumers that do not define (or
+  define differently) the restrict keyword.
 */
 extern MagickExport double
   GetRandomValue(RandomInfo *),
-  GetPseudoRandomValue(RandomInfo *magick_restrict);
+  GetPseudoRandomValue(RandomInfo *);
 
 extern MagickExport RandomInfo
   *AcquireRandomInfo(void),

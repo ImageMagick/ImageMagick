@@ -631,15 +631,25 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               {
                 i++;
                 if (i == (ssize_t) argc)
-                  ThrowMontageException(OptionError,"MissingArgument",option);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowMontageException(OptionError,"MissingArgument",option);
+                  }
                 if (IsSceneGeometry(argv[i],MagickFalse) == MagickFalse)
-                  ThrowMontageInvalidArgumentException(option,argv[i]);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowMontageInvalidArgumentException(option,argv[i]);
+                  }
                 clone_images=CloneImages(clone_list,argv[i],exception);
               }
+            /*
+              CloneImages() makes its own copies, so the snapshot is no longer
+              needed on either the success or the error path.
+            */
+            clone_list=DestroyImageList(clone_list);
             if (clone_images == (Image *) NULL)
               ThrowMontageException(OptionError,"NoSuchImage",option);
             AppendImageStack(clone_images);
-            clone_list=DestroyImageList(clone_list);
             break;
           }
         if (LocaleCompare("coalesce",option+1) == 0)

@@ -285,8 +285,13 @@ static void CLIFormatLocation(const MagickCLI *cli_wand,char *location,const siz
     Render the wand's location format into 'location'.
   */
   assert(extent > 2);
+  /*
+    The location formats use "%u"; size_t is 64-bit on LP64 and LLP64
+    (Windows) targets, so pass unsigned int to keep varargs well-defined.
+  */
   (void) FormatLocaleString(raw,MagickPathExtent,cli_wand->location,
-    cli_wand->filename,cli_wand->line,cli_wand->column);
+    cli_wand->filename,(unsigned int) cli_wand->line,
+    (unsigned int) cli_wand->column);
   q=location;
   for (p=raw; *p != '\0'; p++)
   {

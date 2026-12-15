@@ -1553,19 +1553,23 @@ static inline void ConvertOklchToRGB(const double L,const double C,
   double
     a,
     b,
+    h,
     l,
     m,
     s;
 
   /*
     Convert Oklch to RGB colorspace.  Unlike Oklab, a and b carry no 0.5
-    offset, and the hue is in radians.
+    offset.  The hue is normalized to a fraction of a turn [0,1) so that it
+    fits in a [0..QuantumRange] channel (radians would clamp above ~57.3
+    degrees in non-HDRI builds).
   */
   assert(red != (double *) NULL);
   assert(green != (double *) NULL);
   assert(blue != (double *) NULL);
-  a=C*cos(H);  /* OKLCH -> OKLab */
-  b=C*sin(H);
+  h=2.0*MagickPI*(H-floor(H));
+  a=C*cos(h);  /* OKLCH -> OKLab */
+  b=C*sin(h);
   l=L+Oklab_la*a+Oklab_lb*b;  /* OKLab -> nonlinear LMS */
   m=L+Oklab_ma*a+Oklab_mb*b;
   s=L+Oklab_sa*a+Oklab_sb*b;
@@ -1638,7 +1642,8 @@ static inline void ConvertRGBToOklch(const double red,const double green,
 
   /*
     Convert RGB to Oklch colorspace.  Unlike Oklab, a and b carry no 0.5
-    offset, and the hue is in radians [0, 2*pi).
+    offset.  The hue is returned as a fraction of a turn [0,1) so that it
+    survives storage in a [0..QuantumRange] channel.
   */
   assert(L != (double *) NULL);
   assert(C != (double *) NULL);
@@ -1653,9 +1658,11 @@ static inline void ConvertRGBToOklch(const double red,const double green,
   a=Oklab_al*l+Oklab_am*m+Oklab_as*s;
   b=Oklab_bl*l+Oklab_bm*m+Oklab_bs*s;
   *C=sqrt(a*a+b*b);  /* OKLab -> OKLCH */
-  *H=atan2(b,a);
+  *H=atan2(b,a)/(2.0*MagickPI);
   if (*H < 0.0)
-    *H+=2.0*MagickPI;
+    *H+=1.0;
+  if (*H >= 1.0)
+    *H=0.0;
 }
 
 static inline void ConvertRGBToYDbDr(const double red,const double green,

@@ -29,28 +29,11 @@
 extern "C" {
 #endif
 
-extern MagickPrivate double
-  GetRandomInfoNormalize(const RandomInfo *);
-
-extern MagickPrivate MagickBooleanType
-  RandomComponentGenesis(void);
-
-extern MagickPrivate unsigned long
-  *GetRandomInfoSeed(RandomInfo *);
-
-extern MagickPrivate void
-  RandomComponentTerminus(void);
-
-/*
-  The per-thread RandomInfo array carries its own element count in a hidden
-  header that precedes the first slot.  Destruction must use this recorded
-  count rather than re-reading the (process-wide, runtime-writable)
-  ThreadResource limit, which may have changed since the array was acquired.
-  Callers indexing the array should bound-check against
-  GetRandomInfoTLSCount() for the same reason.
-*/
 static inline size_t RandomInfoTLSHeaderSlots(void)
 {
+  /*
+    The per-thread RandomInfo array carries its own element count.
+  */
   return((sizeof(size_t)+sizeof(RandomInfo *)-1)/sizeof(RandomInfo *));
 }
 
@@ -94,21 +77,26 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     **base,
     **random_info;
 
+  MagickSizeType
+    limit;
+
   size_t
     header_slots,
     i,
+    max_threads,
     number_threads;
 
   /*
-    Always allocate at least one slot, and guard the header addition against
-    size_t overflow (AcquireQuantumMemory only checks the multiplication).
+    Always allocate at least one slot.
   */
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  if (number_threads == 0)
-    number_threads=1;
   header_slots=RandomInfoTLSHeaderSlots();
-  if (number_threads > (((size_t) -1)/sizeof(*base))-header_slots)
+  max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit == 0)
+    limit=1;
+  if (limit > (MagickSizeType) max_threads)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  number_threads=(size_t) limit;
   base=(RandomInfo **) AcquireQuantumMemory(number_threads+header_slots,sizeof(*base));
   if (base == (RandomInfo **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
@@ -119,6 +107,18 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     random_info[i]=AcquireRandomInfo();
   return(random_info);
 }
+
+extern MagickPrivate double
+  GetRandomInfoNormalize(const RandomInfo *);
+
+extern MagickPrivate MagickBooleanType
+  RandomComponentGenesis(void);
+
+extern MagickPrivate unsigned long
+  *GetRandomInfoSeed(RandomInfo *);
+
+extern MagickPrivate void
+  RandomComponentTerminus(void);
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

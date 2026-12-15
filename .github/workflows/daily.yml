@@ -49,14 +49,15 @@ jobs:
           path: artifacts
 
   build_linux:
-    name: 'Linux Q${{matrix.quantum}}-x64 hdri=${{matrix.hdri}} (${{matrix.modules}}) (${{ matrix.compiler }})'
+    name: 'Linux Q${{matrix.quantum}}-${{matrix.architecture}} hdri=${{matrix.hdri}} (${{matrix.modules}}) (${{ matrix.compiler }})'
     container:
       image: ubuntu:22.04
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
 
     strategy:
       fail-fast: false
       matrix:
+        architecture: [ x64, arm64 ]
         compiler: [ gcc, clang ]
         quantum: [ 8, 16, 32, 64 ]
         hdri: [ yes, no ]
@@ -69,6 +70,12 @@ jobs:
           - quantum: 64
             hdri: no
         include:
+          - architecture: x64
+            runner: ubuntu-24.04
+            library_architecture: x86_64-linux-gnu
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+            library_architecture: aarch64-linux-gnu
           - compiler: gcc
             cxx_compiler: g++
             compiler_flags: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch -Wno-missing-field-initializers
@@ -77,6 +84,9 @@ jobs:
             cxx_compiler: clang++ -Wno-unused-command-line-argument
             compiler_flags: -Wall -Wextra -Werror -Wno-unused-function -Wno-incompatible-library-redeclaration -Wno-compound-token-split-by-macro -Wno-missing-field-initializers
             packages: clang libstdc++-11-dev
+          - architecture: arm64
+            compiler: clang
+            fp_contract_flags: -ffp-contract=off
 
     steps:
       - name: Install dependencies
@@ -104,18 +114,18 @@ jobs:
       - name: Download dependencies
         shell: bash
         run: |
-          bash .github/build/shared/download-dependencies.sh --dependencies-artifact linux-x64-static.zip
+          bash .github/build/shared/download-dependencies.sh --dependencies-artifact linux-${{ matrix.architecture }}-static.zip
           mv Artifacts /tmp/dependencies
 
       - name: Configure ImageMagick
         env:
           CC: ${{ matrix.compiler }}
           CXX: ${{ matrix.cxx_compiler }}
-          CFLAGS: ${{ matrix.compiler_flags }}
-          CXXFLAGS: ${{ matrix.compiler_flags }}
+          CFLAGS: ${{ matrix.compiler_flags }} ${{ matrix.fp_contract_flags }}
+          CXXFLAGS: ${{ matrix.compiler_flags }} ${{ matrix.fp_contract_flags }}
           CPPFLAGS: -I/tmp/dependencies/include
-          LDFLAGS: -L/tmp/dependencies/lib -L/tmp/dependencies/lib/x86_64-linux-gnu
-          PKG_CONFIG_PATH: /tmp/dependencies/lib/pkgconfig:/tmp/dependencies/lib/x86_64-linux-gnu/pkgconfig
+          LDFLAGS: -L/tmp/dependencies/lib -L/tmp/dependencies/lib/${{ matrix.library_architecture }}
+          PKG_CONFIG_PATH: /tmp/dependencies/lib/pkgconfig:/tmp/dependencies/lib/${{ matrix.library_architecture }}/pkgconfig
           PKG_CONFIG: pkg-config --static
           ac_cv_c_volatile: yes
         run: |
