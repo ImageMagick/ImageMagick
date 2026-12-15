@@ -4003,6 +4003,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             *jpeg_image;
 
           int
+            last[3],
             unique_file;
 
           unsigned int
@@ -4040,17 +4041,46 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 "UnableToCreateTemporaryFile",filename);
               break;
             }
-          for (c=EOF; length != 0; length--)
+          last[0]=0;
+          last[1]=0;
+          last[2]=0;
+          for ( ; ; )
           {
-            c=ReadBlobByte(image);
+            for (c=EOF; length != 0; length--)
+            {
+              c=ReadBlobByte(image);
+              if (c == EOF)
+                {
+                  ThrowFileException(exception,CorruptImageError,
+                    "UnexpectedEndOfFile",image->filename);
+                  break;
+                }
+              if (fputc(c,file) != c)
+                break;
+              last[0]=last[1];
+              last[1]=last[2];
+              last[2]=c;
+            }
             if (c == EOF)
+              break;
+            /*
+              A frame can span more than one fragment (PS3.5 A.4): append
+              fragments until the frame ends with an EOI or EOC marker,
+              allowing one trailing pad byte.
+            */
+            if (((last[1] == 0xff) && (last[2] == 0xd9)) ||
+                ((last[0] == 0xff) && (last[1] == 0xd9)))
+              break;
+            tag=((unsigned int) ReadBlobLSBShort(image) << 16) |
+              ReadBlobLSBShort(image);
+            length=(size_t) ReadBlobLSBLong(image);
+            if ((tag != 0xFFFEE000) || (length > (size_t) blob_size) ||
+                (EOFBlob(image) != MagickFalse))
               {
-                ThrowFileException(exception,CorruptImageError,
-                  "UnexpectedEndOfFile",image->filename);
+                if (tag == 0xFFFEE0DD)
+                  scene=(ssize_t) number_scenes;
                 break;
               }
-            if (fputc(c,file) != c)
-              break;
           }
           if (c == EOF)
             {
