@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -58,6 +58,7 @@
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/module.h"
 
 /*
@@ -145,7 +146,7 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
   */
   (void) memset(buffer,0,sizeof(buffer));
   (void) ReadBlobString(image,buffer);
-  count=(ssize_t) sscanf(buffer,"%lu %lu\n",&columns,&rows);
+  count=(ssize_t) MagickSscanf(buffer,"%lu %lu\n",&columns,&rows);
   if (count != 2)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   do
@@ -159,6 +160,15 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    if ((image->columns == 0) || (image->rows == 0))
+      ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
+    /*
+      Each pixel needs 3 bytes; refuse headers that claim more pixels than the
+      file can hold before allocating the pixel cache.
+    */
+    if (((MagickSizeType) image->columns*image->rows) >
+        (GetBlobSize(image)/3))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -180,17 +190,23 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
       p=pixels;
       q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
       if (q == (Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       for (x=0; x < (ssize_t) image->columns; x++)
       {
         SetPixelRed(image,ScaleCharToQuantum(*p++),q);
         SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
         SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
         SetPixelAlpha(image,OpaqueAlpha,q);
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       if (image->previous == (Image *) NULL)
         {
           status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
@@ -200,6 +216,8 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
         }
     }
     pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+    if (status == MagickFalse)
+      break;
     if (EOFBlob(image) != MagickFalse)
       {
         ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
@@ -215,7 +233,9 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *buffer='\0';
     if (ReadBlobString(image,buffer) == (char *) NULL)
       break;
-    count=(ssize_t) sscanf(buffer,"%lu %lu\n",&columns,&rows);
+    count=(ssize_t) MagickSscanf(buffer,"%lu %lu\n",&columns,&rows);
+    if (count == 1)
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (count > 0)
       {
         /*
@@ -384,11 +404,14 @@ static MagickBooleanType WriteMTVImage(const ImageInfo *image_info,Image *image,
     /*
       Initialize raster file header.
     */
-    (void) FormatLocaleString(buffer,MagickPathExtent,"%.20g %.20g\n",(double)
+    (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g %.17g\n",(double)
       image->columns,(double) image->rows);
     (void) WriteBlobString(image,buffer);
     for (y=0; y < (ssize_t) image->rows; y++)
     {
+      size_t
+        count;
+
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
         break;
@@ -398,9 +421,14 @@ static MagickBooleanType WriteMTVImage(const ImageInfo *image_info,Image *image,
         *q++=ScaleQuantumToChar(GetPixelRed(image,p));
         *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
         *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
-        p+=GetPixelChannels(image);
+        p+=(ptrdiff_t) GetPixelChannels(image);
       }
-      (void) WriteBlob(image,(size_t) (q-pixels),pixels);
+      count=(size_t) (q-pixels);
+      if (WriteBlob(image,count,pixels) != (ssize_t) count)
+        {
+          status=MagickFalse;
+          break;
+        }
       if (image->previous == (Image *) NULL)
         {
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -410,6 +438,8 @@ static MagickBooleanType WriteMTVImage(const ImageInfo *image_info,Image *image,
         }
     }
     pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

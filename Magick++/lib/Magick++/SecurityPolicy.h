@@ -30,14 +30,17 @@ namespace Magick
     // The memory request limit in bytes.
     static bool maxMemoryRequest(const MagickSizeType limit_);
 
+    // The maximum size of a profile in bytes.
+    static bool maxProfileSize(const MagickSizeType limit_);
+
     // The number of passes to use when shredding files.
     static bool shred(const int passes_);
 
   private:
     SecurityPolicy(void);
 
-    static bool setValue(const PolicyDomain domain_, const std::string name_,
-      const std::string value_);
+    static bool setValue(const PolicyDomain domain_,
+      const std::string &name_,const std::string &value_);
 
     template <typename T>
     static std::string toString(const T& value);

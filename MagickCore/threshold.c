@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -116,7 +116,7 @@ struct _ThresholdMap
 /*
   Static declarations.
 */
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   #include "MagickCore/threshold-map.h"
 #else
 static const char *const
@@ -250,13 +250,11 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
       *magick_restrict q;
 
     ssize_t
-      i,
-      x;
-
-    ssize_t
       center,
+      i,
       u,
-      v;
+      v,
+      x;
 
     if (status == MagickFalse)
       continue;
@@ -296,9 +294,9 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
           if (u == (ssize_t) (width-1))
             channel_bias[channel]+=(double) pixels[i];
           channel_sum[channel]+=(double) pixels[i];
-          pixels+=GetPixelChannels(image);
+          pixels+=(ptrdiff_t) GetPixelChannels(image);
         }
-        pixels+=GetPixelChannels(image)*image->columns;
+        pixels+=(ptrdiff_t) GetPixelChannels(image)*image->columns;
       }
     }
     for (x=0; x < (ssize_t) image->columns; x++)
@@ -328,14 +326,14 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
           channel_bias[channel]+=(double) pixels[i];
           pixels+=(width-1)*GetPixelChannels(image);
           channel_sum[channel]+=(double) pixels[i];
-          pixels+=GetPixelChannels(image)*(image->columns+1);
+          pixels+=(ptrdiff_t) GetPixelChannels(image)*(image->columns+1);
         }
         mean=(double) (channel_sum[channel]/number_pixels+bias);
         SetPixelChannel(threshold_image,channel,(Quantum) ((double)
           p[center+i] <= mean ? 0 : QuantumRange),q);
       }
-      p+=GetPixelChannels(image);
-      q+=GetPixelChannels(threshold_image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(threshold_image);
     }
     if (SyncCacheViewAuthenticPixels(threshold_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -631,14 +629,14 @@ static double TriangleThreshold(const double *histogram)
   a=y1-y2;
   b=x2-x1;
   c=(-1.0)*(a*x1+b*y1);
-  inverse_ratio=1.0/sqrt(a*a+b*b+c*c);
+  inverse_ratio=MagickSafeReciprocal(sqrt(a*a+b*b));
   threshold=0;
   max_distance=0.0;
   if (x2 == (double) start)
     for (i=start; i < max; i++)
     {
       segment=inverse_ratio*(a*i+b*histogram[i]+c);
-      distance=sqrt(segment*segment);
+      distance=fabs(segment);
       if ((distance > max_distance) && (segment > 0.0))
         {
           threshold=i;
@@ -649,7 +647,7 @@ static double TriangleThreshold(const double *histogram)
     for (i=end; i > max; i--)
     {
       segment=inverse_ratio*(a*i+b*histogram[i]+c);
-      distance=sqrt(segment*segment);
+      distance=fabs(segment);
       if ((distance > max_distance) && (segment < 0.0))
         {
           threshold=i;
@@ -708,22 +706,30 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,
 
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       double intensity = GetPixelIntensity(image,p);
       histogram[ScaleQuantumToChar(ClampToQuantum(intensity))]++;
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    {
+      histogram=(double *) RelinquishMagickMemory(histogram);
+      return(MagickFalse);
+    }
   /*
     Normalize histogram.
   */
   sum=0.0;
   for (i=0; i <= (ssize_t) MaxIntensity; i++)
     sum+=histogram[i];
-  gamma=PerceptibleReciprocal(sum);
+  gamma=MagickSafeReciprocal(sum);
   for (i=0; i <= (ssize_t) MaxIntensity; i++)
     histogram[i]=gamma*histogram[i];
   /*
@@ -828,7 +834,7 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
   if (IsGrayColorspace(image->colorspace) == MagickFalse)
-    (void) SetImageColorspace(image,sRGBColorspace,exception);
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   /*
     Bilevel threshold image.
   */
@@ -837,7 +843,7 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -874,7 +880,7 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
           pixel=(double) q[i];
         q[i]=(Quantum) (pixel <= threshold ? 0 : QuantumRange);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -887,7 +893,7 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress++,
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,
           image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
@@ -961,7 +967,7 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
   if (IsGrayColorspace(image->colorspace) != MagickFalse)
-    (void) SetImageColorspace(image,sRGBColorspace,exception);
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   GetPixelInfo(image,&threshold);
   flags=ParseGeometry(thresholds,&geometry_info);
   threshold.red=geometry_info.rho;
@@ -998,7 +1004,7 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1036,7 +1042,7 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
         if (pixel < GetPixelInfoChannel(&threshold,channel))
           q[i]=(Quantum) 0;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1133,7 +1139,7 @@ MagickExport MagickBooleanType ClampImage(Image *image,ExceptionInfo *exception)
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1164,7 +1170,7 @@ MagickExport MagickBooleanType ClampImage(Image *image,ExceptionInfo *exception)
           continue;
         q[i]=ClampPixel((MagickRealType) q[i]);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1340,7 +1346,7 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1377,7 +1383,7 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
           foreground=MagickFalse;
       }
       SetPixelIndex(image,(Quantum) (foreground != MagickFalse ? 1 : 0),q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1397,6 +1403,8 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
       }
   }
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    return(MagickFalse);
   image->colorspace=sRGBColorspace;
   return(SyncImage(image,exception));
 }
@@ -1471,7 +1479,7 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
   map=GetThresholdMapFile(BuiltinMap,"built-in",map_id,exception);
   if (map != (ThresholdMap *) NULL)
     return(map);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -1535,8 +1543,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
     *attribute,
     *content;
 
-  double
-    value;
+  size_t
+    cells;
 
   ssize_t
     i;
@@ -1661,10 +1669,24 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
       map=DestroyThresholdMap(map);
       return(map);
     }
-  map->levels=(ssize_t *) AcquireQuantumMemory((size_t) map->width,map->height*
-    sizeof(*map->levels));
+  cells=map->width*map->height;
+  if ((cells/map->height) != map->width)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","map \"%s\"",map_id);
+      thresholds=DestroyXMLTree(thresholds);
+      map=DestroyThresholdMap(map);
+      return(map);
+    }
+  map->levels=(ssize_t *) AcquireQuantumMemory(cells,sizeof(*map->levels));
   if (map->levels == (ssize_t *) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"UnableToAcquireThresholdMap");
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","map \"%s\"",map_id);
+      thresholds=DestroyXMLTree(thresholds);
+      map=DestroyThresholdMap(map);
+      return(map);
+    }
   for (i=0; i < (ssize_t) (map->width*map->height); i++)
   {
     map->levels[i]=(ssize_t) strtol(content,&p,10);
@@ -1679,7 +1701,7 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
     if ((map->levels[i] < 0) || (map->levels[i] > map->divisor))
       {
         (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlInvalidContent", "<level> %.20g out of range, map \"%s\"",
+          "XmlInvalidContent", "<level> %.17g out of range, map \"%s\"",
           (double) map->levels[i],map_id);
         thresholds=DestroyXMLTree(thresholds);
         map=DestroyThresholdMap(map);
@@ -1687,8 +1709,7 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
       }
     content=p;
   }
-  value=(double) strtol(content,&p,10);
-  (void) value;
+  (void) strtol(content,&p,10);
   if (p != content)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
@@ -1907,7 +1928,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
     *p;
 
   double
-    levels[CompositePixelChannel];
+    levels[MaxPixelChannels];
 
   MagickBooleanType
     status;
@@ -1971,13 +1992,16 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
     if (fabs(levels[i]) >= 1)
       levels[i]-=1.0;
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
-    return(MagickFalse);
+    {
+      map=DestroyThresholdMap(map);
+      return(MagickFalse);
+    }
   status=MagickTrue;
   progress=0;
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2017,7 +2041,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
             n++;
             continue;
           }
-        threshold=(ssize_t) (QuantumScale*(double) q[j]*(levels[n]*
+        threshold=CastDoubleToSsizeT(QuantumScale*(double) q[j]*(levels[n]*
           (map->divisor-1)+1));
         level=threshold/(map->divisor-1);
         threshold-=level*(map->divisor-1);
@@ -2026,7 +2050,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
           (y % (ssize_t) map->height)]))*(double) QuantumRange/levels[n]);
         n++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2046,7 +2070,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
   }
   image_view=DestroyCacheView(image_view);
   map=DestroyThresholdMap(map);
-  return(MagickTrue);
+  return(status);
 }
 
 /*
@@ -2147,7 +2171,7 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2177,7 +2201,7 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
         if ((traits & UpdatePixelTrait) != 0)
           q[i]=PerceptibleThreshold(q[i],epsilon);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2218,14 +2242,15 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
 %  The format of the RandomThresholdImage method is:
 %
 %      MagickBooleanType RandomThresholdImage(Image *image,
-%        const char *thresholds,ExceptionInfo *exception)
+%        const double min_threshold,const double max_threshold,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
-%    o low,high: Specify the high and low thresholds. These values range from
-%      0 to QuantumRange.
+%    o min_threshold,max_threshold: Specify the low and high thresholds.  These
+%      values range from 0 to QuantumRange.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2273,7 +2298,8 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,key == ~0UL)
+    magick_number_threads_capped(image,image,image->rows,key == ~0UL ? 0 : 1, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2318,7 +2344,7 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
               GetPseudoRandomValue(random_info[id]));
         q[i]=(double) q[i] <= threshold ? 0 : QuantumRange;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2410,7 +2436,7 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2450,22 +2476,19 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
         else
           if ((pixel >= low_black) && (pixel < low_white))
             q[i]=ClampToQuantum((double) QuantumRange*
-              PerceptibleReciprocal(low_white-low_black)*(pixel-low_black));
+              MagickSafeReciprocal(low_white-low_black)*(pixel-low_black));
           else
             if ((pixel >= low_white) && (pixel <= high_white))
               q[i]=QuantumRange;
             else
               if ((pixel > high_white) && (pixel <= high_black))
                 q[i]=ClampToQuantum((double) QuantumRange*(double)
-                  PerceptibleReciprocal(high_black-high_white)*
+                  MagickSafeReciprocal(high_black-high_white)*
                   (high_black-pixel));
               else
-                if (pixel > high_black)
-                  q[i]=(Quantum) 0;
-                else
-                  q[i]=(Quantum) 0;
+                q[i]=(Quantum) 0;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2589,7 +2612,7 @@ MagickExport MagickBooleanType WhiteThresholdImage(Image *image,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2627,7 +2650,7 @@ MagickExport MagickBooleanType WhiteThresholdImage(Image *image,
         if (pixel > GetPixelInfoChannel(&threshold,channel))
           q[i]=QuantumRange;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;

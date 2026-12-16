@@ -24,7 +24,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -61,7 +61,7 @@
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
 #include "MagickCore/pixel-accessor.h"
-#include "MagickCore/profile.h"
+#include "MagickCore/profile-private.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
@@ -167,6 +167,52 @@ typedef struct _BMPInfo
 */
 static MagickBooleanType
   WriteBMPImage(const ImageInfo *,Image *,ExceptionInfo *);
+
+/*
+  Inline helpers.
+*/
+static inline unsigned int ExpandBitfield(const unsigned int value,
+  const unsigned int bits)
+{
+  unsigned int
+    result,
+    shift;
+
+  /*
+    Replicate a left-aligned 16-bit channel value of the given width so that
+    full-scale input maps to full-scale output (4, 5, 6, 8 or 10 bit fields).
+  */
+  if ((bits == 0) || (bits >= 16))
+    return(value);
+  result=value;
+  for (shift=bits; shift < 16; shift+=bits)
+    result|=value >> shift;
+  return(result);
+}
+
+static inline double BMPClampUnit(const double value)
+{
+  if (isgreater(value,1.0) || !isgreater(value,0.0))
+    return(0.0);
+  return(value);
+}
+
+static void WriteBMPPrimary(Image *image,const double x,const double y)
+{
+  double
+    cx,
+    cy,
+    cz;
+
+  cx=BMPClampUnit(x);
+  cy=BMPClampUnit(y);
+  cz=1.0-(cx+cy);
+  if (cz < 0.0)
+    cz=0.0;
+  (void) WriteBlobLSBLong(image,(unsigned int) (cx*0x40000000));
+  (void) WriteBlobLSBLong(image,(unsigned int) (cy*0x40000000));
+  (void) WriteBlobLSBLong(image,(unsigned int) (cz*0x40000000));
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -209,6 +255,9 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
     byte,
     count;
 
+  MagickBooleanType
+    end_of_bitmap;
+
   ssize_t
     i,
     x,
@@ -225,6 +274,7 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   (void) memset(pixels,0,number_pixels*sizeof(*pixels));
   byte=0;
+  end_of_bitmap=MagickFalse;
   x=0;
   p=pixels;
   q=pixels+number_pixels;
@@ -269,7 +319,10 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
         if (count == EOF)
           break;
         if (count == 0x01)
-          break;
+          {
+            end_of_bitmap=MagickTrue;
+            break;
+          }
         switch (count)
         {
           case 0x00:
@@ -295,7 +348,16 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
             if (byte == EOF)
               return(MagickFalse);
             y+=byte;
-            p=pixels+y*(ssize_t) image->columns+x;
+            if (y >= (ssize_t) image->rows)
+              p=q;
+            else
+              {
+                p=pixels+y*(ssize_t) image->columns;
+                if (x >= (ssize_t) (q-p))
+                  p=q;
+                else
+                  p+=x;
+              }
             break;
           }
           default:
@@ -349,9 +411,12 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
     if (status == MagickFalse)
       break;
   }
-  (void) ReadBlobByte(image);  /* end of line */
-  (void) ReadBlobByte(image);
-  return((q-pixels) < (ssize_t) number_pixels ? MagickFalse : MagickTrue);
+  if (end_of_bitmap == MagickFalse)
+    {
+      (void) ReadBlobByte(image);  /* end of line */
+      (void) ReadBlobByte(image);
+    }
+  return((p-pixels) < (ssize_t) number_pixels ? MagickFalse : MagickTrue);
 }
 
 /*
@@ -377,7 +442,8 @@ static MagickBooleanType DecodeImage(Image *image,const size_t compression,
 %
 %    o image:  The image.
 %
-%    o bytes_per_line: the number of bytes in a scanline of compressed pixels
+%    o bytes_per_line: the stride, in bytes, of a scanline of uncompressed
+%      pixels (only the first image->columns bytes of each line are encoded)
 %
 %    o pixels:  The address of a byte (8 bits) array of pixel data created by
 %      the compression process.
@@ -419,18 +485,19 @@ static size_t EncodeImage(Image *image,const size_t bytes_per_line,
   i=0;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    for (x=0; x < (ssize_t) bytes_per_line; x+=i)
+    for (x=0; x < (ssize_t) image->columns; x+=i)
     {
       /*
         Determine runlength.
       */
-      for (i=1; ((x+i) < (ssize_t) bytes_per_line); i++)
+      for (i=1; ((x+i) < (ssize_t) image->columns); i++)
         if ((i == 255) || (*(p+i) != *p))
           break;
       *q++=(unsigned char) i;
       *q++=(*p);
-      p+=i;
+      p+=(ptrdiff_t) i;
     }
+    p+=(ptrdiff_t) (bytes_per_line-image->columns);  /* skip scanline pad */
     /*
       End of line.
     */
@@ -543,6 +610,12 @@ static Image *ReadEmbedImage(const ImageInfo *image_info,Image *image,
   /*
     Read embedded image.
   */
+  if ((MagickOffsetType) GetBlobSize(image) <= TellBlob(image))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
+        "ImproperImageHeader","`%s'",image->filename);
+      return((Image *) NULL);
+    }
   length=(size_t) ((MagickOffsetType) GetBlobSize(image)-TellBlob(image));
   pixel_info=AcquireVirtualMemory(length,sizeof(*pixels));
   if (pixel_info == (MemoryInfo *) NULL)
@@ -587,6 +660,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *image;
 
   MagickBooleanType
+    ignore_filesize,
     status;
 
   MagickOffsetType
@@ -608,6 +682,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   size_t
     bit,
     bytes_per_line,
+    extent,
     length;
 
   ssize_t
@@ -669,6 +744,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       Verify BMP identifier.
     */
     start_position=TellBlob(image)-2;
+    (void) memset(&bmp_info,0,sizeof(bmp_info));
     bmp_info.ba_offset=0;
     while (LocaleNCompare((char *) magick,"BA",2) == 0)
     {
@@ -700,7 +776,12 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     if (bmp_info.size > 124)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-    if ((bmp_info.file_size != 0) &&
+    /*
+      Get option to bypass file size check
+    */
+    ignore_filesize=IsStringTrue(GetImageOption(image_info,
+      "bmp:ignore-filesize"));
+    if ((ignore_filesize == MagickFalse) && (bmp_info.file_size != 0) &&
         ((MagickSizeType) bmp_info.file_size > GetBlobSize(image)))
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (bmp_info.offset_bits < bmp_info.size)
@@ -729,7 +810,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
               "  Format: OS/2 Bitmap");
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "  Geometry: %.20gx%.20g",(double) bmp_info.width,(double)
+              "  Geometry: %.17gx%.17g",(double) bmp_info.width,(double)
               bmp_info.height);
           }
       }
@@ -769,10 +850,10 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
               "  Format: MS Windows bitmap");
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "  Geometry: %.20gx%.20g",(double) bmp_info.width,(double)
+              "  Geometry: %.17gx%.17g",(double) bmp_info.width,(double)
               bmp_info.height);
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "  Bits per pixel: %.20g",(double) bmp_info.bits_per_pixel);
+              "  Bits per pixel: %.17g",(double) bmp_info.bits_per_pixel);
             switch (bmp_info.compression)
             {
               case BI_RGB:
@@ -826,6 +907,10 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
               "  Number of colors: %u",bmp_info.number_colors);
           }
+        if ((bmp_info.height < 0) && (bmp_info.compression != BI_RGB) &&
+            (bmp_info.compression != BI_BITFIELDS) &&
+            (bmp_info.compression != BI_ALPHABITFIELDS))
+          ThrowReaderException(CoderError,"CompressNotSupported");
         if ((bmp_info.size > 40) || (bmp_info.compression == BI_BITFIELDS) ||
             (bmp_info.compression == BI_ALPHABITFIELDS))
 
@@ -833,10 +918,18 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             bmp_info.red_mask=ReadBlobLSBLong(image);
             bmp_info.green_mask=ReadBlobLSBLong(image);
             bmp_info.blue_mask=ReadBlobLSBLong(image);
-            if (bmp_info.compression == BI_ALPHABITFIELDS)
+            if ((bmp_info.compression == BI_ALPHABITFIELDS) &&
+                (bmp_info.size == 40))
               bmp_info.alpha_mask=ReadBlobLSBLong(image);
+            if (((bmp_info.size == 40) ||
+                 (bmp_info.compression == BI_ALPHABITFIELDS)) &&
+                 (bmp_info.bits_per_pixel != 16) &&
+                 (bmp_info.bits_per_pixel != 32))
+              ThrowReaderException(CorruptImageError,"UnsupportedBitsPerPixel");
           }
-        if (bmp_info.size > 40)
+        if (bmp_info.size >= 56)
+          bmp_info.alpha_mask=ReadBlobLSBLong(image);
+        if (bmp_info.size >= 108)
           {
             double
               gamma;
@@ -844,7 +937,6 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             /*
               Read color management information.
             */
-            bmp_info.alpha_mask=ReadBlobLSBLong(image);
             bmp_info.colorspace=ReadBlobLSBSignedLong(image);
             /*
               Decode 2^30 fixed point formatted CIE primaries.
@@ -862,19 +954,19 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
             gamma=bmp_info.red_primary.x+bmp_info.red_primary.y+
               bmp_info.red_primary.z;
-            gamma=PerceptibleReciprocal(gamma);
+            gamma=MagickSafeReciprocal(gamma);
             bmp_info.red_primary.x*=gamma;
             bmp_info.red_primary.y*=gamma;
 
             gamma=bmp_info.green_primary.x+bmp_info.green_primary.y+
               bmp_info.green_primary.z;
-            gamma=PerceptibleReciprocal(gamma);
+            gamma=MagickSafeReciprocal(gamma);
             bmp_info.green_primary.x*=gamma;
             bmp_info.green_primary.y*=gamma;
 
             gamma=bmp_info.blue_primary.x+bmp_info.blue_primary.y+
               bmp_info.blue_primary.z;
-            gamma=PerceptibleReciprocal(gamma);
+            gamma=MagickSafeReciprocal(gamma);
             bmp_info.blue_primary.x*=gamma;
             bmp_info.blue_primary.y*=gamma;
 
@@ -901,9 +993,9 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
               }
           }
         else
-          (void) CopyMagickString(image->magick,"BMP3",MagickPathExtent);
-
-        if (bmp_info.size > 108)
+          if (bmp_info.size == 40)
+            (void) CopyMagickString(image->magick,"BMP3",MagickPathExtent);
+        if (bmp_info.size >= 124)
           {
             size_t
               intent;
@@ -940,21 +1032,18 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (void) ReadBlobLSBLong(image);  /* Reserved byte */
           }
       }
-    if ((MagickSizeType) bmp_info.file_size != blob_size)
-      {
-        const char
-          *option;
-
-        option=GetImageOption(image_info,"bmp:ignore-filesize");
-        if (IsStringTrue(option) == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            CorruptImageError,"LengthAndFilesizeDoNotMatch","`%s'",
-            image->filename);
-      }
+    if ((ignore_filesize == MagickFalse) && (bmp_info.file_size != 0) &&
+        (start_position == 0) && (bmp_info.ba_offset == 0) &&
+        ((MagickSizeType) bmp_info.file_size != blob_size))
+      ThrowReaderException(CorruptImageError,"LengthAndFilesizeDoNotMatch");
     if (bmp_info.width <= 0)
       ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
-    if (bmp_info.height == 0)
+    if ((bmp_info.height == 0) || (bmp_info.height == (ssize_t) INT_MIN))
       ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
+    if ((bmp_info.compression == BI_JPEG) || (bmp_info.compression == BI_PNG))
+      if (SeekBlob(image,start_position+(MagickOffsetType) bmp_info.offset_bits,
+            SEEK_SET) < 0)
+        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (bmp_info.compression == BI_JPEG)
       {
         /*
@@ -1020,10 +1109,12 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
     image->columns=(size_t) MagickAbsoluteValue(bmp_info.width);
     image->rows=(size_t) MagickAbsoluteValue(bmp_info.height);
-    image->depth=bmp_info.bits_per_pixel <= 8 ? bmp_info.bits_per_pixel : 8;
+    image->depth=bmp_info.bits_per_pixel <= 8 ? bmp_info.bits_per_pixel :
+      (bmp_info.bits_per_pixel == 64 ? 16 : 8);
     image->alpha_trait=((bmp_info.alpha_mask != 0) &&
-      (bmp_info.compression == BI_BITFIELDS)) ? BlendPixelTrait :
-      UndefinedPixelTrait;
+      ((bmp_info.compression == BI_BITFIELDS) || 
+       (bmp_info.compression == BI_ALPHABITFIELDS))) ? BlendPixelTrait :
+       UndefinedPixelTrait;
     if (bmp_info.bits_per_pixel < 16)
       {
         size_t
@@ -1041,6 +1132,9 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    if ((image->columns > (8*GetBlobSize(image))) ||
+        (image->rows > (8*GetBlobSize(image))))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -1057,7 +1151,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
         */
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-            "  Reading colormap of %.20g colors",(double) image->colors);
+            "  Reading colormap of %.17g colors",(double) image->colors);
         if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
         bmp_colormap=(unsigned char *) AcquireQuantumMemory((size_t)
@@ -1103,12 +1197,18 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (bmp_info.compression == BI_RLE4)
       bmp_info.bits_per_pixel<<=1;
-    bytes_per_line=4*((image->columns*bmp_info.bits_per_pixel+31)/32);
-    length=(size_t) bytes_per_line*image->rows;
+    if (HeapOverflowSanityCheckGetSize(image->columns,bmp_info.bits_per_pixel,&extent) != MagickFalse)
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    if (HeapOverflowSanityCheckGetSize(4,((extent+31)/32),&bytes_per_line) != MagickFalse)
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    if (HeapOverflowSanityCheckGetSize(bytes_per_line,image->rows,&length) != MagickFalse)
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     if ((MagickSizeType) (length/256) > blob_size)
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-    pixel_info=AcquireVirtualMemory(image->rows,
-      MagickMax(bytes_per_line,image->columns+1UL)*sizeof(*pixels));
+    extent=MagickMax(bytes_per_line,image->columns+1UL);
+    if (HeapOverflowSanityCheck(extent,sizeof(*pixels)) != MagickFalse)
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    pixel_info=AcquireVirtualMemory(image->rows,extent*sizeof(*pixels));
     if (pixel_info == (MemoryInfo *) NULL)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
@@ -1118,7 +1218,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       {
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-            "  Reading pixels (%.20g bytes)",(double) length);
+            "  Reading pixels (%.17g bytes)",(double) length);
         count=ReadBlob(image,length,pixels);
         if (count != (ssize_t) length)
           {
@@ -1168,7 +1268,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     y=-1;
                     break;
                   }
-                p+=4;
+                p+=(ptrdiff_t) 4;
               }
             }
           }
@@ -1185,6 +1285,27 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             bmp_info.red_mask=0x00007c00U;
             bmp_info.green_mask=0x000003e0U;
             bmp_info.blue_mask=0x0000001fU;
+          }
+      }
+    if (((bmp_info.bits_per_pixel == 16) || (bmp_info.bits_per_pixel == 32)) &&
+        ((bmp_info.compression == BI_BITFIELDS) ||
+         (bmp_info.compression == BI_ALPHABITFIELDS)) &&
+        ((bmp_info.red_mask | bmp_info.green_mask | bmp_info.blue_mask) == 0))
+      {
+        /*
+          Degenerate bitfield masks: fall back to the default layout.
+        */
+        if (bmp_info.bits_per_pixel == 16)
+          {
+            bmp_info.red_mask=0x00007c00U;
+            bmp_info.green_mask=0x000003e0U;
+            bmp_info.blue_mask=0x0000001fU;
+          }
+        else
+          {
+            bmp_info.red_mask=0x00ff0000U;
+            bmp_info.green_mask=0x0000ff00U;
+            bmp_info.blue_mask=0x000000ffU;
           }
       }
     (void) memset(&shift,0,sizeof(shift));
@@ -1277,7 +1398,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             {
               index=(Quantum) (((*p) & (0x80 >> bit)) != 0 ? 0x01 : 0x00);
               SetPixelIndex(image,index,q);
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             p++;
           }
@@ -1287,7 +1408,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
               {
                 index=(Quantum) (((*p) & (0x80 >> bit)) != 0 ? 0x01 : 0x00);
                 SetPixelIndex(image,index,q);
-                q+=GetPixelChannels(image);
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
               p++;
             }
@@ -1320,10 +1441,10 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             ValidateColormapValue(image,(ssize_t) ((*p >> 4) & 0x0f),&index,
               exception);
             SetPixelIndex(image,index,q);
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
             ValidateColormapValue(image,(ssize_t) (*p & 0x0f),&index,exception);
             SetPixelIndex(image,index,q);
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
             p++;
           }
           if ((image->columns % 2) != 0)
@@ -1331,7 +1452,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
               ValidateColormapValue(image,(ssize_t) ((*p >> 4) & 0xf),&index,
                 exception);
               SetPixelIndex(image,index,q);
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
               p++;
               x++;
             }
@@ -1368,7 +1489,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
           {
             ValidateColormapValue(image,(ssize_t) *p++,&index,exception);
             SetPixelIndex(image,index,q);
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -1413,22 +1534,11 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             pixel=(unsigned int) (*p++);
             pixel|=(unsigned int) (*p++) << 8;
             red=((pixel & bmp_info.red_mask) << shift.red) >> 16;
-            if (quantum_bits.red == 5)
-              red|=((red & 0xe000) >> 5);
-            if (quantum_bits.red <= 8)
-              red|=((red & 0xff00) >> 8);
+            red=ExpandBitfield(red,(unsigned int) quantum_bits.red);
             green=((pixel & bmp_info.green_mask) << shift.green) >> 16;
-            if (quantum_bits.green == 5)
-              green|=((green & 0xe000) >> 5);
-            if (quantum_bits.green == 6)
-              green|=((green & 0xc000) >> 6);
-            if (quantum_bits.green <= 8)
-              green|=((green & 0xff00) >> 8);
+            green=ExpandBitfield(green,(unsigned int) quantum_bits.green);
             blue=((pixel & bmp_info.blue_mask) << shift.blue) >> 16;
-            if (quantum_bits.blue == 5)
-              blue|=((blue & 0xe000) >> 5);
-            if (quantum_bits.blue <= 8)
-              blue|=((blue & 0xff00) >> 8);
+            blue=ExpandBitfield(blue,(unsigned int) quantum_bits.blue);
             SetPixelRed(image,ScaleShortToQuantum((unsigned short) red),q);
             SetPixelGreen(image,ScaleShortToQuantum((unsigned short) green),q);
             SetPixelBlue(image,ScaleShortToQuantum((unsigned short) blue),q);
@@ -1436,12 +1546,11 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             if (image->alpha_trait != UndefinedPixelTrait)
               {
                 alpha=((pixel & bmp_info.alpha_mask) << shift.alpha) >> 16;
-                if (quantum_bits.alpha <= 8)
-                  alpha|=((alpha & 0xff00) >> 8);
-                SetPixelAlpha(image,ScaleShortToQuantum(
-                  (unsigned short) alpha),q);
+                alpha=ExpandBitfield(alpha,(unsigned int) quantum_bits.alpha);
+                SetPixelAlpha(image,ScaleShortToQuantum((unsigned short)
+                  alpha),q);
               }
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -1474,7 +1583,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
             SetPixelRed(image,ScaleCharToQuantum(*p++),q);
             SetPixelAlpha(image,OpaqueAlpha,q);
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -1519,14 +1628,11 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             pixel|=((unsigned int) *p++ << 16);
             pixel|=((unsigned int) *p++ << 24);
             red=((pixel & bmp_info.red_mask) << shift.red) >> 16;
-            if (quantum_bits.red == 8)
-              red|=(red >> 8);
+            red=ExpandBitfield(red,(unsigned int) quantum_bits.red);
             green=((pixel & bmp_info.green_mask) << shift.green) >> 16;
-            if (quantum_bits.green == 8)
-              green|=(green >> 8);
+            green=ExpandBitfield(green,(unsigned int) quantum_bits.green);
             blue=((pixel & bmp_info.blue_mask) << shift.blue) >> 16;
-            if (quantum_bits.blue == 8)
-              blue|=(blue >> 8);
+            blue=ExpandBitfield(blue,(unsigned int) quantum_bits.blue);
             SetPixelRed(image,ScaleShortToQuantum((unsigned short) red),q);
             SetPixelGreen(image,ScaleShortToQuantum((unsigned short) green),q);
             SetPixelBlue(image,ScaleShortToQuantum((unsigned short) blue),q);
@@ -1534,12 +1640,11 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
             if (image->alpha_trait != UndefinedPixelTrait)
               {
                 alpha=((pixel & bmp_info.alpha_mask) << shift.alpha) >> 16;
-                if (quantum_bits.alpha == 8)
-                  alpha|=(alpha >> 8);
+                alpha=ExpandBitfield(alpha,(unsigned int) quantum_bits.alpha);
                 SetPixelAlpha(image,ScaleShortToQuantum(
                   (unsigned short) alpha),q);
               }
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -1562,21 +1667,22 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
         bytes_per_line=4*((image->columns*64+31)/32);
         for (y=(ssize_t) image->rows-1; y >= 0; y--)
         {
-          unsigned short
-            *p16;
-
-          p16=(unsigned short *) (pixels+((ssize_t) image->rows-y-1)*
-            (ssize_t) bytes_per_line);
+          p=pixels+((ssize_t) image->rows-y-1)*(ssize_t) bytes_per_line;
           q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
           if (q == (Quantum *) NULL)
             break;
           for (x=0; x < (ssize_t) image->columns; x++)
           {
-            SetPixelBlue(image,ScaleShortToQuantum(*p16++),q);
-            SetPixelGreen(image,ScaleShortToQuantum(*p16++),q);
-            SetPixelRed(image,ScaleShortToQuantum(*p16++),q);
-            SetPixelAlpha(image,ScaleShortToQuantum(*p16++),q);
-            q+=GetPixelChannels(image);
+            SetPixelBlue(image,ScaleShortToQuantum((unsigned short)
+              (p[0] | (p[1] << 8))),q);
+            SetPixelGreen(image,ScaleShortToQuantum((unsigned short)
+              (p[2] | (p[3] << 8))),q);
+            SetPixelRed(image,ScaleShortToQuantum((unsigned short)
+              (p[4] | (p[5] << 8))),q);
+            SetPixelAlpha(image,ScaleShortToQuantum((unsigned short)
+              (p[6] | (p[7] << 8))),q);
+            p+=(ptrdiff_t) 8;
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -1598,7 +1704,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     }
     pixel_info=RelinquishVirtualMemory(pixel_info);
-    if (y > 0)
+    if (y >= 0)
       break;
     if (EOFBlob(image) != MagickFalse)
       {
@@ -1626,7 +1732,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       Read embedded ICC profile
     */
     if ((bmp_info.colorspace == 0x4D424544L) && (profile_data > 0) &&
-        (profile_size > 0))
+        (profile_size >= 4))
       {
         StringInfo
           *profile;
@@ -1638,31 +1744,43 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
         if ((offset < TellBlob(image)) ||
             (SeekBlob(image,offset,SEEK_SET) != offset) ||
             (blob_size < (MagickSizeType) (offset+profile_size)))
-          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-        profile=AcquireStringInfo((size_t) profile_size);
-        if (profile == (StringInfo *) NULL)
-          ThrowReaderException(CorruptImageError,"MemoryAllocationFailed");
-        datum=GetStringInfoDatum(profile);
-        if (ReadBlob(image,(size_t) profile_size,datum) == (ssize_t) profile_size)
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            CorruptImageWarning,"ImproperImageHeader","`%s'",image->filename);
+        else
           {
-            MagickOffsetType
-              profile_size_orig;
+            profile=AcquireProfileStringInfo("icc",(size_t) profile_size,
+              exception);
+            if (profile == (StringInfo *) NULL)
+              (void) SeekBlob(image,profile_size,SEEK_CUR);
+            else
+              {
+                datum=GetStringInfoDatum(profile);
+                if (ReadBlob(image,(size_t) profile_size,datum) !=
+                    (ssize_t) profile_size)
+                  profile=DestroyStringInfo(profile);
+                else
+                  {
+                    MagickOffsetType
+                      profile_size_orig;
 
-            /*
-             Trimming padded bytes.
-            */
-            profile_size_orig=(MagickOffsetType) datum[0] << 24;
-            profile_size_orig|=(MagickOffsetType) datum[1] << 16;
-            profile_size_orig|=(MagickOffsetType) datum[2] << 8;
-            profile_size_orig|=(MagickOffsetType) datum[3];
-            if (profile_size_orig < profile_size)
-              SetStringInfoLength(profile,(size_t) profile_size_orig);
-            if (image->debug != MagickFalse)
-              (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                "Profile: ICC, %u bytes",(unsigned int) profile_size_orig);
-            (void) SetImageProfile(image,"icc",profile,exception);
+                    /*
+                      Trimming padded bytes.
+                    */
+                    profile_size_orig=(MagickOffsetType) datum[0] << 24;
+                    profile_size_orig|=(MagickOffsetType) datum[1] << 16;
+                    profile_size_orig|=(MagickOffsetType) datum[2] << 8;
+                    profile_size_orig|=(MagickOffsetType) datum[3];
+                    if ((profile_size_orig > 0) &&
+                        (profile_size_orig < profile_size))
+                      SetStringInfoLength(profile,(size_t) profile_size_orig);
+                    if (image->debug != MagickFalse)
+                      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+                        "Profile: ICC, %u bytes",
+                        (unsigned int) GetStringInfoLength(profile));
+                    (void) SetImageProfilePrivate(image,profile,exception);
+                  }
+              }
           }
-        profile=DestroyStringInfo(profile);
       }
     /*
       Proceed to next image.
@@ -1733,7 +1851,7 @@ ModuleExport size_t RegisterBMPImage(void)
   entry->decoder=(DecodeImageHandler *) ReadBMPImage;
   entry->encoder=(EncodeImageHandler *) WriteBMPImage;
   entry->magick=(IsImageFormatHandler *) IsBMP;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   entry->mime_type=ConstantString("image/bmp");
   (void) RegisterMagickInfo(entry);
@@ -1741,7 +1859,7 @@ ModuleExport size_t RegisterBMPImage(void)
   entry->decoder=(DecodeImageHandler *) ReadBMPImage;
   entry->encoder=(EncodeImageHandler *) WriteBMPImage;
   entry->magick=(IsImageFormatHandler *) IsBMP;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   entry->mime_type=ConstantString("image/bmp");
   (void) RegisterMagickInfo(entry);
@@ -1749,7 +1867,7 @@ ModuleExport size_t RegisterBMPImage(void)
   entry->decoder=(DecodeImageHandler *) ReadBMPImage;
   entry->encoder=(EncodeImageHandler *) WriteBMPImage;
   entry->magick=(IsImageFormatHandler *) IsBMP;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   entry->mime_type=ConstantString("image/bmp");
   (void) RegisterMagickInfo(entry);
@@ -1827,7 +1945,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     *p;
 
   const StringInfo
-    *profile;
+    *profile = (const StringInfo *) NULL;
 
   MagickBooleanType
     have_color_info,
@@ -1844,7 +1962,9 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
 
   size_t
     bytes_per_line,
+    extent,
     number_scenes,
+    requested_type,
     type;
 
   ssize_t
@@ -1883,7 +2003,8 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
   option=GetImageOption(image_info,"bmp:format");
   if (option != (char *) NULL)
     {
-      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+      if (image->debug != MagickFalse)
+        (void) LogMagickEvent(CoderEvent,GetMagickModule(),
           "  Format=%s",option);
       if (LocaleCompare(option,"bmp2") == 0)
         type=2;
@@ -1892,6 +2013,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
       if (LocaleCompare(option,"bmp4") == 0)
         type=4;
     }
+  requested_type=type;
   scene=0;
   number_scenes=GetImageListLength(image);
   do
@@ -1899,6 +2021,10 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     /*
       Initialize BMP raster file header.
     */
+    type=requested_type;
+    profile=(const StringInfo *) NULL;
+    if ((type == 2) && ((image->columns > 32767UL) || (image->rows > 32767UL)))
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
     (void) memset(&bmp_info,0,sizeof(bmp_info));
@@ -1954,7 +2080,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         */
         bmp_info.number_colors=0;
         option=GetImageOption(image_info,"bmp:subtype");
-        if (option != (const char *) NULL)
+        if ((option != (const char *) NULL) && (type > 2))
         {
           if (image->alpha_trait != UndefinedPixelTrait)
             {
@@ -1997,6 +2123,10 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         }
         if (bmp_subtype != UndefinedSubtype)
           {
+            /*
+              16-bit bitfield layouts need the channel masks of a V4 header.
+            */
+            type=4;
             bmp_info.bits_per_pixel=16;
             bmp_info.compression=BI_BITFIELDS;
           }
@@ -2014,17 +2144,22 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
               }
           }
       }
-    bytes_per_line=4*((image->columns*bmp_info.bits_per_pixel+31)/32);
+    if (HeapOverflowSanityCheckGetSize(image->columns,bmp_info.bits_per_pixel,&extent) != MagickFalse)
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    if (HeapOverflowSanityCheckGetSize(4,((extent+31)/32),&bytes_per_line) != MagickFalse)
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
     bmp_info.ba_offset=0;
-    profile=GetImageProfile(image,"icc");
+    if (type > 3)
+      profile=GetImageProfile(image,"icc");
     have_color_info=(image->rendering_intent != UndefinedIntent) ||
       (profile != (StringInfo *) NULL) || (image->gamma != 0.0) ?  MagickTrue :
       MagickFalse;
     if (type == 2)
       bmp_info.size=12;
     else
-      if ((type == 3) || (((image->alpha_trait & BlendPixelTrait) == 0) &&
-          (have_color_info == MagickFalse)))
+      if ((type == 3) || ((image->alpha_trait == UndefinedPixelTrait) &&
+          (have_color_info == MagickFalse) &&
+          (bmp_subtype == UndefinedSubtype)))
         {
           type=3;
           bmp_info.size=40;
@@ -2051,6 +2186,10 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     bmp_info.width=(ssize_t) image->columns;
     bmp_info.height=(ssize_t) image->rows;
     bmp_info.planes=1;
+    if (((MagickSizeType) bmp_info.file_size+
+         (MagickSizeType) bytes_per_line*image->rows) >
+        (MagickSizeType) 0xffffffffU)
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
     bmp_info.image_size=(unsigned int) (bytes_per_line*image->rows);
     bmp_info.file_size+=bmp_info.image_size;
     bmp_info.x_pixels=75*39;
@@ -2060,14 +2199,14 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
       case UndefinedResolution:
       case PixelsPerInchResolution:
       {
-        bmp_info.x_pixels=(unsigned int) (100.0*image->resolution.x/2.54);
-        bmp_info.y_pixels=(unsigned int) (100.0*image->resolution.y/2.54);
+        bmp_info.x_pixels=CastDoubleToUInt(100.0*image->resolution.x/2.54);
+        bmp_info.y_pixels=CastDoubleToUInt(100.0*image->resolution.y/2.54);
         break;
       }
       case PixelsPerCentimeterResolution:
       {
-        bmp_info.x_pixels=(unsigned int) (100.0*image->resolution.x);
-        bmp_info.y_pixels=(unsigned int) (100.0*image->resolution.y);
+        bmp_info.x_pixels=CastDoubleToUInt(100.0*image->resolution.x);
+        bmp_info.y_pixels=CastDoubleToUInt(100.0*image->resolution.y);
         break;
       }
     }
@@ -2075,12 +2214,15 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     /*
       Convert MIFF to BMP raster pixels.
     */
-    pixel_info=AcquireVirtualMemory(image->rows,MagickMax(bytes_per_line,
-      image->columns+256UL)*sizeof(*pixels));
+    extent=bytes_per_line;
+    if (HeapOverflowSanityCheck(extent,sizeof(*pixels)) != MagickFalse)
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    pixel_info=AcquireVirtualMemory(image->rows,extent*sizeof(*pixels));
     if (pixel_info == (MemoryInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
     (void) memset(pixels,0,(size_t) bmp_info.image_size);
+    y=0;
     switch (bmp_info.bits_per_pixel)
     {
       case 1:
@@ -2114,7 +2256,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
                 bit=0;
                 byte=0;
               }
-             p+=GetPixelChannels(image);
+             p+=(ptrdiff_t) GetPixelChannels(image);
            }
            if (bit != 0)
              {
@@ -2165,7 +2307,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
                 nibble=0;
                 byte=0;
               }
-            p+=GetPixelChannels(image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (nibble != 0)
             {
@@ -2199,7 +2341,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
           for (x=0; x < (ssize_t) image->columns; x++)
           {
             *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
-            p+=GetPixelChannels(image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
           }
           for ( ; x < (ssize_t) bytes_per_line; x++)
             *q++=0x00;
@@ -2262,9 +2404,9 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
                 pixel|=(unsigned short) (ScaleQuantumToAny(
                   GetPixelBlue(image,p),31));
               }
-            *((unsigned short *) q)=pixel;
-            q+=2;
-            p+=GetPixelChannels(image);
+            *q++=(unsigned char) (pixel & 0xff);
+            *q++=(unsigned char) ((pixel >> 8) & 0xff);
+            p+=(ptrdiff_t) GetPixelChannels(image);
           }
           for (x=2L*(ssize_t) image->columns; x < (ssize_t) bytes_per_line; x++)
             *q++=0x00;
@@ -2294,7 +2436,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
             *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
             *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
             *q++=ScaleQuantumToChar(GetPixelRed(image,p));
-            p+=GetPixelChannels(image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
           }
           for (x=3L*(ssize_t) image->columns; x < (ssize_t) bytes_per_line; x++)
             *q++=0x00;
@@ -2321,21 +2463,11 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
           q=pixels+((ssize_t) image->rows-y-1)*(ssize_t) bytes_per_line;
           for (x=0; x < (ssize_t) image->columns; x++)
           {
-            Quantum alpha=GetPixelAlpha(image,p);
-            if ((type == 3) && alpha == TransparentAlpha)
-              {
-                *q++=255;
-                *q++=255;
-                *q++=255;
-              }
-            else
-              {
-                *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
-                *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
-                *q++=ScaleQuantumToChar(GetPixelRed(image,p));
-              }
-            *q++=ScaleQuantumToChar(alpha);
-            p+=GetPixelChannels(image);
+            *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
+            *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
+            *q++=ScaleQuantumToChar(GetPixelRed(image,p));
+            *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
+            p+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (image->previous == (Image *) NULL)
             {
@@ -2348,6 +2480,15 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         break;
       }
     }
+    if (y < (ssize_t) image->rows)
+      {
+        /*
+          Pixel access failed or the operation was cancelled.
+        */
+        pixel_info=RelinquishVirtualMemory(pixel_info);
+        status=MagickFalse;
+        break;
+      }
     if ((type > 2) && (bmp_info.bits_per_pixel == 8))
       if (image_info->compression != NoCompression)
         {
@@ -2380,7 +2521,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     if (image->debug != MagickFalse)
       {
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "   Writing BMP version %.20g datastream",(double) type);
+          "   Writing BMP version %.17g datastream",(double) type);
         if (image->storage_class == DirectClass)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "   Storage class=DirectClass");
@@ -2388,7 +2529,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "   Storage class=PseudoClass");
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "   Image depth=%.20g",(double) image->depth);
+          "   Image depth=%.17g",(double) image->depth);
         if (image->alpha_trait != UndefinedPixelTrait)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "   Matte=True");
@@ -2396,7 +2537,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "   Matte=MagickFalse");
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "   BMP bits_per_pixel=%.20g",(double) bmp_info.bits_per_pixel);
+          "   BMP bits_per_pixel=%.17g",(double) bmp_info.bits_per_pixel);
         switch ((int) bmp_info.compression)
         {
            case BI_RGB:
@@ -2446,7 +2587,13 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         profile_size=(MagickOffsetType) GetStringInfoLength(profile);
         if ((profile_size % 4) > 0)
           profile_size_pad=4-(profile_size%4);
-        bmp_info.file_size+=profile_size+profile_size_pad;
+        if (((MagickSizeType) bmp_info.file_size+(MagickSizeType) profile_size+
+             (MagickSizeType) profile_size_pad) > (MagickSizeType) 0xffffffffU)
+          {
+            pixel_info=RelinquishVirtualMemory(pixel_info);
+            ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+          }
+        bmp_info.file_size+=(unsigned int) (profile_size+profile_size_pad);
       }
     (void) WriteBlob(image,2,(unsigned char *) "BM");
     (void) WriteBlobLSBLong(image,bmp_info.file_size);
@@ -2480,8 +2627,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         (void) WriteBlobLSBLong(image,bmp_info.number_colors);
         (void) WriteBlobLSBLong(image,bmp_info.colors_important);
       }
-    if ((type > 3) && ((image->alpha_trait != UndefinedPixelTrait) ||
-        (have_color_info != MagickFalse)))
+    if (bmp_info.size > 40)
       {
         /*
           Write the rest of the 108-byte BMP Version 4 header.
@@ -2495,62 +2641,22 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         else
           (void) WriteBlobLSBLong(image,0x73524742U);  /* sRGB */
 
-        /* bounds check, assign .0 if invalid value */
-        if (isgreater(image->chromaticity.red_primary.x, 1.0) ||
-            !isgreater(image->chromaticity.red_primary.x, 0.0))
-          image->chromaticity.red_primary.x = 0.0;
-        if (isgreater(image->chromaticity.red_primary.y, 1.0) ||
-            !isgreater(image->chromaticity.red_primary.y, 0.0))
-          image->chromaticity.red_primary.y = 0.0;
-        if (isgreater(image->chromaticity.green_primary.x, 1.0) ||
-            !isgreater(image->chromaticity.green_primary.x, 0.0))
-          image->chromaticity.green_primary.x = 0.0;
-        if (isgreater(image->chromaticity.green_primary.y, 1.0) ||
-            !isgreater(image->chromaticity.green_primary.y, 0.0))
-          image->chromaticity.green_primary.y = 0.0;
-        if (isgreater(image->chromaticity.blue_primary.x, 1.0) ||
-            !isgreater(image->chromaticity.blue_primary.x, 0.0))
-          image->chromaticity.blue_primary.x = 0.0;
-        if (isgreater(image->chromaticity.blue_primary.y, 1.0) ||
-            !isgreater(image->chromaticity.blue_primary.y, 0.0))
-          image->chromaticity.blue_primary.y = 0.0;
-        if (isgreater(bmp_info.gamma_scale.x, 1.0) ||
-            !isgreater(bmp_info.gamma_scale.x, 0.0))
-          bmp_info.gamma_scale.x = 0.0;
-        if (isgreater(bmp_info.gamma_scale.y, 1.0) ||
-            !isgreater(bmp_info.gamma_scale.y, 0.0))
-          bmp_info.gamma_scale.y = 0.0;
-        if (isgreater(bmp_info.gamma_scale.z, 1.0) ||
-            !isgreater(bmp_info.gamma_scale.z, 0.0))
-          bmp_info.gamma_scale.z = 0.0;
-
+        /*
+          Primaries and gamma are written as fixed point; invalid values are
+          written as zero without modifying the image.
+        */
+        WriteBMPPrimary(image,image->chromaticity.red_primary.x,
+          image->chromaticity.red_primary.y);
+        WriteBMPPrimary(image,image->chromaticity.green_primary.x,
+          image->chromaticity.green_primary.y);
+        WriteBMPPrimary(image,image->chromaticity.blue_primary.x,
+          image->chromaticity.blue_primary.y);
         (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.red_primary.x*0x40000000));
+          (BMPClampUnit(bmp_info.gamma_scale.x)*0x10000));
         (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.red_primary.y*0x40000000));
+          (BMPClampUnit(bmp_info.gamma_scale.y)*0x10000));
         (void) WriteBlobLSBLong(image,(unsigned int)
-          ((1.000-(image->chromaticity.red_primary.x+
-          image->chromaticity.red_primary.y))*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.green_primary.x*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.green_primary.y*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          ((1.000-(image->chromaticity.green_primary.x+
-          image->chromaticity.green_primary.y))*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.blue_primary.x*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (image->chromaticity.blue_primary.y*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          ((1.000-(image->chromaticity.blue_primary.x+
-          image->chromaticity.blue_primary.y))*0x40000000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (bmp_info.gamma_scale.x*0x10000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (bmp_info.gamma_scale.y*0x10000));
-        (void) WriteBlobLSBLong(image,(unsigned int)
-          (bmp_info.gamma_scale.z*0x10000));
+          (BMPClampUnit(bmp_info.gamma_scale.z)*0x10000));
         if ((image->rendering_intent != UndefinedIntent) ||
             (profile != (StringInfo *) NULL))
           {
@@ -2602,7 +2708,7 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
         */
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-            "  Colormap: %.20g entries",(double) image->colors);
+            "  Colormap: %.17g entries",(double) image->colors);
         bmp_colormap=(unsigned char *) AcquireQuantumMemory((size_t) 1UL <<
           bmp_info.bits_per_pixel,4*sizeof(*bmp_colormap));
         if (bmp_colormap == (unsigned char *) NULL)
@@ -2638,7 +2744,13 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
         "  Pixels:  %u bytes",bmp_info.image_size);
-    (void) WriteBlob(image,(size_t) bmp_info.image_size,pixels);
+    if (WriteBlob(image,(size_t) bmp_info.image_size,pixels) !=
+        (ssize_t) bmp_info.image_size)
+      {
+        pixel_info=RelinquishVirtualMemory(pixel_info);
+        status=MagickFalse;
+        break;
+      }
     if (profile != (StringInfo *) NULL)
       {
         if (image->debug != MagickFalse)
@@ -2650,6 +2762,8 @@ static MagickBooleanType WriteBMPImage(const ImageInfo *image_info,Image *image,
           (void) WriteBlob(image,(size_t) profile_size_pad,"\0\0\0");
       }
     pixel_info=RelinquishVirtualMemory(pixel_info);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

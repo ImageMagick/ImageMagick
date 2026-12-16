@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -26,31 +26,27 @@
 extern "C" {
 #endif
 
-static inline ssize_t ConstrainColormapIndex(Image *image,const ssize_t index,
-  ExceptionInfo *exception)
+static inline ssize_t ConstrainColormapIndex(const Image *image,
+  const ssize_t index,ExceptionInfo *exception)
 {
   if ((index < 0) || (index >= (ssize_t) image->colors))
     {
-      if (exception->severity != CorruptImageError)
+      /*
+        Report once: skip if an error at least this severe is already
+        recorded, so a corrupt image cannot queue one exception per pixel.
+      */
+      if (exception->severity < CorruptImageError)
         (void) ThrowMagickException(exception,GetMagickModule(),
           CorruptImageError,"InvalidColormapIndex","`%s'",image->filename);
       return(0);
     }
-  return((ssize_t) index);
+  return(index);
 }
 
-static inline void ValidateColormapValue(Image *image,const ssize_t index,
-  Quantum *target,ExceptionInfo *exception)
-{ 
-  if ((index < 0) || (index >= (ssize_t) image->colors))
-    {
-      if (exception->severity != CorruptImageError)
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          CorruptImageError,"InvalidColormapIndex","`%s'",image->filename);
-      *target=(Quantum) 0;
-    }
-  else
-    *target=(Quantum) index;
+static inline void ValidateColormapValue(const Image *image,
+  const ssize_t index,Quantum *target,ExceptionInfo *exception)
+{
+  *target=(Quantum) ConstrainColormapIndex(image,index,exception);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

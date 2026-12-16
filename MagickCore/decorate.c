@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -67,6 +67,29 @@
 #define ShadowModulate  ScaleCharToQuantum(135)
 #define DepthModulate  ScaleCharToQuantum(185)
 #define TroughModulate  ScaleCharToQuantum(110)
+
+/*
+  Static declarations.
+*/
+static inline void BlendPixelChannels(const Image *image,Quantum *q,
+  const double factor,const Quantum target)
+{
+  ssize_t
+    i;
+
+  /*
+    Blend each updatable channel of the pixel at q toward target.
+  */
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if ((traits & UpdatePixelTrait) == 0)
+      continue;
+    q[i]=ClampToQuantum(QuantumScale*((double) q[i]*factor+(double) target*
+      ((double) QuantumRange-factor)));
+  }
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -116,6 +139,9 @@ MagickExport Image *BorderImage(const Image *image,
   assert(border_info != (RectangleInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((border_info->width > (((size_t) MAGICK_SSIZE_MAX-image->columns)/2)) ||
+      (border_info->height > (((size_t) MAGICK_SSIZE_MAX-image->rows)/2)))
+    ThrowImageException(ImageError,"WidthOrHeightExceedsLimit");
   frame_info.width=image->columns+(border_info->width << 1);
   frame_info.height=image->rows+(border_info->height << 1);
   frame_info.x=(ssize_t) border_info->width;
@@ -172,7 +198,6 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
 #define FrameImageTag  "Frame/Image"
 
   CacheView
-    *image_view,
     *frame_view;
 
   Image
@@ -208,13 +233,16 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
   assert(frame_info != (FrameInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((frame_info->outer_bevel < 0) || (frame_info->inner_bevel < 0))
+  if ((frame_info->outer_bevel < 0) || (frame_info->inner_bevel < 0) ||
+      (frame_info->x < 0) || (frame_info->y < 0))
     ThrowImageException(OptionError,"FrameIsLessThanImageSize");
-  bevel_width=(size_t) (frame_info->outer_bevel+frame_info->inner_bevel);
-  x_offset=(ssize_t) frame_info->width-frame_info->x-(ssize_t) bevel_width;
-  y_offset=(ssize_t) frame_info->height-frame_info->y-(ssize_t) bevel_width;
-  if ((x_offset < (ssize_t) image->columns) ||
-      (y_offset < (ssize_t) image->rows))
+  bevel_width=(size_t) frame_info->outer_bevel+(size_t) frame_info->inner_bevel;
+  if (((size_t) frame_info->x < bevel_width) ||
+      ((size_t) frame_info->y < bevel_width) ||
+      (frame_info->width < image->columns) ||
+      (frame_info->height < image->rows) ||
+      ((frame_info->width-image->columns) < ((size_t) frame_info->x+bevel_width)) ||
+      ((frame_info->height-image->rows) < ((size_t) frame_info->y+bevel_width)))
     ThrowImageException(OptionError,"FrameIsLessThanImageSize");
   /*
     Initialize framed image attributes.
@@ -286,11 +314,10 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
   trough.alpha=matte.alpha;
   status=MagickTrue;
   progress=0;
-  image_view=AcquireVirtualCacheView(image,exception);
   frame_view=AcquireAuthenticCacheView(frame_image,exception);
   height=(size_t) (frame_info->outer_bevel+(frame_info->y-(ssize_t)
     bevel_width)+frame_info->inner_bevel);
-  if (height != 0)
+  if ((status != MagickFalse) && (height != 0))
     {
       Quantum
         *magick_restrict q;
@@ -319,12 +346,12 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
                 SetPixelViaPixelInfo(frame_image,&highlight,q);
               else
                 SetPixelViaPixelInfo(frame_image,&accentuate,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for ( ; x < (ssize_t) frame_image->columns; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
           for (y=0; y < (frame_info->y-(ssize_t) bevel_width); y++)
@@ -332,18 +359,18 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             width=frame_image->columns-2*(size_t) frame_info->outer_bevel;
             for (x=0; x < (ssize_t) width; x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
           for (y=0; y < (ssize_t) frame_info->inner_bevel; y++)
@@ -351,12 +378,12 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (frame_info->x-(ssize_t) bevel_width); x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             width=image->columns+((size_t) frame_info->inner_bevel << 1)-
               (size_t) y;
@@ -366,28 +393,31 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
                 SetPixelViaPixelInfo(frame_image,&shadow,q);
               else
                 SetPixelViaPixelInfo(frame_image,&trough,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for ( ; x < ((ssize_t) image->columns+2*frame_info->inner_bevel); x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             width=frame_info->width-(size_t) frame_info->x-
               image->columns-bevel_width;
             for (x=0; x < (ssize_t) width; x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
-          (void) SyncCacheViewAuthenticPixels(frame_view,exception);
+          if (SyncCacheViewAuthenticPixels(frame_view,exception) == MagickFalse)
+            status=MagickFalse;
         }
+      else
+        status=MagickFalse;
     }
   /*
     Draw sides of ornamental border.
@@ -422,17 +452,17 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
     for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
     {
       SetPixelViaPixelInfo(frame_image,&highlight,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     for (x=0; x < (frame_info->x-(ssize_t) bevel_width); x++)
     {
       SetPixelViaPixelInfo(frame_image,&matte,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     for (x=0; x < (ssize_t) frame_info->inner_bevel; x++)
     {
       SetPixelViaPixelInfo(frame_image,&shadow,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     /*
       Set frame interior pixels.
@@ -440,23 +470,23 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       SetPixelViaPixelInfo(frame_image,&frame_image->border_color,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     for (x=0; x < (ssize_t) frame_info->inner_bevel; x++)
     {
       SetPixelViaPixelInfo(frame_image,&highlight,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     width=frame_info->width-(size_t) frame_info->x-image->columns-bevel_width;
     for (x=0; x < (ssize_t) width; x++)
     {
       SetPixelViaPixelInfo(frame_image,&matte,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
     {
       SetPixelViaPixelInfo(frame_image,&shadow,q);
-      q+=GetPixelChannels(frame_image);
+      q+=(ptrdiff_t) GetPixelChannels(frame_image);
     }
     if (SyncCacheViewAuthenticPixels(frame_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -477,7 +507,7 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
   height=(size_t) (frame_info->inner_bevel+(ssize_t) frame_info->height-
     frame_info->y-(ssize_t) image->rows-(ssize_t) bevel_width+
     frame_info->outer_bevel);
-  if (height != 0)
+  if ((status != MagickFalse) && (height != 0))
     {
       size_t
         width;
@@ -503,17 +533,17 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (frame_info->x-(ssize_t) bevel_width); x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < y; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for ( ; x < ((ssize_t) image->columns+2*frame_info->inner_bevel); x++)
             {
@@ -521,19 +551,19 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
                 SetPixelViaPixelInfo(frame_image,&highlight,q);
               else
                 SetPixelViaPixelInfo(frame_image,&accentuate,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             width=(size_t) ((ssize_t) frame_info->width-frame_info->x-
               (ssize_t) image->columns-(ssize_t) bevel_width);
             for (x=0; x < (ssize_t) width; x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
           height=(size_t) ((ssize_t) frame_info->height-frame_info->y-(ssize_t)
@@ -543,19 +573,19 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             width=(size_t) ((ssize_t) frame_image->columns-2*(ssize_t)
               frame_info->outer_bevel);
             for (x=0; x < (ssize_t) width; x++)
             {
               SetPixelViaPixelInfo(frame_image,&matte,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for (x=0; x < (ssize_t) frame_info->outer_bevel; x++)
             {
               SetPixelViaPixelInfo(frame_image,&shadow,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
           for (y=frame_info->outer_bevel-1; y >= 0; y--)
@@ -563,7 +593,7 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
             for (x=0; x < y; x++)
             {
               SetPixelViaPixelInfo(frame_image,&highlight,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
             for ( ; x < (ssize_t) frame_image->columns; x++)
             {
@@ -571,14 +601,16 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
                 SetPixelViaPixelInfo(frame_image,&shadow,q);
               else
                 SetPixelViaPixelInfo(frame_image,&trough,q);
-              q+=GetPixelChannels(frame_image);
+              q+=(ptrdiff_t) GetPixelChannels(frame_image);
             }
           }
-          (void) SyncCacheViewAuthenticPixels(frame_view,exception);
+          if (SyncCacheViewAuthenticPixels(frame_view,exception) == MagickFalse)
+            status=MagickFalse;
         }
+      else
+        status=MagickFalse;
     }
   frame_view=DestroyCacheView(frame_view);
-  image_view=DestroyCacheView(image_view);
   x_offset=frame_info->outer_bevel+(frame_info->x-(ssize_t) bevel_width)+
     frame_info->inner_bevel;
   y_offset=frame_info->outer_bevel+(frame_info->y-(ssize_t) bevel_width)+
@@ -609,7 +641,7 @@ MagickExport Image *FrameImage(const Image *image,const FrameInfo *frame_info,
 %
 %  The format of the RaiseImage method is:
 %
-%      MagickBooleanType RaiseImage(const Image *image,
+%      MagickBooleanType RaiseImage(Image *image,
 %        const RectangleInfo *raise_info,const MagickBooleanType raise,
 %        ExceptionInfo *exception)
 %
@@ -656,7 +688,9 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
   assert(raise_info != (RectangleInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((image->columns <= (raise_info->width << 1)) ||
+  if ((raise_info->width > (image->columns >> 1)) ||
+      (raise_info->height > (image->rows >> 1)) ||
+      (image->columns <= (raise_info->width << 1)) ||
       (image->rows <= (raise_info->height << 1)))
     ThrowBinaryException(OptionError,"ImageSizeMustExceedBevelWidth",
       image->filename);
@@ -682,7 +716,9 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
   for (y=0; y < (ssize_t) raise_info->height; y++)
   {
     ssize_t
-      i,
+      accentuate_end,
+      columns,
+      highlight_end,
       x;
 
     Quantum
@@ -696,46 +732,27 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < y; x++)
+    /*
+      Clamp the diagonal bevel to the scanline so that a bevel taller than
+      the image is wide cannot write past the end of the row.
+    */
+    columns=(ssize_t) image->columns;
+    highlight_end=(y < columns) ? y : columns;
+    accentuate_end=(columns-y > highlight_end) ? columns-y : highlight_end;
+    for (x=0; x < highlight_end; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double)
-          HighlightFactor+(double) foreground*((double) QuantumRange-(double)
-          HighlightFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) HighlightFactor,foreground);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    for ( ; x < ((ssize_t) image->columns-y); x++)
+    for ( ; x < accentuate_end; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double)
-          AccentuateFactor+(double) foreground*((double) QuantumRange-(double)
-          AccentuateFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) AccentuateFactor,foreground);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    for ( ; x < (ssize_t) image->columns; x++)
+    for ( ; x < columns; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double) ShadowFactor+
-          (double) background*((double) QuantumRange-(double) ShadowFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) ShadowFactor,background);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -757,10 +774,10 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
   #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,image,image->rows-2*raise_info->height,1)
 #endif
-  for (y=(ssize_t) raise_info->height; y < (ssize_t) (image->rows-raise_info->height); y++)
+  for (y=(ssize_t) raise_info->height; y < (ssize_t) (image->rows-
+       raise_info->height); y++)
   {
     ssize_t
-      i,
       x;
 
     Quantum
@@ -776,32 +793,15 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
       }
     for (x=0; x < (ssize_t) raise_info->width; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double)
-          HighlightFactor+(double) foreground*((double) QuantumRange-(double)
-          HighlightFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) HighlightFactor,foreground);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     for ( ; x < (ssize_t) (image->columns-raise_info->width); x++)
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     for ( ; x < (ssize_t) image->columns; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double) ShadowFactor+
-          (double) background*((double) QuantumRange-(double) ShadowFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) ShadowFactor,background);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -821,12 +821,15 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
   }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows-raise_info->height,1)
+    magick_number_threads(image,image,raise_info->height,1)
 #endif
-  for (y=(ssize_t) (image->rows-raise_info->height); y < (ssize_t) image->rows; y++)
+  for (y=(ssize_t) (image->rows-raise_info->height); y < (ssize_t) image->rows;
+       y++)
   {
     ssize_t
-      i,
+      columns,
+      highlight_end,
+      trough_end,
       x;
 
     Quantum
@@ -840,45 +843,28 @@ MagickExport MagickBooleanType RaiseImage(Image *image,
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < ((ssize_t) image->rows-y); x++)
+    /*
+      Clamp the diagonal bevel to the scanline (see above).
+    */
+    columns=(ssize_t) image->columns;
+    highlight_end=((ssize_t) image->rows-y < columns) ? (ssize_t) image->rows-y :
+      columns;
+    trough_end=(columns-((ssize_t) image->rows-y) > highlight_end) ?
+      columns-((ssize_t) image->rows-y) : highlight_end;
+    for (x=0; x < highlight_end; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double)
-          HighlightFactor+(double) foreground*((double) QuantumRange-
-          (double) HighlightFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) HighlightFactor,foreground);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    for ( ; x < ((ssize_t) image->columns-((ssize_t) image->rows-y)); x++)
+    for ( ; x < trough_end; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double) TroughFactor+
-          (double) background*((double) QuantumRange-(double) TroughFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) TroughFactor,background);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    for ( ; x < (ssize_t) image->columns; x++)
+    for ( ; x < columns; x++)
     {
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ClampToQuantum(QuantumScale*((double) q[i]*(double) ShadowFactor+
-          (double) background*((double) QuantumRange-(double) ShadowFactor)));
-      }
-      q+=GetPixelChannels(image);
+      BlendPixelChannels(image,q,(double) ShadowFactor,background);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;

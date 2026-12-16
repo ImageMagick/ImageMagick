@@ -1,12 +1,12 @@
 /*
-  Copyright @ 2001 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -32,10 +32,16 @@ typedef struct _RandomInfo
 
 /*
   Method declarations.
+
+  Note: GetPseudoRandomValue() is declared without magick_restrict here.  A
+  top-level qualifier on a parameter does not affect prototype compatibility
+  (C99 6.7.5.3), so the definition keeps the restrict hint while this public
+  header stays valid for C89, C++, and MSVC consumers that do not define (or
+  define differently) the restrict keyword.
 */
 extern MagickExport double
   GetRandomValue(RandomInfo *),
-  GetPseudoRandomValue(RandomInfo *magick_restrict);
+  GetPseudoRandomValue(RandomInfo *);
 
 extern MagickExport RandomInfo
   *AcquireRandomInfo(void),

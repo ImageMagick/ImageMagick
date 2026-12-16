@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -58,6 +58,7 @@
 #include "MagickCore/option.h"
 #include "MagickCore/paint.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
@@ -90,7 +91,7 @@
 %  The format of the FloodfillPaintImage method is:
 %
 %      MagickBooleanType FloodfillPaintImage(Image *image,
-%        const DrawInfo *draw_info,const PixelInfo target,
+%        const DrawInfo *draw_info,const PixelInfo *target,
 %        const ssize_t x_offset,const ssize_t y_offset,
 %        const MagickBooleanType invert,ExceptionInfo *exception)
 %
@@ -153,7 +154,6 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
     *segment_info;
 
   PixelInfo
-    fill_color,
     pixel;
 
   SegmentInfo
@@ -176,7 +176,10 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   assert(draw_info != (DrawInfo *) NULL);
   assert(draw_info->signature == MagickCoreSignature);
-  if (IsEventLogging() != MagickFalse) 
+  assert(target != (const PixelInfo *) NULL);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if ((x_offset < 0) || (x_offset >= (ssize_t) image->columns))
     return(MagickFalse);
@@ -215,11 +218,11 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
   start=0;
   s=segment_stack;
   GetPixelInfo(image,&pixel);
-  image_view=AcquireVirtualCacheView(image,exception);
+  image_view=AcquireAuthenticCacheView(image,exception);
   floodplane_view=AcquireAuthenticCacheView(floodplane_image,exception);
   PushSegmentStack(y_offset,x_offset,x_offset,1);
   PushSegmentStack(y_offset+1,x_offset,x_offset,-1);
-  while (s > segment_stack)
+  while ((s > segment_stack) && (status != MagickFalse))
   {
     const Quantum
       *magick_restrict p;
@@ -245,9 +248,12 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
     q=GetCacheViewAuthenticPixels(floodplane_view,0,y,(size_t) (x1+1),1,
       exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      break;
-    p+=x1*(ssize_t) GetPixelChannels(image);
-    q+=x1*(ssize_t) GetPixelChannels(floodplane_image);
+      {
+        status=MagickFalse;
+        break;
+      }
+    p+=(ptrdiff_t) x1*(ssize_t) GetPixelChannels(image);
+    q+=(ptrdiff_t) x1*(ssize_t) GetPixelChannels(floodplane_image);
     for (x=x1; x >= 0; x--)
     {
       if (GetPixelGray(floodplane_image,q) != 0)
@@ -256,11 +262,14 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
       if (IsFuzzyEquivalencePixelInfo(&pixel,target) == invert)
         break;
       SetPixelGray(floodplane_image,QuantumRange,q);
-      p-=GetPixelChannels(image);
-      q-=GetPixelChannels(floodplane_image);
+      p-=(ptrdiff_t)GetPixelChannels(image);
+      q-=(ptrdiff_t) GetPixelChannels(floodplane_image);
     }
     if (SyncCacheViewAuthenticPixels(floodplane_view,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     skip=x >= x1 ? MagickTrue : MagickFalse;
     if (skip == MagickFalse)
       {
@@ -280,7 +289,10 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
               q=GetCacheViewAuthenticPixels(floodplane_view,x,y,(size_t)
                 ((ssize_t) image->columns-x),1,exception);
               if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for ( ; x < (ssize_t) image->columns; x++)
               {
                 if (GetPixelGray(floodplane_image,q) != 0)
@@ -289,8 +301,8 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
                 if (IsFuzzyEquivalencePixelInfo(&pixel,target) == invert)
                   break;
                 SetPixelGray(floodplane_image,QuantumRange,q);
-                p+=GetPixelChannels(image);
-                q+=GetPixelChannels(floodplane_image);
+                p+=(ptrdiff_t) GetPixelChannels(image);
+                q+=(ptrdiff_t) GetPixelChannels(floodplane_image);
               }
               status=SyncCacheViewAuthenticPixels(floodplane_view,exception);
               if (status == MagickFalse)
@@ -309,7 +321,10 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
           q=GetCacheViewAuthenticPixels(floodplane_view,x,y,(size_t) (x2-x+1),1,
             exception);
           if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           for ( ; x <= x2; x++)
           {
             if (GetPixelGray(floodplane_image,q) != 0)
@@ -317,14 +332,17 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
             GetPixelInfoPixel(image,p,&pixel);
             if (IsFuzzyEquivalencePixelInfo(&pixel,target) != invert)
               break;
-            p+=GetPixelChannels(image);
-            q+=GetPixelChannels(floodplane_image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(floodplane_image);
           }
         }
       start=x;
     } while (x <= x2);
   }
-  status=MagickTrue;
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(status) \
+    magick_number_threads(floodplane_image,image,image->rows,2)
+#endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum
@@ -352,11 +370,24 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
     {
       if (GetPixelGray(floodplane_image,p) != 0)
         {
+          PixelInfo
+            fill_color;
+
           GetFillColor(draw_info,x,y,&fill_color,exception);
-          SetPixelViaPixelInfo(image,&fill_color,q);
+          if ((image->channel_mask & RedChannel) != 0)
+            SetPixelRed(image,(Quantum) fill_color.red,q);
+          if ((image->channel_mask & GreenChannel) != 0)
+            SetPixelGreen(image,(Quantum) fill_color.green,q);
+          if ((image->channel_mask & BlueChannel) != 0)
+            SetPixelBlue(image,(Quantum) fill_color.blue,q);
+          if ((image->channel_mask & BlackChannel) != 0)
+            SetPixelBlack(image,(Quantum) fill_color.black,q);
+          if (((image->channel_mask & AlphaChannel) != 0) &&
+              ((image->alpha_trait & BlendPixelTrait) != 0))
+            SetPixelAlpha(image,(Quantum) fill_color.alpha,q);
         }
-      p+=GetPixelChannels(floodplane_image);
-      q+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(floodplane_image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -388,8 +419,8 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
 %  The format of the GradientImage method is:
 %
 %      MagickBooleanType GradientImage(Image *image,const GradientType type,
-%        const SpreadMethod method,const PixelInfo *start_color,
-%        const PixelInfo *stop_color,ExceptionInfo *exception)
+%        const SpreadMethod method,const StopInfo *stops,
+%        const size_t number_stops,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -397,11 +428,11 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
 %
 %    o type: the gradient type: linear or radial.
 %
-%    o spread: the gradient spread method: pad, reflect, or repeat.
+%    o method: the gradient spread method: pad, reflect, or repeat.
 %
-%    o start_color: the start color.
+%    o stops: the color stops (offset and color) of the gradient.
 %
-%    o stop_color: the stop color.
+%    o number_stops: the number of color stops.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -429,7 +460,9 @@ MagickExport MagickBooleanType GradientImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   assert(stops != (const StopInfo *) NULL);
   assert(number_stops > 0);
-  if (IsEventLogging() != MagickFalse) 
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   draw_info=AcquireDrawInfo();
   gradient=(&draw_info->gradient);
@@ -504,7 +537,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
           gradient->gradient_vector.x1=0.0;
           gradient->gradient_vector.y1=0.0;
           gradient->gradient_vector.x2=0.0;
-          gradient->gradient_vector.y2=(double) image->columns-1;
+          gradient->gradient_vector.y2=(double) image->rows-1;
           break;
         }
         case SouthEastGravity:
@@ -524,7 +557,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
     gradient->angle=StringToDouble(artifact,(char **) NULL);
   artifact=GetImageArtifact(image,"gradient:vector");
   if (artifact != (const char *) NULL)
-    (void) sscanf(artifact,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf",
+    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf",
       &gradient->gradient_vector.x1,&gradient->gradient_vector.y1,
       &gradient->gradient_vector.x2,&gradient->gradient_vector.y2);
   if ((GetImageArtifact(image,"gradient:angle") == (const char *) NULL) &&
@@ -537,7 +570,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
   gradient->center.y=(double) gradient->gradient_vector.y2/2.0;
   artifact=GetImageArtifact(image,"gradient:center");
   if (artifact != (const char *) NULL)
-    (void) sscanf(artifact,"%lf%*[ ,]%lf",&gradient->center.x,
+    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->center.x,
       &gradient->center.y);
   artifact=GetImageArtifact(image,"gradient:angle");
   if ((type == LinearGradient) && (artifact != (const char *) NULL))
@@ -597,7 +630,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
     }
   artifact=GetImageArtifact(image,"gradient:radii");
   if (artifact != (const char *) NULL)
-    (void) sscanf(artifact,"%lf%*[ ,]%lf",&gradient->radii.x,
+    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->radii.x,
       &gradient->radii.y);
   gradient->radius=MagickMax(gradient->radii.x,gradient->radii.y);
   gradient->spread=method;
@@ -608,8 +641,11 @@ MagickExport MagickBooleanType GradientImage(Image *image,
   gradient->stops=(StopInfo *) AcquireQuantumMemory(gradient->number_stops,
     sizeof(*gradient->stops));
   if (gradient->stops == (StopInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    }
   (void) memcpy(gradient->stops,stops,(size_t) number_stops*sizeof(*stops));
   /*
     Draw a gradient on the image.
@@ -657,14 +693,13 @@ static size_t **DestroyHistogramTLS(size_t **histogram)
     i;
 
   assert(histogram != (size_t **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (histogram[i] != (size_t *) NULL)
-      histogram[i]=(size_t *) RelinquishMagickMemory(histogram[i]);
+  for (i=0; histogram[i] != (size_t *) NULL; i++)
+    histogram[i]=(size_t *) RelinquishMagickMemory(histogram[i]);
   histogram=(size_t **) RelinquishMagickMemory(histogram);
   return(histogram);
 }
 
-static size_t **AcquireHistogramTLS(const size_t count)
+static size_t **AcquireHistogramTLS(const size_t count,size_t *number_slots)
 {
   ssize_t
     i;
@@ -673,11 +708,13 @@ static size_t **AcquireHistogramTLS(const size_t count)
     **histogram,
     number_threads;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  histogram=(size_t **) AcquireQuantumMemory(number_threads,sizeof(*histogram));
+  number_threads=GetMagickThreadSlotCount(sizeof(*histogram));
+  *number_slots=number_threads;
+  histogram=(size_t **) AcquireQuantumMemory(number_threads+1,
+    sizeof(*histogram));
   if (histogram == (size_t **) NULL)
     return((size_t **) NULL);
-  (void) memset(histogram,0,number_threads*sizeof(*histogram));
+  (void) memset(histogram,0,(number_threads+1)*sizeof(*histogram));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     histogram[i]=(size_t *) AcquireQuantumMemory(count,sizeof(**histogram));
@@ -709,6 +746,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
 
   size_t
     **histograms,
+    number_slots,
     width;
 
   ssize_t
@@ -722,7 +760,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
   assert(image->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
-  if (IsEventLogging() != MagickFalse) 
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   width=GetOptimalKernelWidth2D(radius,sigma);
   linear_image=CloneImage(image,0,0,MagickTrue,exception);
@@ -732,7 +770,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
       if (linear_image != (Image *) NULL)
         linear_image=DestroyImage(linear_image);
       if (paint_image != (Image *) NULL)
-        linear_image=DestroyImage(paint_image);
+        paint_image=DestroyImage(paint_image);
       return((Image *) NULL);
     }
   if (SetImageStorageClass(paint_image,DirectClass,exception) == MagickFalse)
@@ -741,7 +779,7 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
       paint_image=DestroyImage(paint_image);
       return((Image *) NULL);
     }
-  histograms=AcquireHistogramTLS(NumberPaintBins);
+  histograms=AcquireHistogramTLS(NumberPaintBins,&number_slots);
   if (histograms == (size_t **) NULL)
     {
       linear_image=DestroyImage(linear_image);
@@ -759,7 +797,8 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
   paint_view=AcquireAuthenticCacheView(paint_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(linear_image,paint_image,linear_image->rows,1)
+    magick_number_threads_capped(linear_image,paint_image,linear_image->rows,1, \
+      number_slots)
 #endif
   for (y=0; y < (ssize_t) linear_image->rows; y++)
   {
@@ -840,8 +879,8 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
         SetPixelChannel(paint_image,channel,p[j*(ssize_t)
           GetPixelChannels(linear_image)+i],q);
       }
-      p+=GetPixelChannels(linear_image);
-      q+=GetPixelChannels(paint_image);
+      p+=(ptrdiff_t) GetPixelChannels(linear_image);
+      q+=(ptrdiff_t) GetPixelChannels(paint_image);
     }
     if (SyncCacheViewAuthenticPixels(paint_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -935,7 +974,7 @@ MagickExport MagickBooleanType OpaquePaintImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   assert(target != (PixelInfo *) NULL);
   assert(fill != (PixelInfo *) NULL);
-  if (IsEventLogging() != MagickFalse) 
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
@@ -996,7 +1035,7 @@ MagickExport MagickBooleanType OpaquePaintImage(Image *image,
           if ((traits & UpdatePixelTrait) != 0)
             SetPixelAlpha(image,(Quantum) conform_fill.alpha,q);
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1082,7 +1121,7 @@ MagickExport MagickBooleanType TransparentPaintImage(Image *image,
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(target != (PixelInfo *) NULL);
-  if (IsEventLogging() != MagickFalse) 
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
@@ -1124,7 +1163,7 @@ MagickExport MagickBooleanType TransparentPaintImage(Image *image,
       GetPixelInfoPixel(image,q,&pixel);
       if (IsFuzzyEquivalencePixelInfo(&pixel,target) != invert)
         SetPixelAlpha(image,opacity,q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1193,7 +1232,7 @@ MagickExport MagickBooleanType TransparentPaintImageChroma(Image *image,
   const PixelInfo *low,const PixelInfo *high,const Quantum opacity,
   const MagickBooleanType invert,ExceptionInfo *exception)
 {
-#define TransparentPaintImageTag  "Transparent/Image"
+#define TransparentPaintImageChromaTag  "TransparentChroma/Image"
 
   CacheView
     *image_view;
@@ -1211,7 +1250,7 @@ MagickExport MagickBooleanType TransparentPaintImageChroma(Image *image,
   assert(image->signature == MagickCoreSignature);
   assert(high != (PixelInfo *) NULL);
   assert(low != (PixelInfo *) NULL);
-  if (IsEventLogging() != MagickFalse) 
+  if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
@@ -1259,7 +1298,7 @@ MagickExport MagickBooleanType TransparentPaintImageChroma(Image *image,
         MagickFalse;
       if (match != invert)
         SetPixelAlpha(image,opacity,q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1272,7 +1311,7 @@ MagickExport MagickBooleanType TransparentPaintImageChroma(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,TransparentPaintImageTag,progress,
+        proceed=SetImageProgress(image,TransparentPaintImageChromaTag,progress,
           image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;

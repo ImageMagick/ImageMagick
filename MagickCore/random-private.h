@@ -1,11 +1,11 @@
 /*
-  Copyright @ 2001 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
 
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,11 +18,95 @@
 #ifndef MAGICKCORE_RANDOM_PRIVATE_H
 #define MAGICKCORE_RANDOM_PRIVATE_H
 
+#include <string.h>
+#include "MagickCore/exception-private.h"
+#include "MagickCore/memory_.h"
+#include "MagickCore/random_.h"
+#include "MagickCore/resource_.h"
 #include "MagickCore/thread-private.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
+
+static inline size_t RandomInfoTLSHeaderSlots(void)
+{
+  /*
+    The per-thread RandomInfo array carries its own element count.
+  */
+  return((sizeof(size_t)+sizeof(RandomInfo *)-1)/sizeof(RandomInfo *));
+}
+
+static inline size_t GetRandomInfoTLSCount(RandomInfo **random_info)
+{
+  RandomInfo
+    **base;
+
+  size_t
+    number_threads;
+
+  if (random_info == (RandomInfo **) NULL)
+    return(0);
+  base=random_info-RandomInfoTLSHeaderSlots();
+  (void) memcpy(&number_threads,base,sizeof(number_threads));
+  return(number_threads);
+}
+
+static inline RandomInfo **DestroyRandomInfoTLS(RandomInfo **random_info)
+{
+  RandomInfo
+    **base;
+
+  size_t
+    i,
+    number_threads;
+
+  if (random_info == (RandomInfo **) NULL)
+    return((RandomInfo **) NULL);
+  base=random_info-RandomInfoTLSHeaderSlots();
+  (void) memcpy(&number_threads,base,sizeof(number_threads));
+  for (i=0; i < number_threads; i++)
+    if (random_info[i] != (RandomInfo *) NULL)
+      random_info[i]=DestroyRandomInfo(random_info[i]);
+  return((RandomInfo **) RelinquishMagickMemory(base));
+}
+
+static inline RandomInfo **AcquireRandomInfoTLS(void)
+{
+  RandomInfo
+    **base,
+    **random_info;
+
+  MagickSizeType
+    limit;
+
+  size_t
+    header_slots,
+    i,
+    max_threads,
+    number_threads;
+
+  /*
+    Always allocate at least one slot.
+  */
+  header_slots=RandomInfoTLSHeaderSlots();
+  max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit == 0)
+    limit=1;
+  if (limit > (MagickSizeType) max_threads)
+    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  number_threads=(size_t) limit;
+  base=(RandomInfo **) AcquireQuantumMemory(number_threads+header_slots,sizeof(*base));
+  if (base == (RandomInfo **) NULL)
+    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  (void) memset(base,0,(number_threads+header_slots)*sizeof(*base));
+  (void) memcpy(base,&number_threads,sizeof(number_threads));
+  random_info=base+header_slots;
+  for (i=0; i < number_threads; i++)
+    random_info[i]=AcquireRandomInfo();
+  return(random_info);
+}
 
 extern MagickPrivate double
   GetRandomInfoNormalize(const RandomInfo *);
@@ -35,39 +119,6 @@ extern MagickPrivate unsigned long
 
 extern MagickPrivate void
   RandomComponentTerminus(void);
-
-static inline RandomInfo **DestroyRandomInfoTLS(RandomInfo **random_info)
-{
-  ssize_t
-    i;
-
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (random_info[i] != (RandomInfo *) NULL)
-      random_info[i]=DestroyRandomInfo(random_info[i]);
-  return((RandomInfo **) RelinquishMagickMemory(random_info));
-}
-
-static inline RandomInfo **AcquireRandomInfoTLS(void)
-{
-  ssize_t
-    i;
-
-  RandomInfo
-    **random_info;
-
-  size_t
-    number_threads;
-
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  random_info=(RandomInfo **) AcquireQuantumMemory(number_threads,
-    sizeof(*random_info));
-  if (random_info == (RandomInfo **) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-  (void) memset(random_info,0,number_threads*sizeof(*random_info));
-  for (i=0; i < (ssize_t) number_threads; i++)
-    random_info[i]=AcquireRandomInfo();
-  return(random_info);
-}
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

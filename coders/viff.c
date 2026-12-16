@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -138,8 +138,35 @@ static MagickBooleanType IsVIFF(const unsigned char *magick,const size_t length)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static Image *ReadVIFFImage(const ImageInfo *image_info,
-  ExceptionInfo *exception)
+
+static void ReverseDoubleBytes(unsigned char *data,const size_t length)
+{
+  size_t
+    i;
+
+  ssize_t
+    j;
+
+  unsigned char
+    *p,
+    swap;
+
+  /*
+    Reverse the byte order of each 8-byte (double) element in a buffer.
+  */
+  for (i=0; (i+8) <= length; i+=8)
+  {
+    p=data+i;
+    for (j=0; j < 4; j++)
+    {
+      swap=p[j];
+      p[j]=p[7-j];
+      p[7-j]=swap;
+    }
+  }
+}
+
+static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
 #define VFF_CM_genericRGB  15
 #define VFF_CM_ntscRGB  1
@@ -178,8 +205,8 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       comment[512];
 
     unsigned int
-      rows,
       columns,
+      rows,
       subrows;
 
     int
@@ -230,6 +257,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
   size_t
     bytes_per_pixel,
     max_packets,
+    pixel_bytes,
     quantum;
 
   ssize_t
@@ -241,9 +269,6 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
   unsigned char
     *p,
     *pixels;
-
-  unsigned long
-    lsb_first;
 
   ViffInfo
     viff_info;
@@ -265,6 +290,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  (void) memset(&viff_info,0,sizeof(viff_info));
   /*
     Read VIFF header (1024 bytes).
   */
@@ -322,10 +348,10 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
     if (EOFBlob(image) != MagickFalse)
       ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
     number_pixels=(MagickSizeType) viff_info.columns*viff_info.rows;
+    if (HeapOverflowSanityCheck(viff_info.columns,viff_info.rows) != MagickFalse)
+        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     if (number_pixels > 8*GetBlobSize(image))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-    if (number_pixels != (size_t) number_pixels)
-      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     if (number_pixels == 0)
       ThrowReaderException(CoderError,"ImageColumnOrRowSizeIsNotSupported");
     image->columns=viff_info.rows;
@@ -334,10 +360,6 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       MAGICKCORE_QUANTUM_DEPTH;
     image->alpha_trait=viff_info.number_data_bands == 4 ? BlendPixelTrait :
       UndefinedPixelTrait;
-    status=SetImageExtent(image,image->columns,image->rows,exception);
-    if (status == MagickFalse)
-      return(DestroyImageList(image));
-    (void) SetImageBackgroundColor(image,exception);
     /*
       Verify that we can read this VIFF image.
     */
@@ -369,6 +391,10 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       ThrowReaderException(CoderError,"NumberOfImagesIsNotSupported");
     if (viff_info.map_rows == 0)
       viff_info.map_scheme=VFF_MS_NONE;
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
+    (void) SetImageBackgroundColor(image,exception);
     switch ((int) viff_info.map_scheme)
     {
       case VFF_MS_NONE:
@@ -381,7 +407,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
             if (viff_info.data_storage_type == VFF_TYP_BIT)
               image->colors=2;
             else
-              if (viff_info.data_storage_type == VFF_MAPTYP_1_BYTE)
+              if (viff_info.data_storage_type == VFF_TYP_1_BYTE)
                 image->colors=256UL;
               else
                 image->colors=image->depth <= 8 ? 256UL : 65536UL;
@@ -394,6 +420,10 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       case VFF_MS_ONEPERBAND:
       case VFF_MS_SHARED:
       {
+        size_t
+          colormap_entries,
+          colormap_length;
+
         unsigned char
           *viff_colormap;
 
@@ -409,17 +439,21 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
           case VFF_MAPTYP_DOUBLE: bytes_per_pixel=8; break;
           default: bytes_per_pixel=1; break;
         }
-        image->colors=viff_info.map_columns;
-        count=(ssize_t) (bytes_per_pixel*image->colors*viff_info.map_rows);
-        if ((MagickSizeType) count > GetBlobSize(image))
-          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-        if ((MagickSizeType) viff_info.map_rows >
-            (viff_info.map_rows*bytes_per_pixel*sizeof(*viff_colormap)))
+        if (viff_info.map_columns == 0)
           ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        image->colors=viff_info.map_columns;
+        if ((HeapOverflowSanityCheckGetSize((size_t) viff_info.map_columns,
+              (size_t) viff_info.map_rows,&colormap_entries) != MagickFalse) ||
+            (HeapOverflowSanityCheckGetSize(colormap_entries,bytes_per_pixel,
+              &colormap_length) != MagickFalse))
+          ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        if ((MagickSizeType) colormap_length > GetBlobSize(image))
+          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+        count=(ssize_t) colormap_length;
         if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        viff_colormap=(unsigned char *) AcquireQuantumMemory(image->colors,
-          viff_info.map_rows*bytes_per_pixel*sizeof(*viff_colormap));
+        viff_colormap=(unsigned char *) AcquireQuantumMemory(colormap_entries,
+          bytes_per_pixel*sizeof(*viff_colormap));
         if (viff_colormap == (unsigned char *) NULL)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
         /*
@@ -432,28 +466,28 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
             ThrowReaderException(CorruptImageError,
               "InsufficientImageDataInFile");
           }
-        lsb_first=1;
-        if (*(char *) &lsb_first &&
-            ((viff_info.machine_dependency != VFF_DEP_DECORDER) &&
-             (viff_info.machine_dependency != VFF_DEP_NSORDER)))
+        if (GetHostEndian() != image->endian)
           switch ((int) viff_info.map_storage_type)
           {
             case VFF_MAPTYP_2_BYTE:
             {
-              MSBOrderShort(viff_colormap,(bytes_per_pixel*image->colors*
-                viff_info.map_rows));
+              MSBOrderShort(viff_colormap,colormap_length);
               break;
             }
             case VFF_MAPTYP_4_BYTE:
             case VFF_MAPTYP_FLOAT:
             {
-              MSBOrderLong(viff_colormap,(bytes_per_pixel*image->colors*
-                viff_info.map_rows));
+              MSBOrderLong(viff_colormap,colormap_length);
+              break;
+            }
+            case VFF_MAPTYP_DOUBLE:
+            {
+              ReverseDoubleBytes(viff_colormap,colormap_length);
               break;
             }
             default: break;
           }
-        for (i=0; i < (ssize_t) (viff_info.map_rows*image->colors); i++)
+        for (i=0; i < (ssize_t) colormap_entries; i++)
         {
           switch ((int) viff_info.map_storage_type)
           {
@@ -466,20 +500,20 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
           if (i < (ssize_t) image->colors)
             {
               image->colormap[i].red=(MagickRealType)
-                ScaleCharToQuantum((unsigned char) value);
+                ScaleCharToQuantum(CastDoubleToUChar(value));
               image->colormap[i].green=(MagickRealType)
-                ScaleCharToQuantum((unsigned char) value);
+                ScaleCharToQuantum(CastDoubleToUChar(value));
               image->colormap[i].blue=(MagickRealType)
-                ScaleCharToQuantum((unsigned char) value);
+                ScaleCharToQuantum(CastDoubleToUChar(value));
             }
           else
             if (i < (ssize_t) (2*image->colors))
               image->colormap[i % (ssize_t) image->colors].green=
-                (MagickRealType) ScaleCharToQuantum((unsigned char) value);
+                (MagickRealType) ScaleCharToQuantum(CastDoubleToUChar(value));
             else
               if (i < (ssize_t) (3*image->colors))
                 image->colormap[i % (ssize_t) image->colors].blue=
-                  (MagickRealType) ScaleCharToQuantum((unsigned char) value);
+                  (MagickRealType) ScaleCharToQuantum(CastDoubleToUChar(value));
         }
         viff_colormap=(unsigned char *) RelinquishMagickMemory(viff_colormap);
         break;
@@ -521,35 +555,40 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
         if (HeapOverflowSanityCheckGetSize((size_t) number_pixels,viff_info.number_data_bands,&max_packets) != MagickFalse)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
       }
-    count=(ssize_t) (bytes_per_pixel*max_packets);
+    if (HeapOverflowSanityCheckGetSize(max_packets,bytes_per_pixel,
+          &pixel_bytes) != MagickFalse)
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    count=(ssize_t) pixel_bytes;
     if ((MagickSizeType) count > GetBlobSize(image))
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     pixels=(unsigned char *) AcquireQuantumMemory((size_t) MagickMax(
       number_pixels,max_packets),bytes_per_pixel*sizeof(*pixels));
     if (pixels == (unsigned char *) NULL)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-    (void) memset(pixels,0,MagickMax(number_pixels,max_packets)*
+    (void) memset(pixels,0,(size_t) MagickMax(number_pixels,max_packets)*
       bytes_per_pixel*sizeof(*pixels));
     if (ReadBlob(image,(size_t) count,pixels) != count)
       {
         pixels=(unsigned char *) RelinquishMagickMemory(pixels);
         ThrowReaderException(CorruptImageError,"ImproperImageHeader");
       }
-    lsb_first=1;
-    if (*(char *) &lsb_first &&
-        ((viff_info.machine_dependency != VFF_DEP_DECORDER) &&
-         (viff_info.machine_dependency != VFF_DEP_NSORDER)))
+    if (GetHostEndian() != image->endian)
       switch ((int) viff_info.data_storage_type)
       {
         case VFF_TYP_2_BYTE:
         {
-          MSBOrderShort(pixels,bytes_per_pixel*max_packets);
+          MSBOrderShort(pixels,pixel_bytes);
           break;
         }
         case VFF_TYP_4_BYTE:
         case VFF_TYP_FLOAT:
         {
-          MSBOrderLong(pixels,bytes_per_pixel*max_packets);
+          MSBOrderLong(pixels,pixel_bytes);
+          break;
+        }
+        case VFF_TYP_DOUBLE:
+        {
+          ReverseDoubleBytes(pixels,pixel_bytes);
           break;
         }
         default: break;
@@ -557,6 +596,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
     min_value=0.0;
     scale_factor=1.0;
     if ((viff_info.data_storage_type != VFF_TYP_1_BYTE) &&
+        (viff_info.data_storage_type != VFF_TYP_BIT) &&
         (viff_info.map_scheme == VFF_MS_NONE))
       {
         double
@@ -618,7 +658,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
       }
       if (viff_info.map_scheme == VFF_MS_NONE)
         value=(value-min_value)*scale_factor;
-      *p=(unsigned char) ClampToQuantum(value);
+      *p=CastDoubleToUChar(ClampToQuantum(value));
       p++;
     }
     /*
@@ -635,7 +675,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
           q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
           if (q == (Quantum *) NULL)
             break;
-          for (x=0; x < (ssize_t) (image->columns-7); x+=8)
+          for (x=0; x < ((ssize_t) image->columns-7); x+=8)
           {
             for (bit=0; bit < 8; bit++)
             {
@@ -645,7 +685,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
               SetPixelBlue(image,quantum == 0 ? 0 : QuantumRange,q);
               if (image->storage_class == PseudoClass)
                 SetPixelIndex(image,(Quantum) quantum,q);
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             p++;
           }
@@ -659,7 +699,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
                 SetPixelBlue(image,quantum == 0 ? 0 : QuantumRange,q);
                 if (image->storage_class == PseudoClass)
                   SetPixelIndex(image,(Quantum) quantum,q);
-                q+=GetPixelChannels(image);
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
               p++;
             }
@@ -684,7 +724,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
           for (x=0; x < (ssize_t) image->columns; x++)
           {
             SetPixelIndex(image,*p++,q);
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           if (SyncAuthenticPixels(image,exception) == MagickFalse)
             break;
@@ -730,7 +770,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,
               SetPixelAlpha(image,image->alpha_trait != UndefinedPixelTrait ?
                 ScaleCharToQuantum(*(p+number_pixels*3)) : OpaqueAlpha,q);
               p++;
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -993,11 +1033,14 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
     viff_info.release=1;
     viff_info.version=3;
     viff_info.machine_dependency=VFF_DEP_IEEEORDER;  /* IEEE byte ordering */
-    *viff_info.comment='\0';
+    (void) memset(viff_info.comment,0,sizeof(viff_info.comment));
     value=GetImageProperty(image,"comment",exception);
     if (value != (const char *) NULL)
       (void) CopyMagickString(viff_info.comment,value,MagickMin(strlen(value),
         511)+1);
+    if (((MagickSizeType) image->columns > 0xffffffffULL) ||
+        ((MagickSizeType) image->rows > 0xffffffffULL))
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
     viff_info.rows=image->columns;
     viff_info.columns=image->rows;
     viff_info.subrows=0;
@@ -1016,6 +1059,14 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
     viff_info.map_subrows=0;
     viff_info.map_enable=1;  /* no colormap */
     viff_info.maps_per_cycle=0;
+    if ((image->storage_class == PseudoClass) && (image->colors > 256))
+      {
+        /*
+          Colormap indexes are stored as bytes; promote larger palettes.
+        */
+        if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
+          ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      }
     number_pixels=(MagickSizeType) image->columns*image->rows;
     is_gray=IdentifyImageCoderGray(image,exception);
     if (image->storage_class == DirectClass)
@@ -1093,15 +1144,17 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
     (void) WriteBlobMSBLong(image,(unsigned int) viff_info.map_enable);
     (void) WriteBlobMSBLong(image,(unsigned int) viff_info.maps_per_cycle);
     (void) WriteBlobMSBLong(image,(unsigned int) viff_info.color_space_model);
-    for (i=0; i < 420; i++)
-      (void) WriteBlobByte(image,'\0');
+    (void) WriteBlobPadding(image,420,'\0');
     /*
       Convert MIFF to VIFF raster pixels.
     */
+    if (packets != (MagickSizeType) ((size_t) packets))
+      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixel_info=AcquireVirtualMemory((size_t) packets,sizeof(*pixels));
     if (pixel_info == (MemoryInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
+    (void) memset(pixels,0,(size_t) packets*sizeof(*pixels));
     q=pixels;
     if (image->storage_class == DirectClass)
       {
@@ -1122,7 +1175,7 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
             if (image->alpha_trait != UndefinedPixelTrait)
               *(q+number_pixels*3)=ScaleQuantumToChar((Quantum)
                 (GetPixelAlpha(image,p)));
-            p+=GetPixelChannels(image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
             q++;
           }
           if (image->previous == (Image *) NULL)
@@ -1146,7 +1199,10 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
           viff_colormap=(unsigned char *) AcquireQuantumMemory(image->colors,
             3*sizeof(*viff_colormap));
           if (viff_colormap == (unsigned char *) NULL)
-            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+            {
+              pixel_info=RelinquishVirtualMemory(pixel_info);
+              ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+            }
           q=viff_colormap;
           for (i=0; i < (ssize_t) image->colors; i++)
             *q++=ScaleQuantumToChar(ClampToQuantum(image->colormap[i].red));
@@ -1168,7 +1224,7 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
             for (x=0; x < (ssize_t) image->columns; x++)
             {
               *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
-              p+=GetPixelChannels(image);
+              p+=(ptrdiff_t) GetPixelChannels(image);
             }
             if (image->previous == (Image *) NULL)
               {
@@ -1208,7 +1264,7 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
                     bit=0;
                     byte=0;
                   }
-                p+=GetPixelChannels(image);
+                p+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (bit != 0)
                 *q++=byte >> (8-bit);
@@ -1233,8 +1289,8 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
                 break;
               for (x=0; x < (ssize_t) image->columns; x++)
               {
-                *q++=(unsigned char) ClampToQuantum(GetPixelLuma(image,p));
-                p+=GetPixelChannels(image);
+                *q++=CastDoubleToUChar(ClampToQuantum(GetPixelLuma(image,p)));
+                p+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (image->previous == (Image *) NULL)
                 {
@@ -1245,8 +1301,11 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
                 }
             }
           }
-    (void) WriteBlob(image,(size_t) packets,pixels);
+    if (WriteBlob(image,(size_t) packets,pixels) != (ssize_t) packets)
+      status=MagickFalse;
     pixel_info=RelinquishVirtualMemory(pixel_info);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -124,6 +124,7 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
 
   size_t
     height,
+    label_length,
     width;
 
   /*
@@ -143,15 +144,17 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
       status=SetImageExtent(image,image->columns,image->rows,exception);
       if (status == MagickFalse)
         return(DestroyImageList(image));
-      (void) SetImageBackgroundColor(image,exception);
+      if (SetImageBackgroundColor(image,exception) == MagickFalse)
+        return(DestroyImageList(image));
     }
   label=InterpretImageProperties((ImageInfo *) image_info,image,
     image_info->filename,exception);
   if (label == (char *) NULL)
     return(DestroyImageList(image));
   (void) SetImageProperty(image,"label",label,exception);
+  label_length=strlen(label);
   draw_info=CloneDrawInfo(image_info,(DrawInfo *) NULL);
-  width=CastDoubleToUnsigned(0.5*draw_info->pointsize*strlen(label)+0.5);
+  width=CastDoubleToSizeT(0.5*draw_info->pointsize*label_length+0.5);
   if (AcquireMagickResource(WidthResource,width) == MagickFalse)
     {
       label=DestroyString(label);
@@ -161,14 +164,18 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
   draw_info->text=ConstantString(label);
   (void) memset(&metrics,0,sizeof(metrics));
   status=GetMultilineTypeMetrics(image,draw_info,&metrics,exception);
-  AdjustTypeMetricBounds(&metrics);
-  if ((image->columns == 0) && (image->rows == 0))
+  if (status != MagickFalse)
+    AdjustTypeMetricBounds(&metrics);
+  if ((status != MagickFalse) && (image->columns == 0) &&
+      (image->rows == 0))
     {
-      image->columns=(size_t) floor(metrics.width+draw_info->stroke_width+0.5);
-      image->rows=(size_t) floor(metrics.height+draw_info->stroke_width+0.5);
+      image->columns=CastDoubleToSizeT(floor(metrics.width+
+        draw_info->stroke_width+0.5));
+      image->rows=CastDoubleToSizeT(floor(metrics.height+
+        draw_info->stroke_width+0.5));
     }
   else
-    if ((status != MagickFalse) && (strlen(label) > 0) &&
+    if ((status != MagickFalse) && (label_length > 0) &&
         (((image->columns == 0) || (image->rows == 0)) ||
          (fabs(image_info->pointsize) < MagickEpsilon)))
       {
@@ -214,19 +221,20 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
               if (status == MagickFalse)
                 break;
               AdjustTypeMetricBounds(&metrics);
-              width=CastDoubleToUnsigned(metrics.width+draw_info->stroke_width+0.5);
-              height=CastDoubleToUnsigned(metrics.height-metrics.underline_position+
-                draw_info->stroke_width+0.5);
+              width=CastDoubleToSizeT(metrics.width+draw_info->stroke_width+
+                0.5);
+              height=CastDoubleToSizeT(metrics.height-
+                metrics.underline_position+draw_info->stroke_width+0.5);
               if ((image->columns != 0) && (image->rows != 0))
                 {
-                  if ((width >= image->columns) || (height >= image->rows))
+                  if ((width > image->columns) || (height > image->rows))
                     break;
-                  if ((width < image->columns) && (height < image->rows))
+                  if ((width <= image->columns) && (height <= image->rows))
                     low=draw_info->pointsize;
                 }
               else
-                if (((image->columns != 0) && (width >= image->columns)) ||
-                    ((image->rows != 0) && (height >= image->rows)))
+                if (((image->columns != 0) && (width > image->columns)) ||
+                    ((image->rows != 0) && (height > image->rows)))
                   break;
             }
             if (status == MagickFalse)
@@ -238,7 +246,7 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
               }
             high=draw_info->pointsize;
           }
-        while((high-low) > 0.5)
+        while ((high-low) > 0.5)
         {
           draw_info->pointsize=(low+high)/2.0;
           (void) FormatLocaleString(geometry,MagickPathExtent,"%+g%+g",
@@ -249,8 +257,8 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
           if (status == MagickFalse)
             break;
           AdjustTypeMetricBounds(&metrics);
-          width=CastDoubleToUnsigned(metrics.width+draw_info->stroke_width+0.5);
-          height=CastDoubleToUnsigned(metrics.height-metrics.underline_position+
+          width=CastDoubleToSizeT(metrics.width+draw_info->stroke_width+0.5);
+          height=CastDoubleToSizeT(metrics.height-metrics.underline_position+
             draw_info->stroke_width+0.5);
           if ((image->columns != 0) && (image->rows != 0))
             {
@@ -267,29 +275,38 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
               high=draw_info->pointsize-0.5;
         }
         if (status != MagickFalse)
-          {
-            draw_info->pointsize=floor((low+high)/2.0-0.5);
-            status=GetMultilineTypeMetrics(image,draw_info,&metrics,exception);
-            AdjustTypeMetricBounds(&metrics);
-          }
+          draw_info->pointsize=MagickMax(floor(low-0.5),1.0);
       }
-   label=DestroyString(label);
-   if (status == MagickFalse)
-     {
-       draw_info=DestroyDrawInfo(draw_info);
-       image=DestroyImageList(image);
-       return((Image *) NULL);
-     }
+  label=DestroyString(label);
+  if (status == MagickFalse)
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      image=DestroyImageList(image);
+      return((Image *) NULL);
+    }
+  /*
+    Determine final image extent.
+  */
+  status=GetMultilineTypeMetrics(image,draw_info,&metrics,exception);
+  if (status == MagickFalse)
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      image=DestroyImageList(image);
+      return((Image *) NULL);
+    }
+  AdjustTypeMetricBounds(&metrics);
   if (image->columns == 0)
-    image->columns=(size_t) floor(metrics.width+draw_info->stroke_width+0.5);
+    image->columns=CastDoubleToSizeT(floor(metrics.width+
+      draw_info->stroke_width+0.5));
   if (image->columns == 0)
-    image->columns=(size_t) floor(draw_info->pointsize+draw_info->stroke_width+
-      0.5);
+    image->columns=CastDoubleToSizeT(floor(draw_info->pointsize+
+      draw_info->stroke_width+0.5));
   if (image->rows == 0)
-    image->rows=(size_t) floor(metrics.height+draw_info->stroke_width+0.5);
+    image->rows=CastDoubleToSizeT(floor(metrics.height+
+      draw_info->stroke_width+0.5));
   if (image->rows == 0)
-    image->rows=(size_t) floor(draw_info->pointsize+draw_info->stroke_width+
-      0.5);
+    image->rows=CastDoubleToSizeT(floor(draw_info->pointsize+
+      draw_info->stroke_width+0.5));
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     {
@@ -311,14 +328,14 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
      (draw_info->gravity == SouthWestGravity)) ? MagickTrue : MagickFalse;
   (void) FormatLocaleString(geometry,MagickPathExtent,"%+g%+g",
     (draw_info->direction == RightToLeftDirection ? (double) image->columns-
-    (draw_info->gravity == UndefinedGravity ? metrics.bounds.x2 : 0.0) : 
+    (draw_info->gravity == UndefinedGravity ? metrics.bounds.x2 : 0.0) :
     (left_bearing != MagickFalse ? metrics.bounds.x1 : 0.0)),
-    (draw_info->gravity == UndefinedGravity ? 
+    (draw_info->gravity == UndefinedGravity ?
     MagickMax(metrics.ascent,metrics.bounds.y2) : 0.0));
   (void) CloneString(&draw_info->geometry,geometry);
   status=AnnotateImage(image,draw_info,exception);
-  if (image_info->pointsize == 0.0)
-    (void) FormatImageProperty(image,"label:pointsize","%.20g",
+  if (fabs(image_info->pointsize) < MagickEpsilon)
+    (void) FormatImageProperty(image,"label:pointsize","%.17g",
       draw_info->pointsize);
   draw_info=DestroyDrawInfo(draw_info);
   if (status == MagickFalse)

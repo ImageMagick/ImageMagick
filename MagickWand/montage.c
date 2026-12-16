@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -58,9 +58,9 @@
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  MontageImageCommand() reads one or more images, applies one or more image
-%  processing operations, and writes out the image in the same or
-%  differing format.
+%  MontageImageCommand() reads one or more images, tiles them into a
+%  composite montage image, and writes the result to the last file name on
+%  the command line.
 %
 %  The format of the MontageImageCommand method is:
 %
@@ -96,7 +96,7 @@ static MagickBooleanType MontageUsage(void)
       "  -annotate geometry text\n"
       "                       annotate the image with text\n"
       "  -auto-orient         automagically orient image\n"
-      "  -blur geometry      reduce image noise and reduce detail levels\n"
+      "  -blur geometry       reduce image noise and reduce detail levels\n"
       "  -border geometry     surround image with a border of color\n"
       "  -channel mask        set the image channel mask\n"
       "  -crop geometry       preferred size and location of the cropped image\n"
@@ -114,6 +114,7 @@ static MagickBooleanType MontageUsage(void)
       "  -resize geometry     resize the image\n"
       "  -rotate degrees      apply Paeth rotation to the image\n"
       "  -scale geometry      scale the image\n"
+      "  -shuffle strategy    reorders the sequence of images\n"
       "  -strip               strip image of all profiles and comments\n"
       "  -transform           affine transform image\n"
       "  -transpose           flip image vertically and rotate 90 degrees\n"
@@ -168,6 +169,7 @@ static MagickBooleanType MontageUsage(void)
       "  -monitor             monitor progress\n"
       "  -page geometry       size and location of an image canvas (setting)\n"
       "  -pointsize value     font point size\n"
+      "  -precision value     maximum number of significant digits to print\n"
       "  -profile filename    add, delete, or apply an image profile\n"
       "  -quality value       JPEG/MIFF/PNG compression level\n"
       "  -quantize colorspace reduce colors in this colorspace\n"
@@ -258,8 +260,10 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
 }
 #define ThrowMontageException(asperity,tag,option) \
 { \
-  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag,"`%s'", \
-    option); \
+  char *message = GetExceptionMessage(errno);     \
+  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
+    "`%s'",option == (char *) NULL ? message : option); \
+  message=DestroyString(message); \
   DestroyMontage(); \
   return(MagickFalse); \
 }
@@ -272,8 +276,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
 }
 
   char
-    *option,
-    *transparent_color;
+    *option;
 
   const char
     *format;
@@ -292,7 +295,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
   MagickBooleanType
     fire,
     pend,
-    respect_parenthesis;
+    respect_parentheses;
 
   MagickStatusType
     status;
@@ -346,10 +349,9 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
   NewImageStack();
   option=(char *) NULL;
   pend=MagickFalse;
-  respect_parenthesis=MagickFalse;
+  respect_parentheses=MagickFalse;
   scene=0;
   status=MagickFalse;
-  transparent_color=(char *) NULL;
   /*
     Parse command line.
   */
@@ -357,8 +359,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
   status=ExpandFilenames(&argc,&argv);
   if (status == MagickFalse)
     ThrowMontageException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
-  for (i=1; i < (ssize_t) (argc-1); i++)
+      (char *) NULL);
+  for (i=1; i < ((ssize_t) argc-1); i++)
   {
     option=argv[i];
     if (LocaleCompare(option,"(") == 0)
@@ -380,21 +382,22 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
       }
     if (IsCommandOption(option) == MagickFalse)
       {
+        char
+          *filename;
+
         Image
           *images;
 
         FireImageStack(MagickFalse,MagickFalse,pend);
+        /*
+          Option is a file name: resolve it once, outside the scene loop, so a
+          "--" escape is not consumed repeatedly for multi-scene reads.
+        */
+        filename=argv[i];
+        if ((LocaleCompare(filename,"--") == 0) && (i < ((ssize_t) argc-1)))
+          filename=argv[++i];
         for (scene=(ssize_t) first_scene; scene <= (ssize_t) last_scene ; scene++)
         {
-          char
-            *filename;
-
-          /*
-            Option is a file name: begin by reading image from specified file.
-          */
-          filename=argv[i];
-          if ((LocaleCompare(filename,"--") == 0) && (i < (ssize_t) (argc-1)))
-            filename=argv[++i];
           (void) CloneString(&image_info->font,montage_info->font);
           if (first_scene == last_scene)
             images=ReadImages(image_info,filename,exception);
@@ -410,7 +413,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
                 image_info->filename,(int) scene,scene_filename,exception);
               if (LocaleCompare(filename,image_info->filename) == 0)
                 (void) FormatLocaleString(scene_filename,MagickPathExtent,
-                  "%s.%.20g",image_info->filename,(double) scene);
+                  "%s.%.17g",image_info->filename,(double) scene);
               images=ReadImages(image_info,scene_filename,exception);
             }
           status&=(MagickStatusType) (images != (Image *) NULL) &&
@@ -474,9 +477,9 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               ThrowMontageException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowMontageInvalidArgumentException(option,argv[i]);
+            i++;
             if (i == (ssize_t) argc)
               ThrowMontageException(OptionError,"MissingArgument",option);
-            i++;
             break;
           }
         if (LocaleCompare("auto-orient",option+1) == 0)
@@ -615,9 +618,10 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               *clone_images,
               *clone_list;
 
-            clone_list=CloneImageList(image,exception);
             if (k != 0)
               clone_list=CloneImageList(image_stack[k-1].image,exception);
+            else
+              clone_list=CloneImageList(image,exception);
             if (clone_list == (Image *) NULL)
               ThrowMontageException(ImageError,"ImageSequenceRequired",option);
             FireImageStack(MagickTrue,MagickTrue,MagickTrue);
@@ -627,15 +631,25 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               {
                 i++;
                 if (i == (ssize_t) argc)
-                  ThrowMontageException(OptionError,"MissingArgument",option);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowMontageException(OptionError,"MissingArgument",option);
+                  }
                 if (IsSceneGeometry(argv[i],MagickFalse) == MagickFalse)
-                  ThrowMontageInvalidArgumentException(option,argv[i]);
+                  {
+                    clone_list=DestroyImageList(clone_list);
+                    ThrowMontageInvalidArgumentException(option,argv[i]);
+                  }
                 clone_images=CloneImages(clone_list,argv[i],exception);
               }
+            /*
+              CloneImages() makes its own copies, so the snapshot is no longer
+              needed on either the success or the error path.
+            */
+            clone_list=DestroyImageList(clone_list);
             if (clone_images == (Image *) NULL)
               ThrowMontageException(OptionError,"NoSuchImage",option);
             AppendImageStack(clone_images);
-            clone_list=DestroyImageList(clone_list);
             break;
           }
         if (LocaleCompare("coalesce",option+1) == 0)
@@ -925,6 +939,17 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             if (endian < 0)
               ThrowMontageException(OptionError,"UnrecognizedEndianType",
                 argv[i]);
+            break;
+          }
+        if (LocaleCompare("extract",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowMontageException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowMontageInvalidArgumentException(option,argv[i]);
             break;
           }
         if (LocaleCompare("extent",option+1) == 0)
@@ -1282,7 +1307,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             if (LocaleCompare("unframe",argv[i]) == 0)
               {
                 mode=UnframeMode;
-                montage_info->frame=(char *) NULL;
+                (void) CloneString(&montage_info->frame,(char *) NULL);
                 montage_info->shadow=MagickFalse;
                 montage_info->border_width=0;
                 break;
@@ -1290,7 +1315,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             if (LocaleCompare("concatenate",argv[i]) == 0)
               {
                 mode=ConcatenateMode;
-                montage_info->frame=(char *) NULL;
+                (void) CloneString(&montage_info->frame,(char *) NULL);
                 montage_info->shadow=MagickFalse;
                 montage_info->gravity=(GravityType) NorthWestGravity;
                 (void) CloneString(&montage_info->geometry,"+0+0");
@@ -1339,6 +1364,17 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             break;
           }
         if (LocaleCompare("polaroid",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowMontageException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowMontageInvalidArgumentException(option,argv[i]);
+            break;
+          }
+        if (LocaleCompare("precision",option+1) == 0)
           {
             if (*option == '+')
               break;
@@ -1433,7 +1469,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
           }
         if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
           {
-            respect_parenthesis=(*option == '-') ? MagickTrue : MagickFalse;
+            respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
         if (LocaleCompare("reverse",option+1) == 0)
@@ -1486,7 +1522,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               ThrowMontageInvalidArgumentException(option,argv[i]);
             first_scene=StringToLong(argv[i]);
             last_scene=first_scene;
-            (void) sscanf(argv[i],"%ld-%ld",&first_scene,&last_scene);
+            (void) MagickSscanf(argv[i],"%ld-%ld",&first_scene,&last_scene);
             break;
           }
         if (LocaleCompare("seed",option+1) == 0)
@@ -1535,8 +1571,27 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             if (*option == '+')
               break;
             i++;
-            if ((i == (ssize_t) argc) || (IsGeometry(argv[i]) == MagickFalse))
+            if (i == (ssize_t) argc)
               ThrowMontageException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowMontageInvalidArgumentException(option,argv[i]);
+            break;
+          }
+        if (LocaleCompare("shuffle",option+1) == 0)
+          {
+            ssize_t
+              mode;
+
+            mode=UndefinedShuffle;
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowMontageException(OptionError,"MissingArgument",option);
+            mode=ParseCommandOption(MagickShuffleOptions,MagickFalse,argv[i]);
+            if (mode < 0)
+              ThrowMontageException(OptionError,"UnrecognizedImageShuffle",
+                argv[i]);
             break;
           }
         if (LocaleCompare("size",option+1) == 0)
@@ -1579,6 +1634,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
         if (LocaleCompare("support",option+1) == 0)
           {
             i++;  /* deprecated */
+            if (i == (ssize_t) argc)
+              ThrowMontageException(OptionError,"MissingArgument",option);
             break;
           }
         if (LocaleCompare("swap",option+1) == 0)
@@ -1677,15 +1734,11 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             (void) CloneString(&montage_info->title,argv[i]);
             break;
           }
-        if (LocaleCompare("transform",option+1) == 0)
-          break;
         if (LocaleCompare("transparent",option+1) == 0)
           {
-            transparent_color=(char *) NULL;
             i++;
             if (i == (ssize_t) argc)
               ThrowMontageException(OptionError,"MissingArgument",option);
-            (void) CloneString(&transparent_color,argv[i]);
             break;
           }
         if (LocaleCompare("transparent-color",option+1) == 0)
@@ -1818,7 +1871,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
   }
   if (k != 0)
     ThrowMontageException(OptionError,"UnbalancedParenthesis",argv[i]);
-  if (i-- != (ssize_t) (argc-1))
+  if (i-- != ((ssize_t) argc-1))
     ThrowMontageException(OptionError,"MissingAnImageFilename",argv[i]);
   if (image == (Image *) NULL)
     ThrowMontageException(OptionError,"MissingAnImageFilename",argv[argc-1]);
@@ -1852,7 +1905,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             exception);
           if (text == (char *) NULL)
             ThrowMontageException(ResourceLimitError,"MemoryAllocationFailed",
-              GetExceptionMessage(errno));
+              (char *) NULL);
           (void) ConcatenateString(&(*metadata),text);
           text=DestroyString(text);
         }

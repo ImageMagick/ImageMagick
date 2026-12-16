@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -56,6 +56,7 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
+#include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/property.h"
@@ -67,6 +68,7 @@
 #include "MagickCore/module.h"
 #include "MagickCore/token.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 
 /*
   Forward declarations.
@@ -106,6 +108,7 @@ ModuleExport size_t RegisterHISTOGRAMImage(void)
   entry->encoder=(EncodeImageHandler *) WriteHISTOGRAMImage;
   entry->flags^=CoderAdjoinFlag;
   entry->format_type=ImplicitFormatType;
+  entry->flags^=CoderBlobSupportFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -233,11 +236,17 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
     (void) ParseAbsoluteGeometry(HistogramDensity,&geometry);
   else
     (void) ParseAbsoluteGeometry(image_info->density,&geometry);
+  if ((geometry.width == 0) || (geometry.height == 0))
+    ThrowWriterException(OptionError,"InvalidGeometry");
   histogram_image=CloneImage(image,geometry.width,geometry.height,MagickTrue,
     exception);
   if (histogram_image == (Image *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
-  (void) SetImageStorageClass(histogram_image,DirectClass,exception);
+  if (SetImageStorageClass(histogram_image,DirectClass,exception) == MagickFalse)
+    {
+      histogram_image=DestroyImage(histogram_image);
+      return(MagickFalse);
+    }
   /*
     Allocate histogram count arrays.
   */
@@ -253,11 +262,15 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
     Initialize histogram count arrays.
   */
   (void) memset(histogram,0,length*sizeof(*histogram));
+  status=MagickTrue;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
@@ -266,10 +279,16 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
         histogram[ScaleQuantumToChar(GetPixelGreen(image,p))].green++;
       if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
         histogram[ScaleQuantumToChar(GetPixelBlue(image,p))].blue++;
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
-  maximum=histogram[0].red;
+  if (status == MagickFalse)
+    {
+      histogram=(PixelInfo *) RelinquishMagickMemory(histogram);
+      histogram_image=DestroyImage(histogram_image);
+      return(MagickFalse);
+    }
+  maximum=0.0;
   for (x=0; x < (ssize_t) histogram_image->columns; x++)
   {
     if (((GetPixelRedTraits(image) & UpdatePixelTrait) != 0) &&
@@ -295,50 +314,64 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
   {
     q=GetAuthenticPixels(histogram_image,x,0,1,histogram_image->rows,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
       {
-        y=CastDoubleToLong(ceil((double) histogram_image->rows-scale*
+        y=CastDoubleToSsizeT(ceil((double) histogram_image->rows-scale*
           histogram[x].red-0.5));
+        y=MagickMax(0,MagickMin(y,(ssize_t) histogram_image->rows));
         r=q+y*(ssize_t) GetPixelChannels(histogram_image);
         for ( ; y < (ssize_t) histogram_image->rows; y++)
         {
           SetPixelRed(histogram_image,QuantumRange,r);
-          r+=GetPixelChannels(histogram_image);
+          r+=(ptrdiff_t) GetPixelChannels(histogram_image);
         }
       }
     if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
       {
-        y=CastDoubleToLong(ceil((double) histogram_image->rows-scale*
+        y=CastDoubleToSsizeT(ceil((double) histogram_image->rows-scale*
           histogram[x].green-0.5));
+        y=MagickMax(0,MagickMin(y,(ssize_t) histogram_image->rows));
         r=q+y*(ssize_t) GetPixelChannels(histogram_image);
         for ( ; y < (ssize_t) histogram_image->rows; y++)
         {
           SetPixelGreen(histogram_image,QuantumRange,r);
-          r+=GetPixelChannels(histogram_image);
+          r+=(ptrdiff_t) GetPixelChannels(histogram_image);
         }
       }
     if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
       {
-        y=CastDoubleToLong(ceil((double) histogram_image->rows-scale*
+        y=CastDoubleToSsizeT(ceil((double) histogram_image->rows-scale*
           histogram[x].blue-0.5));
+        y=MagickMax(0,MagickMin(y,(ssize_t) histogram_image->rows));
         r=q+y*(ssize_t) GetPixelChannels(histogram_image);
         for ( ; y < (ssize_t) histogram_image->rows; y++)
         {
           SetPixelBlue(histogram_image,QuantumRange,r);
-          r+=GetPixelChannels(histogram_image);
+          r+=(ptrdiff_t) GetPixelChannels(histogram_image);
         }
       }
     if (SyncAuthenticPixels(histogram_image,exception) == MagickFalse)
-      break;
-    status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-      histogram_image->rows);
+      {
+        status=MagickFalse;
+        break;
+      }
+    status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) x,
+      histogram_image->columns);
     if (status == MagickFalse)
       break;
   }
   histogram=(PixelInfo *) RelinquishMagickMemory(histogram);
+  if (status == MagickFalse)
+    {
+      histogram_image=DestroyImage(histogram_image);
+      return(MagickFalse);
+    }
   option=GetImageOption(image_info,"histogram:unique-colors");
-  if ((IsHistogramImage(image,exception) != MagickFalse) || 
+  if ((IsHistogramImage(image,exception) != MagickFalse) ||
       (IsStringTrue(option) != MagickFalse) ||
       (GetImageOption(image_info,"format") != (const char *) NULL))
     {
@@ -369,8 +402,13 @@ static MagickBooleanType WriteHISTOGRAMImage(const ImageInfo *image_info,
                 exception);
               property=DestroyString(property);
             }
+          (void) RelinquishUniqueFileResource(filename);
         }
-      (void) RelinquishUniqueFileResource(filename);
+      else if (unique_file != -1)
+        {
+          (void) close_utf8(unique_file);
+          (void) RelinquishUniqueFileResource(filename);
+        }
     }
   /*
     Write Histogram image.

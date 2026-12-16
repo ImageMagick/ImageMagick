@@ -1,12 +1,12 @@
 /*
-  Copyright @ 2007 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -53,6 +53,12 @@ typedef enum
   ShepardsDistortion,
   ResizeDistortion,
   SentinelDistortion,
+  /*
+    RigidAffineDistortion was appended after the sentinel to preserve the
+    ABI, so its value equals InverseColorInterpolate.  This is safe only
+    because SparseColorImage() maps every value >= SentinelDistortion to
+    Shepards before generating coefficients; keep it that way.
+  */
   RigidAffineDistortion
 } DistortMethod;
 

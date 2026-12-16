@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -104,6 +104,7 @@
 #include "MagickCore/segment.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/thread-private.h"
+#include "MagickCore/timer-private.h"
 
 /*
   Define declarations.
@@ -281,6 +282,9 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     green,
     red;
 
+  MagickBooleanType
+    time_limit_exceeded;
+
   MagickOffsetType
     progress;
 
@@ -366,9 +370,13 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     Count the pixels for each cluster.
   */
   status=MagickTrue;
+  time_limit_exceeded=MagickFalse;
   count=0;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
+  if (image_view == (CacheView *) NULL)
+    ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum
@@ -377,6 +385,15 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     ssize_t
       x;
 
+    /*
+      Virtual pixel reads do not enforce the time resource limit, so check the
+      deadline here, independently of whether a progress monitor is installed.
+    */
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        break;
+      }
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
@@ -406,7 +423,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
             cluster->count++;
             break;
           }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
@@ -423,38 +440,60 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
   }
   image_view=DestroyCacheView(image_view);
+  if (time_limit_exceeded != MagickFalse)
+    ThrowClassifyException(ResourceLimitError,"TimeLimitExceeded",
+      image->filename);
   /*
     Remove clusters that do not meet minimum cluster threshold.
   */
-  count=0;
-  last_cluster=head;
-  next_cluster=head;
-  for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
   {
-    next_cluster=cluster->next;
-    if ((cluster->count > 0) &&
-        (cluster->count >= (count*cluster_threshold/100.0)))
-      {
-        /*
-          Initialize cluster.
-        */
-        cluster->id=count;
-        cluster->red.center/=cluster->count;
-        cluster->green.center/=cluster->count;
-        cluster->blue.center/=cluster->count;
-        count++;
-        last_cluster=cluster;
-        continue;
-      }
-    /*
-      Delete cluster.
-    */
-    if (cluster == head)
-      head=next_cluster;
-    else
-      last_cluster->next=next_cluster;
-    cluster=(Cluster *) RelinquishMagickMemory(cluster);
+    double
+      threshold_count;
+
+    threshold_count=(double) count*cluster_threshold/100.0;
+    count=0;
+    last_cluster=head;
+    next_cluster=head;
+    for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
+    {
+      next_cluster=cluster->next;
+      if ((cluster->count > 0) &&
+          ((double) cluster->count >= threshold_count))
+        {
+          /*
+            Initialize cluster.
+          */
+          cluster->id=count;
+          cluster->red.center/=cluster->count;
+          cluster->green.center/=cluster->count;
+          cluster->blue.center/=cluster->count;
+          count++;
+          last_cluster=cluster;
+          continue;
+        }
+      /*
+        Delete cluster.
+      */
+      if (cluster == head)
+        head=next_cluster;
+      else
+        last_cluster->next=next_cluster;
+      cluster=(Cluster *) RelinquishMagickMemory(cluster);
+    }
   }
+  if (head == (Cluster *) NULL)
+    {
+      /*
+        Ensure at least one fallback cluster exists.
+      */
+      cluster=(Cluster *) AcquireQuantumMemory(1,sizeof(*cluster));
+      if (cluster == (Cluster *) NULL)
+        ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
+          image->filename);
+      (void) memset(cluster,0,sizeof(*cluster));
+      head=cluster;
+      count=1;
+    }
   number_clusters=(size_t) count;
   if (verbose != MagickFalse)
     {
@@ -467,7 +506,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
         cluster_threshold);
       (void) FormatLocaleFile(stdout,"\tWeighting Exponent = %g\n",(double)
         weighting_exponent);
-      (void) FormatLocaleFile(stdout,"\tTotal Number of Clusters = %.20g\n\n",
+      (void) FormatLocaleFile(stdout,"\tTotal Number of Clusters = %.17g\n\n",
         (double) number_clusters);
       /*
         Print the total number of points per cluster.
@@ -475,7 +514,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       (void) FormatLocaleFile(stdout,"\n\nNumber of Vectors Per Cluster\n");
       (void) FormatLocaleFile(stdout,"=============================\n\n");
       for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
-        (void) FormatLocaleFile(stdout,"Cluster #%.20g = %.20g\n",(double)
+        (void) FormatLocaleFile(stdout,"Cluster #%.17g = %.17g\n",(double)
           cluster->id,(double) cluster->count);
       /*
         Print the cluster extents.
@@ -485,10 +524,10 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       (void) FormatLocaleFile(stdout,"================");
       for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
       {
-        (void) FormatLocaleFile(stdout,"\n\nCluster #%.20g\n\n",(double)
+        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double)
           cluster->id);
         (void) FormatLocaleFile(stdout,
-          "%.20g-%.20g  %.20g-%.20g  %.20g-%.20g\n",(double)
+          "%.17g-%.17g  %.17g-%.17g  %.17g-%.17g\n",(double)
           cluster->red.left,(double) cluster->red.right,(double)
           cluster->green.left,(double) cluster->green.right,(double)
           cluster->blue.left,(double) cluster->blue.right);
@@ -501,7 +540,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       (void) FormatLocaleFile(stdout,"=====================");
       for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
       {
-        (void) FormatLocaleFile(stdout,"\n\nCluster #%.20g\n\n",(double)
+        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double)
           cluster->id);
         (void) FormatLocaleFile(stdout,"%g  %g  %g\n",(double)
           cluster->red.center,(double) cluster->green.center,(double)
@@ -539,9 +578,12 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     i++;
   }
   /*
-    Do course grain classes.
+    Do coarse grain classes.
   */
   image_view=AcquireAuthenticCacheView(image,exception);
+  if (image_view == (CacheView *) NULL)
+    ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,image,image->rows,1)
@@ -562,6 +604,12 @@ static MagickBooleanType Classify(Image *image,short **extrema,
 
     if (status == MagickFalse)
       continue;
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        status=MagickFalse;
+        continue;
+      }
     q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       {
@@ -615,17 +663,27 @@ static MagickBooleanType Classify(Image *image,short **extrema,
             sum=0.0;
             p=image->colormap+j;
             distance_squared=
-              squares[(ssize_t) (pixel.red-ScaleQuantumToChar(p->red))]+
-              squares[(ssize_t) (pixel.green-ScaleQuantumToChar(p->green))]+
-              squares[(ssize_t) (pixel.blue-ScaleQuantumToChar(p->blue))];
+              squares[(ssize_t) (pixel.red-ScaleQuantumToChar((const Quantum) p->red))]+
+              squares[(ssize_t) (pixel.green-ScaleQuantumToChar((const Quantum) p->green))]+
+              squares[(ssize_t) (pixel.blue-ScaleQuantumToChar((const Quantum) p->blue))];
+            if (distance_squared == 0.0)
+              {
+                SetPixelIndex(image,(Quantum) j,q);
+                break;
+              }
             numerator=distance_squared;
             for (k=0; k < (ssize_t) image->colors; k++)
             {
               p=image->colormap+k;
               distance_squared=
-                squares[(ssize_t) (pixel.red-ScaleQuantumToChar(p->red))]+
-                squares[(ssize_t) (pixel.green-ScaleQuantumToChar(p->green))]+
-                squares[(ssize_t) (pixel.blue-ScaleQuantumToChar(p->blue))];
+                squares[(ssize_t) (pixel.red-ScaleQuantumToChar((const Quantum) p->red))]+
+                squares[(ssize_t) (pixel.green-ScaleQuantumToChar((const Quantum) p->green))]+
+                squares[(ssize_t) (pixel.blue-ScaleQuantumToChar((const Quantum) p->blue))];
+              if (distance_squared == 0.0)
+                {
+                  sum=0.0;
+                  break;
+                }
               ratio=numerator/distance_squared;
               sum+=SegmentPower(ratio);
             }
@@ -639,7 +697,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
               }
           }
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -658,7 +716,11 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
   }
   image_view=DestroyCacheView(image_view);
-  status&=(MagickStatusType) SyncImage(image,exception);
+  if (time_limit_exceeded != MagickFalse)
+    (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+      "TimeLimitExceeded","`%s'",image->filename);
+  else
+    status&=(MagickStatusType) SyncImage(image,exception);
   /*
     Relinquish resources.
   */
@@ -670,7 +732,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
   squares-=255;
   free_squares=squares;
   free_squares=(double *) RelinquishMagickMemory(free_squares);
-  return(MagickTrue);
+  return(status != MagickFalse ? MagickTrue : MagickFalse);
 }
 
 /*
@@ -741,7 +803,7 @@ static void ConsolidateCrossings(ZeroCrossing *zero_crossing,
       /*
         K is the zero crossing just left of j.
       */
-      for (k=j-1; k > 0; k--)
+      for (k=j-1; k >= 0; k--)
         if (zero_crossing[i].crossings[k] != 0)
           break;
       if (k < 0)
@@ -948,7 +1010,8 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     red;
 
   MagickBooleanType
-    proceed;
+    proceed,
+    time_limit_exceeded;
 
   double
     threshold;
@@ -982,7 +1045,7 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     extrema[i]=(short *) AcquireQuantumMemory(256UL,sizeof(**histogram));
     if ((histogram[i] == (ssize_t *) NULL) || (extrema[i] == (short *) NULL))
       {
-        for (i-- ; i >= 0; i--)
+        for ( ; i >= 0; i--)
         {
           extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
           histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
@@ -1034,6 +1097,16 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
           }
         if (cluster == (Cluster *) NULL)
           {
+            for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
+            {
+              next_cluster=cluster->next;
+              cluster=(Cluster *) RelinquishMagickMemory(cluster);
+            }
+            for (i=0; i < MaxDimension; i++)
+            {
+              extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
+              histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
+            }
             (void) ThrowMagickException(exception,GetMagickModule(),
               ResourceLimitError,"MemoryAllocationFailed","`%s'",
               image->filename);
@@ -1058,6 +1131,11 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
       cluster=(Cluster *) AcquireQuantumMemory(1,sizeof(*cluster));
       if (cluster == (Cluster *) NULL)
         {
+          for (i=0; i < MaxDimension; i++)
+          {
+            extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
+            histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
+          }
           (void) ThrowMagickException(exception,GetMagickModule(),
             ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
           return(MagickFalse);
@@ -1076,8 +1154,17 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
     Count the pixels for each cluster.
   */
   count=0;
+  time_limit_exceeded=MagickFalse;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    /*
+      Virtual pixel reads do not enforce the time resource limit.
+    */
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        time_limit_exceeded=MagickTrue;
+        break;
+      }
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
@@ -1109,63 +1196,77 @@ MagickExport MagickBooleanType GetImageDynamicThreshold(const Image *image,
             cluster->count++;
             break;
           }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
     proceed=SetImageProgress(image,SegmentImageTag,(MagickOffsetType) y,
       2*image->rows);
     if (proceed == MagickFalse)
       break;
   }
+  if (time_limit_exceeded != MagickFalse)
+    {
+      for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
+      {
+        next_cluster=cluster->next;
+        cluster=(Cluster *) RelinquishMagickMemory(cluster);
+      }
+      for (i=0; i < MaxDimension; i++)
+      {
+        extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
+        histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
+      }
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"TimeLimitExceeded","`%s'",image->filename);
+      return(MagickFalse);
+    }
   /*
     Remove clusters that do not meet minimum cluster threshold.
   */
-  count=0;
-  last_cluster=head;
-  next_cluster=head;
-  for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
   {
-    next_cluster=cluster->next;
-    if ((cluster->count > 0) &&
-        (cluster->count >= (count*cluster_threshold/100.0)))
-      {
-        /*
-          Initialize cluster.
-        */
-        cluster->id=count;
-        cluster->red.center/=cluster->count;
-        cluster->green.center/=cluster->count;
-        cluster->blue.center/=cluster->count;
-        count++;
-        last_cluster=cluster;
-        continue;
-      }
-    /*
-      Delete cluster.
-    */
-    if (cluster == head)
-      head=next_cluster;
-    else
-      last_cluster->next=next_cluster;
-    cluster=(Cluster *) RelinquishMagickMemory(cluster);
+    double
+      threshold_count;
+
+    threshold_count=(double) count*cluster_threshold/100.0;
+    count=0;
+    last_cluster=head;
+    next_cluster=head;
+    for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
+    {
+      next_cluster=cluster->next;
+      if ((cluster->count > 0) &&
+          ((double) cluster->count >= threshold_count))
+        {
+          /*
+            Initialize cluster.
+          */
+          cluster->id=count;
+          cluster->red.center/=cluster->count;
+          cluster->green.center/=cluster->count;
+          cluster->blue.center/=cluster->count;
+          count++;
+          last_cluster=cluster;
+          continue;
+        }
+      /*
+        Delete cluster.
+      */
+      if (cluster == head)
+        head=next_cluster;
+      else
+        last_cluster->next=next_cluster;
+      cluster=(Cluster *) RelinquishMagickMemory(cluster);
+    }
   }
   object=head;
   background=head;
-  if ((count > 1) && (head != (Cluster *) NULL) && 
-      (head->next != (Cluster *) NULL))
+  if ((count > 1) && (head != (Cluster *) NULL))
     {
-      object=head->next;
-      for (cluster=object; cluster->next != (Cluster *) NULL; )
+      for (cluster=head->next; cluster != (Cluster *) NULL; cluster=cluster->next)
       {
         if (cluster->count < object->count)
           object=cluster;
-        cluster=cluster->next;
-      }
-      background=head->next;
-      for (cluster=background; cluster->next != (Cluster *) NULL; )
-      {
         if (cluster->count > background->count)
           background=cluster;
-        cluster=cluster->next;
       }
     }
   if (background != (Cluster *) NULL)
@@ -1254,7 +1355,7 @@ static void InitializeHistogram(const Image *image,ssize_t **histogram,
       histogram[Red][(ssize_t) ScaleQuantumToChar(GetPixelRed(image,p))]++;
       histogram[Green][(ssize_t) ScaleQuantumToChar(GetPixelGreen(image,p))]++;
       histogram[Blue][(ssize_t) ScaleQuantumToChar(GetPixelBlue(image,p))]++;
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
 }
@@ -1292,7 +1393,8 @@ static void InitializeList(IntervalTree **list,ssize_t *number_nodes,
 {
   if (node == (IntervalTree *) NULL)
     return;
-  if (node->child == (IntervalTree *) NULL)
+  if ((node->child == (IntervalTree *) NULL) &&
+      (*number_nodes < (ssize_t) TreeLength))
     list[(*number_nodes)++]=node;
   InitializeList(list,number_nodes,node->sibling);
   InitializeList(list,number_nodes,node->child);
@@ -1368,7 +1470,12 @@ static IntervalTree *InitializeIntervalTree(const ZeroCrossing *zero_crossing,
   /*
     The root is the entire histogram.
   */
-  root=(IntervalTree *) AcquireCriticalMemory(sizeof(*root));
+  root=(IntervalTree *) AcquireQuantumMemory(1,sizeof(*root));
+  if (root == (IntervalTree *) NULL)
+    {
+      list=(IntervalTree **) RelinquishMagickMemory(list);
+      return((IntervalTree *) NULL);
+    }
   root->child=(IntervalTree *) NULL;
   root->sibling=(IntervalTree *) NULL;
   root->tau=0.0;
@@ -1487,7 +1594,8 @@ static void ActiveNodes(IntervalTree **list,ssize_t *number_nodes,
     return;
   if (node->stability >= node->mean_stability)
     {
-      list[(*number_nodes)++]=node;
+      if (*number_nodes < (ssize_t) TreeLength)
+        list[(*number_nodes)++]=node;
       ActiveNodes(list,number_nodes,node->sibling);
     }
   else
@@ -1565,9 +1673,20 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
   /*
     Initialize zero crossing list.
   */
-  derivative=(double *) AcquireCriticalMemory(256*sizeof(*derivative));
-  second_derivative=(double *) AcquireCriticalMemory(256*
+  derivative=(double *) AcquireQuantumMemory(256UL,sizeof(*derivative));
+  second_derivative=(double *) AcquireQuantumMemory(256UL,
     sizeof(*second_derivative));
+  if ((derivative == (double *) NULL) ||
+      (second_derivative == (double *) NULL))
+    {
+      if (second_derivative != (double *) NULL)
+        second_derivative=(double *) RelinquishMagickMemory(second_derivative);
+      if (derivative != (double *) NULL)
+        derivative=(double *) RelinquishMagickMemory(derivative);
+      zero_crossing=(ZeroCrossing *) RelinquishMagickMemory(zero_crossing);
+      list=(IntervalTree **) RelinquishMagickMemory(list);
+      return(0.0);
+    }
   i=0;
   for (tau=max_tau; tau >= min_tau; tau-=delta_tau)
   {
@@ -1681,7 +1800,7 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
   average_tau=0.0;
   for (i=0; i < number_nodes; i++)
     average_tau+=list[i]->tau;
-  average_tau*=PerceptibleReciprocal((double) number_nodes);
+  average_tau*=MagickSafeReciprocal((double) number_nodes);
   /*
     Relinquish resources.
   */
@@ -1728,11 +1847,17 @@ static void ScaleSpace(const ssize_t *histogram,const double tau,
     u,
     x;
 
-  gamma=(double *) AcquireQuantumMemory(256,sizeof(*gamma));
+  if (tau <= 0.0)
+    {
+      for (x=0; x <= 255; x++)
+        scale_histogram[x]=(double) histogram[x];
+      return;
+    }
+  gamma=(double *) AcquireQuantumMemory(256UL,sizeof(*gamma));
   if (gamma == (double *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"UnableToAllocateGammaMap");
-  alpha=PerceptibleReciprocal(tau*sqrt(2.0*MagickPI));
-  beta=(-1.0*PerceptibleReciprocal(2.0*tau*tau));
+  alpha=MagickSafeReciprocal(tau*sqrt(2.0*MagickPI));
+  beta=(-1.0*MagickSafeReciprocal(2.0*tau*tau));
   for (x=0; x <= 255; x++)
     gamma[x]=0.0;
   for (x=0; x <= 255; x++)
@@ -1826,7 +1951,7 @@ MagickExport MagickBooleanType SegmentImage(Image *image,
     extrema[i]=(short *) AcquireQuantumMemory(256,sizeof(**extrema));
     if ((histogram[i] == (ssize_t *) NULL) || (extrema[i] == (short *) NULL))
       {
-        for (i-- ; i >= 0; i--)
+        for ( ; i >= 0; i--)
         {
           extrema[i]=(short *) RelinquishMagickMemory(extrema[i]);
           histogram[i]=(ssize_t *) RelinquishMagickMemory(histogram[i]);
@@ -1839,20 +1964,24 @@ MagickExport MagickBooleanType SegmentImage(Image *image,
     Initialize histogram.
   */
   previous_colorspace=image->colorspace;
-  (void) TransformImageColorspace(image,colorspace,exception);
-  InitializeHistogram(image,histogram,exception);
-  (void) OptimalTau(histogram[Red],Tau,0.2,DeltaTau,smooth_threshold == 0.0 ?
-    1.0 : smooth_threshold,extrema[Red]);
-  (void) OptimalTau(histogram[Green],Tau,0.2,DeltaTau,smooth_threshold == 0.0 ?
-    1.0 : smooth_threshold,extrema[Green]);
-  (void) OptimalTau(histogram[Blue],Tau,0.2,DeltaTau,smooth_threshold == 0.0 ?
-    1.0 : smooth_threshold,extrema[Blue]);
-  /*
-    Classify using the fuzzy c-Means technique.
-  */
-  status=Classify(image,extrema,cluster_threshold,WeightingExponent,verbose,
-    exception);
-  (void) TransformImageColorspace(image,previous_colorspace,exception);
+  status=TransformImageColorspace(image,colorspace,exception);
+  if (status != MagickFalse)
+    {
+      InitializeHistogram(image,histogram,exception);
+      (void) OptimalTau(histogram[Red],Tau,0.2,DeltaTau,
+        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Red]);
+      (void) OptimalTau(histogram[Green],Tau,0.2,DeltaTau,
+        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Green]);
+      (void) OptimalTau(histogram[Blue],Tau,0.2,DeltaTau,
+        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Blue]);
+      /*
+        Classify using the fuzzy c-Means technique.
+      */
+      status=Classify(image,extrema,cluster_threshold,WeightingExponent,verbose,
+        exception);
+    }
+  if (TransformImageColorspace(image,previous_colorspace,exception) == MagickFalse)
+    status=MagickFalse;
   /*
     Relinquish resources.
   */

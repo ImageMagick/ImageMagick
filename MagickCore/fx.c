@@ -24,7 +24,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -90,8 +90,8 @@
 #include "MagickCore/resource_.h"
 #include "MagickCore/splay-tree.h"
 #include "MagickCore/statistic.h"
-#include "MagickCore/statistic-private.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/thread-private.h"
 #include "MagickCore/threshold.h"
 #include "MagickCore/timer-private.h"
@@ -107,6 +107,16 @@
 #define InitNumOprStack 50
 #define MinValStackSize 100
 #define InitNumUserSymbols 50
+
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
+#define __j0 _j0
+#define __j1 _j1
+#else
+#define __j0 j0
+#define __j1 j1
+#endif
+
+#define SECONDS_ERR -FLT_MAX
 
 typedef long double fxFltType;
 
@@ -152,10 +162,15 @@ typedef enum {
 } OperatorE;
 
 typedef struct {
-  OperatorE op;
-  const char * str;
-  int precedence; /* Higher number is higher precedence */
-  int nArgs;
+  OperatorE
+    op;
+
+  const char *
+    str;
+
+  int
+    precedence, /* Higher number is higher precedence */
+    number_args;
 } OperatorT;
 
 static const OperatorT Operators[] = {
@@ -213,9 +228,14 @@ typedef enum {
 } ConstantE;
 
 typedef struct {
-  ConstantE cons;
-  fxFltType val;
-  const char * str;
+  ConstantE
+    cons;
+
+  fxFltType
+    val;
+
+  const char
+    *str;
 } ConstantT;
 
 static const ConstantT Constants[] = {
@@ -262,6 +282,7 @@ typedef enum {
 #if defined(MAGICKCORE_HAVE_ERF)
   fErf,
 #endif
+  fEpoch,
   fExp,
   fFloor,
   fGauss,
@@ -281,6 +302,7 @@ typedef enum {
   fLn,
   fLogtwo,
   fLog,
+  fMagickTime,
   fMax,
   fMin,
   fMod,
@@ -314,9 +336,14 @@ typedef enum {
 } FunctionE;
 
 typedef struct {
-  FunctionE func;
-  const char * str;
-  int nArgs;
+  FunctionE
+    func;
+
+  const char
+    *str;
+
+  int
+    number_args;
 } FunctionT;
 
 static const FunctionT Functions[] = {
@@ -348,6 +375,7 @@ static const FunctionT Functions[] = {
 #if defined(MAGICKCORE_HAVE_ERF)
   {fErf,     "erf"   , 1},
 #endif
+  {fEpoch,   "epoch" , 1}, /* Special case: needs a string date from a property eg %[date:modify] */
   {fExp,     "exp"   , 1},
   {fFloor,   "floor" , 1},
   {fGauss,   "gauss" , 1},
@@ -367,6 +395,7 @@ static const FunctionT Functions[] = {
   {fLn,      "ln"    , 1},
   {fLogtwo,  "logtwo", 1},
   {fLog,     "log"   , 1},
+  {fMagickTime,"magicktime", 0},
   {fMax,     "max"   , 2},
   {fMin,     "min"   , 2},
   {fMod,     "mod"   , 2},
@@ -432,42 +461,47 @@ typedef enum {
 } ImgAttrE;
 
 typedef struct {
-  ImgAttrE attr;
-  const char * str;
-  int NeedStats;
+  ImgAttrE
+    attr;
+
+  const char
+    *str;
+
+  MagickBooleanType
+    need_stats;
 } ImgAttrT;
 
 static const ImgAttrT ImgAttrs[] = {
-  {aDepth,      "depth",              1},
-  {aExtent,     "extent",             0},
-  {aKurtosis,   "kurtosis",           1},
-  {aMaxima,     "maxima",             1},
-  {aMean,       "mean",               1},
-  {aMedian,     "median",             1},
-  {aMinima,     "minima",             1},
-  {aPage,       "page",               0},
-  {aPageX,      "page.x",             0},
-  {aPageY,      "page.y",             0},
-  {aPageWid,    "page.width",         0},
-  {aPageHt,     "page.height",        0},
-  {aPrintsize,  "printsize",          0},
-  {aPrintsizeX, "printsize.x",        0},
-  {aPrintsizeY, "printsize.y",        0},
-  {aQuality,    "quality",            0},
-  {aRes,        "resolution",         0},
-  {aResX,       "resolution.x",       0},
-  {aResY,       "resolution.y",       0},
-  {aSkewness,   "skewness",           1},
-  {aStdDev,     "standard_deviation", 1},
-  {aH,          "h", 0},
-  {aN,          "n", 0},
-  {aT,          "t", 0},
-  {aW,          "w", 0},
-  {aZ,          "z", 0},
-  {aNull,       "anull", 0},
-  {aNull,       "anull", 0},
-  {aNull,       "anull", 0},
-  {aNull,       "anull", 0}
+  {aDepth,      "depth",              MagickTrue},
+  {aExtent,     "extent",             MagickFalse},
+  {aKurtosis,   "kurtosis",           MagickTrue},
+  {aMaxima,     "maxima",             MagickTrue},
+  {aMean,       "mean",               MagickTrue},
+  {aMedian,     "median",             MagickTrue},
+  {aMinima,     "minima",             MagickTrue},
+  {aPage,       "page",               MagickFalse},
+  {aPageX,      "page.x",             MagickFalse},
+  {aPageY,      "page.y",             MagickFalse},
+  {aPageWid,    "page.width",         MagickFalse},
+  {aPageHt,     "page.height",        MagickFalse},
+  {aPrintsize,  "printsize",          MagickFalse},
+  {aPrintsizeX, "printsize.x",        MagickFalse},
+  {aPrintsizeY, "printsize.y",        MagickFalse},
+  {aQuality,    "quality",            MagickFalse},
+  {aRes,        "resolution",         MagickFalse},
+  {aResX,       "resolution.x",       MagickFalse},
+  {aResY,       "resolution.y",       MagickFalse},
+  {aSkewness,   "skewness",           MagickTrue},
+  {aStdDev,     "standard_deviation", MagickTrue},
+  {aH,          "h",                  MagickFalse},
+  {aN,          "n",                  MagickFalse},
+  {aT,          "t",                  MagickFalse},
+  {aW,          "w",                  MagickFalse},
+  {aZ,          "z",                  MagickFalse},
+  {aNull,       "anull",              MagickFalse},
+  {aNull,       "anull",              MagickFalse},
+  {aNull,       "anull",              MagickFalse},
+  {aNull,       "anull",              MagickFalse}
 };
 
 #define FirstSym ((SymbolE) (aNull+1))
@@ -494,8 +528,11 @@ typedef enum {
 } SymbolE;
 
 typedef struct {
-  SymbolE sym;
-  const char * str;
+  SymbolE
+    sym;
+
+  const char
+    *str;
 } SymbolT;
 
 static const SymbolT Symbols[] = {
@@ -540,9 +577,14 @@ typedef enum {
 } ControlE;
 
 typedef struct {
-  ControlE cont;
-  const char * str;
-  int nArgs;
+  ControlE
+    cont;
+
+  const char
+    *str;
+
+  int
+    number_args;
 } ControlT;
 
 static const ControlT Controls[] = {
@@ -559,13 +601,17 @@ static const ControlT Controls[] = {
 #define NULL_ADDRESS -2
 
 typedef struct {
-  int addrQuery;
-  int addrColon;
+  int
+    addr_query,
+    addr_colon;
 } TernaryT;
 
 typedef struct {
-  const char * str;
-  PixelChannel pixChan;
+  const char
+    *str;
+
+  PixelChannel
+    pixel_channel;
 } ChannelT;
 
 #define NO_CHAN_QUAL      ((PixelChannel) (-1))
@@ -597,8 +643,11 @@ static const ChannelT Channels[] = {
 /* The index into UserSymbols is also the index into run-time UserSymVals.
 */
 typedef struct {
-  char * pex;
-  size_t len;
+  char
+    *pex;
+
+  size_t
+    len;
 } UserSymbolT;
 
 typedef enum {
@@ -622,19 +671,35 @@ static const char * sElementTypes[] = {
 };
 
 typedef struct {
-  ElementTypeE type;
+  char
+    *exp_start;
+
+  ElementTypeE
+    type;
+
   fxFltType
-    val, val1, val2;
-  int oprNum;
-  int nArgs;
-  MagickBooleanType IsRelative;
-  MagickBooleanType DoPush;
-  int EleNdx;
-  int nDest; /* Number of Elements that "goto" this element */
-  PixelChannel ChannelQual;
-  ImgAttrE ImgAttrQual;
-  char * pExpStart;
-  int lenExp;
+    val,
+    val1,
+    val2;
+
+  ImgAttrE
+    img_attr_qual;
+
+  int
+    element_index,
+    number_args,
+    number_dest, /* Number of Elements that "goto" this element */
+    operator_index;
+
+  MagickBooleanType
+    do_push,
+    is_relative;
+
+  PixelChannel
+    channel_qual;
+
+  size_t
+    exp_len;
 } ElementT;
 
 typedef enum {
@@ -695,6 +760,7 @@ struct _FxInfo {
   ExceptionInfo * exception;
 
   fxRtT * fxrts;
+  size_t number_threads;  /* number of fxrts slots, fixed at allocation time. */
 };
 
 /* Forward declarations for recursion.
@@ -768,6 +834,15 @@ static MagickBooleanType InitFx (FxInfo * pfx, const Image * img,
   }
 
   pfx->Images = ImageListToArray (img, pfx->exception);
+  if (pfx->Images == (Image **) NULL) {
+    for ( ; i > 0; i--) {
+      ImgT * pimg = &pfx->Imgs[i-1];
+      pimg->View = DestroyCacheView (pimg->View);
+    }
+    pfx->Imgs=(ImgT *) RelinquishMagickMemory (pfx->Imgs);
+    pfx->random_infos = DestroyRandomInfoTLS (pfx->random_infos);
+    return MagickFalse;
+  }
 
   return MagickTrue;
 }
@@ -810,25 +885,29 @@ static ElementTypeE TypeOfOpr (int op)
   return (ElementTypeE) 0;
 }
 
-static char * SetPtrShortExp (FxInfo * pfx, char * pExp, size_t len)
+static char * SetPtrShortExp (FxInfo *pfx, char *pExp, size_t len)
 {
   #define MaxLen 20
 
   size_t slen;
-  char * p;
+  char *p;
 
   *pfx->ShortExp = '\0';
 
   if (pExp && len) {
-    slen = CopyMagickString (pfx->ShortExp, pExp, len);
-    if (slen > MaxLen) { 
-      (void) CopyMagickString (pfx->ShortExp+MaxLen, "...", 4);
+    slen = CopyMagickString(pfx->ShortExp, pExp, MagickPathExtent);
+
+    if (slen > MaxLen) {
+      (void) CopyMagickString(pfx->ShortExp + MaxLen, "...", 4);
     }
-    p = strchr (pfx->ShortExp, '\n');
-    if (p) (void) CopyMagickString (p, "...", 4);
-    p = strchr (pfx->ShortExp, '\r');
-    if (p) (void) CopyMagickString (p, "...", 4);
+
+    p = strchr(pfx->ShortExp, '\n');
+    if (p) (void) CopyMagickString(p, "...", 4);
+
+    p = strchr(pfx->ShortExp, '\r');
+    if (p) (void) CopyMagickString(p, "...", 4);
   }
+
   return pfx->ShortExp;
 }
 
@@ -855,15 +934,28 @@ static int FindUserSymbol (FxInfo * pfx, char * name)
 
 static MagickBooleanType ExtendUserSymbols (FxInfo * pfx)
 {
-  pfx->numUserSymbols = (int) ceil (pfx->numUserSymbols * (1 + TableExtend));
-  pfx->UserSymbols = (UserSymbolT*) ResizeMagickMemory (pfx->UserSymbols, (size_t) pfx->numUserSymbols * sizeof(UserSymbolT));
-  if (!pfx->UserSymbols) {
+  UserSymbolT
+    *new_symbols;
+
+  int
+    symbol_count;
+
+  symbol_count = (int) ceil (pfx->numUserSymbols * (1 + TableExtend));
+  new_symbols = (UserSymbolT *) AcquireQuantumMemory ((size_t) symbol_count,
+    sizeof (*new_symbols));
+  if (new_symbols == (UserSymbolT *) NULL) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), ResourceLimitFatalError,
       "UserSymbols", "%i",
-      pfx->numUserSymbols);
+      symbol_count);
     return MagickFalse;
   }
+  if (pfx->usedUserSymbols > 0)
+    (void) memcpy (new_symbols, pfx->UserSymbols,
+      (size_t) pfx->usedUserSymbols * sizeof (*new_symbols));
+  pfx->UserSymbols = (UserSymbolT *) RelinquishMagickMemory (pfx->UserSymbols);
+  pfx->UserSymbols = new_symbols;
+  pfx->numUserSymbols = symbol_count;
 
   return MagickTrue;
 }
@@ -871,10 +963,10 @@ static MagickBooleanType ExtendUserSymbols (FxInfo * pfx)
 static int AddUserSymbol (FxInfo * pfx, char * pex, size_t len)
 {
   UserSymbolT *pus;
-  if (++pfx->usedUserSymbols >= pfx->numUserSymbols) {
+  if (pfx->usedUserSymbols + 1 >= pfx->numUserSymbols) {
     if (!ExtendUserSymbols (pfx)) return -1;
   }
-  pus = &pfx->UserSymbols[pfx->usedUserSymbols-1];
+  pus = &pfx->UserSymbols[pfx->usedUserSymbols++];
   pus->pex = pex;
   pus->len = len;
 
@@ -892,11 +984,11 @@ static void DumpTables (FILE * fh)
     if (i >= (int) FirstImgAttr && i < aNull) str = ImgAttrs[i-(int) FirstImgAttr].str;
     if (i >= (int) FirstSym     && i < sNull) str = Symbols[i-(int) FirstSym].str;
     if (i >= (int) FirstCont    && i < rNull) str = Controls[i-(int) FirstCont].str;
-    if      (i==0    ) fprintf (stderr, "Operators:\n ");
-    else if (i==oNull) fprintf (stderr, "\nFunctions:\n ");
-    else if (i==fNull) fprintf (stderr, "\nImage attributes:\n ");
-    else if (i==aNull) fprintf (stderr, "\nSymbols:\n ");
-    else if (i==sNull) fprintf (stderr, "\nControls:\n ");
+    if      (i==0    ) fprintf (fh, "Operators:\n ");
+    else if (i==oNull) fprintf (fh, "\nFunctions:\n ");
+    else if (i==fNull) fprintf (fh, "\nImage attributes:\n ");
+    else if (i==aNull) fprintf (fh, "\nSymbols:\n ");
+    else if (i==sNull) fprintf (fh, "\nControls:\n ");
     fprintf (fh, " %s", str);
   }
   fprintf (fh, "\n");
@@ -1002,23 +1094,43 @@ static MagickBooleanType AllocFxRt (FxInfo * pfx, fxRtT * pfxrt)
   return MagickTrue;
 }
 
-static MagickBooleanType ExtendRPN (FxInfo * pfx)
+static MagickBooleanType ExtendRPN(FxInfo * pfx)
 {
-  pfx->numElements = (int) ceil (pfx->numElements * (1 + TableExtend));
-  pfx->Elements = (ElementT*) ResizeMagickMemory (pfx->Elements, (size_t) pfx->numElements * sizeof(ElementT));
-  if (!pfx->Elements) {
-    (void) ThrowMagickException (
-      pfx->exception, GetMagickModule(), ResourceLimitFatalError,
-      "Elements", "%i",
-      pfx->numElements);
-    return MagickFalse;
-  }
-  return MagickTrue;
+  ElementT
+    *new_elements;
+
+  int
+    element_count;
+
+  /*
+    Keep the original table and size intact unless growth succeeds.
+  */
+  element_count=(int) ceil(pfx->numElements*(1+TableExtend));
+  new_elements=(ElementT *) AcquireQuantumMemory((size_t) element_count,
+    sizeof(*new_elements));
+  if (new_elements == (ElementT *) NULL)
+    {
+      (void) ThrowMagickException(pfx->exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'","RPN table");
+      return(MagickFalse);
+    }
+  (void) memcpy(new_elements,pfx->Elements,(size_t) pfx->usedElements*
+    sizeof(*new_elements));
+   pfx->Elements=(ElementT *) RelinquishMagickMemory(pfx->Elements);
+   pfx->Elements=new_elements;
+   pfx->numElements=element_count;
+   if (!pfx->Elements)
+     {
+       (void) ThrowMagickException(pfx->exception,GetMagickModule(),
+         ResourceLimitFatalError,"Elements","%i",pfx->numElements);
+       return(MagickFalse);
+     }
+  return(MagickTrue);
 }
 
-static inline MagickBooleanType OprInPlace (int op)
+static inline MagickBooleanType OprInPlace(int op)
 {
-  return (op >= oAddEq && op <= oSubSub ? MagickTrue : MagickFalse);
+  return(op >= oAddEq && op <= oSubSub ? MagickTrue : MagickFalse);
 }
 
 static const char * OprStr (int oprNum)
@@ -1048,21 +1160,21 @@ static MagickBooleanType DumpRPN (FxInfo * pfx, FILE * fh)
   fprintf (fh, "  NeedStats=%s", pfx->NeedStats ? "yes" : "no");
   fprintf (fh, "  GotStats=%s", pfx->GotStats ? "yes" : "no");
   fprintf (fh, "  NeedHsl=%s\n", pfx->NeedHsl ? "yes" : "no");
-  if      (pfx->runType==rtEntireImage) fprintf (stderr, "EntireImage");
-  else if (pfx->runType==rtCornerOnly)  fprintf (stderr, "CornerOnly");
+  if      (pfx->runType==rtEntireImage) fprintf (fh, "EntireImage");
+  else if (pfx->runType==rtCornerOnly)  fprintf (fh, "CornerOnly");
   fprintf (fh, "\n");
 
 
   for (i=0; i < pfx->usedElements; i++) {
     ElementT * pel = &pfx->Elements[i];
-    pel->nDest = 0;
+    pel->number_dest = 0;
   }
   for (i=0; i < pfx->usedElements; i++) {
     ElementT * pel = &pfx->Elements[i];
-    if (pel->oprNum == rGoto || pel->oprNum == rGotoChk || pel->oprNum == rIfZeroGoto || pel->oprNum == rIfNotZeroGoto) {
-      if (pel->EleNdx >= 0 && pel->EleNdx < pfx->numElements) {
-        ElementT * pelDest = &pfx->Elements[pel->EleNdx];
-        pelDest->nDest++;
+    if (pel->operator_index == rGoto || pel->operator_index == rGotoChk || pel->operator_index == rIfZeroGoto || pel->operator_index == rIfNotZeroGoto) {
+      if (pel->element_index >= 0 && pel->element_index < pfx->numElements) {
+        ElementT * pelDest = &pfx->Elements[pel->element_index];
+        pelDest->number_dest++;
       }
     }
   }
@@ -1070,40 +1182,40 @@ static MagickBooleanType DumpRPN (FxInfo * pfx, FILE * fh)
     char UserSym[MagickPathExtent];
 
     ElementT * pel = &pfx->Elements[i];
-    const char * str = OprStr (pel->oprNum);
+    const char * str = OprStr (pel->operator_index);
     const char *sRelAbs = "";
 
-    if (pel->oprNum == fP || pel->oprNum == fUP || pel->oprNum == fVP || pel->oprNum == fSP)
-      sRelAbs = pel->IsRelative ? "[]" : "{}";
+    if (pel->operator_index == fP || pel->operator_index == fUP || pel->operator_index == fVP || pel->operator_index == fSP)
+      sRelAbs = pel->is_relative ? "[]" : "{}";
 
     if (pel->type == etColourConstant)
       fprintf (fh, "  %i: %s vals=%.*Lg,%.*Lg,%.*Lg '%s%s' nArgs=%i ndx=%i  %s",
                i, sElementTypes[pel->type],
                pfx->precision, pel->val, pfx->precision, pel->val1, pfx->precision, pel->val2,
-               str, sRelAbs, pel->nArgs, pel->EleNdx,
-               pel->DoPush ? "push" : "NO push");
+               str, sRelAbs, pel->number_args, pel->element_index,
+               pel->do_push ? "push" : "NO push");
     else
       fprintf (fh, "  %i: %s val=%.*Lg '%s%s' nArgs=%i ndx=%i  %s",
                i, sElementTypes[pel->type], pfx->precision, pel->val, str, sRelAbs,
-               pel->nArgs, pel->EleNdx,
-               pel->DoPush ? "push" : "NO push");
+               pel->number_args, pel->element_index,
+               pel->do_push ? "push" : "NO push");
 
-    if (pel->ImgAttrQual != aNull)
-      fprintf (fh, " ia=%s", OprStr((int) pel->ImgAttrQual));
+    if (pel->img_attr_qual != aNull)
+      fprintf (fh, " ia=%s", OprStr((int) pel->img_attr_qual));
 
-    if (pel->ChannelQual != NO_CHAN_QUAL) {
-      if (pel->ChannelQual == THIS_CHANNEL) fprintf (stderr, "  ch=this");
-      else fprintf (stderr, "  ch=%i", pel->ChannelQual);
+    if (pel->channel_qual != NO_CHAN_QUAL) {
+      if (pel->channel_qual == THIS_CHANNEL) fprintf (fh, "  ch=this");
+      else fprintf (fh, "  ch=%i", pel->channel_qual);
     }
 
-    if (pel->oprNum == rCopyTo) {
-      fprintf (fh, "  CopyTo ==> %s", NameOfUserSym (pfx, pel->EleNdx, UserSym));
-    } else if (pel->oprNum == rCopyFrom) {
-      fprintf (fh, "  CopyFrom <== %s", NameOfUserSym (pfx, pel->EleNdx, UserSym));
-    } else if (OprInPlace (pel->oprNum)) {
-      fprintf (fh, "  <==> %s", NameOfUserSym (pfx, pel->EleNdx, UserSym));
+    if (pel->operator_index == rCopyTo) {
+      fprintf (fh, "  CopyTo ==> %s", NameOfUserSym (pfx, pel->element_index, UserSym));
+    } else if (pel->operator_index == rCopyFrom) {
+      fprintf (fh, "  CopyFrom <== %s", NameOfUserSym (pfx, pel->element_index, UserSym));
+    } else if (OprInPlace (pel->operator_index)) {
+      fprintf (fh, "  <==> %s", NameOfUserSym (pfx, pel->element_index, UserSym));
     }
-    if (pel->nDest > 0)  fprintf (fh, "  <==dest(%i)", pel->nDest);
+    if (pel->number_dest > 0)  fprintf (fh, "  <==dest(%i)", pel->number_dest);
     fprintf (fh, "\n");
   }
   return MagickTrue;
@@ -1147,7 +1259,7 @@ static size_t GetToken (FxInfo * pfx)
   size_t len = 0;
   *pfx->token = '\0';
   pfx->lenToken = 0;
-  if (!isalpha((int)*p)) return 0;
+  if (!isalpha((int) ((unsigned char) *p))) return 0;
 
   /* Regard strings that start "icc-" or "device-",
      followed by any number of alphas,
@@ -1157,26 +1269,26 @@ static size_t GetToken (FxInfo * pfx)
   if (LocaleNCompare (p, "icc-", 4) == 0) {
     len = 4;
     p += 4;
-    while (isalpha ((int)*p)) { len++; p++; }
+    while (isalpha ((int) ((unsigned char) *p))) { len++; p++; }
   } else if (LocaleNCompare (p, "device-", 7) == 0) {
     len = 7;
     p += 7;
-    while (isalpha ((int)*p)) { len++; p++; }
+    while (isalpha ((int) ((unsigned char) *p))) { len++; p++; }
   } else {
-    while (isalpha ((int)*p)) { len++; p++; }
-    if (*p == '_')            { len++; p++; }
-    while (isalpha ((int)*p)) { len++; p++; }
-    while (isdigit ((int)*p)) { len++; p++; }
+    while (isalpha ((int) ((unsigned char) *p))) { len++; p++; }
+    if (*p == '_')                              { len++; p++; }
+    while (isalpha ((int) ((unsigned char) *p))) { len++; p++; }
+    while (isdigit ((int) ((unsigned char) *p))) { len++; p++; }
   }
   if (len >= MaxTokenLen) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), OptionError,
       "GetToken: too long", "%g at '%s'",
       (double) len, SetShortExp(pfx));
-    len = MaxTokenLen;
+    len = MaxTokenLen - 1;
   }
   if (len) {
-    (void) CopyMagickString (pfx->token, pfx->pex, (len+1<MaxTokenLen)?len+1:MaxTokenLen);
+    (void) CopyMagickString (pfx->token, pfx->pex, len+1);
   }
 
   pfx->lenToken = strlen (pfx->token);
@@ -1195,35 +1307,44 @@ static MagickBooleanType TokenMaybeUserSymbol (FxInfo * pfx)
   return MagickTrue;
 }
 
-static MagickBooleanType AddElement (FxInfo * pfx, fxFltType val, int oprNum)
+static MagickBooleanType AddElement(FxInfo * pfx,fxFltType val,int oprNum)
 {
   ElementT * pel;
 
   assert (oprNum <= rNull);
 
-  if (++pfx->usedElements >= pfx->numElements) {
-    if (!ExtendRPN (pfx)) return MagickFalse;
-  }
-
+  if (++pfx->usedElements >= pfx->numElements)
+    {
+      if (ExtendRPN(pfx) == MagickFalse)
+        {
+          pfx->usedElements--;
+          return(MagickFalse);
+        }
+    }
+  if (pfx->Elements == (ElementT *) NULL)
+    {
+      pfx->usedElements--;
+      return(MagickFalse);
+    }
   pel = &pfx->Elements[pfx->usedElements-1];
   pel->type = TypeOfOpr (oprNum);
   pel->val = val;
   pel->val1 = (fxFltType) 0;
   pel->val2 = (fxFltType) 0;
-  pel->oprNum = oprNum;
-  pel->DoPush = MagickTrue;
-  pel->EleNdx = 0;
-  pel->ChannelQual = NO_CHAN_QUAL;
-  pel->ImgAttrQual = aNull;
-  pel->nDest = 0;
-  pel->pExpStart = NULL;
-  pel->lenExp = 0;
+  pel->operator_index = oprNum;
+  pel->do_push = MagickTrue;
+  pel->element_index = 0;
+  pel->channel_qual = NO_CHAN_QUAL;
+  pel->img_attr_qual = aNull;
+  pel->number_dest = 0;
+  pel->exp_start = NULL;
+  pel->exp_len = 0;
 
-  if (oprNum <= oNull) pel->nArgs = Operators[oprNum].nArgs;
-  else if (oprNum <= fNull) pel->nArgs = Functions[oprNum-(int) FirstFunc].nArgs;
-  else if (oprNum <= aNull) pel->nArgs = 0;
-  else if (oprNum <= sNull) pel->nArgs = 0;
-  else                      pel->nArgs = Controls[oprNum-(int) FirstCont].nArgs;
+  if (oprNum <= oNull) pel->number_args = Operators[oprNum].number_args;
+  else if (oprNum <= fNull) pel->number_args = Functions[oprNum-(int) FirstFunc].number_args;
+  else if (oprNum <= aNull) pel->number_args = 0;
+  else if (oprNum <= sNull) pel->number_args = 0;
+  else                      pel->number_args = Controls[oprNum-(int) FirstCont].number_args;
 
   return MagickTrue;
 }
@@ -1233,11 +1354,11 @@ static MagickBooleanType AddAddressingElement (FxInfo * pfx, int oprNum, int Ele
   ElementT * pel;
   if (!AddElement (pfx, (fxFltType) 0, oprNum)) return MagickFalse;
   pel = &pfx->Elements[pfx->usedElements-1];
-  pel->EleNdx = EleNdx;
-  if (oprNum == rGoto || oprNum == rGotoChk || oprNum == rIfZeroGoto || oprNum == rIfNotZeroGoto 
+  pel->element_index = EleNdx;
+  if (oprNum == rGoto || oprNum == rGotoChk || oprNum == rIfZeroGoto || oprNum == rIfNotZeroGoto
    || oprNum == rZerStk)
   {
-    pel->DoPush = MagickFalse;
+    pel->do_push = MagickFalse;
   }
 
   /* Note: for() may or may not need pushing,
@@ -1272,7 +1393,7 @@ static inline char PeekChar (FxInfo * pfx)
 static inline MagickBooleanType PeekStr (FxInfo * pfx, const char * str)
 {
   SkipSpaces (pfx);
-  
+
   return (LocaleNCompare (pfx->pex, str, strlen(str))==0 ? MagickTrue : MagickFalse);
 }
 
@@ -1331,25 +1452,38 @@ static int MaybeXYWH (FxInfo * pfx, ImgAttrE * pop)
 
 static MagickBooleanType ExtendOperatorStack (FxInfo * pfx)
 {
-  pfx->numOprStack = (int) ceil (pfx->numOprStack * (1 + TableExtend));
-  pfx->OperatorStack = (OperatorE*) ResizeMagickMemory (pfx->OperatorStack, (size_t) pfx->numOprStack * sizeof(OperatorE));
-  if (!pfx->OperatorStack) {
+  OperatorE
+    *new_stack;
+
+  int
+    stack_count;
+
+  stack_count = (int) ceil (pfx->numOprStack * (1 + TableExtend));
+  new_stack = (OperatorE *) AcquireQuantumMemory ((size_t) stack_count,
+    sizeof (*new_stack));
+  if (new_stack == (OperatorE *) NULL) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), ResourceLimitFatalError,
       "OprStack", "%i",
-      pfx->numOprStack);
+      stack_count);
     return MagickFalse;
   }
+  if (pfx->usedOprStack > 0)
+    (void) memcpy (new_stack, pfx->OperatorStack,
+      (size_t) pfx->usedOprStack * sizeof (*new_stack));
+  pfx->OperatorStack = (OperatorE *) RelinquishMagickMemory (pfx->OperatorStack);
+  pfx->OperatorStack = new_stack;
+  pfx->numOprStack = stack_count;
   return MagickTrue;
 }
 
 static MagickBooleanType PushOperatorStack (FxInfo * pfx, int op)
 {
-  if (++pfx->usedOprStack >= pfx->numOprStack) {
+  if (pfx->usedOprStack + 1 >= pfx->numOprStack) {
     if (!ExtendOperatorStack (pfx))
       return MagickFalse;
   }
-  pfx->OperatorStack[pfx->usedOprStack-1] = (OperatorE) op;
+  pfx->OperatorStack[pfx->usedOprStack++] = (OperatorE) op;
 
   if (pfx->maxUsedOprStack < pfx->usedOprStack)
     pfx->maxUsedOprStack = pfx->usedOprStack;
@@ -1412,7 +1546,7 @@ static int GetCoordQualifier (FxInfo * pfx, int op)
 
 static PixelChannel GetChannelQualifier (FxInfo * pfx, int op)
 {
-  if (op == fU || op == fV || op == fP || 
+  if (op == fU || op == fV || op == fP ||
       op == fUP || op == fVP ||
       op == fS || (op >= (int) FirstImgAttr && op <= aNull)
      )
@@ -1424,7 +1558,7 @@ static PixelChannel GetChannelQualifier (FxInfo * pfx, int op)
       if (LocaleCompare (pch->str, pfx->token)==0) {
 
         if (op >= (int) FirstImgAttr && op <= (int) ((OperatorE)aNull) &&
-              ChanIsVirtual (pch->pixChan)
+              ChanIsVirtual (pch->pixel_channel)
            )
         {
           (void) ThrowMagickException (
@@ -1435,7 +1569,7 @@ static PixelChannel GetChannelQualifier (FxInfo * pfx, int op)
         }
 
         pfx->pex += pfx->lenToken;
-        return pch->pixChan;
+        return pch->pixel_channel;
       }
       pch++;
     }
@@ -1446,12 +1580,12 @@ static PixelChannel GetChannelQualifier (FxInfo * pfx, int op)
 static ImgAttrE GetImgAttrToken (FxInfo * pfx)
 {
   ImgAttrE ia = aNull;
-  const char * iaStr;
+  const char * iaStr = "";
   for (ia = FirstImgAttr; ia < aNull; ia=(ImgAttrE) (ia+1)) {
     iaStr = ImgAttrs[ia-(int) FirstImgAttr].str;
     if (LocaleCompare (iaStr, pfx->token)==0) {
       pfx->pex += strlen(pfx->token);
-      if (ImgAttrs[ia-(int) FirstImgAttr].NeedStats == 1) pfx->NeedStats = MagickTrue;
+      if (ImgAttrs[ia-(int) FirstImgAttr].need_stats != MagickFalse) pfx->NeedStats = MagickTrue;
       MaybeXYWH (pfx, &ia);
       break;
     }
@@ -1489,12 +1623,38 @@ static MagickBooleanType IsQualifier (FxInfo * pfx)
   return MagickFalse;
 }
 
-static ssize_t GetProperty (FxInfo * pfx, fxFltType *val)
-/* returns number of character to swallow.
-   "-1" means invalid input
-   "0" means no relevant input (don't swallow, but not an error)
+static MagickBooleanType ParseISO860(const char* text,struct tm* tp)
+{
+  int
+    year,
+    month,
+    day,
+    hour,
+    min,
+    sec;
+
+  memset(tp,0,sizeof(struct tm));
+  if (MagickSscanf(text,"%d-%d-%dT%d:%d:%d",&year,&month,&day,&hour,&min,&sec) != 6)
+    return(MagickFalse);
+  tp->tm_year=year-1900;
+  tp->tm_mon=month-1;
+  tp->tm_mday=day;
+  tp->tm_hour=hour;
+  tp->tm_min=min;
+  tp->tm_sec=sec;
+  tp->tm_isdst=-1;
+  return(MagickTrue);
+}
+
+static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
+/* Returns number of characters to swallow.
+   Returns "-1" means invalid input.
+   Returns "0" means no relevant input (don't swallow, but not an error).
+   If *seconds is not null, sets that from assumed date-time, or SECONDS_ERR if error.
 */
 {
+  if (seconds != NULL) *seconds = SECONDS_ERR;
+
   if (PeekStr (pfx, "%[")) {
     int level = 0;
     size_t len;
@@ -1543,16 +1703,30 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val)
         return -1;
       }
 
-      *val = strtold (text, &tailptr);
-      if (text == tailptr) {
-        text = DestroyString(text);
-        (void) ThrowMagickException (
-          pfx->exception, GetMagickModule(), OptionError,
-          "Property", "'%s' text '%s' is not a number at '%s'",
-          sProperty, text, SetShortExp(pfx));
-        return -1;
+      if (seconds != NULL) {
+        struct tm tp;
+        if (ParseISO860(text,&tp) == MagickFalse) {
+          (void) ThrowMagickException (
+            pfx->exception, GetMagickModule(), OptionError,
+            "Function 'epoch' expected date property, found ", "'%s' at '%s'",
+            text, SetShortExp(pfx));
+          text = DestroyString(text);
+          *seconds = SECONDS_ERR;
+          return -1;
+        }
+        *seconds = (fxFltType)mktime (&tp);
+        *val = *seconds;
+      } else {
+        *val = strtold (text, &tailptr);
+        if (text == tailptr) {
+          (void) ThrowMagickException (
+            pfx->exception, GetMagickModule(), OptionError,
+            "Property", "'%s' text '%s' is not a number at '%s'",
+            sProperty, text, SetShortExp(pfx));
+          text = DestroyString(text);
+          return -1;
+        }
       }
-
       text = DestroyString(text);
     }
     return ((ssize_t) len);
@@ -1583,6 +1757,10 @@ static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType 
     IsDev;
 
   char ColSp[MagickPathExtent];
+  if (pfx->lenToken == 0) {
+    dummy_exception = DestroyExceptionInfo (dummy_exception);
+    return 0;
+  }
   (void) CopyMagickString (ColSp, pfx->token, MaxTokenLen);
   p = ColSp + pfx->lenToken - 1;
   if (*p == 'a' || *p == 'A') *p = '\0';
@@ -1709,7 +1887,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
   /* A function, so get open-parens, n args, close-parens
   */
   const char * funStr = Functions[fe-(int) FirstFunc].str;
-  int nArgs = Functions[fe-(int) FirstFunc].nArgs;
+  int nArgs = Functions[fe-(int) FirstFunc].number_args;
   char chLimit = ')';
   char expChLimit = ')';
   const char *strLimit = ",)";
@@ -1717,7 +1895,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
 
   char * pExpStart;
 
-  int lenExp = 0;
+  size_t lenExp = 0;
 
   int FndArgs = 0;
   int ndx0 = NULL_ADDRESS, ndx1 = NULL_ADDRESS, ndx2 = NULL_ADDRESS, ndx3 = NULL_ADDRESS;
@@ -1775,17 +1953,48 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
   if (fe==fDo) {
     (void) AddAddressingElement (pfx, rGoto, NULL_ADDRESS); /* address will be ndx1+1 */
   }
+  if (fe==fEpoch) {
+    fxFltType
+      val,
+      seconds;
+    ssize_t
+      lenOptArt = GetProperty (pfx, &val, &seconds);
+    if (seconds == SECONDS_ERR) {
+      /* Exception may not have been raised. */
+      (void) ThrowMagickException (
+        pfx->exception, GetMagickModule(), OptionError,
+        "Function 'epoch' expected date property", "at '%s'",
+        SetShortExp(pfx));
+      return MagickFalse;
+    }
+    if (lenOptArt < 0) return MagickFalse;
+    if (lenOptArt > 0) {
+      (void) AddElement (pfx, seconds, oNull);
+      pfx->pex += lenOptArt;
+      if (!ExpectChar (pfx, ')')) return MagickFalse;
+      if (!PopOprOpenParen (pfx, pushOp)) return MagickFalse;
+      return MagickTrue;
+    }
+  }
+
   while (nArgs > 0) {
     int FndOne = 0;
     if (TranslateStatementList (pfx, strLimit, &chLimit)) {
       FndOne = 1;
     } else {
+      if (!*pfx->pex) {
+        (void) ThrowMagickException (
+          pfx->exception, GetMagickModule(), OptionError,
+          "For function", "'%s' expected ')' at '%s'",
+          funStr, SetShortExp(pfx));
+        return MagickFalse;
+      }
       /* Maybe don't break because other expressions may be not empty. */
       if (!chLimit) break;
       if (fe == fP || fe == fS|| fe == fIf) {
         (void) AddElement (pfx, (fxFltType) 0, oNull);
         FndOne = 1;
-      } 
+      }
     }
 
     if (strchr (strLimit, chLimit)==NULL) {
@@ -1814,7 +2023,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
         } else if (fe==fDo) {
           (void) AddAddressingElement (pfx, rIfZeroGoto, NULL_ADDRESS); /* address will be ndx2+1 */
         } else if (fe==fFor) {
-          pfx->Elements[pfx->usedElements-1].DoPush = MagickFalse;
+          pfx->Elements[pfx->usedElements-1].do_push = MagickFalse;
         }
         break;
       case 2:
@@ -1827,14 +2036,14 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
         }
         ndx2 = pfx->usedElements;
         if (fe==fWhile) {
-          pfx->Elements[pfx->usedElements-1].DoPush = MagickFalse;
+          pfx->Elements[pfx->usedElements-1].do_push = MagickFalse;
           (void) AddAddressingElement (pfx, rGotoChk, ndx0);
         } else if (fe==fDo) {
-          pfx->Elements[pfx->usedElements-1].DoPush = MagickFalse;
+          pfx->Elements[pfx->usedElements-1].do_push = MagickFalse;
           (void) AddAddressingElement (pfx, rGotoChk, ndx0 + 1);
         } else if (fe==fFor) {
           (void) AddAddressingElement (pfx, rIfZeroGoto, NULL_ADDRESS); /* address will be ndx3 */
-          pfx->Elements[pfx->usedElements-1].DoPush = MagickTrue; /* we may need return from for() */
+          pfx->Elements[pfx->usedElements-1].do_push = MagickTrue; /* we may need return from for() */
           (void) AddAddressingElement (pfx, rZerStk, NULL_ADDRESS);
         } else if (fe==fIf) {
           (void) AddAddressingElement (pfx, rGoto, NULL_ADDRESS); /* address will be ndx3 */
@@ -1849,7 +2058,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
           return MagickFalse;
         }
         if (fe==fFor) {
-          pfx->Elements[pfx->usedElements-1].DoPush = MagickFalse;
+          pfx->Elements[pfx->usedElements-1].do_push = MagickFalse;
           (void) AddAddressingElement (pfx, rGotoChk, ndx1);
         }
         ndx3 = pfx->usedElements;
@@ -1858,7 +2067,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
         break;
     }
     if (chLimit == expChLimit) {
-      lenExp = pfx->pex - pExpStart - 1;
+      lenExp = (size_t) (pfx->pex - pExpStart - 1);
       break;
     }
   } /* end while args of a function */
@@ -1871,35 +2080,35 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
   }
 
   if (fe == fP || fe == fS || fe == fU || fe == fChannel) {
-    while (FndArgs < Functions[fe-(int) FirstFunc].nArgs) {
+    while (FndArgs < Functions[fe-(int) FirstFunc].number_args) {
       (void) AddElement (pfx, (fxFltType) 0, oNull);
       FndArgs++;
     }
   }
 
-  if (FndArgs > Functions[fe-(int) FirstFunc].nArgs)
+  if (FndArgs > Functions[fe-(int) FirstFunc].number_args)
   {
     if (fe==fChannel) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "For function", "'%s' expected up to %i arguments, found '%i' at '%s'",
-        funStr, Functions[fe-(int) FirstFunc].nArgs, FndArgs, SetShortExp(pfx));
+        funStr, Functions[fe-(int) FirstFunc].number_args, FndArgs, SetShortExp(pfx));
     } else {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "For function", "'%s' expected %i arguments, found '%i' at '%s'",
-        funStr, Functions[fe-(int) FirstFunc].nArgs, FndArgs, SetShortExp(pfx));
+        funStr, Functions[fe-(int) FirstFunc].number_args, FndArgs, SetShortExp(pfx));
     }
     return MagickFalse;
   }
-  if (FndArgs < Functions[fe-(int) FirstFunc].nArgs) {
+  if (FndArgs < Functions[fe-(int) FirstFunc].number_args) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), OptionError,
       "For function", "'%s' expected %i arguments, found too few (%i) at '%s'",
-      funStr, Functions[fe-(int) FirstFunc].nArgs, FndArgs, SetShortExp(pfx));
+      funStr, Functions[fe-(int) FirstFunc].number_args, FndArgs, SetShortExp(pfx));
     return MagickFalse;
   }
-  if (fe != fS && fe != fV && FndArgs == 0 && Functions[fe-(int) FirstFunc].nArgs == 0) {
+  if (fe != fS && fe != fV && FndArgs == 0 && Functions[fe-(int) FirstFunc].number_args == 0) {
     /* This is for "rand()" and similar. */
     chLimit = expChLimit;
     if (!ExpectChar (pfx, ')')) return MagickFalse;
@@ -1930,15 +2139,15 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
 
         /* Remove last element, which should be fP */
         ElementT * pel = &pfx->Elements[pfx->usedElements-1];
-        if (pel->oprNum != fP) {
+        if (pel->operator_index != fP) {
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
             "Bug: For function", "'%s' last element not 'p' at '%s'",
             funStr, SetShortExp(pfx));
           return MagickFalse;
         }
-        chQual = pel->ChannelQual;
-        expChLimit = (pel->IsRelative) ? ']' : '}';
+        chQual = pel->channel_qual;
+        expChLimit = (pel->is_relative) ? ']' : '}';
         pfx->usedElements--;
         if (fe == fU) fe = fUP;
         else if (fe == fV) fe = fVP;
@@ -1997,7 +2206,7 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
   }
 
   if (iaQual != aNull && chQual != NO_CHAN_QUAL) {
-    if (ImgAttrs[iaQual-(int) FirstImgAttr].NeedStats==0) {
+    if (ImgAttrs[iaQual-(int) FirstImgAttr].need_stats == MagickFalse) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Can't have image attribute ", "'%s' with channel qualifier '%s' at '%s'",
@@ -2017,15 +2226,15 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
   }
 
   if (fe==fWhile) {
-    pfx->Elements[ndx1].EleNdx = ndx2+1;
+    pfx->Elements[ndx1].element_index = ndx2+1;
   } else if (fe==fDo) {
-    pfx->Elements[ndx0].EleNdx = ndx1+1;
-    pfx->Elements[ndx1].EleNdx = ndx2+1;
+    pfx->Elements[ndx0].element_index = ndx1+1;
+    pfx->Elements[ndx1].element_index = ndx2+1;
   } else if (fe==fFor) {
-    pfx->Elements[ndx2].EleNdx = ndx3;
+    pfx->Elements[ndx2].element_index = ndx3;
   } else if (fe==fIf) {
-    pfx->Elements[ndx1].EleNdx = ndx2 + 1;
-    pfx->Elements[ndx2].EleNdx = ndx3;
+    pfx->Elements[ndx1].element_index = ndx2 + 1;
+    pfx->Elements[ndx2].element_index = ndx3;
   } else {
     if (fe == fU && iaQual == aNull) {
       ElementT * pel = &pfx->Elements[pfx->usedElements-1];
@@ -2039,19 +2248,19 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
         fe == fV || fe == fVP || fe == fS || fe == fSP)
     {
       ElementT * pel = &pfx->Elements[pfx->usedElements-1];
-      pel->IsRelative = (expChLimit == ']' ? MagickTrue : MagickFalse);
-      if (chQual >= 0) pel->ChannelQual = chQual;
+      pel->is_relative = (expChLimit == ']' ? MagickTrue : MagickFalse);
+      if (chQual >= 0) pel->channel_qual = chQual;
       if (iaQual != aNull && (fe == fU || fe == fV || fe == fS)) {
         /* Note: we don't allow "p[2,3].mean" or "p.mean" etc. */
-        pel->ImgAttrQual = iaQual;
+        pel->img_attr_qual = iaQual;
       }
     }
   }
 
   if (pExpStart && lenExp) {
     ElementT * pel = &pfx->Elements[pfx->usedElements-1];
-    pel->pExpStart = pExpStart;
-    pel->lenExp = lenExp;
+    pel->exp_start = pExpStart;
+    pel->exp_len = lenExp;
   }
 
   if (fe == fDebug)
@@ -2112,12 +2321,22 @@ static MagickBooleanType GetOperand (
       }
       return MagickTrue;
     } else if (OprIsUnaryPrefix (op)) {
+      MagickBooleanType operand_ok;
       if (!PushOperatorStack (pfx, (int) op)) return MagickFalse;
       pfx->pex++;
       SkipSpaces (pfx);
       if (!*pfx->pex) return MagickFalse;
-
-      if (!GetOperand (pfx, UserSymbol, NewUserSymbol, UserSymNdx, needPopAll)) {
+      if (pfx->teDepth >= MagickMaxRecursionDepth) {
+        (void) ThrowMagickException (
+          pfx->exception, GetMagickModule(), OptionError,
+          "Expression too deeply nested", "(depth %i exceeds limit %i)",
+          pfx->teDepth, MagickMaxRecursionDepth);
+        return MagickFalse;
+      }
+      pfx->teDepth++;
+      operand_ok=GetOperand (pfx, UserSymbol, NewUserSymbol, UserSymNdx, needPopAll);
+      pfx->teDepth--;
+      if (!operand_ok) {
         (void) ThrowMagickException (
           pfx->exception, GetMagickModule(), OptionError,
           "After unary, bad operand at", "'%s'",
@@ -2175,7 +2394,7 @@ static MagickBooleanType GetOperand (
           double Pow = 0.0;
           const char Prefixes[] = "yzafpnum.kMGTPEZY";
           const char * pSi = strchr (Prefixes, *tailptr);
-          if (pSi && *pSi != '.') Pow = (pSi - Prefixes) * 3 - 24;
+          if (pSi && *pSi != '.') Pow = (double) ((pSi - Prefixes) * 3 - 24);
           else if (*tailptr == 'c') Pow = -2;
           else if (*tailptr == 'h') Pow =  2;
           else if (*tailptr == 'k') Pow =  3;
@@ -2193,7 +2412,7 @@ static MagickBooleanType GetOperand (
       }
 
       val = (fxFltType) 0;
-      lenOptArt = GetProperty (pfx, &val);
+      lenOptArt = GetProperty (pfx, &val, NULL);
       if (lenOptArt < 0) return MagickFalse;
       if (lenOptArt > 0) {
         (void) AddElement (pfx, val, oNull);
@@ -2247,6 +2466,7 @@ static MagickBooleanType GetOperand (
           pfx->exception, GetMagickModule(), OptionError,
           "Function", "'%s' not permitted at '%s'",
           pfx->token, SetShortExp(pfx));
+        return MagickFalse;
       }
 
       if (fe == fDo || fe == fFor || fe == fIf || fe == fWhile) {
@@ -2264,7 +2484,7 @@ static MagickBooleanType GetOperand (
         fxFltType val = 0;
         (void) AddElement (pfx, val, (int) ia);
 
-        if (ImgAttrs[ia-(int) FirstImgAttr].NeedStats==1) {
+        if (ImgAttrs[ia-(int) FirstImgAttr].need_stats != MagickFalse) {
           if (IsQualifier (pfx)) {
             PixelChannel chQual = GetChannelQualifier (pfx, (int) ia);
             ElementT * pel;
@@ -2277,7 +2497,7 @@ static MagickBooleanType GetOperand (
             }
             /* Adjust the element */
             pel = &pfx->Elements[pfx->usedElements-1];
-            pel->ChannelQual = chQual;
+            pel->channel_qual = chQual;
           }
         }
         return MagickTrue;
@@ -2325,7 +2545,7 @@ static MagickBooleanType GetOperand (
       if (artifact != (const char *) NULL) {
         char * tailptr;
         fxFltType val = strtold (artifact, &tailptr);
-        if (pfx->token == tailptr) {
+        if (artifact == tailptr) {
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
             "Artifact", "'%s' has value '%s', not a number, at '%s'",
@@ -2345,8 +2565,9 @@ static MagickBooleanType GetOperand (
       *UserSymNdx = FindUserSymbol (pfx, pfx->token);
       if (*UserSymNdx == NULL_ADDRESS) {
         *UserSymNdx = AddUserSymbol (pfx, pfx->pex, pfx->lenToken);
+        if (*UserSymNdx < 0)
+          return MagickFalse;
         *NewUserSymbol = MagickTrue;
-      } else {
       }
       pfx->pex += pfx->lenToken;
 
@@ -2375,14 +2596,14 @@ static inline MagickBooleanType ProcessTernaryOpr (FxInfo * pfx, TernaryT * pter
   if (pfx->usedOprStack == 0)
     return MagickFalse;
   if (pfx->OperatorStack[pfx->usedOprStack-1] == oQuery) {
-    if (ptern->addrQuery != NULL_ADDRESS) {
+    if (ptern->addr_query != NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Already have '?' in sub-expression at", "'%s'",
         SetShortExp(pfx));
       return MagickFalse;
     }
-    if (ptern->addrColon != NULL_ADDRESS) {
+    if (ptern->addr_colon != NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Already have ':' in sub-expression at", "'%s'",
@@ -2390,19 +2611,19 @@ static inline MagickBooleanType ProcessTernaryOpr (FxInfo * pfx, TernaryT * pter
       return MagickFalse;
     }
     pfx->usedOprStack--;
-    ptern->addrQuery = pfx->usedElements;
+    ptern->addr_query = pfx->usedElements;
     (void) AddAddressingElement (pfx, rIfZeroGoto, NULL_ADDRESS);
     /* address will be one after the Colon address. */
   }
   else if (pfx->OperatorStack[pfx->usedOprStack-1] == oColon) {
-    if (ptern->addrQuery == NULL_ADDRESS) {
+    if (ptern->addr_query == NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Need '?' in sub-expression at", "'%s'",
         SetShortExp(pfx));
       return MagickFalse;
     }
-    if (ptern->addrColon != NULL_ADDRESS) {
+    if (ptern->addr_colon != NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Already have ':' in sub-expression at", "'%s'",
@@ -2410,8 +2631,8 @@ static inline MagickBooleanType ProcessTernaryOpr (FxInfo * pfx, TernaryT * pter
       return MagickFalse;
     }
     pfx->usedOprStack--;
-    ptern->addrColon = pfx->usedElements;
-    pfx->Elements[pfx->usedElements-1].DoPush = MagickTrue;
+    ptern->addr_colon = pfx->usedElements;
+    pfx->Elements[pfx->usedElements-1].do_push = MagickTrue;
     (void) AddAddressingElement (pfx, rGoto, NULL_ADDRESS);
     /* address will be after the subexpression */
   }
@@ -2460,7 +2681,7 @@ static MagickBooleanType GetOperator (
   */
 
   while (pfx->usedOprStack > 0) {
-    OperatorE top = pfx->OperatorStack[pfx->usedOprStack-1]; 
+    OperatorE top = pfx->OperatorStack[pfx->usedOprStack-1];
     int precTop, precNew;
     if (top == oOpenParen || top == oAssign || OprInPlace ((int) top)) break;
     precTop = Operators[top].precedence;
@@ -2507,21 +2728,21 @@ static MagickBooleanType GetOperator (
 
 static MagickBooleanType ResolveTernaryAddresses (FxInfo * pfx, TernaryT * ptern)
 {
-  if (ptern->addrQuery == NULL_ADDRESS && ptern->addrColon == NULL_ADDRESS)
+  if (ptern->addr_query == NULL_ADDRESS && ptern->addr_colon == NULL_ADDRESS)
     return MagickTrue;
 
-  if (ptern->addrQuery != NULL_ADDRESS && ptern->addrColon != NULL_ADDRESS) {
-    pfx->Elements[ptern->addrQuery].EleNdx = ptern->addrColon + 1;
-    pfx->Elements[ptern->addrColon].EleNdx = pfx->usedElements;
-    ptern->addrQuery = NULL_ADDRESS;
-    ptern->addrColon = NULL_ADDRESS;
-  } else if (ptern->addrQuery != NULL_ADDRESS) {
+  if (ptern->addr_query != NULL_ADDRESS && ptern->addr_colon != NULL_ADDRESS) {
+    pfx->Elements[ptern->addr_query].element_index = ptern->addr_colon + 1;
+    pfx->Elements[ptern->addr_colon].element_index = pfx->usedElements;
+    ptern->addr_query = NULL_ADDRESS;
+    ptern->addr_colon = NULL_ADDRESS;
+  } else if (ptern->addr_query != NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "'?' with no corresponding ':'", "'%s' at '%s'",
         pfx->token, SetShortExp(pfx));
       return MagickFalse;
-  } else if (ptern->addrColon != NULL_ADDRESS) {
+  } else if (ptern->addr_colon != NULL_ADDRESS) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "':' with no corresponding '?'", "'%s' at '%s'",
@@ -2547,8 +2768,15 @@ static MagickBooleanType TranslateExpression (
   int StartEleNdx;
 
   TernaryT ternary;
-  ternary.addrQuery = NULL_ADDRESS;
-  ternary.addrColon = NULL_ADDRESS;
+  ternary.addr_query = NULL_ADDRESS;
+  ternary.addr_colon = NULL_ADDRESS;
+
+  if (pfx->teDepth >= MagickMaxRecursionDepth) {
+    (void) ThrowMagickException(pfx->exception, GetMagickModule(), OptionError,
+        "Expression too deeply nested", "(depth %i exceeds limit %i)",
+        pfx->teDepth, MagickMaxRecursionDepth);
+    return MagickFalse;
+  }
 
   pfx->teDepth++;
 
@@ -2613,7 +2841,7 @@ static MagickBooleanType TranslateExpression (
       (void) AddAddressingElement (pfx, rCopyFrom, UserSymNdx0);
       UserSymNdx0 = NULL_ADDRESS;
       pel = &pfx->Elements[pfx->usedElements-1];
-      pel->DoPush = MagickTrue;
+      pel->do_push = MagickTrue;
     }
 
     if (UserSymbol) {
@@ -2626,7 +2854,7 @@ static MagickBooleanType TranslateExpression (
 
     if (!ProcessTernaryOpr (pfx, &ternary)) return MagickFalse;
 
-    if (ternary.addrColon != NULL_ADDRESS) {
+    if (ternary.addr_colon != NULL_ADDRESS) {
       if (!TranslateExpression (pfx, ",);", chLimit, needPopAll)) return MagickFalse;
       break;
     }
@@ -2685,7 +2913,7 @@ static MagickBooleanType TranslateExpression (
     }
     (void) AddAddressingElement (pfx, rCopyFrom, UserSymNdx0);
     pel = &pfx->Elements[pfx->usedElements-1];
-    pel->DoPush = MagickTrue;
+    pel->do_push = MagickTrue;
   }
 
   if (*pfx->pex && !*chLimit && (strchr(strLimit,*pfx->pex)!=NULL)) {
@@ -2725,12 +2953,12 @@ static MagickBooleanType TranslateExpression (
       }
       /* Modify latest element.
       */
-      pfx->Elements[pfx->usedElements-1].EleNdx = UserSymNdx0;
+      pfx->Elements[pfx->usedElements-1].element_index = UserSymNdx0;
       break;
     }
   }
 
-  if (ternary.addrQuery != NULL_ADDRESS) *needPopAll = MagickTrue;
+  if (ternary.addr_query != NULL_ADDRESS) *needPopAll = MagickTrue;
 
   (void) ResolveTernaryAddresses (pfx, &ternary);
 
@@ -2741,7 +2969,7 @@ static MagickBooleanType TranslateExpression (
     *needPopAll = MagickFalse;
   }
 
-  if (pfx->exception->severity != UndefinedException)
+  if (pfx->exception->severity >= ErrorException)
     return MagickFalse;
 
   return MagickTrue;
@@ -2761,11 +2989,11 @@ static MagickBooleanType TranslateStatement (FxInfo * pfx, char * strLimit, char
   }
   if (pfx->usedElements && *chLimit==';') {
     /* FIXME: not necessarily the last element,
-       but the last _executed_ element, eg "goto" in a "for()"., 
+       but the last _executed_ element, eg "goto" in a "for()".,
        Pending a fix, we will use rZerStk.
     */
     ElementT * pel = &pfx->Elements[pfx->usedElements-1];
-    if (pel->DoPush) pel->DoPush = MagickFalse;
+    if (pel->do_push) pel->do_push = MagickFalse;
   }
 
   return MagickTrue;
@@ -2793,7 +3021,7 @@ static MagickBooleanType TranslateStatementList (FxInfo * pfx, const char * strL
     }
   }
 
-  if (pfx->exception->severity != UndefinedException)
+  if (pfx->exception->severity >= ErrorException)
     return MagickFalse;
 
   return MagickTrue;
@@ -2818,9 +3046,6 @@ static ChannelStatistics *CollectOneImgStats (FxInfo * pfx, Image * img)
     cs[ch].maxima *= QuantumScale;
     cs[ch].minima *= QuantumScale;
     cs[ch].standard_deviation *= QuantumScale;
-    cs[ch].kurtosis *= QuantumScale;
-    cs[ch].skewness *= QuantumScale;
-    cs[ch].entropy *= QuantumScale;
   }
 
   return cs;
@@ -2843,6 +3068,14 @@ static MagickBooleanType CollectStatistics (FxInfo * pfx)
 
   for (;;) {
     pfx->statistics[imgNum] = CollectOneImgStats (pfx, img);
+    if (pfx->statistics[imgNum] == (ChannelStatistics *) NULL) {
+      while (imgNum > 0) {
+        imgNum--;
+        pfx->statistics[imgNum] = (ChannelStatistics *) RelinquishMagickMemory (pfx->statistics[imgNum]);
+      }
+      pfx->statistics = (ChannelStatistics **) RelinquishMagickMemory (pfx->statistics);
+      return MagickFalse;
+    }
 
     if (++imgNum == pfx->ImgListLen) break;
     img = GetNextImageInList (img);
@@ -2919,7 +3152,7 @@ static inline fxFltType ImageStat (
       ret = (fxFltType) GetImageDepth (pfx->Images[ImgNum], pfx->exception);
       break;
     case aExtent:
-      ret = (fxFltType) GetBlobSize (pfx->image);
+      ret = (fxFltType) GetBlobSize (pfx->Images[ImgNum]);
       break;
     case aKurtosis:
       if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
@@ -2960,11 +3193,11 @@ static inline fxFltType ImageStat (
       /* Do nothing */
       break;
     case aPrintsizeX:
-      ret = (fxFltType) PerceptibleReciprocal (pfx->Images[ImgNum]->resolution.x)
+      ret = (fxFltType) MagickSafeReciprocal (pfx->Images[ImgNum]->resolution.x)
                         * pfx->Images[ImgNum]->columns;
       break;
     case aPrintsizeY:
-      ret = (fxFltType) PerceptibleReciprocal (pfx->Images[ImgNum]->resolution.y)
+      ret = (fxFltType) MagickSafeReciprocal (pfx->Images[ImgNum]->resolution.y)
                         * pfx->Images[ImgNum]->rows;
       break;
     case aQuality:
@@ -3038,15 +3271,15 @@ static inline ssize_t ChkImgNum (FxInfo * pfx, fxFltType f)
 }
 
 #define WHICH_ATTR_CHAN \
-  (pel->ChannelQual == NO_CHAN_QUAL) ? CompositePixelChannel : \
-  (pel->ChannelQual == THIS_CHANNEL) ? channel : pel->ChannelQual
+  (pel->channel_qual == NO_CHAN_QUAL) ? CompositePixelChannel : \
+  (pel->channel_qual == THIS_CHANNEL) ? channel : pel->channel_qual
 
 #define WHICH_NON_ATTR_CHAN \
-  (pel->ChannelQual == NO_CHAN_QUAL || \
-   pel->ChannelQual == THIS_CHANNEL || \
-   pel->ChannelQual == CompositePixelChannel \
+  (pel->channel_qual == NO_CHAN_QUAL || \
+   pel->channel_qual == THIS_CHANNEL || \
+   pel->channel_qual == CompositePixelChannel \
   ) ? (channel == CompositePixelChannel ? RedPixelChannel: channel) \
-    : pel->ChannelQual
+    : pel->channel_qual
 
 static fxFltType GetHslFlt (FxInfo * pfx, ssize_t ImgNum, const fxFltType fx, const fxFltType fy,
   PixelChannel channel)
@@ -3119,7 +3352,7 @@ static inline fxFltType GetIntensity (FxInfo * pfx, ssize_t ImgNum, const fxFltT
 
   (void) GetPixelInfo (img, &pixelinf);
 
-  if (!InterpolatePixelInfo (img, pfx->Imgs[pfx->ImgNum].View, img->interpolate,
+  if (!InterpolatePixelInfo (img, pfx->Imgs[ImgNum].View, img->interpolate,
               (double) fx, (double) fy, &pixelinf, pfx->exception))
   {
     (void) ThrowMagickException (
@@ -3153,7 +3386,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
   if (p == (const Quantum *) NULL)
     {
       (void) ThrowMagickException (pfx->exception,GetMagickModule(),
-        OptionError,"GetHslInt failure","%lu %li,%li",(unsigned long)
+        OptionError,"Can't get virtual pixels","%lu %li,%li",(unsigned long)
         pfx->ImgNum,(long) imgx,(long) imgy);
       return(MagickFalse);
     }
@@ -3174,13 +3407,17 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
   }
 
   for (i=0; i < pfx->usedElements; i++) {
+    ElementT
+      *pel;
+
     if (i < 0) {
       (void) ThrowMagickException (
         pfx->exception, GetMagickModule(), OptionError,
         "Bad run-time address", "%i", i);
+      break;
     }
-    ElementT *pel = &pfx->Elements[i];
-    switch (pel->nArgs) {
+    pel=&pfx->Elements[i];
+    switch (pel->number_args) {
         case 0:
           break;
         case 1:
@@ -3211,28 +3448,34 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         default:
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
-            "Too many args:", "%i", pel->nArgs);
+            "Too many args:", "%i", pel->number_args);
           break;
       }
 
-      switch (pel->oprNum) {
+      switch (pel->operator_index) {
         case oAddEq:
-          regA = (pfxrt->UserSymVals[pel->EleNdx] += regA);
+          regA = (pfxrt->UserSymVals[pel->element_index] += regA);
           break;
         case oSubtractEq:
-          regA = (pfxrt->UserSymVals[pel->EleNdx] -= regA);
+          regA = (pfxrt->UserSymVals[pel->element_index] -= regA);
           break;
         case oMultiplyEq:
-          regA = (pfxrt->UserSymVals[pel->EleNdx] *= regA);
+          regA = (pfxrt->UserSymVals[pel->element_index] *= regA);
           break;
         case oDivideEq:
-          regA = (pfxrt->UserSymVals[pel->EleNdx] *= PerceptibleReciprocal((double)regA));
+          if (fabs((double) regA) < MagickEpsilon) {
+            (void) ThrowMagickException (pfx->exception, GetMagickModule(),
+              OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+            regA = (fxFltType) 0.0;
+          } else {
+            regA = (pfxrt->UserSymVals[pel->element_index] /= regA);
+          }
           break;
         case oPlusPlus:
-          regA = pfxrt->UserSymVals[pel->EleNdx]++;
+          regA = pfxrt->UserSymVals[pel->element_index]++;
           break;
         case oSubSub:
-          regA = pfxrt->UserSymVals[pel->EleNdx]--;
+          regA = pfxrt->UserSymVals[pel->element_index]--;
           break;
         case oAdd:
           regA += regB;
@@ -3244,11 +3487,26 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA *= regB;
           break;
         case oDivide:
-          regA *= PerceptibleReciprocal((double)regB);
+          if (fabs((double) regB) < MagickEpsilon) {
+            (void) ThrowMagickException (pfx->exception, GetMagickModule(),
+              OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+            regA = (fxFltType) 0.0;
+          } else {
+            regA /= regB;
+          }
           break;
         case oModulus:
-          regA = fmod ((double) regA, fabs(floor((double) regB+0.5)));
-          break;
+          {
+            double mod_val = fabs(floor((double) regB+0.5));
+            if (mod_val < MagickEpsilon) {
+              (void) ThrowMagickException (pfx->exception, GetMagickModule(),
+                OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+              regA = (fxFltType) 0.0;
+            } else {
+              regA = fmod ((double) regA, mod_val);
+            }
+            break;
+          }
         case oUnaryPlus:
           /* Do nothing. */
           break;
@@ -3256,24 +3514,24 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = -regA;
           break;
         case oLshift:
-          if ((size_t) (regB+0.5) >= (8*sizeof(size_t)))
+          if ((regB < -0.5) || (CastDoubleToSizeT((double) regB+0.5) >= (8*sizeof(size_t))))
             {
               (void) ThrowMagickException ( pfx->exception, GetMagickModule(),
                 OptionError, "undefined shift", "%g", (double) regB);
               regA = (fxFltType) 0.0;
               break;
             }
-          regA = (fxFltType) ((size_t)(regA+0.5) << (size_t)(regB+0.5));
+          regA = (fxFltType) (CastDoubleToSizeT((double) regA+0.5) << CastDoubleToSizeT((double) regB+0.5));
           break;
         case oRshift:
-          if ((size_t) (regB+0.5) >= (8*sizeof(size_t)))
+          if ((regB < -0.5) || (CastDoubleToSizeT((double) regB+0.5) >= (8*sizeof(size_t))))
             {
               (void) ThrowMagickException ( pfx->exception, GetMagickModule(),
                 OptionError, "undefined shift", "%g", (double) regB);
               regA = (fxFltType) 0.0;
               break;
             }
-          regA = (fxFltType) ((size_t)(regA+0.5) >> (size_t)(regB+0.5));
+          regA = (fxFltType) (CastDoubleToSizeT((double) regA+0.5) >> CastDoubleToSizeT((double) regB+0.5));
           break;
         case oEq:
           regA = fabs((double) (regA-regB)) < MagickEpsilon ? 1.0 : 0.0;
@@ -3303,15 +3561,21 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (regA==0) ? 1.0 : 0.0;
           break;
         case oBitAnd:
-          regA = (fxFltType) ((size_t)(regA+0.5) & (size_t)(regB+0.5));
+          regA = (fxFltType) (CastDoubleToSizeT((double) regA+0.5) & CastDoubleToSizeT((double) regB+0.5));
           break;
         case oBitOr:
-          regA = (fxFltType) ((size_t)(regA+0.5) | (size_t)(regB+0.5));
+          regA = (fxFltType) (CastDoubleToSizeT((double) regA+0.5) | CastDoubleToSizeT((double) regB+0.5));
           break;
         case oBitNot:
-          /* Old fx doesn't add 0.5. */
-          regA = (fxFltType) (~(size_t)(regA+0.5));
-          break;
+          {
+            size_t
+              new_value;
+
+            /* Old fx doesn't add 0.5. */
+            new_value=~CastDoubleToSizeT((double) regA+0.5);
+            regA=(fxFltType) new_value;
+            break;
+          }
         case oPow:
           regA = pow ((double) regA, (double) regB);
           break;
@@ -3361,7 +3625,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case fAiry:
           if (regA==0) regA = 1.0;
           else {
-            fxFltType gamma = 2.0 * j1 ((MagickPI*regA)) / (MagickPI*regA);
+            fxFltType gamma = 2.0 * __j1((double) (MagickPI*regA)) / (MagickPI*regA);
             regA = gamma * gamma;
           }
           break;
@@ -3416,7 +3680,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
 
           (void) fprintf (stderr, "%s[%g,%g].[%i]: %s=%.*g\n",
                    img->filename, (double) imgx, (double) imgy,
-                   channel, SetPtrShortExp (pfx, pel->pExpStart, (size_t) (pel->lenExp+1)),
+                   channel, SetPtrShortExp (pfx, pel->exp_start, (size_t) (pel->exp_len+1)),
                    pfx->precision, (double) regA);
           break;
         case fDrc:
@@ -3427,6 +3691,9 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = erf ((double) regA);
           break;
 #endif
+        case fEpoch:
+          /* Do nothing. */
+          break;
         case fExp:
           regA = exp ((double) regA);
           break;
@@ -3437,7 +3704,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = exp((double) (-regA*regA/2.0))/sqrt(2.0*MagickPI);
           break;
         case fGcd:
-          if (!IsNaN(regA)) 
+          if (!IsNaN((double) regA))
             regA = FxGcd (regA, regB, 0);
           break;
         case fHypot:
@@ -3447,32 +3714,35 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = floor ((double) regA);
           break;
         case fIsnan:
-          regA = (fxFltType) (!!IsNaN (regA));
+          regA = (fxFltType) (!!IsNaN ((double) regA));
           break;
 #if defined(MAGICKCORE_HAVE_J0)
         case fJ0:
-          regA = j0 ((double) regA);
+          regA = __j0((double) regA);
           break;
 #endif
 #if defined(MAGICKCORE_HAVE_J1)
         case fJ1:
-          regA = j1 ((double) regA);
+          regA = __j1((double) regA);
           break;
 #endif
 #if defined(MAGICKCORE_HAVE_J1)
         case fJinc:
           if (regA==0) regA = 1.0;
-          else regA = 2.0 * j1 ((MagickPI*regA))/(MagickPI*regA);
+          else regA = 2.0 * __j1((double) (MagickPI*regA))/(MagickPI*regA);
           break;
 #endif
         case fLn:
           regA = log ((double) regA);
           break;
         case fLogtwo:
-          regA = MagickLog10((double) regA) / log10(2.0);
+          regA = log2 ((double) regA);
           break;
         case fLog:
-          regA = MagickLog10 ((double) regA);
+          regA = log10 ((double) regA);
+          break;
+        case fMagickTime:
+          regA = (fxFltType) GetMagickTime();
           break;
         case fMax:
           regA = (regA > regB) ? regA : regB;
@@ -3481,7 +3751,11 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (regA < regB) ? regA : regB;
           break;
         case fMod:
-          regA = regA - floor((double) (regA*PerceptibleReciprocal((double) regB)))*regB;
+          if (fabs((double) regB) < MagickEpsilon) {
+            regA = 0;
+          } else {
+            regA = regA - floor((double) (regA/regB))*regB;
+          }
           break;
         case fNot:
           regA = (fxFltType) (regA < MagickEpsilon);
@@ -3490,9 +3764,6 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = pow ((double) regA, (double) regB);
           break;
         case fRand: {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp critical (MagickCore_ExecuteRPN)
-#endif
           regA = GetPseudoRandomValue (pfxrt->random_info);
           break;
         }
@@ -3503,7 +3774,10 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (regA < 0) ? -1.0 : 1.0;
           break;
         case fSinc:
-          regA = sin ((double) (MagickPI*regA)) / (MagickPI*regA);
+          if (fabs((double) regA) < MagickEpsilon)
+            regA = 1.0;
+          else
+            regA = sin ((double) (MagickPI*regA)) / (MagickPI*regA);
           break;
         case fSinh:
           regA = sinh ((double) regA);
@@ -3542,9 +3816,9 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (fxFltType) 0;
           if (ImgNum == 0) {
             Image * pimg = pfx->Images[0];
-            if (pel->ImgAttrQual == aNull) {
-              if ((int) pel->ChannelQual < 0) {
-                if (pel->ChannelQual == NO_CHAN_QUAL || pel->ChannelQual == THIS_CHANNEL) {
+            if (pel->img_attr_qual == aNull) {
+              if ((int) pel->channel_qual < 0) {
+                if (pel->channel_qual == NO_CHAN_QUAL || pel->channel_qual == THIS_CHANNEL) {
                   if (pfx->ImgNum==0) {
                     regA = QuantumScale * (double) p[pimg->channel_map[WHICH_NON_ATTR_CHAN].offset];
                   } else {
@@ -3558,11 +3832,11 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
                     }
                     regA = QuantumScale * (double) pv[pimg->channel_map[WHICH_NON_ATTR_CHAN].offset];
                   }
-                } else if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL ||
-                    pel->ChannelQual == LIGHT_CHANNEL) {
-                  regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->ChannelQual);
+                } else if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL ||
+                    pel->channel_qual == LIGHT_CHANNEL) {
+                  regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->channel_qual);
                   break;
-                } else if (pel->ChannelQual == INTENSITY_CHANNEL) {
+                } else if (pel->channel_qual == INTENSITY_CHANNEL) {
                   regA = GetIntensity (pfx, 0, (double) imgx, (double) imgy);
                   break;
                 }
@@ -3583,19 +3857,19 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
               }
             } else {
               /* we have an image attribute */
-              regA = ImageStat (pfx, 0, WHICH_ATTR_CHAN, pel->ImgAttrQual);
+              regA = ImageStat (pfx, 0, WHICH_ATTR_CHAN, pel->img_attr_qual);
             }
           } else {
             /* We have non-zero ImgNum. */
-            if (pel->ImgAttrQual == aNull) {
+            if (pel->img_attr_qual == aNull) {
               const Quantum * pv;
-              if ((int) pel->ChannelQual < 0) {
-                if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL ||
-                    pel->ChannelQual == LIGHT_CHANNEL)
+              if ((int) pel->channel_qual < 0) {
+                if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL ||
+                    pel->channel_qual == LIGHT_CHANNEL)
                 {
-                  regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->ChannelQual);
+                  regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->channel_qual);
                   break;
-                } else if (pel->ChannelQual == INTENSITY_CHANNEL)
+                } else if (pel->channel_qual == INTENSITY_CHANNEL)
                 {
                   regA = GetIntensity (pfx, ImgNum, (fxFltType) imgx, (fxFltType) imgy);
                   break;
@@ -3613,7 +3887,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
               regA = QuantumScale * (double)
                 pv[pfx->Images[ImgNum]->channel_map[WHICH_NON_ATTR_CHAN].offset];
             } else {
-              regA = ImageStat (pfx, ImgNum, WHICH_ATTR_CHAN, pel->ImgAttrQual);
+              regA = ImageStat (pfx, ImgNum, WHICH_ATTR_CHAN, pel->img_attr_qual);
             }
           }
           break;
@@ -3623,8 +3897,8 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
              If called from %[fx:...], ChannelQual will be CompositePixelChannel.
           */
           Image * pimg = pfx->Images[0];
-          if ((int) pel->ChannelQual < 0) {
-            if (pel->ChannelQual == NO_CHAN_QUAL || pel->ChannelQual == THIS_CHANNEL) {
+          if ((int) pel->channel_qual < 0) {
+            if (pel->channel_qual == NO_CHAN_QUAL || pel->channel_qual == THIS_CHANNEL) {
 
               if (pfx->ImgNum==0) {
                 regA = QuantumScale * (double) p[pimg->channel_map[WHICH_NON_ATTR_CHAN].offset];
@@ -3640,11 +3914,11 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
                 regA = QuantumScale * (double) pv[pimg->channel_map[WHICH_NON_ATTR_CHAN].offset];
               }
 
-            } else if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL ||
-                       pel->ChannelQual == LIGHT_CHANNEL) {
-              regA = GetHslInt (pfx, 0, imgx, imgy, pel->ChannelQual);
+            } else if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL ||
+                       pel->channel_qual == LIGHT_CHANNEL) {
+              regA = GetHslInt (pfx, 0, imgx, imgy, pel->channel_qual);
               break;
-            } else if (pel->ChannelQual == INTENSITY_CHANNEL) {
+            } else if (pel->channel_qual == INTENSITY_CHANNEL) {
               regA = GetIntensity (pfx, 0, (fxFltType) imgx, (fxFltType) imgy);
             }
           } else {
@@ -3671,7 +3945,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
 
           if (ImgNum < 0) break;
 
-          if (pel->IsRelative) {
+          if (pel->is_relative) {
             fx = imgx + regB;
             fy = imgy + regC;
           } else {
@@ -3679,12 +3953,12 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
             fy = regC;
           }
 
-          if ((int) pel->ChannelQual < 0) {
-            if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL
-             || pel->ChannelQual == LIGHT_CHANNEL) {
-              regA = GetHslFlt (pfx, ImgNum, fx, fy, pel->ChannelQual);
+          if ((int) pel->channel_qual < 0) {
+            if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL
+             || pel->channel_qual == LIGHT_CHANNEL) {
+              regA = GetHslFlt (pfx, ImgNum, fx, fy, pel->channel_qual);
               break;
-            } else if (pel->ChannelQual == INTENSITY_CHANNEL) {
+            } else if (pel->channel_qual == INTENSITY_CHANNEL) {
               regA = GetIntensity (pfx, ImgNum, fx, fy);
               break;
             }
@@ -3710,9 +3984,9 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case fV: {
           /* No args. */
           ssize_t ImgNum = 1;
-          if (pel->oprNum == fS) ImgNum = pfx->ImgNum;
+          if (pel->operator_index == fS) ImgNum = pfx->ImgNum;
 
-          if (pel->ImgAttrQual == aNull) {
+          if (pel->img_attr_qual == aNull) {
             const Quantum * pv = GetCacheViewVirtualPixels (
                                    pfx->Imgs[ImgNum].View, imgx, imgy, 1,1, pfx->exception);
             if (!pv) {
@@ -3722,12 +3996,12 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
               break;
             }
 
-            if ((int) pel->ChannelQual < 0) {
-              if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL ||
-                  pel->ChannelQual == LIGHT_CHANNEL) {
-                regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->ChannelQual);
+            if ((int) pel->channel_qual < 0) {
+              if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL ||
+                  pel->channel_qual == LIGHT_CHANNEL) {
+                regA = GetHslInt (pfx, ImgNum, imgx, imgy, pel->channel_qual);
                 break;
-              } else if (pel->ChannelQual == INTENSITY_CHANNEL) {
+              } else if (pel->channel_qual == INTENSITY_CHANNEL) {
                 regA = GetIntensity (pfx, ImgNum, (double) imgx, (double) imgy);
                 break;
               }
@@ -3736,7 +4010,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
             regA = QuantumScale * (double)
               pv[pfx->Images[ImgNum]->channel_map[WHICH_NON_ATTR_CHAN].offset];
           } else {
-            regA = ImageStat (pfx, ImgNum, WHICH_ATTR_CHAN, pel->ImgAttrQual);
+            regA = ImageStat (pfx, ImgNum, WHICH_ATTR_CHAN, pel->img_attr_qual);
           }
 
           break;
@@ -3747,20 +4021,20 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           /* 2 args are: x, y */
           fxFltType fx, fy;
           ssize_t ImgNum = pfx->ImgNum;
-          if (pel->oprNum == fVP) ImgNum = 1;
-          if (pel->IsRelative) {
+          if (pel->operator_index == fVP) ImgNum = 1;
+          if (pel->is_relative) {
             fx = imgx + regA;
             fy = imgy + regB;
           } else {
             fx = regA;
             fy = regB;
           }
-          if ((int) pel->ChannelQual < 0) {
-            if (pel->ChannelQual == HUE_CHANNEL || pel->ChannelQual == SAT_CHANNEL ||
-                pel->ChannelQual == LIGHT_CHANNEL) {
-              regA = GetHslFlt (pfx, ImgNum, fx, fy, pel->ChannelQual);
+          if ((int) pel->channel_qual < 0) {
+            if (pel->channel_qual == HUE_CHANNEL || pel->channel_qual == SAT_CHANNEL ||
+                pel->channel_qual == LIGHT_CHANNEL) {
+              regA = GetHslFlt (pfx, ImgNum, fx, fy, pel->channel_qual);
               break;
-            } else if (pel->ChannelQual == INTENSITY_CHANNEL) {
+            } else if (pel->channel_qual == INTENSITY_CHANNEL) {
               regA = GetIntensity (pfx, ImgNum, fx, fy);
               break;
             }
@@ -3790,26 +4064,26 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (fxFltType) GetImageDepth (img, pfx->exception);
           break;
         case aExtent:
-          regA = (fxFltType) img->extent;
+          regA = (fxFltType) GetBlobSize (img);
           break;
         case aKurtosis:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].kurtosis;
           break;
         case aMaxima:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].maxima;
           break;
         case aMean:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].mean;
           break;
         case aMedian:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].median;
           break;
         case aMinima:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].minima;
           break;
         case aPage:
@@ -3829,10 +4103,10 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case aPrintsize:
           break;
         case aPrintsizeX:
-          regA = (fxFltType) PerceptibleReciprocal (img->resolution.x) * img->columns;
+          regA = (fxFltType) MagickSafeReciprocal (img->resolution.x) * img->columns;
           break;
         case aPrintsizeY:
-          regA = (fxFltType) PerceptibleReciprocal (img->resolution.y) * img->rows;
+          regA = (fxFltType) MagickSafeReciprocal (img->resolution.y) * img->rows;
           break;
         case aQuality:
           regA = (fxFltType) img->quality;
@@ -3846,11 +4120,11 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           regA = (fxFltType) img->resolution.y;
           break;
         case aSkewness:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].skewness;
           break;
         case aStdDev:
-          if ((cs != (ChannelStatistics *) NULL) && (channel > 0))
+          if ((cs != (ChannelStatistics *) NULL) && (channel >= 0))
             regA = cs[WHICH_ATTR_CHAN].standard_deviation;
           break;
         case aH: /* image->rows */
@@ -3925,33 +4199,33 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           break;
 
         case rGoto:
-          assert (pel->EleNdx >= 0);
-          i = pel->EleNdx-1; /* -1 because 'for' loop will increment. */
+          assert (pel->element_index >= 0);
+          i = pel->element_index-1; /* -1 because 'for' loop will increment. */
           break;
         case rGotoChk:
-          assert (pel->EleNdx >= 0);
-          i = pel->EleNdx-1; /* -1 because 'for' loop will increment. */
-          if (difftime(GetMagickTime(),img->timestamp) > (double) img->ttl) {
+          assert (pel->element_index >= 0);
+          i = pel->element_index-1; /* -1 because 'for' loop will increment. */
+          if (IsImageTTLExpired(img) != MagickFalse) {
             i = pfx->usedElements-1; /* Do no more opcodes. */
             (void) ThrowMagickException (pfx->exception, GetMagickModule(),
               ResourceLimitFatalError, "TimeLimitExceeded", "`%s'", img->filename);
           }
           break;
         case rIfZeroGoto:
-          assert (pel->EleNdx >= 0);
-          if (fabs((double) regA) < MagickEpsilon) i = pel->EleNdx-1;
+          assert (pel->element_index >= 0);
+          if (fabs((double) regA) < MagickEpsilon) i = pel->element_index-1;
           break;
         case rIfNotZeroGoto:
-          assert (pel->EleNdx >= 0);
-          if (fabs((double) regA) > MagickEpsilon) i = pel->EleNdx-1;
+          assert (pel->element_index >= 0);
+          if (fabs((double) regA) > MagickEpsilon) i = pel->element_index-1;
           break;
         case rCopyFrom:
-          assert (pel->EleNdx >= 0);
-          regA = pfxrt->UserSymVals[pel->EleNdx];
+          assert (pel->element_index >= 0);
+          regA = pfxrt->UserSymVals[pel->element_index];
           break;
         case rCopyTo:
-          assert (pel->EleNdx >= 0);
-          pfxrt->UserSymVals[pel->EleNdx] = regA;
+          assert (pel->element_index >= 0);
+          pfxrt->UserSymVals[pel->element_index] = regA;
           break;
         case rZerStk:
           pfxrt->usedValStack = 0;
@@ -3963,10 +4237,10 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
             "pel->oprNum", "%i '%s' not yet implemented",
-            (int)pel->oprNum, OprStr(pel->oprNum));
+            (int)pel->operator_index, OprStr(pel->operator_index));
           break;
     }
-    if (pel->DoPush) 
+    if (pel->do_push)
       if (!PushVal (pfx, pfxrt, regA, i)) break;
   }
 
@@ -3976,9 +4250,8 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
 
   if (NeedRelinq) cs = (ChannelStatistics *)RelinquishMagickMemory (cs);
 
-  if (pfx->exception->severity != UndefinedException) {
+  if (pfx->exception->severity >= ErrorException)
     return MagickFalse;
-  }
 
   if (pfxrt->usedValStack != 0) {
       (void) ThrowMagickException (
@@ -4008,7 +4281,15 @@ MagickPrivate MagickBooleanType FxEvaluateChannelExpression (
   assert (pfx->Imgs != NULL);
   assert (pfx->fxrts != NULL);
 
+  if ((id < 0) || ((size_t) id >= pfx->number_threads)) {
+    (void) ThrowMagickException (
+      exception, GetMagickModule(), OptionError,
+      "thread id exceeds FxInfo runtime slots", "%i", id);
+    return MagickFalse;
+  }
+
   pfx->fxrts[id].thisPixel = NULL;
+
 
   if (!ExecuteRPN (pfx, &pfx->fxrts[id], &ret, channel, x, y)) {
     (void) ThrowMagickException (
@@ -4104,6 +4385,9 @@ static FxInfo *AcquireFxInfoPrivate (const Image * images, const char * expressi
   }
 
   {
+    /* The slot count is recorded in pfx and used for every later access
+       and for destruction, because the ThreadResource limit can change
+       at runtime. */
     size_t number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
     ssize_t t;
 
@@ -4120,6 +4404,7 @@ static FxInfo *AcquireFxInfoPrivate (const Image * images, const char * expressi
       pfx = (FxInfo*) RelinquishMagickMemory(pfx);
       return NULL;
     }
+    pfx->number_threads = number_threads;
     for (t=0; t < (ssize_t) number_threads; t++) {
       if (!AllocFxRt (pfx, &pfx->fxrts[t])) {
         (void) ThrowMagickException (
@@ -4129,7 +4414,7 @@ static FxInfo *AcquireFxInfoPrivate (const Image * images, const char * expressi
         {
           ssize_t t2;
           for (t2 = t-1; t2 >= 0; t2--) {
-            DestroyFxRt (&pfx->fxrts[t]);
+            DestroyFxRt (&pfx->fxrts[t2]);
           }
         }
         pfx->fxrts = (fxRtT *) RelinquishMagickMemory (pfx->fxrts);
@@ -4160,10 +4445,11 @@ FxInfo *DestroyFxInfo (FxInfo * pfx)
   assert (pfx->Imgs != NULL);
   assert (pfx->fxrts != NULL);
 
-  for (t=0; t < (ssize_t) GetMagickResourceLimit(ThreadResource); t++) {
+  for (t=0; t < (ssize_t) pfx->number_threads; t++) {
     DestroyFxRt (&pfx->fxrts[t]);
   }
   pfx->fxrts = (fxRtT *) RelinquishMagickMemory (pfx->fxrts);
+  pfx->number_threads = 0;
 
   DestroyRPN (pfx);
 
@@ -4256,6 +4542,14 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
 
     if (status == MagickFalse)
       continue;
+    if ((id < 0) || ((size_t) id >= pfx->number_threads)) {
+      /* ThreadResource was raised after pfx was acquired. */
+      (void) ThrowMagickException (
+        pfx->exception, GetMagickModule(), OptionError,
+        "thread id exceeds FxInfo runtime slots", "%i", id);
+      status=MagickFalse;
+      continue;
+    }
     p = GetCacheViewVirtualPixels (image_view, 0, y, image->columns, 1, pfx->exception);
     q = QueueCacheViewAuthenticPixels (fx_view, 0, y, fx_image->columns, 1, pfx->exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL)) {
@@ -4276,7 +4570,7 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
             (fx_traits == UndefinedPixelTrait))
           continue;
         if ((fx_traits & CopyPixelTrait) != 0) {
-            SetPixelChannel (fx_image, channel, p[i], q);
+            SetPixelChannel(fx_image, channel,p[i],q);
             continue;
         }
 
@@ -4285,10 +4579,13 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
           break;
         }
 
-        q[i] = ClampToQuantum ((MagickRealType) (QuantumRange*result));
+        SetPixelChannel(fx_image,channel,ClampToQuantum((MagickRealType)
+          (QuantumRange*result)),q);
       }
-      p+=GetPixelChannels (image);
-      q+=GetPixelChannels (fx_image);
+      if (status == MagickFalse)
+        break;
+      p+=(ptrdiff_t) GetPixelChannels (image);
+      q+=(ptrdiff_t) GetPixelChannels (fx_image);
     }
     if (SyncCacheViewAuthenticPixels(fx_view, pfx->exception) == MagickFalse)
       status=MagickFalse;
@@ -4316,7 +4613,7 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
     int t, i;
     char UserSym[MagickPathExtent];
     fprintf (stderr, "User symbols (%i):\n", pfx->usedUserSymbols);
-    for (t=0; t < (int) GetMagickResourceLimit(ThreadResource); t++) {
+    for (t=0; t < (int) pfx->number_threads; t++) {
       for (i = 0; i < (int) pfx->usedUserSymbols; i++) {
         fprintf (stderr, "th=%i us=%i '%s': %.*Lg\n",
                  t, i, NameOfUserSym (pfx, i, UserSym), pfx->precision, pfx->fxrts[t].UserSymVals[i]);
@@ -4324,14 +4621,10 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
     }
   }
 
-  if (pfx->exception->severity != UndefinedException) {
-    status = MagickFalse;
-  }
+  if ((status == MagickFalse) || (pfx->exception->severity >= ErrorException))
+    fx_image=DestroyImage(fx_image);
 
-  if (status == MagickFalse)
-    fx_image = DestroyImage (fx_image);
-
-  pfx = DestroyFxInfo (pfx);
+  pfx=DestroyFxInfo(pfx);
 
   return(fx_image);
 }

@@ -18,13 +18,13 @@
 %                                August 2007                                  %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2007 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -83,7 +83,12 @@
 #define DEBUG_HIT_MISS 0      /* output hit/miss pixels (as gnuplot commands) */
 #define DEBUG_NO_PIXEL_HIT 0  /* Make pixels that fail to hit anything - RED */
 
-#if ! FILTER_DIRECT
+#if DEBUG_HIT_MISS && ! DEBUG_ELLIPSE
+#undef DEBUG_HIT_MISS         /* hit/miss output is only valid with DEBUG_ELLIPSE */
+#define DEBUG_HIT_MISS 0
+#endif
+
+#if FILTER_LUT
 #define WLUT_WIDTH 1024       /* size of the filter cache */
 #endif
 
@@ -105,7 +110,7 @@ struct _ResampleFilter
     debug;
 
   /* Information about image being resampled */
-  ssize_t
+  double
     image_area;
 
   PixelInterpolateMethod
@@ -225,7 +230,7 @@ MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,
   resample_filter->view=AcquireVirtualCacheView(resample_filter->image,
     exception);
   resample_filter->debug=IsEventLogging();
-  resample_filter->image_area=(ssize_t) (image->columns*image->rows);
+  resample_filter->image_area=(double) image->columns*(double) image->rows;
   resample_filter->average_defined=MagickFalse;
   resample_filter->signature=MagickCoreSignature;
   SetResampleFilter(resample_filter,image->filter);
@@ -271,7 +276,9 @@ MagickExport ResampleFilter *DestroyResampleFilter(
   resample_filter->view=DestroyCacheView(resample_filter->view);
   resample_filter->image=DestroyImage(resample_filter->image);
 #if ! FILTER_LUT
-  resample_filter->filter_def=DestroyResizeFilter(resample_filter->filter_def);
+  if (resample_filter->filter_def != (ResizeFilter *) NULL)
+    resample_filter->filter_def=DestroyResizeFilter(
+      resample_filter->filter_def);
 #endif
   resample_filter->signature=(~MagickCoreSignature);
   resample_filter=(ResampleFilter *) RelinquishMagickMemory(resample_filter);
@@ -328,6 +335,7 @@ MagickExport MagickBooleanType ResamplePixelColor(
   assert(resample_filter != (ResampleFilter *) NULL);
   assert(resample_filter->signature == MagickCoreSignature);
 
+  (void) exception;
   status=MagickTrue;
   /* GetPixelInfo(resample_filter->image,pixel); */
   if ( resample_filter->do_interpolate ) {
@@ -481,7 +489,8 @@ MagickExport MagickBooleanType ResamplePixelColor(
               *pixel=resample_filter->average_pixel; /* FAILED */
               break;
             }
-          average_view=AcquireVirtualCacheView(average_image,exception);
+          average_view=AcquireVirtualCacheView(average_image,
+            resample_filter->exception);
           pixels=GetCacheViewVirtualPixels(average_view,0,0,1,1,
             resample_filter->exception);
           if (pixels == (const Quantum *) NULL) {
@@ -544,25 +553,26 @@ MagickExport MagickBooleanType ResamplePixelColor(
   pixel->red = pixel->green = pixel->blue = 0.0;
   if (pixel->colorspace == CMYKColorspace)
     pixel->black = 0.0;
-  if (pixel->alpha_trait != UndefinedPixelTrait)
-    pixel->alpha = 0.0;
+  /*
+    Always clear alpha: the loop below accumulates into it unconditionally,
+    so leaving it uninitialized for alpha-less pixels summed into garbage.
+  */
+  pixel->alpha = 0.0;
 
   /*
     Determine the parallelogram bounding box fitted to the ellipse
     centered at u0,v0.  This area is bounding by the lines...
   */
-  v1 = (ssize_t)ceil(v0 - resample_filter->Vlimit);  /* range of scan lines */
-  v2 = (ssize_t)floor(v0 + resample_filter->Vlimit);
+  v1 = CastDoubleToSsizeT(ceil(v0-resample_filter->Vlimit));  /* range of scan lines */
+  v2 = CastDoubleToSsizeT(floor(v0+resample_filter->Vlimit));
 
   /* scan line start and width across the parallelogram */
   u1 = u0 + (v1-v0)*resample_filter->slope - resample_filter->Uwidth;
-  uw = (ssize_t)(2.0*resample_filter->Uwidth)+1;
+  uw = CastDoubleToSsizeT(2.0*resample_filter->Uwidth)+1;
 
 #if DEBUG_ELLIPSE
   (void) FormatLocaleFile(stderr, "v1=%ld; v2=%ld\n", (long)v1, (long)v2);
   (void) FormatLocaleFile(stderr, "u1=%ld; uw=%ld\n", (long)u1, (long)uw);
-#else
-# define DEBUG_HIT_MISS 0 /* only valid if DEBUG_ELLIPSE is enabled */
 #endif
 
   /*
@@ -575,7 +585,7 @@ MagickExport MagickBooleanType ResamplePixelColor(
     long uu = ceil(u1);   /* actual pixel location (for debug only) */
     (void) FormatLocaleFile(stderr, "# scan line from pixel %ld, %ld\n", (long)uu, (long)v);
 #endif
-    u = (ssize_t)ceil(u1);        /* first pixel in scanline */
+    u = CastDoubleToSsizeT(ceil(u1)); /* first pixel in scanline */
     u1 += resample_filter->slope; /* start of next scan line */
 
 
@@ -598,11 +608,11 @@ MagickExport MagickBooleanType ResamplePixelColor(
       weight = 0.0;
 #if FILTER_LUT
       /* Note that the ellipse has been pre-scaled so F = WLUT_WIDTH */
-      if ((Q >= 0.0) && ((int) Q < WLUT_WIDTH)) {
-        weight = resample_filter->filter_lut[(int)Q];
+      if ((Q > -1.0) && (Q < (double) WLUT_WIDTH)) {
+        weight = resample_filter->filter_lut[(int) Q];
 #else
       /* Note that the ellipse has been pre-scaled so F = support^2 */
-      if ((Q >= 0.0) && (Q < (double)resample_filter->F)) {
+      if ((Q >= 0.0) && (Q < resample_filter->F)) {
         weight = GetResizeFilterWeight(resample_filter->filter_def,
              sqrt(Q));    /* a SquareRoot!  Arrggghhhhh... */
 #endif
@@ -642,7 +652,7 @@ MagickExport MagickBooleanType ResamplePixelColor(
 #else
       }
 #endif
-      pixels+=GetPixelChannels(resample_filter->image);
+      pixels+=(ptrdiff_t) GetPixelChannels(resample_filter->image);
       Q += DQ;
       DQ += DDQ;
     }
@@ -672,8 +682,8 @@ MagickExport MagickBooleanType ResamplePixelColor(
     Finalize results of resampling
   */
   divisor_m = 1.0/divisor_m;
-  if (pixel->alpha_trait != UndefinedPixelTrait)
-    pixel->alpha = (double) ClampToQuantum(divisor_m*pixel->alpha);
+  /* alpha-less images sum OpaqueAlpha here, so this yields OpaqueAlpha */
+  pixel->alpha = (double) ClampToQuantum(divisor_m*pixel->alpha);
   divisor_c = 1.0/divisor_c;
   pixel->red   = (double) ClampToQuantum(divisor_c*pixel->red);
   pixel->green = (double) ClampToQuantum(divisor_c*pixel->green);
@@ -689,7 +699,7 @@ MagickExport MagickBooleanType ResamplePixelColor(
 %                                                                             %
 %                                                                             %
 %                                                                             %
--   C l a m p U p A x e s                                                     %
+%   C l a m p U p A x e s                                                     %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -1166,8 +1176,13 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
      In this case some alternative means of pixel sampling, such as
      the average of the whole image is needed to get a reasonable
      result. Calculate only as needed.
+
+     All limit tests below are written in the negated "!(x <= limit)" form so
+     that a NaN coefficient (e.g. from inf*0 in distortion derivatives near a
+     perspective horizon) also trips the limit, instead of slipping past
+     every comparison and producing NaN ellipse bounds.
   */
-  if ( (4*A*C - B*B) > MagickMaximumValue ) {
+  if ( !((4*A*C - B*B) <= MagickMaximumValue) ) {
     resample_filter->limit_reached = MagickTrue;
     return;
   }
@@ -1178,6 +1193,13 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
   */
   F *= resample_filter->support;
   F *= resample_filter->support;
+
+  /* A degenerate (zero area) ellipse cannot be sampled - treat the area as
+     too large, as for the limits above */
+  if ( !(A > 0.0) || !((A*C-0.25*B*B) > 0.0) || !(F <= MagickMaximumValue) ) {
+    resample_filter->limit_reached = MagickTrue;
+    return;
+  }
 
   /* Orthogonal bounds of the ellipse */
   resample_filter->Ulimit = sqrt(C*F/(A*C-0.25*B*B));
@@ -1197,8 +1219,8 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
    * This limit needs more work, as it is too slow for larger images
    * with tiled views of the horizon.
   */
-  if ( (resample_filter->Uwidth * resample_filter->Vlimit)
-         > (4.0*resample_filter->image_area)) {
+  if ( !((resample_filter->Uwidth * resample_filter->Vlimit)
+         <= (4.0*resample_filter->image_area)) ) {
     resample_filter->limit_reached = MagickTrue;
     return;
   }
@@ -1207,10 +1229,10 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
   { double scale;
 #if FILTER_LUT
     /* scale so that F = WLUT_WIDTH; -- hardcoded */
-    scale=(double) WLUT_WIDTH*PerceptibleReciprocal(F);
+    scale=(double) WLUT_WIDTH*MagickSafeReciprocal(F);
 #else
     /* scale so that F = resample_filter->F (support^2) */
-    scale=resample_filter->F*PerceptibleReciprocal(F);
+    scale=resample_filter->F*MagickSafeReciprocal(F);
 #endif
     resample_filter->A = A*scale;
     resample_filter->B = B*scale;
@@ -1254,6 +1276,12 @@ MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
   assert(resample_filter != (ResampleFilter *) NULL);
   assert(resample_filter->signature == MagickCoreSignature);
 
+#if ! FILTER_LUT
+  /* release any filter from a previous call */
+  if (resample_filter->filter_def != (ResizeFilter *) NULL)
+    resample_filter->filter_def=DestroyResizeFilter(
+      resample_filter->filter_def);
+#endif
   resample_filter->do_interpolate = MagickFalse;
   resample_filter->filter = filter;
 
@@ -1336,8 +1364,14 @@ MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
 #endif
 
 #if FILTER_LUT
+  /*
+    A critical section, not "omp single": single is a worksharing construct
+    with an implied barrier and is non-conforming (can hang) when reached by
+    only some threads of a team, e.g. a per-thread AcquireResampleFilter().
+    Outside a parallel region both behave identically.
+  */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp single
+  #pragma omp critical (MagickCore_SetResampleFilter)
 #endif
   {
     if (IsStringTrue(GetImageArtifact(resample_filter->image,

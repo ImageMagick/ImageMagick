@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -43,6 +43,7 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/artifact.h"
 #include "MagickCore/cache.h"
+#include "MagickCore/channel.h"
 #include "MagickCore/color.h"
 #include "MagickCore/compare.h"
 #include "MagickCore/constitute.h"
@@ -57,6 +58,7 @@
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
+#include "MagickCore/list.h"
 #include "MagickCore/mime-private.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/monitor.h"
@@ -83,7 +85,7 @@
 /*
   Define declarations.
 */
-#define MetaPixelChannelBit(bit) ((ssize_t) 1 << (MetaPixelChannels+bit))
+#define MetaPixelChannelBit(bit) ((ssize_t) 1 << ((ssize_t) MetaPixelChannels+bit))
 
 /*
   ImageMagick options.
@@ -112,6 +114,7 @@ static const OptionInfo
     { "Disassociate", DisassociateAlphaChannel, UndefinedOptionFlag, MagickFalse },
     { "Extract", ExtractAlphaChannel, UndefinedOptionFlag, MagickFalse },
     { "Off", OffAlphaChannel, UndefinedOptionFlag, MagickFalse },
+    { "OffIfOpaque", OffIfOpaqueAlphaChannel, UndefinedOptionFlag, MagickFalse },
     { "On", OnAlphaChannel, UndefinedOptionFlag, MagickFalse },
     { "Opaque", OpaqueAlphaChannel, UndefinedOptionFlag, MagickFalse },
     { "Remove", RemoveAlphaChannel, UndefinedOptionFlag, MagickFalse },
@@ -303,7 +306,6 @@ static const OptionInfo
     { "60", MetaPixelChannelBit(50), UndefinedOptionFlag, MagickFalse },
     { "61", MetaPixelChannelBit(51), UndefinedOptionFlag, MagickFalse },
     { "62", MetaPixelChannelBit(52), UndefinedOptionFlag, MagickFalse },
-    { "63", MetaPixelChannelBit(53), UndefinedOptionFlag, MagickFalse },
 #endif
     { (char *) NULL, UndefinedChannel, UndefinedOptionFlag, MagickFalse }
   },
@@ -427,6 +429,7 @@ static const OptionInfo
     { "  gamma", 0, UndefinedOptionFlag, MagickFalse },
     { "  gaussian-blur", 0, UndefinedOptionFlag, MagickFalse },
     { "  grayscale", 0, UndefinedOptionFlag, MagickFalse },
+    { "  guided-filter", 0, UndefinedOptionFlag, MagickFalse },
     { "  implode", 0, UndefinedOptionFlag, MagickFalse },
     { "  integral", 0, UndefinedOptionFlag, MagickFalse },
     { "  kmeans", 0, UndefinedOptionFlag, MagickFalse },
@@ -517,6 +520,7 @@ static const OptionInfo
     { "  print", 0, UndefinedOptionFlag, MagickFalse },
     { "  process", 0, UndefinedOptionFlag, MagickFalse },
     { "  quiet", 0, UndefinedOptionFlag, MagickFalse },
+    { "  shuffle", 0, UndefinedOptionFlag, MagickFalse },
     { "  swap", 0, UndefinedOptionFlag, MagickFalse },
     { "  write", 0, UndefinedOptionFlag, MagickFalse },
     { "Geometry", 0, UndefinedOptionFlag, MagickFalse },
@@ -562,6 +566,7 @@ static const OptionInfo
   {
     { "Undefined", UndefinedColorspace, UndefinedOptionFlag, MagickTrue },
     { "Adobe98", Adobe98Colorspace, UndefinedOptionFlag, MagickFalse },
+    { "CAT02LMS", CAT02LMSColorspace, UndefinedOptionFlag, MagickFalse },
     { "CIELab", LabColorspace, UndefinedOptionFlag, MagickFalse },
     { "CMY", CMYColorspace, UndefinedOptionFlag, MagickFalse },
     { "CMYK", CMYKColorspace, UndefinedOptionFlag, MagickFalse },
@@ -893,6 +898,8 @@ static const OptionInfo
     { "-grayscale", 1L, SimpleOperatorFlag, MagickFalse },
     { "+green-primary", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-green-primary", 1L, ImageInfoOptionFlag, MagickFalse },
+    { "+guided-filter", 1L, DeprecateOptionFlag, MagickTrue },
+    { "-guided-filter", 1L, SimpleOperatorFlag, MagickFalse },
     { "+hald-clut", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-hald-clut", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+highlight-color", 0L, ImageInfoOptionFlag, MagickFalse },
@@ -957,8 +964,8 @@ static const OptionInfo
     { "+local-contrast", 0L, DeprecateOptionFlag, MagickTrue },
     { "-local-contrast", 1L, SimpleOperatorFlag, MagickFalse },
     { "+log", 0L, DeprecateOptionFlag, MagickFalse },
-    { "-log", 1L, GlobalOptionFlag, MagickFalse },
-    { "+loop", 0L, ImageInfoOptionFlag, MagickFalse },
+    { "-log", 1L, GlobalOptionFlag | NeverInterpretArgsFlag, MagickFalse },
+    { "+loop", 0L, ImageInfoOptionFlag | NeverInterpretArgsFlag, MagickFalse },
     { "-loop", 1L, ImageInfoOptionFlag, MagickFalse },
     { "+lowlight-color", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-lowlight-color", 1L, ImageInfoOptionFlag, MagickFalse },
@@ -1070,6 +1077,8 @@ static const OptionInfo
     { "-resample", 1L, SimpleOperatorFlag, MagickFalse },
     { "-respect-parenthesis", 0L, ImageInfoOptionFlag, MagickFalse },
     { "+respect-parenthesis", 0L, ImageInfoOptionFlag, MagickFalse },
+    { "-respect-parentheses", 0L, ImageInfoOptionFlag, MagickFalse },
+    { "+respect-parentheses", 0L, ImageInfoOptionFlag, MagickFalse },
     { "+reverse", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-reverse", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+roll", 1L, DeprecateOptionFlag, MagickTrue },
@@ -1122,6 +1131,8 @@ static const OptionInfo
     { "-shave", 1L, SimpleOperatorFlag, MagickFalse },
     { "+shear", 1L, DeprecateOptionFlag, MagickTrue },
     { "-shear", 1L, SimpleOperatorFlag, MagickFalse },
+    { "+shuffle", 1L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
+    { "-shuffle", 1L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "-sigmoidal-contrast", 1L, SimpleOperatorFlag, MagickFalse },
     { "+sigmoidal-contrast", 1L, SimpleOperatorFlag, MagickFalse },
     { "+silent", 0L, NonMagickOptionFlag, MagickFalse },
@@ -1262,7 +1273,7 @@ static const OptionInfo
     { "SVG", SVGCompliance, UndefinedOptionFlag, MagickFalse },
     { "X11", X11Compliance, UndefinedOptionFlag, MagickFalse },
     { "XPM", XPMCompliance, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedClass, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedCompliance, UndefinedOptionFlag, MagickFalse }
   },
   ComposeOptions[] =
   {
@@ -1293,7 +1304,7 @@ static const OptionInfo
     { "Displace", DisplaceCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "Dissolve", DissolveCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "Distort", DistortCompositeOp, UndefinedOptionFlag, MagickFalse },
-    { "Divide", DivideDstCompositeOp, DeprecateOptionFlag, MagickTrue },
+    { "Divide", DivideCompositeOp, DeprecateOptionFlag, MagickTrue },
     { "DivideDst", DivideDstCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "DivideSrc", DivideSrcCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "DstAtop", DstAtopCompositeOp, UndefinedOptionFlag, MagickFalse },
@@ -1459,7 +1470,7 @@ static const OptionInfo
     { "None", NoDitherMethod, UndefinedOptionFlag, MagickFalse },
     { "FloydSteinberg", FloydSteinbergDitherMethod, UndefinedOptionFlag, MagickFalse },
     { "Riemersma", RiemersmaDitherMethod, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedEndian, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedDitherMethod, UndefinedOptionFlag, MagickFalse }
   },
   EndianOptions[] =
   {
@@ -1540,6 +1551,8 @@ static const OptionInfo
     { "Lanczos2Sharp", Lanczos2SharpFilter, UndefinedOptionFlag, MagickFalse },
     { "LanczosRadius", LanczosRadiusFilter, UndefinedOptionFlag, MagickFalse },
     { "LanczosSharp", LanczosSharpFilter, UndefinedOptionFlag, MagickFalse },
+    { "MagicKernelSharp2013", MagicKernelSharp2013Filter, UndefinedOptionFlag, MagickFalse },
+    { "MagicKernelSharp2021", MagicKernelSharp2021Filter, UndefinedOptionFlag, MagickFalse },
     { "Mitchell", MitchellFilter, UndefinedOptionFlag, MagickFalse },
     { "Parzen", ParzenFilter, UndefinedOptionFlag, MagickFalse },
     { "Point", PointFilter, UndefinedOptionFlag, MagickFalse },
@@ -1569,7 +1582,7 @@ static const OptionInfo
     { "Undefined", UndefinedGradient, UndefinedOptionFlag, MagickTrue },
     { "Linear", LinearGradient, UndefinedOptionFlag, MagickFalse },
     { "Radial", RadialGradient, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedRule, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedGradient, UndefinedOptionFlag, MagickFalse }
   },
   GravityOptions[] =
   {
@@ -1601,7 +1614,7 @@ static const OptionInfo
     { "F2", F2Illuminant, UndefinedOptionFlag, MagickFalse },
     { "F7", F7Illuminant, UndefinedOptionFlag, MagickFalse },
     { "F11", F11Illuminant, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedIntent, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedIlluminant, UndefinedOptionFlag, MagickFalse }
   },
   IntentOptions[] =
   {
@@ -1792,6 +1805,7 @@ static const OptionInfo
     { "Primitive", MagickPrimitiveOptions, UndefinedOptionFlag, MagickFalse },
     { "QuantumFormat", MagickQuantumFormatOptions, UndefinedOptionFlag, MagickFalse },
     { "Resource", MagickResourceOptions, UndefinedOptionFlag, MagickFalse },
+    { "Shuffle", MagickShuffleOptions, UndefinedOptionFlag, MagickFalse },
     { "SparseColor", MagickSparseColorOptions, UndefinedOptionFlag, MagickFalse },
     { "Statistic", MagickStatisticOptions, UndefinedOptionFlag, MagickFalse },
     { "Storage", MagickStorageOptions, UndefinedOptionFlag, MagickFalse },
@@ -1839,6 +1853,7 @@ static const OptionInfo
   {
     { "Undefined", UndefinedErrorMetric, UndefinedOptionFlag, MagickTrue },
     { "AE", AbsoluteErrorMetric, UndefinedOptionFlag, MagickFalse },
+    { "DPC", DotProductCorrelationErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "DSSIM", StructuralDissimilarityErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "Fuzz", FuzzErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "MAE", MeanAbsoluteErrorMetric, UndefinedOptionFlag, MagickFalse },
@@ -1846,6 +1861,8 @@ static const OptionInfo
     { "MSE", MeanSquaredErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "NCC", NormalizedCrossCorrelationErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "PAE", PeakAbsoluteErrorMetric, UndefinedOptionFlag, MagickFalse },
+    { "PDC", PixelDifferenceCountErrorMetric, UndefinedOptionFlag, MagickFalse },
+    { "PHASE", PhaseCorrelationErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "PHASH", PerceptualHashErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "PSNR", PeakSignalToNoiseRatioErrorMetric, UndefinedOptionFlag, MagickFalse },
     { "RMSE", RootMeanSquaredErrorMetric, UndefinedOptionFlag, MagickFalse },
@@ -1952,61 +1969,61 @@ static const OptionInfo
     { "M", MagentaPixelChannel, UndefinedOptionFlag, MagickFalse },
     { "Magenta", MagentaPixelChannel, UndefinedOptionFlag, MagickFalse },
     { "Meta", MetaPixelChannels, UndefinedOptionFlag, MagickFalse },
-    { "Meta0", MetaPixelChannels+0, UndefinedOptionFlag, MagickFalse },
-    { "Meta1", MetaPixelChannels+1, UndefinedOptionFlag, MagickFalse },
-    { "Meta2", MetaPixelChannels+2, UndefinedOptionFlag, MagickFalse },
-    { "Meta3", MetaPixelChannels+3, UndefinedOptionFlag, MagickFalse },
-    { "Meta4", MetaPixelChannels+4, UndefinedOptionFlag, MagickFalse },
-    { "Meta5", MetaPixelChannels+5, UndefinedOptionFlag, MagickFalse },
-    { "Meta6", MetaPixelChannels+6, UndefinedOptionFlag, MagickFalse },
-    { "Meta7", MetaPixelChannels+7, UndefinedOptionFlag, MagickFalse },
-    { "Meta8", MetaPixelChannels+8, UndefinedOptionFlag, MagickFalse },
-    { "Meta9", MetaPixelChannels+9, UndefinedOptionFlag, MagickFalse },
-    { "Meta10", MetaPixelChannels+10, UndefinedOptionFlag, MagickFalse },
-    { "Meta11", MetaPixelChannels+11, UndefinedOptionFlag, MagickFalse },
-    { "Meta12", MetaPixelChannels+12, UndefinedOptionFlag, MagickFalse },
-    { "Meta13", MetaPixelChannels+13, UndefinedOptionFlag, MagickFalse },
-    { "Meta14", MetaPixelChannels+14, UndefinedOptionFlag, MagickFalse },
-    { "Meta15", MetaPixelChannels+15, UndefinedOptionFlag, MagickFalse },
-    { "Meta16", MetaPixelChannels+16, UndefinedOptionFlag, MagickFalse },
-    { "Meta17", MetaPixelChannels+17, UndefinedOptionFlag, MagickFalse },
-    { "Meta18", MetaPixelChannels+18, UndefinedOptionFlag, MagickFalse },
-    { "Meta19", MetaPixelChannels+19, UndefinedOptionFlag, MagickFalse },
-    { "Meta20", MetaPixelChannels+20, UndefinedOptionFlag, MagickFalse },
-    { "Meta21", MetaPixelChannels+21, UndefinedOptionFlag, MagickFalse },
-    { "Meta22", MetaPixelChannels+22, UndefinedOptionFlag, MagickFalse },
-    { "Meta23", MetaPixelChannels+23, UndefinedOptionFlag, MagickFalse },
-    { "Meta24", MetaPixelChannels+24, UndefinedOptionFlag, MagickFalse },
-    { "Meta25", MetaPixelChannels+25, UndefinedOptionFlag, MagickFalse },
-    { "Meta26", MetaPixelChannels+26, UndefinedOptionFlag, MagickFalse },
-    { "Meta27", MetaPixelChannels+27, UndefinedOptionFlag, MagickFalse },
-    { "Meta28", MetaPixelChannels+28, UndefinedOptionFlag, MagickFalse },
-    { "Meta29", MetaPixelChannels+29, UndefinedOptionFlag, MagickFalse },
-    { "Meta30", MetaPixelChannels+30, UndefinedOptionFlag, MagickFalse },
-    { "Meta31", MetaPixelChannels+31, UndefinedOptionFlag, MagickFalse },
-    { "Meta32", MetaPixelChannels+32, UndefinedOptionFlag, MagickFalse },
-    { "Meta33", MetaPixelChannels+33, UndefinedOptionFlag, MagickFalse },
-    { "Meta34", MetaPixelChannels+34, UndefinedOptionFlag, MagickFalse },
-    { "Meta35", MetaPixelChannels+35, UndefinedOptionFlag, MagickFalse },
-    { "Meta36", MetaPixelChannels+36, UndefinedOptionFlag, MagickFalse },
-    { "Meta37", MetaPixelChannels+37, UndefinedOptionFlag, MagickFalse },
-    { "Meta38", MetaPixelChannels+38, UndefinedOptionFlag, MagickFalse },
-    { "Meta39", MetaPixelChannels+39, UndefinedOptionFlag, MagickFalse },
-    { "Meta40", MetaPixelChannels+40, UndefinedOptionFlag, MagickFalse },
-    { "Meta41", MetaPixelChannels+41, UndefinedOptionFlag, MagickFalse },
-    { "Meta42", MetaPixelChannels+42, UndefinedOptionFlag, MagickFalse },
-    { "Meta43", MetaPixelChannels+43, UndefinedOptionFlag, MagickFalse },
-    { "Meta44", MetaPixelChannels+44, UndefinedOptionFlag, MagickFalse },
-    { "Meta45", MetaPixelChannels+45, UndefinedOptionFlag, MagickFalse },
-    { "Meta46", MetaPixelChannels+46, UndefinedOptionFlag, MagickFalse },
-    { "Meta47", MetaPixelChannels+47, UndefinedOptionFlag, MagickFalse },
-    { "Meta48", MetaPixelChannels+48, UndefinedOptionFlag, MagickFalse },
-    { "Meta49", MetaPixelChannels+49, UndefinedOptionFlag, MagickFalse },
-    { "Meta50", MetaPixelChannels+50, UndefinedOptionFlag, MagickFalse },
-    { "Meta51", MetaPixelChannels+51, UndefinedOptionFlag, MagickFalse },
-    { "Meta52", MetaPixelChannels+52, UndefinedOptionFlag, MagickFalse },
-    { "Meta53", MetaPixelChannels+53, UndefinedOptionFlag, MagickFalse },
-    { "Meta54", MetaPixelChannels+54, UndefinedOptionFlag, MagickFalse },
+    { "Meta0", (ssize_t) MetaPixelChannels+0, UndefinedOptionFlag, MagickFalse },
+    { "Meta1", (ssize_t) MetaPixelChannels+1, UndefinedOptionFlag, MagickFalse },
+    { "Meta2", (ssize_t) MetaPixelChannels+2, UndefinedOptionFlag, MagickFalse },
+    { "Meta3", (ssize_t) MetaPixelChannels+3, UndefinedOptionFlag, MagickFalse },
+    { "Meta4", (ssize_t) MetaPixelChannels+4, UndefinedOptionFlag, MagickFalse },
+    { "Meta5", (ssize_t) MetaPixelChannels+5, UndefinedOptionFlag, MagickFalse },
+    { "Meta6", (ssize_t) MetaPixelChannels+6, UndefinedOptionFlag, MagickFalse },
+    { "Meta7", (ssize_t) MetaPixelChannels+7, UndefinedOptionFlag, MagickFalse },
+    { "Meta8", (ssize_t) MetaPixelChannels+8, UndefinedOptionFlag, MagickFalse },
+    { "Meta9", (ssize_t) MetaPixelChannels+9, UndefinedOptionFlag, MagickFalse },
+    { "Meta10", (ssize_t) MetaPixelChannels+10, UndefinedOptionFlag, MagickFalse },
+    { "Meta11", (ssize_t) MetaPixelChannels+11, UndefinedOptionFlag, MagickFalse },
+    { "Meta12", (ssize_t) MetaPixelChannels+12, UndefinedOptionFlag, MagickFalse },
+    { "Meta13", (ssize_t) MetaPixelChannels+13, UndefinedOptionFlag, MagickFalse },
+    { "Meta14", (ssize_t) MetaPixelChannels+14, UndefinedOptionFlag, MagickFalse },
+    { "Meta15", (ssize_t) MetaPixelChannels+15, UndefinedOptionFlag, MagickFalse },
+    { "Meta16", (ssize_t) MetaPixelChannels+16, UndefinedOptionFlag, MagickFalse },
+    { "Meta17", (ssize_t) MetaPixelChannels+17, UndefinedOptionFlag, MagickFalse },
+    { "Meta18", (ssize_t) MetaPixelChannels+18, UndefinedOptionFlag, MagickFalse },
+    { "Meta19", (ssize_t) MetaPixelChannels+19, UndefinedOptionFlag, MagickFalse },
+    { "Meta20", (ssize_t) MetaPixelChannels+20, UndefinedOptionFlag, MagickFalse },
+    { "Meta21", (ssize_t) MetaPixelChannels+21, UndefinedOptionFlag, MagickFalse },
+    { "Meta22", (ssize_t) MetaPixelChannels+22, UndefinedOptionFlag, MagickFalse },
+    { "Meta23", (ssize_t) MetaPixelChannels+23, UndefinedOptionFlag, MagickFalse },
+    { "Meta24", (ssize_t) MetaPixelChannels+24, UndefinedOptionFlag, MagickFalse },
+    { "Meta25", (ssize_t) MetaPixelChannels+25, UndefinedOptionFlag, MagickFalse },
+    { "Meta26", (ssize_t) MetaPixelChannels+26, UndefinedOptionFlag, MagickFalse },
+    { "Meta27", (ssize_t) MetaPixelChannels+27, UndefinedOptionFlag, MagickFalse },
+    { "Meta28", (ssize_t) MetaPixelChannels+28, UndefinedOptionFlag, MagickFalse },
+    { "Meta29", (ssize_t) MetaPixelChannels+29, UndefinedOptionFlag, MagickFalse },
+    { "Meta30", (ssize_t) MetaPixelChannels+30, UndefinedOptionFlag, MagickFalse },
+    { "Meta31", (ssize_t) MetaPixelChannels+31, UndefinedOptionFlag, MagickFalse },
+    { "Meta32", (ssize_t) MetaPixelChannels+32, UndefinedOptionFlag, MagickFalse },
+    { "Meta33", (ssize_t) MetaPixelChannels+33, UndefinedOptionFlag, MagickFalse },
+    { "Meta34", (ssize_t) MetaPixelChannels+34, UndefinedOptionFlag, MagickFalse },
+    { "Meta35", (ssize_t) MetaPixelChannels+35, UndefinedOptionFlag, MagickFalse },
+    { "Meta36", (ssize_t) MetaPixelChannels+36, UndefinedOptionFlag, MagickFalse },
+    { "Meta37", (ssize_t) MetaPixelChannels+37, UndefinedOptionFlag, MagickFalse },
+    { "Meta38", (ssize_t) MetaPixelChannels+38, UndefinedOptionFlag, MagickFalse },
+    { "Meta39", (ssize_t) MetaPixelChannels+39, UndefinedOptionFlag, MagickFalse },
+    { "Meta40", (ssize_t) MetaPixelChannels+40, UndefinedOptionFlag, MagickFalse },
+    { "Meta41", (ssize_t) MetaPixelChannels+41, UndefinedOptionFlag, MagickFalse },
+    { "Meta42", (ssize_t) MetaPixelChannels+42, UndefinedOptionFlag, MagickFalse },
+    { "Meta43", (ssize_t) MetaPixelChannels+43, UndefinedOptionFlag, MagickFalse },
+    { "Meta44", (ssize_t) MetaPixelChannels+44, UndefinedOptionFlag, MagickFalse },
+    { "Meta45", (ssize_t) MetaPixelChannels+45, UndefinedOptionFlag, MagickFalse },
+    { "Meta46", (ssize_t) MetaPixelChannels+46, UndefinedOptionFlag, MagickFalse },
+    { "Meta47", (ssize_t) MetaPixelChannels+47, UndefinedOptionFlag, MagickFalse },
+    { "Meta48", (ssize_t) MetaPixelChannels+48, UndefinedOptionFlag, MagickFalse },
+    { "Meta49", (ssize_t) MetaPixelChannels+49, UndefinedOptionFlag, MagickFalse },
+    { "Meta50", (ssize_t) MetaPixelChannels+50, UndefinedOptionFlag, MagickFalse },
+    { "Meta51", (ssize_t) MetaPixelChannels+51, UndefinedOptionFlag, MagickFalse },
+    { "Meta52", (ssize_t) MetaPixelChannels+52, UndefinedOptionFlag, MagickFalse },
+    { "Meta53", (ssize_t) MetaPixelChannels+53, UndefinedOptionFlag, MagickFalse },
+    { "Meta54", (ssize_t) MetaPixelChannels+54, UndefinedOptionFlag, MagickFalse },
     { "O", AlphaPixelChannel, UndefinedOptionFlag, MagickFalse },
     { "R", RedPixelChannel, UndefinedOptionFlag, MagickFalse },
     { "ReadMask", ReadMaskPixelChannel, UndefinedOptionFlag, MagickFalse },
@@ -2133,7 +2150,7 @@ static const OptionInfo
     { "FloatingPoint", FloatingPointQuantumFormat, UndefinedOptionFlag, MagickFalse },
     { "Signed", SignedQuantumFormat, UndefinedOptionFlag, MagickFalse },
     { "Unsigned", UnsignedQuantumFormat, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, FloatingPointQuantumFormat, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedQuantumFormat, UndefinedOptionFlag, MagickFalse }
   },
   ResolutionOptions[] =
   {
@@ -2161,16 +2178,24 @@ static const OptionInfo
     { "ListLength", ListLengthResource, UndefinedOptionFlag, MagickFalse },
     { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
   },
+  ShuffleOptions[] =
+  {
+    { "Undefined", UndefinedShuffle, UndefinedOptionFlag, MagickTrue },
+    { "Ascending", AscendingShuffle, UndefinedOptionFlag, MagickFalse },
+    { "Descending", DescendingShuffle, UndefinedOptionFlag, MagickFalse },
+    { "Random", RandomShuffle, UndefinedOptionFlag, MagickFalse },
+    { (char *) NULL, UndefinedShuffle, UndefinedOptionFlag, MagickFalse }
+  },
   SparseColorOptions[] =
   {
-    { "Undefined", UndefinedDistortion, UndefinedOptionFlag, MagickTrue },
+    { "Undefined", UndefinedColorInterpolate, UndefinedOptionFlag, MagickTrue },
     { "Barycentric", BarycentricColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Bilinear", BilinearColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Inverse", InverseColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Shepards", ShepardsColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Voronoi", VoronoiColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Manhattan", ManhattanColorInterpolate, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedColorInterpolate, UndefinedOptionFlag, MagickFalse }
   },
   StatisticOptions[] =
   {
@@ -2186,7 +2211,7 @@ static const OptionInfo
     { "RootMeanSquare", RootMeanSquareStatistic, UndefinedOptionFlag, MagickFalse },
     { "RMS", RootMeanSquareStatistic, UndefinedOptionFlag, MagickFalse },
     { "StandardDeviation", StandardDeviationStatistic, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedMethod, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedStatistic, UndefinedOptionFlag, MagickFalse }
   },
   StorageOptions[] =
   {
@@ -2198,7 +2223,7 @@ static const OptionInfo
     { "LongLong", LongLongPixel, UndefinedOptionFlag, MagickFalse },
     { "Quantum", QuantumPixel, UndefinedOptionFlag, MagickFalse },
     { "Short", ShortPixel, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedPixel, UndefinedOptionFlag, MagickFalse }
   },
   StretchOptions[] =
   {
@@ -2353,6 +2378,21 @@ static const OptionInfo
 %    o clone_info: the source image info for options to clone.
 %
 */
+
+typedef char
+  *(*CloneKeyFunc)(const char *),
+  *(*CloneValueFunc)(const char *);
+
+static inline void *CloneOptionKey(void *key)
+{
+  return((void *) ((CloneKeyFunc) ConstantString)((const char *) key));
+}
+
+static inline void *CloneOptionValue(void *value)
+{
+  return((void *) ((CloneValueFunc) ConstantString)((const char *) value));
+}
+
 MagickExport MagickBooleanType CloneImageOptions(ImageInfo *image_info,
   const ImageInfo *clone_info)
 {
@@ -2368,7 +2408,7 @@ MagickExport MagickBooleanType CloneImageOptions(ImageInfo *image_info,
       if (image_info->options != (void *) NULL)
         DestroyImageOptions(image_info);
       image_info->options=CloneSplayTree((SplayTreeInfo *) clone_info->options,
-        (void *(*)(void *)) ConstantString,(void *(*)(void *)) ConstantString);
+        CloneOptionKey,CloneOptionValue);
     }
   return(MagickTrue);
 }
@@ -2411,6 +2451,7 @@ MagickExport MagickBooleanType DefineImageOption(ImageInfo *image_info,
     *p;
 
   assert(image_info != (ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
   assert(option != (const char *) NULL);
   (void) CopyMagickString(key,option,MagickPathExtent);
   for (p=key; *p != '\0'; p++)
@@ -2420,6 +2461,13 @@ MagickExport MagickBooleanType DefineImageOption(ImageInfo *image_info,
   if (*p == '=')
     (void) CopyMagickString(value,p+1,MagickPathExtent);
   *p='\0';
+  if (LocaleCompare(key,"filename:literal") == 0)
+    {
+      ExceptionInfo *exception = AcquireExceptionInfo();
+      (void) SetImageRegistry(StringRegistryType,key,value,
+        exception);
+      exception=DestroyExceptionInfo(exception);
+    }
   return(SetImageOption(image_info,key,value));
 }
 
@@ -2455,6 +2503,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2477,7 +2526,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 %  DestroyImageOptions() destroys all global options and associated memory
 %  attached to the given image_info image list.
 %
-%  The format of the DestroyDefines method is:
+%  The format of the DestroyImageOptions method is:
 %
 %      void DestroyImageOptions(ImageInfo *image_info)
 %
@@ -2530,6 +2579,7 @@ MagickExport const char *GetImageOption(const ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2629,6 +2679,7 @@ static const OptionInfo *GetOptionInfo(const CommandOption option)
     case MagickQuantumFormatOptions: return(QuantumFormatOptions);
     case MagickResolutionOptions: return(ResolutionOptions);
     case MagickResourceOptions: return(ResourceOptions);
+    case MagickShuffleOptions: return(ShuffleOptions);
     case MagickSparseColorOptions: return(SparseColorOptions);
     case MagickStatisticOptions: return(StatisticOptions);
     case MagickStorageOptions: return(StorageOptions);
@@ -2745,7 +2796,7 @@ MagickExport ssize_t GetCommandOptionFlags(const CommandOption option,
 %
 %  The format of the GetCommandOptionInfo method is:
 %
-%      const char **GetCommandOptionInfo(const char *option)
+%      const OptionInfo *GetCommandOptionInfo(const char *option)
 %
 %  A description of each parameter follows:
 %
@@ -2757,6 +2808,7 @@ MagickExport const OptionInfo *GetCommandOptionInfo(const char *option)
   ssize_t
     i;
 
+  assert(option != (const char *) NULL);
   for (i=0; CommandOptions[i].mnemonic != (char *) NULL; i++)
     if (LocaleCompare(option,CommandOptions[i].mnemonic) == 0)
       break;
@@ -2988,6 +3040,7 @@ MagickExport MagickBooleanType IsOptionMember(const char *option,
   /*
     Is option a member of the options list?
   */
+  assert(option != (const char *) NULL);
   if (options == (const char *) NULL)
     return(MagickFalse);
   string=ConstantString(options);
@@ -3101,6 +3154,8 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   channel=ParseCommandOption(MagickChannelOptions,MagickTrue,channels);
   if (channel >= 0)
     return(channel);
@@ -3149,7 +3204,7 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
       case 'o':
       case 'O':
       {
-        channel|=AlphaChannel; /* depreciate */
+        channel|=AlphaChannel; /* deprecated */
         break;
       }
       case 'R':
@@ -3329,6 +3384,8 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   (void) GetNextToken(channels,(const char **) NULL,MagickPathExtent,token);
   if ((*token == ';') || (*token == '|'))
     return(RedPixelChannel);
@@ -3336,7 +3393,7 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   if (channel >= 0)
     return(channel);
   q=(char *) token;
-  channel=(ssize_t) InterpretLocaleValue(token,&q);
+  channel=CastDoubleToSsizeT(InterpretLocaleValue(token,&q));
   if ((q == token) || (channel < 0) || (channel >= MaxPixelChannels))
     return(-1);
   return(channel);
@@ -3376,6 +3433,7 @@ MagickExport char *RemoveImageOption(ImageInfo *image_info,const char *option)
 
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3487,8 +3545,16 @@ MagickExport void ResetImageOptionIterator(const ImageInfo *image_info)
 MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   const char *option,const char *value)
 {
+  char
+    *data,
+    *key;
+
+  MagickBooleanType
+    status;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3513,6 +3579,13 @@ MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   /*
     Add option to splay-tree.
   */
-  return(AddValueToSplayTree((SplayTreeInfo *) image_info->options,
-    ConstantString(option),ConstantString(value)));
+  key=ConstantString(option);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image_info->options,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+  return(status);
 }

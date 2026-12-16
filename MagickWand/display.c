@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -163,7 +163,7 @@ static MagickBooleanType DisplayUsage(void)
       "  -dither method       apply error diffusion to image\n"
       "  -endian type         endianness (MSB or LSB) of the image\n"
       "  -filter type         use this filter when resizing an image\n"
-      "  -format string     output formatted image characteristics\n"
+      "  -format string       output formatted image characteristics\n"
       "  -geometry geometry   preferred size and location of the Image window\n"
       "  -gravity type        horizontal and vertical backdrop placement\n"
       "  -identify            identify the format and characteristics of the image\n"
@@ -226,7 +226,7 @@ static MagickBooleanType DisplayUsage(void)
     "resources as command line options:  -background, -bordercolor,\n");
   (void) printf(
     " -mattecolor, -borderwidth, -font, -foreground, -iconGeometry,\n");
-  (void) printf("-iconic, -name, -shared-memory, -usePixmap, or -title.\n");
+  (void) printf("-iconic, -name, -shared-memory, -use-pixmap, or -title.\n");
   (void) printf(
     "\nBy default, the image format of 'file' is determined by its magic\n");
   (void) printf(
@@ -263,19 +263,23 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
   argv=(char **) RelinquishMagickMemory(argv); \
 }
 #define ThrowDisplayException(asperity,tag,option) \
+do \
 { \
-  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag,"`%s'", \
-    option); \
+  char *message = GetExceptionMessage(errno);     \
+  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
+    "`%s'",option == (char *) NULL ? message : option); \
+  message=DestroyString(message); \
   DestroyDisplay(); \
   return(MagickFalse); \
-}
+} while (0)
 #define ThrowDisplayInvalidArgumentException(option,argument) \
+do \
 { \
   (void) ThrowMagickException(exception,GetMagickModule(),OptionError, \
     "InvalidArgument","'%s': %s",option,argument); \
   DestroyDisplay(); \
   return(MagickFalse); \
-}
+} while (0)
 
   char
     *resource_value,
@@ -297,7 +301,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
     fire,
     nostdin,
     pend,
-    respect_parenthesis;
+    respect_parentheses;
 
   MagickStatusType
     status;
@@ -355,7 +359,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
   NewImageStack();
   option=(char *) NULL;
   pend=MagickFalse;
-  respect_parenthesis=MagickFalse;
+  respect_parentheses=MagickFalse;
   nostdin=MagickFalse;
   resource_database=(XrmDatabase) NULL;
   (void) memset(&resource_info,0,sizeof(resource_info));
@@ -366,12 +370,12 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
   status=ExpandFilenames(&argc,&argv);
   if (status == MagickFalse)
     ThrowDisplayException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   image_marker=(size_t *) AcquireQuantumMemory((size_t) argc+1UL,
     sizeof(*image_marker));
   if (image_marker == (size_t *) NULL)
     ThrowDisplayException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   for (i=0; i <= (ssize_t) argc; i++)
     image_marker[i]=(size_t) argc;
   /*
@@ -483,7 +487,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
         */
         FireImageStack(MagickFalse,MagickFalse,pend);
         filename=option;
-        if ((LocaleCompare(filename,"--") == 0) && (i < (ssize_t) (argc-1)))
+        if ((LocaleCompare(filename,"--") == 0) && (i < ((ssize_t) argc-1)))
           {
             option=argv[++i];
             filename=option;
@@ -501,7 +505,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
         image_list=CloneImageList(image,exception);
         if (image_list == (Image *) NULL)
           ThrowDisplayException(ResourceLimitError,"MemoryAllocationFailed",
-            GetExceptionMessage(errno));
+            (char *) NULL);
         display_image=image_list;
         do
         {
@@ -634,7 +638,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
             if ((state & FormerImageState) != 0)
               {
 
-                for (i=1; i < (ssize_t) (argc-2); i++)
+                for (i=1; i < ((ssize_t) argc-2); i++)
                   if (last_image == image_marker[i])
                     break;
                 image_number=(ssize_t) image_marker[i]+1;
@@ -1338,6 +1342,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
             if ((i == (ssize_t) argc) ||
                 (strchr(argv[i],'%') == (char *) NULL))
               ThrowDisplayException(OptionError,"MissingArgument",option);
+            (void) SetLogFormat(argv[i]);
             break;
           }
         if (LocaleCompare("loop",option+1) == 0)
@@ -1545,7 +1550,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
           }
         if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
           {
-            respect_parenthesis=(*option == '-') ? MagickTrue : MagickFalse;
+            respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
         if (LocaleCompare("roll",option+1) == 0)
@@ -1773,7 +1778,8 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
             resource_info.update=(unsigned int) StringToUnsignedLong(argv[i]);
             break;
           }
-        if (LocaleCompare("use-pixmap",option+1) == 0)
+        if ((LocaleCompare("use-pixmap",option+1) == 0) ||
+            (LocaleCompare("usePixmap",option+1) == 0))
           {
             resource_info.use_pixmap=(*option == '-') ? MagickTrue :
               MagickFalse;
@@ -1858,14 +1864,14 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
             if (IsPathAccessible(resource_info.write_filename) != MagickFalse)
               {
                 char
-                  answer[2],
+                  answer[2] = { '\0', '\0' },
                   *p;
 
                 (void) FormatLocaleFile(stderr,"Overwrite %s? ",
                   resource_info.write_filename);
                 p=fgets(answer,(int) sizeof(answer),stdin);
-                (void) p;
-                if (((*answer != 'y') && (*answer != 'Y')))
+                if ((p == (char *) NULL) ||
+                    ((*answer != 'y') && (*answer != 'Y')))
                   {
                     DestroyDisplay();
                     return(MagickFalse);
@@ -1886,7 +1892,7 @@ WandExport MagickBooleanType DisplayImageCommand(ImageInfo *image_info,
       FireImageStack(MagickFalse,MagickTrue,MagickTrue);
   }
   if (k != 0)
-    ThrowDisplayException(OptionError,"UnbalancedParenthesis",argv[i]);
+    ThrowDisplayException(OptionError,"UnbalancedParenthesis","(");
   if (state & RetainColorsState)
     {
       XRetainWindowColors(display,XRootWindow(display,XDefaultScreen(display)));

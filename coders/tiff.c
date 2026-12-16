@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -55,6 +55,7 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
 #include "MagickCore/enhance.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
@@ -71,12 +72,13 @@
 #include "MagickCore/module.h"
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
+#include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/property.h"
 #include "MagickCore/quantum.h"
 #include "MagickCore/quantum-private.h"
-#include "MagickCore/profile.h"
+#include "MagickCore/profile-private.h"
 #include "MagickCore/resize.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
@@ -88,6 +90,7 @@
 #include "MagickCore/thread_.h"
 #include "MagickCore/token.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 #include "coders/coders-private.h"
 #include "coders/psd-private.h"
 #if defined(MAGICKCORE_TIFF_DELEGATE)
@@ -104,9 +107,6 @@
 # endif
 # if !defined(TIFFTAG_OPIIMAGEID)
 #  define TIFFTAG_OPIIMAGEID  32781
-# endif
-# if defined(COMPRESSION_ZSTD) && defined(MAGICKCORE_ZSTD_DELEGATE)
-#   include <zstd.h>
 # endif
 
 #if (TIFFLIB_VERSION >= 20201219)
@@ -321,27 +321,11 @@ static MagickBooleanType IsTIFF(const unsigned char *magick,const size_t length)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-
-static inline size_t WriteLSBLong(FILE *file,const unsigned int value)
-{
-  unsigned char
-    buffer[4];
-
-  buffer[0]=(unsigned char) value;
-  buffer[1]=(unsigned char) (value >> 8);
-  buffer[2]=(unsigned char) (value >> 16);
-  buffer[3]=(unsigned char) (value >> 24);
-  return(fwrite(buffer,1,4,file));
-}
-
 static Image *ReadGROUP4Image(const ImageInfo *image_info,
   ExceptionInfo *exception)
 {
   char
     filename[MagickPathExtent];
-
-  FILE
-    *file;
 
   Image
     *image;
@@ -350,18 +334,19 @@ static Image *ReadGROUP4Image(const ImageInfo *image_info,
     *read_info;
 
   int
-    c,
     unique_file;
 
   MagickBooleanType
     status;
 
-  size_t
-    length;
-
   ssize_t
-    offset,
-    strip_offset;
+    count;
+
+  TIFF
+    *tiff;
+
+  unsigned char
+    buffer[16384];
 
   /*
     Open image file.
@@ -380,58 +365,58 @@ static Image *ReadGROUP4Image(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  if ((image->columns == 0) || (image->rows == 0))
+    ThrowReaderException(OptionError,"MustSpecifyImageSize");
+  (void) SetMagickThreadValue(tiff_exception,exception);
   /*
     Write raw CCITT Group 4 wrapped as a TIFF image file.
   */
-  file=(FILE *) NULL;
   unique_file=AcquireUniqueFileResource(filename);
-  if (unique_file != -1)
-    file=fdopen(unique_file,"wb");
-  if ((unique_file == -1) || (file == (FILE *) NULL))
-    ThrowImageException(FileOpenError,"UnableToCreateTemporaryFile");
-  length=fwrite("\111\111\052\000\010\000\000\000\016\000",1,10,file);
-  if (length != 10)
-    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
-  length=fwrite("\376\000\003\000\001\000\000\000\000\000\000\000",1,12,file);
-  length=fwrite("\000\001\004\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) image->columns);
-  length=fwrite("\001\001\004\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) image->rows);
-  length=fwrite("\002\001\003\000\001\000\000\000\001\000\000\000",1,12,file);
-  length=fwrite("\003\001\003\000\001\000\000\000\004\000\000\000",1,12,file);
-  length=fwrite("\006\001\003\000\001\000\000\000\000\000\000\000",1,12,file);
-  length=fwrite("\021\001\003\000\001\000\000\000",1,8,file);
-  strip_offset=10+(12*14)+4+8;
-  length=WriteLSBLong(file,(unsigned int) strip_offset);
-  length=fwrite("\022\001\003\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) image_info->orientation);
-  length=fwrite("\025\001\003\000\001\000\000\000\001\000\000\000",1,12,file);
-  length=fwrite("\026\001\004\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) image->rows);
-  length=fwrite("\027\001\004\000\001\000\000\000\000\000\000\000",1,12,file);
-  offset=(ssize_t) ftell(file)-4;
-  length=fwrite("\032\001\005\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) (strip_offset-8));
-  length=fwrite("\033\001\005\000\001\000\000\000",1,8,file);
-  length=WriteLSBLong(file,(unsigned int) (strip_offset-8));
-  length=fwrite("\050\001\003\000\001\000\000\000\002\000\000\000",1,12,file);
-  length=fwrite("\000\000\000\000",1,4,file);
-  length=WriteLSBLong(file,(unsigned int) image->resolution.x);
-  length=WriteLSBLong(file,1);
-  status=MagickTrue;
-  for (length=0; (c=ReadBlobByte(image)) != EOF; length++)
-    if (fputc(c,file) != c)
-      status=MagickFalse;
-  offset=(ssize_t) fseek(file,(off_t) offset,SEEK_SET);
-  length=WriteLSBLong(file,(unsigned int) length);
-  if (ferror(file) != 0)
+  if (unique_file == -1)
+    ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+  (void) close_utf8(unique_file);
+  tiff=TIFFOpen(filename,"w");
+  if (tiff == (TIFF *) NULL)
     {
-      (void) fclose(file);
-      ThrowImageException(FileOpenError,"UnableToCreateTemporaryFile");
+      (void) RelinquishUniqueFileResource(filename);
+      ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
     }
-  (void) fclose(file);
+  TIFFSetField(tiff,TIFFTAG_IMAGEWIDTH,(uint32) image->columns);
+  TIFFSetField(tiff,TIFFTAG_IMAGELENGTH,(uint32) image->rows);
+  TIFFSetField(tiff,TIFFTAG_BITSPERSAMPLE,1);
+  TIFFSetField(tiff,TIFFTAG_SAMPLESPERPIXEL,1);
+  TIFFSetField(tiff,TIFFTAG_PHOTOMETRIC,PHOTOMETRIC_MINISBLACK);
+  TIFFSetField(tiff,TIFFTAG_ORIENTATION,ORIENTATION_TOPLEFT);
+  TIFFSetField(tiff,TIFFTAG_COMPRESSION,COMPRESSION_CCITTFAX4);
+  TIFFSetField(tiff,TIFFTAG_ROWSPERSTRIP,(uint32) image->rows);
+  if ((image->resolution.x > 0.0) && (image->resolution.y > 0.0))
+    {
+      if (image->units == PixelsPerCentimeterResolution)
+        TIFFSetField(tiff,TIFFTAG_RESOLUTIONUNIT,RESUNIT_CENTIMETER);
+      else
+        TIFFSetField(tiff,TIFFTAG_RESOLUTIONUNIT,RESUNIT_INCH);
+      TIFFSetField(tiff,TIFFTAG_XRESOLUTION,(double) image->resolution.x);
+      TIFFSetField(tiff,TIFFTAG_YRESOLUTION,(double) image->resolution.y);
+    }
+  status=MagickTrue;
+  count=(ssize_t) ReadBlob(image,sizeof(buffer),buffer);
+  while (count > 0)
+  {
+    if (TIFFWriteRawStrip(tiff,0,buffer,(tmsize_t) count) < 0)
+      {
+        status=MagickFalse;
+        break;
+      }
+    count=(ssize_t) ReadBlob(image,sizeof(buffer),buffer);
+  }
+  TIFFClose(tiff);
   (void) CloseBlob(image);
   image=DestroyImage(image);
+  if (status == MagickFalse)
+    {
+      (void) RelinquishUniqueFileResource(filename);
+      return((Image*) NULL);
+    }
   /*
     Read TIFF image.
   */
@@ -448,8 +433,6 @@ static Image *ReadGROUP4Image(const ImageInfo *image_info,
       (void) CopyMagickString(image->magick,"GROUP4",MagickPathExtent);
     }
   (void) RelinquishUniqueFileResource(filename);
-  if (status == MagickFalse)
-    image=DestroyImage(image);
   return(image);
 }
 #endif
@@ -532,9 +515,9 @@ static MagickBooleanType DecodeLabImage(Image *image,ExceptionInfo *exception)
       b=QuantumScale*(double) GetPixelb(image,q)+0.5;
       if (b > 1.0)
         b-=1.0;
-      SetPixela(image,(double) QuantumRange*a,q);
-      SetPixelb(image,(double) QuantumRange*b,q);
-      q+=GetPixelChannels(image);
+      SetPixela(image,(Quantum) (QuantumRange*a),q);
+      SetPixelb(image,(Quantum) (QuantumRange*b),q);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       {
@@ -546,24 +529,17 @@ static MagickBooleanType DecodeLabImage(Image *image,ExceptionInfo *exception)
   return(status);
 }
 
-static MagickBooleanType ReadProfile(Image *image,const char *name,
-  const unsigned char *datum,ssize_t length,ExceptionInfo *exception)
+static void ReadProfile(Image *image,const char *name,
+  const unsigned char *datum,uint32 length,ExceptionInfo *exception)
 {
-  MagickBooleanType
-    status;
-
   StringInfo
     *profile;
 
   if (length < 4)
-    return(MagickFalse);
-  profile=BlobToStringInfo(datum,(size_t) length);
-  if (profile == (StringInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
-  status=SetImageProfile(image,name,profile,exception);
-  profile=DestroyStringInfo(profile);
-  return(status);
+    return;
+  profile=BlobToProfileStringInfo(name,datum,(size_t) length,
+    exception);
+  (void) SetImageProfilePrivate(image,profile,exception);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -587,11 +563,7 @@ static void TIFFErrors(const char *module,const char *format,va_list error)
   ExceptionInfo
     *exception;
 
-#if defined(MAGICKCORE_HAVE_VSNPRINTF)
   (void) vsnprintf(message,MagickPathExtent-2,format,error);
-#else
-  (void) vsprintf(message,format,error);
-#endif
   message[MagickPathExtent-2]='\0';
   (void) ConcatenateMagickString(message,".",MagickPathExtent);
   exception=(ExceptionInfo *) GetMagickThreadValue(tiff_exception);
@@ -605,28 +577,24 @@ static toff_t TIFFGetBlobSize(thandle_t image)
   return((toff_t) GetBlobSize((Image *) image));
 }
 
-static MagickBooleanType TIFFGetProfiles(TIFF *tiff,Image *image,
+static void TIFFGetProfiles(TIFF *tiff,Image *image,
   ExceptionInfo *exception)
 {
-  MagickBooleanType
-    status;
-
   uint32
     length = 0;
 
   unsigned char
     *profile = (unsigned char *) NULL;
 
-  status=MagickTrue;
 #if defined(TIFFTAG_ICCPROFILE)
   if ((TIFFGetField(tiff,TIFFTAG_ICCPROFILE,&length,&profile) == 1) &&
       (profile != (unsigned char *) NULL))
-    status=ReadProfile(image,"icc",profile,(ssize_t) length,exception);
+    ReadProfile(image,"icc",profile,length,exception);
 #endif
 #if defined(TIFFTAG_PHOTOSHOP)
   if ((TIFFGetField(tiff,TIFFTAG_PHOTOSHOP,&length,&profile) == 1) &&
       (profile != (unsigned char *) NULL))
-    status=ReadProfile(image,"8bim",profile,(ssize_t) length,exception);
+    ReadProfile(image,"8bim",profile,length,exception);
 #endif
 #if defined(TIFFTAG_RICHTIFFIPTC) && (TIFFLIB_VERSION >= 20191103)
   if ((TIFFGetField(tiff,TIFFTAG_RICHTIFFIPTC,&length,&profile) == 1) &&
@@ -641,10 +609,10 @@ static MagickBooleanType TIFFGetProfiles(TIFF *tiff,Image *image,
         {
           if (TIFFIsByteSwapped(tiff) != 0)
             TIFFSwabArrayOfLong((uint32 *) profile,(tmsize_t) length);
-          status=ReadProfile(image,"iptc",profile,4L*length,exception);
+          ReadProfile(image,"iptc",profile,4L*length,exception);
         }
       else
-        status=ReadProfile(image,"iptc",profile,length,exception);
+        ReadProfile(image,"iptc",profile,length,exception);
     }
 #endif
 #if defined(TIFFTAG_XMLPACKET)
@@ -654,7 +622,7 @@ static MagickBooleanType TIFFGetProfiles(TIFF *tiff,Image *image,
       StringInfo
         *dng;
 
-      status=ReadProfile(image,"xmp",profile,(ssize_t) length,exception);
+      ReadProfile(image,"xmp",profile,length,exception);
       dng=BlobToStringInfo(profile,length);
       if (dng != (StringInfo *) NULL)
         {
@@ -669,12 +637,10 @@ static MagickBooleanType TIFFGetProfiles(TIFF *tiff,Image *image,
 #endif
   if ((TIFFGetField(tiff,34118,&length,&profile) == 1) &&
       (profile != (unsigned char *) NULL))
-    status=ReadProfile(image,"tiff:34118",profile,(ssize_t) length,
-      exception);
+    ReadProfile(image,"tiff:34118",profile,length,exception);
   if ((TIFFGetField(tiff,37724,&length,&profile) == 1) &&
       (profile != (unsigned char *) NULL))
-    status=ReadProfile(image,"tiff:37724",profile,(ssize_t) length,exception);
-  return(status);
+    ReadProfile(image,"tiff:37724",profile,length,exception);
 }
 
 static MagickBooleanType TIFFGetProperties(TIFF *tiff,Image *image,
@@ -728,7 +694,7 @@ static MagickBooleanType TIFFGetProperties(TIFF *tiff,Image *image,
       status=SetImageProperty(image,"tiff:image-id",message,exception);
     }
   if ((TIFFGetField(tiff,TIFFTAG_PAGENAME,&text,sans) == 1) &&
-      (count != 0) && (text != (char *) NULL))
+      (text != (char *) NULL))
     status=SetImageProperty(image,"label",text,exception);
   if ((TIFFGetField(tiff,TIFFTAG_SOFTWARE,&text) == 1) &&
       (text != (char *) NULL))
@@ -790,14 +756,19 @@ static void TIFFSetImageProperties(TIFF *tiff,Image *image,const char *tag,
   /*
     Set EXIF or GPS image properties.
   */
+  *filename='\0';
   unique_file=AcquireUniqueFileResource(filename);
   file=(FILE *) NULL;
   if (unique_file != -1)
     file=fdopen(unique_file,"rb+");
   if ((unique_file == -1) || (file == (FILE *) NULL))
     {
-      (void) RelinquishUniqueFileResource(filename);
-      (void) ThrowMagickException(exception,GetMagickModule(),WandError,
+      if (unique_file != -1)
+        {
+          (void) close_utf8(unique_file);
+          (void) RelinquishUniqueFileResource(filename);
+        }
+      (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
         "UnableToCreateTemporaryFile","`%s'",filename);
       return;
     }
@@ -946,11 +917,7 @@ static void TIFFWarnings(const char *module,const char *format,va_list warning)
   ExceptionInfo
     *exception;
 
-#if defined(MAGICKCORE_HAVE_VSNPRINTF)
   (void) vsnprintf(message,MagickPathExtent-2,format,warning);
-#else
-  (void) vsprintf(message,format,warning);
-#endif
   message[MagickPathExtent-2]='\0';
   (void) ConcatenateMagickString(message,".",MagickPathExtent);
   exception=(ExceptionInfo *) GetMagickThreadValue(tiff_exception);
@@ -969,7 +936,7 @@ static tsize_t TIFFWriteBlob(thandle_t image,tdata_t data,tsize_t size)
   return(count);
 }
 
-static TIFFMethodType GetJPEGMethod(Image* image,TIFF *tiff,uint16 photometric,
+static TIFFMethodType GetJPEGMethod(Image* image,TIFF *tiff,
   uint16 bits_per_sample,uint16 samples_per_pixel)
 {
 #define BUFFER_SIZE 2048
@@ -998,15 +965,9 @@ static TIFFMethodType GetJPEGMethod(Image* image,TIFF *tiff,uint16 photometric,
   unsigned short
     length;
 
-  /*
-    Only support 8 bit for now.
-  */
-  if ((photometric != PHOTOMETRIC_SEPARATED) || (bits_per_sample != 8) ||
-      (samples_per_pixel != 4))
-    return(ReadGenericMethod);
-  /*
-    Search for Adobe APP14 JPEG marker.
-  */
+  /* Only 8-bit and 4-sample are supported for the APP14 marker probe */
+  if ((bits_per_sample != 8) || (samples_per_pixel != 4))
+    return(ReadStripMethod);
   if (!TIFFGetField(tiff,TIFFTAG_STRIPOFFSETS,&value) || (value == NULL))
     return(ReadStripMethod);
   position=TellBlob(image);
@@ -1014,6 +975,7 @@ static TIFFMethodType GetJPEGMethod(Image* image,TIFF *tiff,uint16 photometric,
   if (SeekBlob(image,offset,SEEK_SET) != offset)
     return(ReadStripMethod);
   method=ReadStripMethod;
+  (void) memset(buffer,0,sizeof(buffer));
   if (ReadBlob(image,BUFFER_SIZE,buffer) == BUFFER_SIZE)
     {
       for (i=0; i < BUFFER_SIZE; i++)
@@ -1149,6 +1111,7 @@ static void TIFFReadPhotoshopLayers(const ImageInfo *image_info,Image *image,
   i+=4;
   if (i >= (ssize_t) (profile->length-8))
     return;
+  (void) memset(&photoshop_profile,0,sizeof(photoshop_profile));
   photoshop_profile.data=(StringInfo *) profile;
   photoshop_profile.length=profile->length;
   custom_stream=TIFFAcquireCustomStreamForReading(&photoshop_profile,exception);
@@ -1189,8 +1152,197 @@ static void TIFFReadPhotoshopLayers(const ImageInfo *image_info,Image *image,
 }
 #endif
 
-static Image *ReadTIFFImage(const ImageInfo *image_info,
-  ExceptionInfo *exception)
+/*
+  Libtiff rejects non-image IFD's in TIFFReadDirectory().  We instead step over these non-image
+  IFDs and tell the reader where the next real image directory starts.
+*/
+#define MaxTIFFNonImageDirectories  64
+
+static inline uint64 DecodeTIFFValue(const unsigned char *p,const size_t n,
+  const MagickBooleanType msb)
+{
+  size_t
+    i;
+
+  uint64
+    value = 0;
+
+  for (i=0; i < n; i++)
+    if (msb != MagickFalse)
+      value=(value << 8) | (uint64) p[i];
+    else
+      value|=(uint64) p[i] << (8*i);
+  return(value);
+}
+
+static MagickBooleanType ReadTIFFDirectoryHeader(Image *image,const uint64 offset,
+  const MagickBooleanType msb,const MagickBooleanType big_tiff,
+  MagickBooleanType *is_image,uint64 *next_offset)
+{
+  const size_t
+    count_size = big_tiff != MagickFalse ? 8 : 2,
+    entry_size = big_tiff != MagickFalse ? 20 : 12,
+    offset_size = big_tiff != MagickFalse ? 8 : 4;
+
+  MagickSizeType
+    extent;
+
+  uint64
+    count,
+    entry,
+    tag;
+
+  unsigned char
+    buffer[20];
+
+  *is_image=MagickFalse;
+  *next_offset=0;
+  extent=GetBlobSize(image);
+  if ((offset == 0) || ((MagickSizeType) offset >= extent) ||
+      (offset > (uint64) MAGICK_SSIZE_MAX))
+    return(MagickFalse);
+  if (SeekBlob(image,(MagickOffsetType) offset,SEEK_SET) < 0)
+    return(MagickFalse);
+  if (ReadBlob(image,count_size,buffer) != (ssize_t) count_size)
+    return(MagickFalse);
+  count=DecodeTIFFValue(buffer,count_size,msb);
+  if (count > 65535)
+    return(MagickFalse);  /* libtiff rejects this as well */
+  if ((count*entry_size+count_size+offset_size) >
+      (uint64) (extent-(MagickSizeType) offset))
+    return(MagickFalse);
+  for (entry=0; entry < count; entry++)
+  {
+    if (ReadBlob(image,entry_size,buffer) != (ssize_t) entry_size)
+      return(MagickFalse);
+    tag=DecodeTIFFValue(buffer,2,msb);
+    if ((tag == TIFFTAG_IMAGEWIDTH) || (tag == TIFFTAG_IMAGELENGTH))
+      *is_image=MagickTrue;
+  }
+  if (ReadBlob(image,offset_size,buffer) != (ssize_t) offset_size)
+    return(MagickFalse);
+  *next_offset=DecodeTIFFValue(buffer,offset_size,msb);
+  return(MagickTrue);
+}
+
+static size_t SkipTIFFNonImageDirectories(TIFF *tiff,Image *image,
+  uint64 *offset)
+{
+  MagickBooleanType
+    big_tiff,
+    is_image,
+    msb;
+
+  MagickOffsetType
+    position;
+
+  size_t
+    number_skipped = 0;
+
+  ssize_t
+    i;
+
+  uint64
+    next,
+    visited[MaxTIFFNonImageDirectories+1];
+
+  unsigned char
+    header[4];
+
+  /*
+    Returns the number of non-image IFDs that directly follow the current
+    directory; *offset is then the next image IFD (0: none left).  On zero
+    the caller simply uses TIFFReadDirectory() as before.
+  */
+  *offset=0;
+  position=TellBlob(image);
+  if ((SeekBlob(image,0,SEEK_SET) < 0) ||
+      (ReadBlob(image,4,header) != 4))
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  if ((header[0] == 'M') && (header[1] == 'M'))
+    msb=MagickTrue;
+  else
+    if ((header[0] == 'I') && (header[1] == 'I'))
+      msb=MagickFalse;
+    else
+      {
+        (void) SeekBlob(image,position,SEEK_SET);
+        return(0);
+      }
+  switch (DecodeTIFFValue(header+2,2,msb))
+  {
+    case 42: big_tiff=MagickFalse; break;
+    case 43: big_tiff=MagickTrue; break;
+    default:
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  }
+  visited[0]=(uint64) TIFFCurrentDirOffset(tiff);
+  if (ReadTIFFDirectoryHeader(image,visited[0],msb,big_tiff,&is_image,
+        &next) == MagickFalse)
+    {
+      (void) SeekBlob(image,position,SEEK_SET);
+      return(0);
+    }
+  while (next != 0)
+  {
+    uint64
+      after;
+
+    if (ReadTIFFDirectoryHeader(image,next,msb,big_tiff,&is_image,&after) == MagickFalse)
+      break;  /* unreadable: let libtiff report it as it always did */
+    if (is_image != MagickFalse)
+      break;
+    if (number_skipped >= MaxTIFFNonImageDirectories)
+      break;
+    if (IsEventLogging() != MagickFalse)
+      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+        "skipping TIFF directory at offset %.20g: no image (e.g. C2PA)",
+        (double) next);
+    visited[++number_skipped]=next;
+    for (i=0; i <= (ssize_t) number_skipped; i++)
+      if (visited[i] == after)
+        break;
+    if (i <= (ssize_t) number_skipped)
+      after=0;  /* IFD loop: treat as the end of the chain */
+    next=after;
+  }
+  (void) SeekBlob(image,position,SEEK_SET);
+  *offset=next;
+  return(number_skipped);
+}
+
+static MagickBooleanType ReadNextTIFFDirectory(TIFF *tiff,Image *image)
+{
+  size_t
+    directory,
+    number_skipped;
+
+  uint64
+    offset;
+
+  number_skipped=SkipTIFFNonImageDirectories(tiff,image,&offset);
+  if (number_skipped == 0)
+    return(TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse);
+  if (offset == 0)
+    return(MagickFalse);  /* only non-image IFDs left, e.g. a C2PA IFD */
+  /*
+    Select the next image IFD by its index in the main chain.
+  */
+  directory=(size_t) TIFFCurrentDirectory(tiff)+number_skipped+1;
+  if (directory != (size_t) ((tdir_t) directory))
+    return(MagickFalse);
+  return(TIFFSetDirectory(tiff,(tdir_t) directory) != 0 ? MagickTrue :
+    MagickFalse);
+}
+
+static Image *ReadTIFFImageInternal(const ImageInfo *image_info,
+  MagickBooleanType *is_dng,ExceptionInfo *exception)
 {
 #define ThrowTIFFException(severity,message) \
 { \
@@ -1231,7 +1383,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     *quantum_info;
 
   QuantumType
-    quantum_type;
+    image_quantum_type;
 
   ssize_t
     i,
@@ -1253,18 +1405,21 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     max_sample_value = 0,
     min_sample_value = 0,
     orientation = 0,
+    page = 0,
     pages = 0,
     photometric = 0,
     *sample_info = NULL,
     sample_format = 0,
     samples_per_pixel = 0,
-    units = 0,
-    value = 0;
+    units = 0;
 
   uint32
     height,
     rows_per_strip,
     width;
+
+  uint64
+    dng_version;
 
   unsigned char
     *pixels;
@@ -1306,6 +1461,8 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  if (TIFFGetField(tiff,TIFFTAG_DNGVERSION,&dng_version) == 1)
+    *is_dng=MagickTrue;
   if (image_info->number_scenes != 0)
     {
       /*
@@ -1317,7 +1474,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
         {
           for (i=0; i < (ssize_t) image_info->scene; i++)
           {
-            status=TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse;
+            status=ReadNextTIFFDirectory(tiff,image);
             if (status == MagickFalse)
               {
                 TIFFClose(tiff);
@@ -1339,7 +1496,6 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
   do
   {
     /* TIFFPrintDirectory(tiff,stdout,MagickFalse); */
-    photometric=PHOTOMETRIC_RGB;
     if ((TIFFGetField(tiff,TIFFTAG_IMAGEWIDTH,&width) != 1) ||
         (TIFFGetField(tiff,TIFFTAG_IMAGELENGTH,&height) != 1) ||
         (TIFFGetFieldDefaulted(tiff,TIFFTAG_PHOTOMETRIC,&photometric,sans) != 1) ||
@@ -1361,8 +1517,6 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
         TIFFClose(tiff);
         ThrowReaderException(CorruptImageError,"UnsupportedBitsPerPixel");
       }
-    tiff_status=TIFFGetFieldDefaulted(tiff,TIFFTAG_EXTRASAMPLES,&extra_samples,
-      &sample_info,sans);
     if (samples_per_pixel > MaxPixelChannels)
       {
         TIFFClose(tiff);
@@ -1371,6 +1525,8 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     if (sample_format == SAMPLEFORMAT_IEEEFP)
       (void) SetImageProperty(image,"quantum:format","floating-point",
         exception);
+    if (TIFFGetField(tiff,TIFFTAG_PHOTOMETRIC,&photometric) != 1)
+      photometric=PHOTOMETRIC_RGB;
     switch (photometric)
     {
       case PHOTOMETRIC_MINISBLACK:
@@ -1454,7 +1610,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     image->rows=(size_t) height;
     image->depth=(size_t) bits_per_sample;
     if (image->debug != MagickFalse)
-      (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Image depth: %.20g",
+      (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Image depth: %.17g",
         (double) image->depth);
     image->endian=MSBEndian;
     if (endian == FILLORDER_LSB2MSB)
@@ -1476,16 +1632,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
       (void) SetImageColorspace(image,CMYKColorspace,exception);
     if (photometric == PHOTOMETRIC_CIELAB)
       (void) SetImageColorspace(image,LabColorspace,exception);
-    if ((photometric == PHOTOMETRIC_YCBCR) &&
-        (compress_tag != COMPRESSION_OJPEG) &&
-        (compress_tag != COMPRESSION_JPEG))
-      (void) SetImageColorspace(image,YCbCrColorspace,exception);
-    status=TIFFGetProfiles(tiff,image,exception);
-    if (status == MagickFalse)
-      {
-        TIFFClose(tiff);
-        return(DestroyImageList(image));
-      }
+    TIFFGetProfiles(tiff,image,exception);
     status=TIFFGetProperties(tiff,image,exception);
     if (status == MagickFalse)
       {
@@ -1510,9 +1657,9 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     if ((TIFFGetFieldDefaulted(tiff,TIFFTAG_XPOSITION,&x_position,sans) == 1) &&
         (TIFFGetFieldDefaulted(tiff,TIFFTAG_YPOSITION,&y_position,sans) == 1))
       {
-        image->page.x=CastDoubleToLong(ceil((double) x_position*
+        image->page.x=CastDoubleToSsizeT(ceil((double) x_position*
           image->resolution.x-0.5));
-        image->page.y=CastDoubleToLong(ceil((double) y_position*
+        image->page.y=CastDoubleToSsizeT(ceil((double) y_position*
           image->resolution.y-0.5));
       }
     if (TIFFGetFieldDefaulted(tiff,TIFFTAG_ORIENTATION,&orientation,sans) == 1)
@@ -1607,9 +1754,9 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
             ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
           }
       }
-    value=(unsigned short) image->scene;
-    if (TIFFGetFieldDefaulted(tiff,TIFFTAG_PAGENUMBER,&value,&pages,sans) == 1)
-      image->scene=value;
+    if ((TIFFGetFieldDefaulted(tiff,TIFFTAG_PAGENUMBER,&page,&pages,sans) == 1) &&
+        (page >= (unsigned short) image->scene))
+      image->scene=(size_t) page;
     if (image->storage_class == PseudoClass)
       {
         size_t
@@ -1703,44 +1850,56 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     }
     tiff_status=TIFFGetFieldDefaulted(tiff,TIFFTAG_EXTRASAMPLES,&extra_samples,
       &sample_info,sans);
-    if (tiff_status == 1)
+    if (extra_samples == 0)
       {
-        (void) SetImageProperty(image,"tiff:alpha","unspecified",exception);
-        if (extra_samples == 0)
+        if ((samples_per_pixel == 4) && (photometric == PHOTOMETRIC_RGB))
+          image->alpha_trait=BlendPixelTrait;
+      }
+    else
+      {
+        for (i=0; i < extra_samples; i++)
+        {
+          if (sample_info[i] == EXTRASAMPLE_ASSOCALPHA)
+            {
+              image->alpha_trait=BlendPixelTrait;
+              SetQuantumAlphaType(quantum_info,AssociatedQuantumAlpha);
+              (void) SetImageProperty(image,"tiff:alpha","associated",
+                exception);
+              break;
+            }
+          else
+            if (sample_info[i] == EXTRASAMPLE_UNASSALPHA)
+              {
+                image->alpha_trait=BlendPixelTrait;
+                SetQuantumAlphaType(quantum_info,DisassociatedQuantumAlpha);
+                (void) SetImageProperty(image,"tiff:alpha","unassociated",
+                  exception);
+                break;
+              }
+        }
+        if ((image->alpha_trait == UndefinedPixelTrait) && (extra_samples >= 1))
           {
-            if ((samples_per_pixel == 4) && (photometric == PHOTOMETRIC_RGB))
+            const char
+              *option;
+
+            option=GetImageOption(image_info,"tiff:assume-alpha");
+            if (IsStringTrue(option) != MagickFalse)
               image->alpha_trait=BlendPixelTrait;
           }
-        else
+        if (image->alpha_trait != UndefinedPixelTrait)
+          extra_samples--;
+        if (extra_samples > 0)
           {
-            for (i=0; i < extra_samples; i++)
-            {
-              if (sample_info[i] == EXTRASAMPLE_ASSOCALPHA)
-                {
-                  image->alpha_trait=BlendPixelTrait;
-                  SetQuantumAlphaType(quantum_info,AssociatedQuantumAlpha);
-                  (void) SetImageProperty(image,"tiff:alpha","associated",
-                    exception);
-                  break;
-                }
-              else
-                if (sample_info[i] == EXTRASAMPLE_UNASSALPHA)
-                  {
-                    image->alpha_trait=BlendPixelTrait;
-                    SetQuantumAlphaType(quantum_info,DisassociatedQuantumAlpha);
-                    (void) SetImageProperty(image,"tiff:alpha","unassociated",
-                      exception);
-                    break;
-                  }
-            }
-            if (image->alpha_trait != UndefinedPixelTrait)
-              extra_samples--;
-            if (extra_samples > 0)
-              (void) SetPixelMetaChannels(image,extra_samples,exception);
+            if (SetPixelMetaChannels(image,extra_samples,exception) == MagickFalse)
+              ThrowTIFFException(OptionError,"SetPixelMetaChannelsFailure");
           }
       }
     if (image->alpha_trait != UndefinedPixelTrait)
-      (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
+      {
+        if (quantum_info->alpha_type == UndefinedQuantumAlpha)
+          (void) SetImageProperty(image,"tiff:alpha","unspecified",exception);
+        (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
+      }
     method=ReadGenericMethod;
     rows_per_strip=(uint32) image->rows;
     if (TIFFGetField(tiff,TIFFTAG_ROWSPERSTRIP,&rows_per_strip) == 1)
@@ -1772,209 +1931,142 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
         method=ReadTileMethod;
       }
     if ((photometric == PHOTOMETRIC_LOGLUV) ||
+        (photometric == PHOTOMETRIC_YCBCR) ||
         (compress_tag == COMPRESSION_CCITTFAX3))
       method=ReadGenericMethod;
     if (image->compression == JPEGCompression)
-      method=GetJPEGMethod(image,tiff,photometric,bits_per_sample,
-        samples_per_pixel);
+      {
+        if ((photometric == PHOTOMETRIC_SEPARATED) &&
+            (method == ReadStripMethod) && (compress_tag != COMPRESSION_OJPEG))
+          method=GetJPEGMethod(image,tiff,bits_per_sample,samples_per_pixel);
+        else if ((method != ReadStripMethod) ||
+                 (compress_tag == COMPRESSION_OJPEG))
+          method=ReadGenericMethod;
+      }
+#if defined(WORDS_BIGENDIAN)
+    (void) SetQuantumEndian(image,quantum_info,MSBEndian);
+#else
     (void) SetQuantumEndian(image,quantum_info,LSBEndian);
+#endif
     scanline_size=TIFFScanlineSize(tiff);
     if (scanline_size <= 0)
       ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-    number_pixels=MagickMax((MagickSizeType) image->columns*samples_per_pixel*
-      pow(2.0,ceil(log(bits_per_sample)/log(2.0))),image->columns*
+    number_pixels=MagickMax((MagickSizeType) (image->columns*samples_per_pixel*
+      pow(2.0,ceil(log(bits_per_sample)/log(2.0)))),image->columns*
       rows_per_strip);
     if ((double) scanline_size > 1.5*number_pixels)
       ThrowTIFFException(CorruptImageError,"CorruptImage");
     number_pixels=MagickMax((MagickSizeType) scanline_size,number_pixels);
-    pixel_info=AcquireVirtualMemory(number_pixels,sizeof(uint32));
+    pixel_info=AcquireVirtualMemory((size_t) number_pixels,sizeof(uint32));
     if (pixel_info == (MemoryInfo *) NULL)
       ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
-    (void) memset(pixels,0,number_pixels*sizeof(uint32));
-    quantum_type=GrayQuantum;
+    (void) memset(pixels,0,(size_t) number_pixels*sizeof(uint32));
+    image_quantum_type=GrayQuantum;
     if (image->storage_class == PseudoClass)
-      quantum_type=IndexQuantum;
-    if (interlace != PLANARCONFIG_SEPARATE)
+      image_quantum_type=IndexQuantum;
+    if ((image->number_meta_channels != 0) &&
+        (image->storage_class != PseudoClass))
       {
-        size_t
-          pad;
-
-        pad=(size_t) MagickMax((ssize_t) samples_per_pixel-1,0);
-        if (image->alpha_trait != UndefinedPixelTrait)
-          {
-            if (image->storage_class == PseudoClass)
-              quantum_type=IndexAlphaQuantum;
-            else
-              quantum_type=samples_per_pixel == 1 ? AlphaQuantum :
-                GrayAlphaQuantum;
-          }
-        if (samples_per_pixel > 2)
-          {
-            if (image->colorspace == CMYKColorspace)
-              {
-                quantum_type=CMYKQuantum;
-                pad=(size_t) MagickMax((ssize_t) samples_per_pixel+
-                  extra_samples-4,0);
-                if (image->alpha_trait != UndefinedPixelTrait)
-                  {
-                    quantum_type=CMYKAQuantum;
-                    pad=(size_t) MagickMax((ssize_t) samples_per_pixel+
-                      extra_samples-5,0);
-                  }
-              }
-            else if (image->alpha_trait != UndefinedPixelTrait)
-              {
-                quantum_type=RGBAQuantum;
-                pad=(size_t) MagickMax((ssize_t) samples_per_pixel+
-                  extra_samples-4,0);
-              }
-            else
-              {
-                quantum_type=RGBQuantum;
-                pad=(size_t) MagickMax((ssize_t) samples_per_pixel+
-                  extra_samples-3,0);
-              }
-            status=SetQuantumPad(image,quantum_info,pad*
-              (size_t) ((bits_per_sample+7) >> 3));
-            if (status == MagickFalse)
-              ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-          }
-      }
-    if (image->number_meta_channels != 0)
-      {
-        quantum_type=MultispectralQuantum;
+        image_quantum_type=MultispectralQuantum;
         (void) SetQuantumPad(image,quantum_info,0);
       }
-    switch (method)
-    {
-      case ReadYCCKMethod:
-      {
-        /*
-          Convert YCC TIFF image.
-        */
-        for (y=0; y < (ssize_t) image->rows; y++)
+    else
+      if (interlace != PLANARCONFIG_SEPARATE)
         {
-          Quantum
-            *magick_restrict q;
-
           ssize_t
-            x;
+            pad;
 
-          unsigned char
-            *p;
-
-          tiff_status=TIFFReadPixels(tiff,0,y,(char *) pixels);
-          if (tiff_status == -1)
-            break;
-          q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-          if (q == (Quantum *) NULL)
-            break;
-          p=pixels;
-          for (x=0; x < (ssize_t) image->columns; x++)
-          {
-            SetPixelCyan(image,ScaleCharToQuantum(ClampYCC((double) *p+
-              (1.402*(double) *(p+2))-179.456)),q);
-            SetPixelMagenta(image,ScaleCharToQuantum(ClampYCC((double) *p-
-              (0.34414*(double) *(p+1))-(0.71414*(double ) *(p+2))+
-              135.45984)),q);
-            SetPixelYellow(image,ScaleCharToQuantum(ClampYCC((double) *p+
-              (1.772*(double) *(p+1))-226.816)),q);
-            SetPixelBlack(image,ScaleCharToQuantum((unsigned char) *(p+3)),q);
-            q+=GetPixelChannels(image);
-            p+=4;
-          }
-          if (SyncAuthenticPixels(image,exception) == MagickFalse)
-            break;
-          if (image->previous == (Image *) NULL)
+          pad=(ssize_t) samples_per_pixel;
+          if (samples_per_pixel > 2)
             {
-              status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
-                image->rows);
+              if (image->colorspace == CMYKColorspace)
+                {
+                  pad-=4;
+                  image_quantum_type=CMYKQuantum;
+                  if (image->alpha_trait != UndefinedPixelTrait)
+                    {
+                      pad--;
+                      image_quantum_type=CMYKAQuantum;
+                    }
+                }
+              else
+                {
+                  pad-=3;
+                  image_quantum_type=RGBQuantum;
+                  if (image->alpha_trait != UndefinedPixelTrait)
+                    {
+                      pad--;
+                      image_quantum_type=RGBAQuantum;
+                    }
+                }
+            }
+          else
+            {
+              pad--;
+              if (image->alpha_trait != UndefinedPixelTrait)
+                {
+                  if (samples_per_pixel == 1)
+                    image_quantum_type=AlphaQuantum;
+                  else
+                    {
+                      pad--;
+                      if (image->storage_class == PseudoClass)
+                        image_quantum_type=IndexAlphaQuantum;
+                      else
+                        image_quantum_type=GrayAlphaQuantum;
+                    }
+                }
+            }
+          if (pad < 0)
+            ThrowTIFFException(CorruptImageError,"CorruptImage");
+          if (pad > 0)
+            {
+              status=SetQuantumPad(image,quantum_info,(size_t) pad*
+                ((bits_per_sample+7) >> 3));
               if (status == MagickFalse)
-                break;
+                ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
             }
         }
-        break;
-      }
-      case ReadStripMethod:
+    if (exception->severity < ErrorException)
+      switch (method)
       {
-        size_t
-          extent,
-          length;
-
-        ssize_t
-          stride,
-          strip_id;
-
-        tmsize_t
-          strip_size;
-
-        unsigned char
-          *p,
-          *strip_pixels;
-
-        /*
-          Convert stripped TIFF image.
-        */
-        strip_size=TIFFStripSize(tiff);
-        stride=(ssize_t) TIFFVStripSize(tiff,1);
-        length=GetQuantumExtent(image,quantum_info,quantum_type);
-        extent=(size_t) MagickMax((size_t) strip_size,rows_per_strip*
-          MagickMax((size_t) stride,length));
-        strip_pixels=(unsigned char *) AcquireQuantumMemory(extent,
-          sizeof(*strip_pixels));
-        if (strip_pixels == (unsigned char *) NULL)
-          ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-        (void) memset(strip_pixels,0,extent*sizeof(*strip_pixels));
-        strip_id=0;
-        p=strip_pixels;
-        for (i=0; i < (ssize_t) samples_per_pixel; i++)
+        case ReadYCCKMethod:
         {
-          size_t
-            rows_remaining;
-
-          tmsize_t
-            size = 0;
-
-          switch (i)
-          {
-            case 0: break;
-            case 1: quantum_type=GreenQuantum; break;
-            case 2: quantum_type=BlueQuantum; break;
-            case 3:
-            {
-              quantum_type=AlphaQuantum;
-              if (image->colorspace == CMYKColorspace)
-                quantum_type=BlackQuantum;
-              break;
-            }
-            case 4: quantum_type=AlphaQuantum; break;
-            default:
-              break;
-          }
-          rows_remaining=0;
+          /*
+            Convert YCC TIFF image.
+          */
           for (y=0; y < (ssize_t) image->rows; y++)
           {
             Quantum
               *magick_restrict q;
 
-            q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
+            ssize_t
+              x;
+
+            unsigned char
+              *p;
+
+            tiff_status=TIFFReadPixels(tiff,0,y,(char *) pixels);
+            if (tiff_status == -1)
+              break;
+            q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
             if (q == (Quantum *) NULL)
               break;
-            if (rows_remaining == 0)
-              {
-                size=TIFFReadEncodedStrip(tiff,strip_id,strip_pixels,
-                  strip_size);
-                if (size == -1)
-                  break;
-                rows_remaining=rows_per_strip;
-                p=strip_pixels;
-                strip_id++;
-              }
-            (void) ImportQuantumPixels(image,(CacheView *) NULL,
-              quantum_info,quantum_type,p,exception);
-            p+=stride;
-            rows_remaining--;
+            p=pixels;
+            for (x=0; x < (ssize_t) image->columns; x++)
+            {
+              SetPixelCyan(image,ScaleCharToQuantum(ClampYCC((double) *p+
+                (1.402*(double) *(p+2))-179.456)),q);
+              SetPixelMagenta(image,ScaleCharToQuantum(ClampYCC((double) *p-
+                (0.34414*(double) *(p+1))-(0.71414*(double ) *(p+2))+
+                135.45984)),q);
+              SetPixelYellow(image,ScaleCharToQuantum(ClampYCC((double) *p+
+                (1.772*(double) *(p+1))-226.816)),q);
+              SetPixelBlack(image,ScaleCharToQuantum((unsigned char) *(p+3)),q);
+              q+=(ptrdiff_t) GetPixelChannels(image);
+              p+=(ptrdiff_t) 4;
+            }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
             if (image->previous == (Image *) NULL)
@@ -1985,201 +2077,352 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
                   break;
               }
           }
-          if ((size == -1) || ((samples_per_pixel > 1) &&
-              (interlace != PLANARCONFIG_SEPARATE)))
-            break;
+          break;
         }
-        strip_pixels=(unsigned char *) RelinquishMagickMemory(strip_pixels);
-        break;
-      }
-      case ReadTileMethod:
-      {
-        unsigned char
-          *p;
-
-        size_t
-          extent,
-          length;
-
-        ssize_t
-          stride;
-
-        tmsize_t
-          tile_size;
-
-        uint32
-          columns,
-          rows;
-
-        unsigned char
-          *tile_pixels;
-
-        /*
-          Convert tiled TIFF image.
-        */
-        if ((TIFFGetField(tiff,TIFFTAG_TILEWIDTH,&columns) != 1) ||
-            (TIFFGetField(tiff,TIFFTAG_TILELENGTH,&rows) != 1))
-          ThrowTIFFException(CoderError,"ImageIsNotTiled");
-        number_pixels=(MagickSizeType) columns*rows;
-        if (HeapOverflowSanityCheck(rows,sizeof(*tile_pixels)) != MagickFalse)
-          ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-        tile_size=TIFFTileSize(tiff);
-        stride=(ssize_t) TIFFTileRowSize(tiff);
-        length=GetQuantumExtent(image,quantum_info,quantum_type);
-        extent=(size_t) MagickMax((size_t) tile_size,rows*
-          MagickMax((size_t) stride,length));
-        tile_pixels=(unsigned char *) AcquireQuantumMemory(extent,
-          sizeof(*tile_pixels));
-        if (tile_pixels == (unsigned char *) NULL)
-          ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-        (void) memset(tile_pixels,0,extent*sizeof(*tile_pixels));
-        for (i=0; i < (ssize_t) samples_per_pixel; i++)
+        case ReadStripMethod:
         {
-          tmsize_t
-            size = 0;
+          size_t
+            count,
+            extent,
+            length,
+            stride,
+            strip_size;
 
-          switch (i)
+          uint32_t
+            strip_id;
+
+          unsigned char
+            *p,
+            *strip_pixels;
+
+          /*
+            Convert stripped TIFF image.
+          */
+          strip_size=(size_t) TIFFStripSize(tiff);
+          stride=(size_t) TIFFVStripSize(tiff,1);
+          length=GetQuantumExtent(image,quantum_info,image_quantum_type);
+          if (HeapOverflowSanityCheckGetSize(rows_per_strip,MagickMax(stride,length),&count) != MagickFalse)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          extent=MagickMax(strip_size,count);
+          strip_pixels=(unsigned char *) AcquireQuantumMemory(extent,
+            sizeof(*strip_pixels));
+          if (strip_pixels == (unsigned char *) NULL)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          (void) memset(strip_pixels,0,extent*sizeof(*strip_pixels));
+          strip_id=0;
+          p=strip_pixels;
+          for (i=0; i < (ssize_t) samples_per_pixel; i++)
           {
-            case 0: break;
-            case 1: quantum_type=GreenQuantum; break;
-            case 2: quantum_type=BlueQuantum; break;
-            case 3:
-            {
-              quantum_type=AlphaQuantum;
-              if (image->colorspace == CMYKColorspace)
-                quantum_type=BlackQuantum;
-              break;
-            }
-            case 4: quantum_type=AlphaQuantum; break;
-            default: break;
-          }
-          for (y=0; y < (ssize_t) image->rows; y+=rows)
-          {
-            ssize_t
-              x;
+            QuantumType
+              quantum_type = image_quantum_type;
 
             size_t
               rows_remaining;
 
-            rows_remaining=image->rows-(size_t) y;
-            if ((ssize_t) (y+rows) < (ssize_t) image->rows)
-              rows_remaining=rows;
-            for (x=0; x < (ssize_t) image->columns; x+=columns)
+            tmsize_t
+              size = 0;
+
+            switch (i)
             {
-              size_t
-                columns_remaining,
-                row;
-
-              columns_remaining=image->columns-(size_t) x;
-              if ((x+(ssize_t) columns) < (ssize_t) image->columns)
-                columns_remaining=columns;
-              size=TIFFReadTile(tiff,tile_pixels,(uint32) x,(uint32) y,
-                0,i);
-              if (size == -1)
-                break;
-              p=tile_pixels;
-              for (row=0; row < rows_remaining; row++)
+              case 0:
               {
-                Quantum
-                  *magick_restrict q;
-
-                q=GetAuthenticPixels(image,x,y+(ssize_t) row,columns_remaining,
-                  1,exception);
-                if (q == (Quantum *) NULL)
-                  break;
-                (void) ImportQuantumPixels(image,(CacheView *) NULL,
-                  quantum_info,quantum_type,p,exception);
-                p+=stride;
-                if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                  break;
+                if (interlace == PLANARCONFIG_SEPARATE)
+                  quantum_type=RedQuantum;
+                break;
+              }
+              case 1: quantum_type=GreenQuantum; break;
+              case 2: quantum_type=BlueQuantum; break;
+              case 3:
+              {
+                quantum_type=AlphaQuantum;
+                if (image->colorspace == CMYKColorspace)
+                  quantum_type=BlackQuantum;
+                break;
+              }
+              case 4:
+              {
+                if (image->colorspace == CMYKColorspace)
+                  {
+                    quantum_type=AlphaQuantum;
+                    break;
+                  }
+                magick_fallthrough;
+              }
+              default:
+              {
+                if (quantum_type == MultispectralQuantum)
+                  {
+                    if (image->colorspace == CMYKColorspace)
+                      (void) SetQuantumMetaChannel(image,quantum_info,i-5);
+                    else
+                      (void) SetQuantumMetaChannel(image,quantum_info,i-4);
+                  }
+                break;
               }
             }
-            if (size == -1)
+            rows_remaining=0;
+            for (y=0; y < (ssize_t) image->rows; y++)
+            {
+              Quantum
+                *magick_restrict q;
+
+              q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
+              if (q == (Quantum *) NULL)
+                break;
+              if (rows_remaining == 0)
+                {
+                  size=TIFFReadEncodedStrip(tiff,strip_id,strip_pixels,
+                    strip_size);
+                  if (size == -1)
+                    break;
+                  if ((size_t) size < strip_size)
+                    (void) memset(strip_pixels+size,0,strip_size-(size_t) size);
+                  rows_remaining=rows_per_strip;
+                  p=strip_pixels;
+                  strip_id++;
+                }
+              (void) ImportQuantumPixels(image,(CacheView *) NULL,
+                quantum_info,quantum_type,p,exception);
+              p+=(ptrdiff_t) stride;
+              rows_remaining--;
+              if (SyncAuthenticPixels(image,exception) == MagickFalse)
+                break;
+              if (image->previous == (Image *) NULL)
+                {
+                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
+                    y,image->rows);
+                  if (status == MagickFalse)
+                    break;
+                }
+            }
+            if ((size == -1) || ((samples_per_pixel > 1) &&
+                (interlace != PLANARCONFIG_SEPARATE)))
               break;
           }
-          if ((size == -1) || ((samples_per_pixel > 1) &&
-              (interlace != PLANARCONFIG_SEPARATE)))
-            break;
-          if (image->previous == (Image *) NULL)
-            {
-              status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) i,
-                samples_per_pixel);
-              if (status == MagickFalse)
-                break;
-            }
+          (void) SetQuantumMetaChannel(image,quantum_info,-1);
+          strip_pixels=(unsigned char *) RelinquishMagickMemory(strip_pixels);
+          break;
         }
-        tile_pixels=(unsigned char *) RelinquishMagickMemory(tile_pixels);
-        break;
-      }
-      case ReadGenericMethod:
-      default:
-      {
-        MemoryInfo
-          *generic_info = (MemoryInfo * ) NULL;
-
-        uint32
-          *p;
-
-        /*
-          Convert generic TIFF image.
-        */
-        if (HeapOverflowSanityCheck(image->rows,sizeof(*pixels)) != MagickFalse)
-          ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-        number_pixels=(MagickSizeType) image->columns*image->rows;
-        generic_info=AcquireVirtualMemory(number_pixels,sizeof(uint32));
-        if (generic_info == (MemoryInfo *) NULL)
-          ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
-        p=(uint32 *) GetVirtualMemoryBlob(generic_info);
-        tiff_status=TIFFReadRGBAImage(tiff,(uint32) image->columns,(uint32)
-          image->rows,(uint32 *) p,0);
-        if (tiff_status == -1)
-          {
-            generic_info=RelinquishVirtualMemory(generic_info);
-            break;
-          }
-        p+=(image->columns*image->rows)-1;
-        for (y=0; y < (ssize_t) image->rows; y++)
+        case ReadTileMethod:
         {
-          ssize_t
-            x;
+          size_t
+            count,
+            extent,
+            length,
+            stride,
+            tile_size;
 
-          Quantum
-            *magick_restrict q;
+          uint32
+            columns,
+            rows;
 
-          q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-          if (q == (Quantum *) NULL)
-            break;
-          q+=GetPixelChannels(image)*(image->columns-1);
-          for (x=0; x < (ssize_t) image->columns; x++)
+          unsigned char
+            *p,
+            *tile_pixels;
+
+          /*
+            Convert tiled TIFF image.
+          */
+          if ((TIFFGetField(tiff,TIFFTAG_TILEWIDTH,&columns) != 1) ||
+              (TIFFGetField(tiff,TIFFTAG_TILELENGTH,&rows) != 1))
+            ThrowTIFFException(CoderError,"ImageIsNotTiled");
+          if ((columns == 0) || (rows == 0))
+            ThrowTIFFException(CorruptImageError,"ImproperImageHeader");
+          if (HeapOverflowSanityCheckGetSize(columns,rows,&count) != MagickFalse)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          number_pixels=(MagickSizeType) count;
+          if (HeapOverflowSanityCheck(rows,sizeof(*tile_pixels)) != MagickFalse)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          tile_size=(size_t) TIFFTileSize(tiff);
+          stride=(size_t) TIFFTileRowSize(tiff);
+          length=GetQuantumExtent(image,quantum_info,image_quantum_type);
+          if (HeapOverflowSanityCheckGetSize(rows,MagickMax(stride,length),&count) != MagickFalse)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          extent=MagickMax(tile_size,count);
+          tile_pixels=(unsigned char *) AcquireQuantumMemory(extent,
+            sizeof(*tile_pixels));
+          if (tile_pixels == (unsigned char *) NULL)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          (void) memset(tile_pixels,0,extent*sizeof(*tile_pixels));
+          for (i=0; i < (ssize_t) samples_per_pixel; i++)
           {
-            SetPixelRed(image,ScaleCharToQuantum((unsigned char)
-              TIFFGetR(*p)),q);
-            SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
-              TIFFGetG(*p)),q);
-            SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
-              TIFFGetB(*p)),q);
-            if (image->alpha_trait != UndefinedPixelTrait)
-              SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
-                TIFFGetA(*p)),q);
-            p--;
-            q-=GetPixelChannels(image);
-          }
-          if (SyncAuthenticPixels(image,exception) == MagickFalse)
-            break;
-          if (image->previous == (Image *) NULL)
+            QuantumType
+              quantum_type = image_quantum_type;
+
+            tmsize_t
+              size = 0;
+
+            switch (i)
             {
-              status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
-                image->rows);
-              if (status == MagickFalse)
+              case 0:
+              {
+                if (interlace == PLANARCONFIG_SEPARATE)
+                  quantum_type=RedQuantum;
+                break;
+              }
+              case 1: quantum_type=GreenQuantum; break;
+              case 2: quantum_type=BlueQuantum; break;
+              case 3:
+              {
+                quantum_type=AlphaQuantum;
+                if (image->colorspace == CMYKColorspace)
+                  quantum_type=BlackQuantum;
+                break;
+              }
+              case 4:
+              {
+                if (image->colorspace == CMYKColorspace)
+                  {
+                    quantum_type=AlphaQuantum;
+                    break;
+                  }
+                magick_fallthrough;
+              }
+              default:
+              {
+                if (quantum_type == MultispectralQuantum)
+                  {
+                    if (image->colorspace == CMYKColorspace)
+                      (void) SetQuantumMetaChannel(image,quantum_info,i-5);
+                    else
+                      (void) SetQuantumMetaChannel(image,quantum_info,i-4);
+                  }
+                break;
+              }
+            }
+            for (y=0; y < (ssize_t) image->rows; y+=rows)
+            {
+              ssize_t
+                x;
+
+              size_t
+                rows_remaining;
+
+              rows_remaining=image->rows-(size_t) y;
+              if ((ssize_t) (y+rows) < (ssize_t) image->rows)
+                rows_remaining=rows;
+              for (x=0; x < (ssize_t) image->columns; x+=columns)
+              {
+                size_t
+                  columns_remaining,
+                  row;
+
+                columns_remaining=image->columns-(size_t) x;
+                if ((x+(ssize_t) columns) < (ssize_t) image->columns)
+                  columns_remaining=columns;
+                size=TIFFReadTile(tiff,tile_pixels,(uint32_t) x,(uint32_t) y,
+                  0,(uint16_t) i);
+                if (size == -1)
+                  break;
+                p=tile_pixels;
+                for (row=0; row < rows_remaining; row++)
+                {
+                  Quantum
+                    *magick_restrict q;
+
+                  q=GetAuthenticPixels(image,x,y+(ssize_t) row,
+                    columns_remaining,1,exception);
+                  if (q == (Quantum *) NULL)
+                    break;
+                  (void) ImportQuantumPixels(image,(CacheView *) NULL,
+                    quantum_info,quantum_type,p,exception);
+                  p+=(ptrdiff_t) stride;
+                  if (SyncAuthenticPixels(image,exception) == MagickFalse)
+                    break;
+                }
+              }
+              if (size == -1)
                 break;
             }
+            if ((size == -1) || ((samples_per_pixel > 1) &&
+                (interlace != PLANARCONFIG_SEPARATE)))
+              break;
+            if (image->previous == (Image *) NULL)
+              {
+                status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) i,
+                  samples_per_pixel);
+                if (status == MagickFalse)
+                  break;
+              }
+          }
+          (void) SetQuantumMetaChannel(image,quantum_info,-1);
+          tile_pixels=(unsigned char *) RelinquishMagickMemory(tile_pixels);
+          break;
         }
-        generic_info=RelinquishVirtualMemory(generic_info);
-        break;
+        case ReadGenericMethod:
+        default:
+        {
+          MemoryInfo
+            *generic_info = (MemoryInfo * ) NULL;
+
+          size_t
+            count;
+
+          uint32
+            *p;
+
+          /*
+            Convert generic TIFF image.
+          */
+          (void) SetImageStorageClass(image,DirectClass,exception);
+          if (HeapOverflowSanityCheckGetSize(image->rows,image->columns,&count) != MagickFalse)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          number_pixels=(MagickSizeType) count;
+          generic_info=AcquireVirtualMemory(count,sizeof(*p));
+          if (generic_info == (MemoryInfo *) NULL)
+            ThrowTIFFException(ResourceLimitError,"MemoryAllocationFailed");
+          p=(uint32 *) GetVirtualMemoryBlob(generic_info);
+          (void) memset(p,0,count*sizeof(*p));
+          tiff_status=TIFFReadRGBAImage(tiff,(uint32) image->columns,(uint32)
+            image->rows,p,0);
+          if (tiff_status == -1)
+            {
+              generic_info=RelinquishVirtualMemory(generic_info);
+              break;
+            }
+          p+=(ptrdiff_t) (image->columns*image->rows)-1;
+          for (y=0; y < (ssize_t) image->rows; y++)
+          {
+            ssize_t
+              x;
+
+            Quantum
+              *magick_restrict q;
+
+            q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+            if (q == (Quantum *) NULL)
+              break;
+            q+=(ptrdiff_t) GetPixelChannels(image)*(image->columns-1);
+            for (x=0; x < (ssize_t) image->columns; x++)
+            {
+              SetPixelRed(image,ScaleCharToQuantum((unsigned char)
+                TIFFGetR(*p)),q);
+              SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
+                TIFFGetG(*p)),q);
+              SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
+                TIFFGetB(*p)),q);
+              if (image->alpha_trait != UndefinedPixelTrait)
+                SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
+                  TIFFGetA(*p)),q);
+              p--;
+              q-=GetPixelChannels(image);
+            }
+            if (SyncAuthenticPixels(image,exception) == MagickFalse)
+              break;
+            if (image->previous == (Image *) NULL)
+              {
+                status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
+                  image->rows);
+                if (status == MagickFalse)
+                  break;
+              }
+          }
+          generic_info=RelinquishVirtualMemory(generic_info);
+          break;
+        }
       }
-    }
     pixel_info=RelinquishVirtualMemory(pixel_info);
-    SetQuantumImageType(image,quantum_type);
+    SetQuantumImageType(image,image_quantum_type);
   next_tiff_frame:
     if (quantum_info != (QuantumInfo *) NULL)
       quantum_info=DestroyQuantumInfo(quantum_info);
@@ -2204,7 +2447,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     if (image_info->number_scenes != 0)
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
-    more_frames=TIFFReadDirectory(tiff) != 0 ? MagickTrue : MagickFalse;
+    more_frames=ReadNextTIFFDirectory(tiff,image);
     if (more_frames != MagickFalse)
       {
         /*
@@ -2232,6 +2475,67 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
   if (status == MagickFalse)
     return(DestroyImageList(image));
   return(GetFirstImageInList(image));
+}
+
+static Image *ReadTIFFImage(const ImageInfo *image_info,
+  ExceptionInfo *exception)
+{
+  ExceptionInfo
+    *dng_exception;
+
+  Image
+    *dng_image = (Image *) NULL,
+    *image;
+
+  ImageInfo
+    *read_info;
+
+  MagickBooleanType
+    is_dng = MagickFalse,
+    status;
+
+  /*
+    Read the image as TIFF and remember whether it has a DNGVersion tag.
+  */
+  image=ReadTIFFImageInternal(image_info,&is_dng,exception);
+  if ((image == (Image *) NULL) || (is_dng == MagickFalse) ||
+      (image_info->affirm != MagickFalse) ||
+      (GetMagickInfo("DNG",exception) == (const MagickInfo *) NULL))
+    return(image);
+  /*
+    Try the DNG image reader and only use its result when it succeeds.
+  */
+  dng_exception=AcquireExceptionInfo();
+  read_info=CloneImageInfo(image_info);
+  (void) CopyMagickString(read_info->magick,"DNG",MagickPathExtent);
+  if (*read_info->filename != '\0')
+    dng_image=ReadImageWithoutPostProcessing(read_info,dng_exception);
+  else
+    {
+      Image
+        *blob_image;
+
+      blob_image=AcquireImage(image_info,dng_exception);
+      status=OpenBlob(image_info,blob_image,ReadBinaryBlobMode,dng_exception);
+      if (status != MagickFalse)
+        {
+          status=ImageToFile(blob_image,read_info->filename,dng_exception);
+          (void) CloseBlob(blob_image);
+          if (status != MagickFalse)
+            dng_image=ReadImageWithoutPostProcessing(read_info,dng_exception);
+          (void) RelinquishUniqueFileResource(read_info->filename);
+        }
+      blob_image=DestroyImage(blob_image);
+    }
+  read_info=DestroyImageInfo(read_info);
+  if (dng_image != (Image *) NULL)
+    {
+      image=DestroyImageList(image);
+      InheritException(exception,dng_exception);
+      image=dng_image;
+    }
+  dng_exception=DestroyExceptionInfo(dng_exception);
+  return(image);
 }
 #endif
 
@@ -2549,8 +2853,8 @@ ModuleExport void UnregisterTIFFImage(void)
   LockSemaphoreInfo(tiff_semaphore);
   if (instantiate_key != MagickFalse)
     {
-      if (tag_extender == (TIFFExtendProc) NULL)
-        (void) TIFFSetTagExtender(tag_extender);
+      (void) TIFFSetTagExtender(tag_extender);
+      tag_extender=(TIFFExtendProc) NULL;
       if (DeleteMagickThreadKey(tiff_exception) == MagickFalse)
         ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
       (void) TIFFSetWarningHandler(warning_handler);
@@ -2649,6 +2953,7 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
     }
   huffman_image->endian=MSBEndian;
   file=(FILE *) NULL;
+  *filename='\0';
   unique_file=AcquireUniqueFileResource(filename);
   if (unique_file != -1)
     file=fdopen(unique_file,"wb");
@@ -2656,6 +2961,13 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
     {
       ThrowFileException(exception,FileOpenError,"UnableToCreateTemporaryFile",
         filename);
+      if (unique_file != -1)
+        {
+          (void) close_utf8(unique_file);
+          (void) RelinquishUniqueFileResource(filename);
+        }
+      huffman_image=DestroyImage(huffman_image);
+      (void) CloseBlob(image);
       return(MagickFalse);
     }
   (void) FormatLocaleString(huffman_image->filename,MagickPathExtent,"tiff:%s",
@@ -2664,9 +2976,7 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
     (void) SetImageType(huffman_image,BilevelType,exception);
   write_info=CloneImageInfo((ImageInfo *) NULL);
   SetImageInfoFile(write_info,file);
-  if (IsImageMonochrome(image) == MagickFalse)
-    (void) SetImageType(image,BilevelType,exception);
-  (void) SetImageDepth(image,1,exception);
+  (void) SetImageDepth(huffman_image,1,exception);
   write_info->compression=Group4Compression;
   write_info->type=BilevelType;
   status=WriteTIFFImage(write_info,huffman_image,exception);
@@ -2677,16 +2987,18 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
       huffman_image=DestroyImage(huffman_image);
       (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
+      (void) CloseBlob(image);
       return(MagickFalse);
     }
   tiff=TIFFOpen(filename,"rb");
   if (tiff == (TIFF *) NULL)
     {
+      ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
+        image_info->filename);
       huffman_image=DestroyImage(huffman_image);
       (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
-      ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
-        image_info->filename);
+      (void) CloseBlob(image);
       return(MagickFalse);
     }
   /*
@@ -2698,6 +3010,7 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
       huffman_image=DestroyImage(huffman_image);
       (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
+      (void) CloseBlob(image);
       return(MagickFalse);
     }
   strip_size=byte_count[0];
@@ -2712,6 +3025,7 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
       huffman_image=DestroyImage(huffman_image);
       (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
+      (void) CloseBlob(image);
       ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
         image_info->filename);
     }
@@ -2722,6 +3036,11 @@ static MagickBooleanType WriteGROUP4Image(const ImageInfo *image_info,
   {
     count=(ssize_t) TIFFReadRawStrip(tiff,(uint32) i,buffer,(tmsize_t)
       strip_size);
+    if (count < 0)
+      {
+        status=MagickFalse;
+        break;
+      }
     if (WriteBlob(image,(size_t) count,buffer) != count)
       status=MagickFalse;
   }
@@ -2816,7 +3135,7 @@ static MagickBooleanType WritePTIFImage(const ImageInfo *image_info,
     Image
       *clone_image;
 
-    ssize_t
+    size_t
       i;
 
     clone_image=CloneImage(next,0,0,MagickFalse,exception);
@@ -2831,13 +3150,13 @@ static MagickBooleanType WritePTIFImage(const ImageInfo *image_info,
     resolution=next->resolution;
     for (i=0; (columns > min_base) && (rows > min_base); i++)
     {
-      if (i > (ssize_t) max_levels)
+      if (i > max_levels)
         break;
       columns/=2;
       rows/=2;
       resolution.x/=2;
       resolution.y/=2;
-      pyramid_image=ResizeImage(next,columns,rows,image->filter,exception);
+      pyramid_image=ResizeImage(next,columns,rows,next->filter,exception);
       if (pyramid_image == (Image *) NULL)
         break;
       DestroyBlob(pyramid_image);
@@ -2857,7 +3176,7 @@ static MagickBooleanType WritePTIFImage(const ImageInfo *image_info,
       images=GetFirstImageInList(images);
       write_info=CloneImageInfo(image_info);
       write_info->adjoin=MagickTrue;
-      (void) CopyMagickString(write_info->magick,"TIFF",MagickPathExtent);
+      (void) CopyMagickString(write_info->magick,"PTIF",MagickPathExtent);
       (void) CopyMagickString(images->magick,"TIFF",MagickPathExtent);
       status=WriteTIFFImage(write_info,images,exception);
       images=DestroyImageList(images);
@@ -2957,9 +3276,9 @@ static MagickBooleanType EncodeLabImage(Image *image,ExceptionInfo *exception)
       b=QuantumScale*(double) GetPixelb(image,q)-0.5;
       if (b < 0.0)
         b+=1.0;
-      SetPixela(image,(double) QuantumRange*a,q);
-      SetPixelb(image,(double) QuantumRange*b,q);
-      q+=GetPixelChannels(image);
+      SetPixela(image,(Quantum) (QuantumRange*a),q);
+      SetPixelb(image,(Quantum) (QuantumRange*b),q);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       {
@@ -2999,7 +3318,8 @@ static MagickBooleanType GetTIFFInfo(const ImageInfo *image_info,
         rows_per_strip;
 
       extent=(size_t) TIFFScanlineSize(tiff);
-      rows_per_strip=TIFFStripSizeDefault/(extent == 0 ? 1 : (uint32) extent);
+      rows_per_strip=(uint32) (TIFFStripSizeDefault/(extent == 0 ? (size_t) 1 :
+        extent));
       rows_per_strip=16*(((rows_per_strip < 16 ? 16 : rows_per_strip)+1)/16);
       if ((TIFFGetField(tiff,TIFFTAG_IMAGELENGTH,&rows) == 1) &&
           (rows_per_strip > rows))
@@ -3039,10 +3359,14 @@ static MagickBooleanType GetTIFFInfo(const ImageInfo *image_info,
       DestroyTIFFInfo(tiff_info);
       return(MagickFalse);
     }
+  (void) memset(tiff_info->scanlines,0,(size_t) tile_rows*(size_t)
+    TIFFScanlineSize(tiff));
+  (void) memset(tiff_info->pixels,0,(size_t) tile_rows*(size_t)
+    TIFFTileSize(tiff));
   return(MagickTrue);
 }
 
-static tmsize_t TIFFWritePixels(TIFF *tiff,TIFFInfo *tiff_info,ssize_t row,
+static int TIFFWritePixels(TIFF *tiff,TIFFInfo *tiff_info,ssize_t row,
   tsample_t sample,Image *image)
 {
   tmsize_t
@@ -3091,6 +3415,10 @@ static tmsize_t TIFFWritePixels(TIFF *tiff,TIFFInfo *tiff_info,ssize_t row,
     tile_width=(size_t) ((i == (ssize_t) (number_tiles-1)) ? (ssize_t)
       image->columns-(i*(ssize_t) tiff_info->tile_geometry.width) :
       (ssize_t) tiff_info->tile_geometry.width);
+    if ((tile_width < tiff_info->tile_geometry.width) ||
+        (((size_t) row % tiff_info->tile_geometry.height) !=
+         (tiff_info->tile_geometry.height-1)))
+      (void) memset(tiff_info->pixels,0,(size_t) TIFFTileSize(tiff));
     for (j=0; j < ((row % (ssize_t) tiff_info->tile_geometry.height)+1); j++)
       for (k=0; k < (ssize_t) tile_width; k++)
       {
@@ -3116,7 +3444,7 @@ static tmsize_t TIFFWritePixels(TIFF *tiff,TIFFInfo *tiff_info,ssize_t row,
     if (status < 0)
       break;
   }
-  return(status);
+  return((int) status);
 }
 
 static ssize_t TIFFWriteCustomStream(unsigned char *data,const size_t count,
@@ -3131,8 +3459,12 @@ static ssize_t TIFFWriteCustomStream(unsigned char *data,const size_t count,
   if ((profile->offset+(MagickOffsetType) count) >=
         (MagickOffsetType) profile->extent)
     {
-      profile->extent+=count+profile->quantum;
-      profile->quantum<<=1;
+      do
+      {
+        profile->extent+=count+profile->quantum;
+        profile->quantum<<=1;
+      } while ((profile->offset+(MagickOffsetType) count) >=
+               (MagickOffsetType) profile->extent);
       SetStringInfoLength(profile->data,profile->extent);
     }
   (void) memcpy(profile->data->datum+profile->offset,data,count);
@@ -3189,17 +3521,20 @@ static MagickBooleanType TIFFWritePhotoshopLayers(Image* image,
     return(MagickTrue);
   clone_info=CloneImageInfo(image_info);
   if (clone_info == (ImageInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    {
+      base_image=DestroyImage(base_image);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    }
   profile.offset=0;
   profile.quantum=MagickMinBlobExtent;
-  layers=AcquireStringInfo(profile.quantum);
+  layers=AcquireProfileStringInfo("tiff:37724",profile.quantum,
+    exception);
   if (layers == (StringInfo *) NULL)
     {
       base_image=DestroyImage(base_image);
       clone_info=DestroyImageInfo(clone_info);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      return(MagickTrue);
     }
   profile.data=layers;
   profile.extent=layers->length;
@@ -3238,15 +3573,16 @@ static MagickBooleanType TIFFWritePhotoshopLayers(Image* image,
   if (status != MagickFalse)
     {
       SetStringInfoLength(layers,(size_t) profile.offset);
-      status=SetImageProfile(image,"tiff:37724",layers,exception);
+      (void) SetImageProfilePrivate(image,layers,exception);
     }
+  else
+    layers=DestroyStringInfo(layers);
   next=base_image;
   while (next != (Image *) NULL)
   {
     CloseBlob(next);
     next=next->next;
   }
-  layers=DestroyStringInfo(layers);
   clone_info=DestroyImageInfo(clone_info);
   custom_stream=DestroyCustomStreamInfo(custom_stream);
   return(status);
@@ -3293,9 +3629,16 @@ static void TIFFSetProfiles(TIFF *tiff,Image *image)
           *iptc_profile;
 
         iptc_profile=CloneStringInfo(profile);
+        if (iptc_profile == (StringInfo *) NULL)
+          {
+            name=GetNextImageProfile(image);
+            continue;
+          }
         length=GetStringInfoLength(profile)+4-(GetStringInfoLength(profile) &
           0x03);
         SetStringInfoLength(iptc_profile,length);
+        (void) memset(GetStringInfoDatum(iptc_profile)+
+          GetStringInfoLength(profile),0,length-GetStringInfoLength(profile));
         field=TIFFFieldWithTag(tiff,TIFFTAG_RICHTIFFIPTC);
         if ((field != (const TIFFField *) NULL) &&
             (TIFFFieldDataType(field) == TIFF_LONG))
@@ -3370,7 +3713,7 @@ static void TIFFSetProperties(TIFF *tiff,const MagickBooleanType adjoin,
   value=GetImageProperty(image,"comment",exception);
   if (value != (const char *) NULL)
     (void) TIFFSetField(tiff,TIFFTAG_IMAGEDESCRIPTION,value);
-  value=GetImageArtifact(image,"tiff:subfiletype");
+  value=GetImageProperty(image,"tiff:subfiletype",exception);
   if (value != (const char *) NULL)
     {
       if (LocaleCompare(value,"REDUCEDIMAGE") == 0)
@@ -3396,6 +3739,49 @@ static void TIFFSetProperties(TIFF *tiff,const MagickBooleanType adjoin,
     }
 }
 
+static inline MagickBooleanType TIFFCompressionHasPredictor(
+  const uint16 compress_tag)
+{
+  switch (compress_tag)
+  {
+    case COMPRESSION_LZW:
+    case COMPRESSION_ADOBE_DEFLATE:
+#if defined(COMPRESSION_LZMA)
+    case COMPRESSION_LZMA:
+#endif
+#if defined(COMPRESSION_ZSTD)
+    case COMPRESSION_ZSTD:
+#endif
+      return(MagickTrue);
+    default:
+      break;
+  }
+  return(MagickFalse);
+}
+
+static MagickBooleanType WriteTIFFChannels(Image *image,TIFF *tiff,
+  TIFFInfo tiff_info,QuantumInfo *quantum_info,QuantumType quantum_type,
+  tsample_t sample,unsigned char *pixels,ExceptionInfo *exception)
+{
+  ssize_t
+    y;
+
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      return(MagickFalse);
+    (void) ExportQuantumPixels(image,(CacheView*)NULL,quantum_info,
+      quantum_type,pixels,exception);
+    if (TIFFWritePixels(tiff,&tiff_info,y,sample,image) == -1)
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
 static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
@@ -3408,9 +3794,6 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
 
   EndianType
     endian_type;
-
-  int
-    tiff_status = 0;
 
   MagickBooleanType
     adjoin,
@@ -3428,12 +3811,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
 
   size_t
     extra_samples,
-    length,
     number_scenes;
 
   ssize_t
-    i,
-    y;
+    i;
 
   TIFF
     *tiff;
@@ -3453,6 +3834,12 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
 
   void
     *sans[2] = { NULL, NULL };
+
+#define ThrowTIFFWriterException(severity,message) \
+{ \
+  TIFFClose(tiff); \
+  ThrowWriterException(severity,message); \
+}
 
   /*
     Open TIFF file.
@@ -3490,7 +3877,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
     TIFFWriteBlob,TIFFSeekBlob,TIFFCloseBlob,TIFFGetBlobSize,TIFFMapBlob,
     TIFFUnmapBlob);
   if (tiff == (TIFF *) NULL)
-    return(MagickFalse);
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   if (exception->severity > ErrorException)
     {
       TIFFClose(tiff);
@@ -3519,14 +3909,18 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       case FaxCompression:
       case Group4Compression:
       {
-        if (IsImageMonochrome(image) == MagickFalse)
-          {
-            if (IsImageGray(image) == MagickFalse)
-              (void) SetImageType(image,BilevelType,exception);
-            else
-              (void) SetImageDepth(image,1,exception);
-          }
+        if (image->alpha_trait != UndefinedPixelTrait)
+          (void) SetImageType(image,BilevelType,exception);
+        else
+          if (IsImageMonochrome(image) == MagickFalse)
+            {
+              if (IsImageGray(image) == MagickFalse)
+                (void) SetImageType(image,BilevelType,exception);
+              else
+                (void) SetImageDepth(image,1,exception);
+            }
         image->depth=1;
+        image->number_meta_channels=0;
         break;
       }
       case JPEGCompression:
@@ -3540,7 +3934,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
     }
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
-      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
     if ((image->storage_class != PseudoClass) && (image->depth >= 32) &&
         (quantum_info->format == UndefinedQuantumFormat) &&
         (IsHighDynamicRangeImage(image,exception) != MagickFalse))
@@ -3549,7 +3943,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         if (status == MagickFalse)
           {
             quantum_info=DestroyQuantumInfo(quantum_info);
-            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+            ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
           }
       }
     option=GetImageOption(image_info,"quantum:polarity");
@@ -3567,7 +3961,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       (void) TIFFSetField(tiff,TIFFTAG_SUBFILETYPE,FILETYPE_REDUCEDIMAGE);
     if ((image->columns != (uint32) image->columns) ||
         (image->rows != (uint32) image->rows))
-      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+      {
+        quantum_info=DestroyQuantumInfo(quantum_info);
+        ThrowTIFFWriterException(ImageError,"WidthOrHeightExceedsLimit");
+      }
     (void) TIFFSetField(tiff,TIFFTAG_IMAGELENGTH,(uint32) image->rows);
     (void) TIFFSetField(tiff,TIFFTAG_IMAGEWIDTH,(uint32) image->columns);
     switch (compression)
@@ -3618,6 +4015,13 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         compress_tag=COMPRESSION_PACKBITS;
         break;
       }
+#if defined(COMPRESSION_WEBP)
+      case WebPCompression:
+      {
+        compress_tag=COMPRESSION_WEBP;
+        break;
+      }
+#endif
       case ZipCompression:
       {
         compress_tag=COMPRESSION_ADOBE_DEFLATE;
@@ -3670,8 +4074,11 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
               (void) SetImageStorageClass(image,DirectClass,exception);
               status=SetQuantumDepth(image,quantum_info,8);
               if (status == MagickFalse)
-                ThrowWriterException(ResourceLimitError,
-                  "MemoryAllocationFailed");
+                {
+                  quantum_info=DestroyQuantumInfo(quantum_info);
+                  ThrowTIFFWriterException(ResourceLimitError,
+                    "MemoryAllocationFailed");
+                }
             }
           else
             photometric=PHOTOMETRIC_RGB;
@@ -3704,11 +4111,15 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
                     depth<<=1;
                   status=SetQuantumDepth(image,quantum_info,depth);
                   if (status == MagickFalse)
-                    ThrowWriterException(ResourceLimitError,
-                      "MemoryAllocationFailed");
+                    {
+                      quantum_info=DestroyQuantumInfo(quantum_info);
+                      ThrowTIFFWriterException(ResourceLimitError,
+                        "MemoryAllocationFailed");
+                    }
                 }
           }
       }
+    endian=FILLORDER_MSB2LSB;
     (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_FILLORDER,&endian,sans);
     if ((compress_tag == COMPRESSION_CCITTFAX3) ||
         (compress_tag == COMPRESSION_CCITTFAX4))
@@ -3730,7 +4141,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       }
     (void) TIFFSetField(tiff,TIFFTAG_COMPRESSION,compress_tag);
     (void) TIFFSetField(tiff,TIFFTAG_FILLORDER,endian);
-    (void) TIFFSetField(tiff,TIFFTAG_BITSPERSAMPLE,quantum_info->depth);
+    (void) TIFFSetField(tiff,TIFFTAG_BITSPERSAMPLE,(uint16) quantum_info->depth);
     extra_samples=image->alpha_trait != UndefinedPixelTrait ? 1 : 0;
     extra_samples+=image->number_meta_channels;
     if (extra_samples != 0)
@@ -3757,10 +4168,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
           }
         (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_SAMPLESPERPIXEL,
           &samples_per_pixel,sans);
-        (void) TIFFSetField(tiff,TIFFTAG_SAMPLESPERPIXEL,samples_per_pixel+
-          extra_samples);
+        (void) TIFFSetField(tiff,TIFFTAG_SAMPLESPERPIXEL,(uint16)
+          (samples_per_pixel+extra_samples));
         (void) TIFFSetField(tiff,TIFFTAG_EXTRASAMPLES,(uint16) extra_samples,
-          &sample_info);
+          sample_info);
         if (sample_info[0] == EXTRASAMPLE_ASSOCALPHA)
           SetQuantumAlphaType(quantum_info,AssociatedQuantumAlpha);
       }
@@ -3769,9 +4180,14 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
     {
       case FloatingPointQuantumFormat:
       {
+        double
+          max = 1.0,
+          min = 0.0;
+
         (void) TIFFSetField(tiff,TIFFTAG_SAMPLEFORMAT,SAMPLEFORMAT_IEEEFP);
-        (void) TIFFSetField(tiff,TIFFTAG_SMINSAMPLEVALUE,quantum_info->minimum);
-        (void) TIFFSetField(tiff,TIFFTAG_SMAXSAMPLEVALUE,quantum_info->maximum);
+        (void) GetImageRange(image,&min,&max,exception);
+        (void) TIFFSetField(tiff,TIFFTAG_SMINSAMPLEVALUE,min);
+        (void) TIFFSetField(tiff,TIFFTAG_SMAXSAMPLEVALUE,max);
         break;
       }
       case SignedQuantumFormat:
@@ -3788,10 +4204,10 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         break;
     }
     (void) TIFFSetField(tiff,TIFFTAG_PLANARCONFIG,PLANARCONFIG_CONTIG);
-    if (photometric == PHOTOMETRIC_RGB)
-      if ((image_info->interlace == PlaneInterlace) ||
-          (image_info->interlace == PartitionInterlace))
-        (void) TIFFSetField(tiff,TIFFTAG_PLANARCONFIG,PLANARCONFIG_SEPARATE);
+    if ((photometric == PHOTOMETRIC_RGB) &&
+        ((image_info->interlace == PlaneInterlace) ||
+         (image_info->interlace == PartitionInterlace)))
+      (void) TIFFSetField(tiff,TIFFTAG_PLANARCONFIG,PLANARCONFIG_SEPARATE);
     predictor=0;
     switch (compress_tag)
     {
@@ -3799,44 +4215,48 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       {
 #if defined(JPEG_SUPPORT)
         if (image_info->quality != UndefinedCompressionQuality)
-          (void) TIFFSetField(tiff,TIFFTAG_JPEGQUALITY,image_info->quality);
+          (void) TIFFSetField(tiff,TIFFTAG_JPEGQUALITY,(int) image_info->quality);
         (void) TIFFSetField(tiff,TIFFTAG_JPEGCOLORMODE,JPEGCOLORMODE_RAW);
         if (IssRGBCompatibleColorspace(image->colorspace) != MagickFalse)
+          (void) TIFFSetField(tiff,TIFFTAG_JPEGCOLORMODE,JPEGCOLORMODE_RGB);
+        if (IsYCbCrCompatibleColorspace(image->colorspace) != MagickFalse)
           {
-            (void) TIFFSetField(tiff,TIFFTAG_JPEGCOLORMODE,JPEGCOLORMODE_RGB);
-            if (IsYCbCrCompatibleColorspace(image->colorspace) != MagickFalse)
+            const char
+              *sampling_factor,
+              *value;
+
+            GeometryInfo
+              geometry_info;
+
+            MagickStatusType
+              flags;
+
+            sampling_factor=(const char *) NULL;
+            value=GetImageOption(image_info,"jpeg:sampling-factor");
+            if (value == (char *) NULL)
+              value=GetImageProperty(image,"jpeg:sampling-factor",exception);
+            if (value != (char *) NULL)
               {
-                const char
-                  *sampling_factor,
-                  *value;
+                sampling_factor=value;
+                if (image->debug != MagickFalse)
+                  (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+                    "  Input sampling-factors=%s",sampling_factor);
+              }
+            if (image_info->sampling_factor != (char *) NULL)
+              sampling_factor=image_info->sampling_factor;
+            if (sampling_factor != (const char *) NULL)
+              {
+                flags=ParseGeometry(sampling_factor,&geometry_info);
+                if ((flags & SigmaValue) == 0)
+                  geometry_info.sigma=geometry_info.rho;
+                /*
+                  To do: write pixel data in YCBCR subsampled format.
 
-                GeometryInfo
-                  geometry_info;
-
-                MagickStatusType
-                  flags;
-
-                sampling_factor=(const char *) NULL;
-                value=GetImageProperty(image,"jpeg:sampling-factor",exception);
-                if (value != (char *) NULL)
-                  {
-                    sampling_factor=value;
-                    if (image->debug != MagickFalse)
-                      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                        "  Input sampling-factors=%s",sampling_factor);
-                  }
-                if (image_info->sampling_factor != (char *) NULL)
-                  sampling_factor=image_info->sampling_factor;
-                if (sampling_factor != (const char *) NULL)
-                  {
-                    flags=ParseGeometry(sampling_factor,&geometry_info);
-                    if ((flags & SigmaValue) == 0)
-                      geometry_info.sigma=geometry_info.rho;
-                    (void) TIFFSetField(tiff,TIFFTAG_YCBCRSUBSAMPLING,(uint16)
-                      geometry_info.rho,(uint16) geometry_info.sigma);
-                  }
-                }
-          }
+                  (void) TIFFSetField(tiff,TIFFTAG_YCBCRSUBSAMPLING,(uint16)
+                    geometry_info.rho,(uint16) geometry_info.sigma);
+                */
+              }
+            }
         (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_BITSPERSAMPLE,
           &bits_per_sample,sans);
         if (bits_per_sample == 12)
@@ -3863,7 +4283,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
              (photometric == PHOTOMETRIC_MINISBLACK)) &&
             ((bits_per_sample == 8) || (bits_per_sample == 16)))
           predictor=PREDICTOR_HORIZONTAL;
-        (void) TIFFSetField(tiff,TIFFTAG_ZIPQUALITY,(long) (
+        (void) TIFFSetField(tiff,TIFFTAG_ZIPQUALITY,(int) (
           image_info->quality == UndefinedCompressionQuality ? 7 :
           MagickMin((ssize_t) image_info->quality/10,9)));
         break;
@@ -3878,19 +4298,21 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       }
       case COMPRESSION_CCITTFAX4:
         break;
-#if defined(LERC_SUPPORT) && defined(COMPRESSION_LERC)
+#if defined(COMPRESSION_LERC)
       case COMPRESSION_LERC:
         break;
 #endif
-#if defined(LZMA_SUPPORT) && defined(COMPRESSION_LZMA)
+#if defined(COMPRESSION_LZMA)
       case COMPRESSION_LZMA:
       {
+        (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_BITSPERSAMPLE,
+          &bits_per_sample,sans);
         if (((photometric == PHOTOMETRIC_RGB) ||
              (photometric == PHOTOMETRIC_SEPARATED) ||
              (photometric == PHOTOMETRIC_MINISBLACK)) &&
             ((bits_per_sample == 8) || (bits_per_sample == 16)))
           predictor=PREDICTOR_HORIZONTAL;
-        (void) TIFFSetField(tiff,TIFFTAG_LZMAPRESET,(long) (
+        (void) TIFFSetField(tiff,TIFFTAG_LZMAPRESET,(int) (
           image_info->quality == UndefinedCompressionQuality ? 7 :
           MagickMin((ssize_t) image_info->quality/10,9)));
         break;
@@ -3907,7 +4329,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
           predictor=PREDICTOR_HORIZONTAL;
         break;
       }
-#if defined(WEBP_SUPPORT) && defined(COMPRESSION_WEBP)
+#if defined(COMPRESSION_WEBP)
       case COMPRESSION_WEBP:
       {
         (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_BITSPERSAMPLE,
@@ -3917,13 +4339,14 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
              (photometric == PHOTOMETRIC_MINISBLACK)) &&
             ((bits_per_sample == 8) || (bits_per_sample == 16)))
           predictor=PREDICTOR_HORIZONTAL;
-        (void) TIFFSetField(tiff,TIFFTAG_WEBP_LEVEL,image_info->quality);
+        if (image_info->quality != UndefinedCompressionQuality)
+          (void) TIFFSetField(tiff,TIFFTAG_WEBP_LEVEL,(uint32) image_info->quality);
         if (image_info->quality >= 100)
-          (void) TIFFSetField(tiff,TIFFTAG_WEBP_LOSSLESS,1);
+          (void) TIFFSetField(tiff,TIFFTAG_WEBP_LOSSLESS,(uint32) 1);
         break;
       }
 #endif
-#if defined(ZSTD_SUPPORT) && defined(COMPRESSION_ZSTD)
+#if defined(COMPRESSION_ZSTD)
       case COMPRESSION_ZSTD:
       {
         (void) TIFFGetFieldDefaulted(tiff,TIFFTAG_BITSPERSAMPLE,
@@ -3933,16 +4356,25 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
              (photometric == PHOTOMETRIC_MINISBLACK)) &&
             ((bits_per_sample == 8) || (bits_per_sample == 16)))
           predictor=PREDICTOR_HORIZONTAL;
-        (void) TIFFSetField(tiff,TIFFTAG_ZSTD_LEVEL,22*image_info->quality/
-          100.0);
+        if (image_info->quality != UndefinedCompressionQuality)
+          {
+            int
+              zstd_level;
+
+            zstd_level=(int) (22*image_info->quality/100.0);
+            if (zstd_level < 1)
+              zstd_level=1;
+            if (zstd_level > 22)
+              zstd_level=22;
+            (void) TIFFSetField(tiff,TIFFTAG_ZSTD_LEVEL,zstd_level);
+          }
         break;
       }
 #endif
       default:
         break;
     }
-    if ((compress_tag == COMPRESSION_LZW) ||
-        (compress_tag == COMPRESSION_ADOBE_DEFLATE))
+    if (TIFFCompressionHasPredictor(compress_tag) != MagickFalse)
       {
         if (quantum_info->format == FloatingPointQuantumFormat)
           predictor=PREDICTOR_FLOATINGPOINT;
@@ -4016,7 +4448,7 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         (void) TIFFSetField(tiff,TIFFTAG_SUBFILETYPE,FILETYPE_PAGE);
         if (image->scene != 0)
           (void) TIFFSetField(tiff,TIFFTAG_PAGENUMBER,(uint16) image->scene,
-            number_scenes);
+            (uint16) number_scenes);
       }
     if (image->orientation != UndefinedOrientation)
       (void) TIFFSetField(tiff,TIFFTAG_ORIENTATION,(uint16) image->orientation);
@@ -4032,18 +4464,27 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       pages=(uint16) number_scenes;
       if ((LocaleCompare(image_info->magick,"PTIF") != 0) &&
           (adjoin != MagickFalse) && (pages > 1))
-        (void) TIFFSetField(tiff,TIFFTAG_SUBFILETYPE,FILETYPE_PAGE);
-      (void) TIFFSetField(tiff,TIFFTAG_PAGENUMBER,page,pages);
+        {
+          (void) TIFFSetField(tiff,TIFFTAG_SUBFILETYPE,FILETYPE_PAGE);
+          (void) TIFFSetField(tiff,TIFFTAG_PAGENUMBER,page,pages);
+        }
     }
     (void) TIFFSetProperties(tiff,adjoin,image,exception);
     /*
       Write image scanlines.
     */
     if (GetTIFFInfo(image_info,tiff,&tiff_info) == MagickFalse)
-      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      {
+        quantum_info=DestroyQuantumInfo(quantum_info);
+        ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      }
     if (compress_tag == COMPRESSION_CCITTFAX4)
       (void) TIFFSetField(tiff,TIFFTAG_ROWSPERSTRIP,(uint32) image->rows);
-    (void) SetQuantumEndian(image,quantum_info,LSBEndian);
+#if defined(WORDS_BIGENDIAN)
+    (void) SetQuantumEndian(image,quantum_info,MSBEndian);
+#else
+     (void) SetQuantumEndian(image,quantum_info,LSBEndian);
+#endif
     pixels=(unsigned char *) GetQuantumPixels(quantum_info);
     tiff_info.scanline=(unsigned char *) GetQuantumPixels(quantum_info);
     switch (photometric)
@@ -4055,7 +4496,8 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         /*
           RGB TIFF image.
         */
-        switch (image_info->interlace)
+        switch (photometric == PHOTOMETRIC_RGB ? image_info->interlace :
+                NoInterlace)
         {
           case NoInterlace:
           default:
@@ -4068,117 +4510,47 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
                 quantum_type=MultispectralQuantum;
                 (void) SetQuantumPad(image,quantum_info,0);
               }
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              const Quantum
-                *magick_restrict p;
-
-              p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-              if (p == (const Quantum *) NULL)
-                break;
-              length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                quantum_type,pixels,exception);
-              (void) length;
-              tiff_status=TIFFWritePixels(tiff,&tiff_info,y,0,image);
-              if (tiff_status == -1)
-                break;
-              if (image->previous == (Image *) NULL)
-                {
-                  status=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
-                    y,image->rows);
-                  if (status == MagickFalse)
-                    break;
-                }
-            }
+            status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+              quantum_type,0,pixels,exception);
             break;
           }
           case PlaneInterlace:
           case PartitionInterlace:
           {
+            tsample_t
+              sample = 0;
+
             /*
               Plane interlacing:  RRRRRR...GGGGGG...BBBBBB...
             */
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              const Quantum
-                *magick_restrict p;
-
-              p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-              if (p == (const Quantum *) NULL)
-                break;
-              length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                RedQuantum,pixels,exception);
-              tiff_status=TIFFWritePixels(tiff,&tiff_info,y,0,image);
-              if (tiff_status == -1)
-                break;
-            }
-            if (image->previous == (Image *) NULL)
-              {
-                status=SetImageProgress(image,SaveImageTag,100,400);
-                if (status == MagickFalse)
-                  break;
-              }
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              const Quantum
-                *magick_restrict p;
-
-              p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-              if (p == (const Quantum *) NULL)
-                break;
-              length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                GreenQuantum,pixels,exception);
-              tiff_status=TIFFWritePixels(tiff,&tiff_info,y,1,image);
-              if (tiff_status == -1)
-                break;
-            }
-            if (image->previous == (Image *) NULL)
-              {
-                status=SetImageProgress(image,SaveImageTag,200,400);
-                if (status == MagickFalse)
-                  break;
-              }
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              const Quantum
-                *magick_restrict p;
-
-              p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-              if (p == (const Quantum *) NULL)
-                break;
-              length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                BlueQuantum,pixels,exception);
-              tiff_status=TIFFWritePixels(tiff,&tiff_info,y,2,image);
-              if (tiff_status == -1)
-                break;
-            }
-            if (image->previous == (Image *) NULL)
-              {
-                status=SetImageProgress(image,SaveImageTag,300,400);
-                if (status == MagickFalse)
-                  break;
-              }
+            status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+              RedQuantum,sample++,pixels,exception);
+            if (status == MagickFalse)
+              break;
+            status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+              GreenQuantum,sample++,pixels,exception);
+            if (status == MagickFalse)
+              break;
+            status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+              BlueQuantum,sample++,pixels,exception);
+            if (status == MagickFalse)
+              break;
             if (image->alpha_trait != UndefinedPixelTrait)
-              for (y=0; y < (ssize_t) image->rows; y++)
               {
-                const Quantum
-                  *magick_restrict p;
-
-                p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-                if (p == (const Quantum *) NULL)
-                  break;
-                length=ExportQuantumPixels(image,(CacheView *) NULL,
-                  quantum_info,AlphaQuantum,pixels,exception);
-                tiff_status=TIFFWritePixels(tiff,&tiff_info,y,3,image);
-                if (tiff_status == -1)
-                  break;
-              }
-            if (image->previous == (Image *) NULL)
-              {
-                status=SetImageProgress(image,SaveImageTag,400,400);
+                status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+                  AlphaQuantum,sample++,pixels,exception);
                 if (status == MagickFalse)
                   break;
               }
+            for (i=0; i < (ssize_t) image->number_meta_channels; i++)
+            {
+              (void) SetQuantumMetaChannel(image,quantum_info,i);
+              status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+                MultispectralQuantum,sample++,pixels,exception);
+              if (status == MagickFalse)
+                break;
+            }
+            (void) SetQuantumMetaChannel(image,quantum_info,-1);
             break;
           }
         }
@@ -4199,27 +4571,8 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
           }
         if (image->colorspace != CMYKColorspace)
           (void) TransformImageColorspace(image,CMYKColorspace,exception);
-        for (y=0; y < (ssize_t) image->rows; y++)
-        {
-          const Quantum
-            *magick_restrict p;
-
-          p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-          if (p == (const Quantum *) NULL)
-            break;
-          length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-            quantum_type,pixels,exception);
-          tiff_status=TIFFWritePixels(tiff,&tiff_info,y,0,image);
-          if (tiff_status == -1)
-            break;
-          if (image->previous == (Image *) NULL)
-            {
-              status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-                image->rows);
-              if (status == MagickFalse)
-                break;
-            }
-        }
+        status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+          quantum_type,0,pixels,exception);
         break;
       }
       case PHOTOMETRIC_PALETTE:
@@ -4244,7 +4597,8 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
               green=(uint16 *) RelinquishMagickMemory(green);
             if (blue != (uint16 *) NULL)
               blue=(uint16 *) RelinquishMagickMemory(blue);
-            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+            quantum_info=DestroyQuantumInfo(quantum_info);
+            ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
           }
         /*
           Initialize TIFF colormap.
@@ -4254,9 +4608,9 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
         (void) memset(blue,0,65536*sizeof(*blue));
         for (i=0; i < (ssize_t) image->colors; i++)
         {
-          red[i]=ScaleQuantumToShort(image->colormap[i].red);
-          green[i]=ScaleQuantumToShort(image->colormap[i].green);
-          blue[i]=ScaleQuantumToShort(image->colormap[i].blue);
+          red[i]=ScaleQuantumToShort((Quantum) image->colormap[i].red);
+          green[i]=ScaleQuantumToShort((Quantum) image->colormap[i].green);
+          blue[i]=ScaleQuantumToShort((Quantum) image->colormap[i].blue);
         }
         (void) TIFFSetField(tiff,TIFFTAG_COLORMAP,red,green,blue);
         red=(uint16 *) RelinquishMagickMemory(red);
@@ -4282,27 +4636,8 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
              quantum_type=GrayQuantum;
         if (image->number_meta_channels != 0)
           quantum_type=MultispectralQuantum;
-        for (y=0; y < (ssize_t) image->rows; y++)
-        {
-          const Quantum
-            *magick_restrict p;
-
-          p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-          if (p == (const Quantum *) NULL)
-            break;
-          length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-            quantum_type,pixels,exception);
-          tiff_status=TIFFWritePixels(tiff,&tiff_info,y,0,image);
-          if (tiff_status == -1)
-            break;
-          if (image->previous == (Image *) NULL)
-            {
-              status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-                image->rows);
-              if (status == MagickFalse)
-                break;
-            }
-        }
+        status=WriteTIFFChannels(image,tiff,tiff_info,quantum_info,
+          quantum_type,0,pixels,exception);
         break;
       }
     }
@@ -4311,11 +4646,8 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,
       DecodeLabImage(image,exception);
     DestroyTIFFInfo(&tiff_info);
     /* TIFFPrintDirectory(tiff,stdout,MagickFalse); */
-    if (tiff_status == -1)
-      {
-        status=MagickFalse;
-        break;
-      }
+    if (status == MagickFalse)
+      break;
     if (TIFFWriteDirectory(tiff) == 0)
       {
         status=MagickFalse;

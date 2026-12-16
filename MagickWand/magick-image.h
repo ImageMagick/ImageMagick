@@ -1,11 +1,11 @@
 /*
-  Copyright @ 2003 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
 
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -177,14 +177,14 @@ extern WandExport MagickBooleanType
   MagickGetImageGreenPrimary(MagickWand *,double *,double *,double *),
   MagickGetImageLength(MagickWand *,MagickSizeType *),
   MagickGetImageMatteColor(MagickWand *,PixelWand *),
-  MagickGetImagePage(MagickWand *,size_t *,size_t *,ssize_t *,
-    ssize_t *),
+  MagickGetImagePage(MagickWand *,size_t *,size_t *,ssize_t *,ssize_t *),
   MagickGetImagePixelColor(MagickWand *,const ssize_t,const ssize_t,
     PixelWand *),
-  MagickGetImageRange(MagickWand *,double *,double *),
   MagickGetImageRedPrimary(MagickWand *,double *,double *,double *),
   MagickGetImageResolution(MagickWand *,double *,double *),
   MagickGetImageWhitePoint(MagickWand *,double *,double *,double *),
+  MagickGuidedFilterImage(MagickWand *,const MagickWand *,const double,
+    const double,const size_t),
   MagickHaldClutImage(MagickWand *,const MagickWand *),
   MagickHasNextImage(MagickWand *),
   MagickHasPreviousImage(MagickWand *),
@@ -210,7 +210,6 @@ extern WandExport MagickBooleanType
   MagickMagnifyImage(MagickWand *),
   MagickMeanShiftImage(MagickWand *,const size_t,const size_t,const double),
   MagickMinifyImage(MagickWand *),
-  MagickModeImage(MagickWand *,const double),
   MagickModulateImage(MagickWand *,const double,const double,const double),
   MagickMorphologyImage(MagickWand *,const MorphologyMethod,const ssize_t,
     const KernelInfo *),
@@ -247,7 +246,6 @@ extern WandExport MagickBooleanType
   MagickReadImage(MagickWand *,const char *),
   MagickReadImageBlob(MagickWand *,const void *,const size_t),
   MagickReadImageFile(MagickWand *,FILE *),
-  MagickReduceNoiseImage(MagickWand *,const double),
   MagickRemapImage(MagickWand *,const MagickWand *,const DitherMethod),
   MagickRemoveImage(MagickWand *),
   MagickResampleImage(MagickWand *,const double,const double,const FilterType),

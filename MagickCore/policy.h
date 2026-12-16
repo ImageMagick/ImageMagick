@@ -1,12 +1,12 @@
 /*
   Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -18,6 +18,7 @@
 #ifndef MAGICKCORE_POLICY_H
 #define MAGICKCORE_POLICY_H
 
+#include <stdio.h>
 #include "MagickCore/pixel.h"
 #include "MagickCore/exception.h"
 
@@ -60,6 +61,8 @@ extern MagickExport const PolicyInfo
 
 extern MagickExport MagickBooleanType
   IsRightsAuthorized(const PolicyDomain,const PolicyRights,const char *),
+  IsRightsAuthorizedByName(const PolicyDomain,const char *,const PolicyRights,
+    const char *),
   ListPolicyInfo(FILE *,ExceptionInfo *),
   SetMagickSecurityPolicy(const char *,ExceptionInfo *),
   SetMagickSecurityPolicyValue(const PolicyDomain,const char *,const char *,

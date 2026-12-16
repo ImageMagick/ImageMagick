@@ -20,7 +20,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -85,25 +85,25 @@ static const PageInfo
     MagickPagesize("4A0", "4768x6741"),
     MagickPagesize("2A0", "3370x4768"),
     MagickPagesize("a0", "2384x3370"),
+    MagickPagesize("a10", "74x105"),
     MagickPagesize("a1", "1684x2384"),
     MagickPagesize("a2", "1191x1684"),
     MagickPagesize("a3", "842x1191"),
-    MagickPagesize("a4", "595x842"),
     MagickPagesize("a4small", "595x842"),
+    MagickPagesize("a4", "595x842"),
     MagickPagesize("a5", "420x595"),
     MagickPagesize("a6", "298x420"),
     MagickPagesize("a7", "210x298"),
     MagickPagesize("a8", "147x210"),
     MagickPagesize("a9", "105x147"),
-    MagickPagesize("a10", "74x105"),
     MagickPagesize("archa", "648x864"),
     MagickPagesize("archb", "864x1296"),
     MagickPagesize("archC", "1296x1728"),
     MagickPagesize("archd", "1728x2592"),
     MagickPagesize("arche", "2592x3456"),
     MagickPagesize("b0", "2920x4127"),
-    MagickPagesize("b1", "2064x2920"),
     MagickPagesize("b10", "91x127"),
+    MagickPagesize("b1", "2064x2920"),
     MagickPagesize("b2", "1460x2064"),
     MagickPagesize("b3", "1032x1460"),
     MagickPagesize("b4", "729x1032"),
@@ -129,8 +129,8 @@ static const PageInfo
     MagickPagesize("folio", "612x936"),
     MagickPagesize("halfletter", "396x612"),
     MagickPagesize("isob0", "2835x4008"),
-    MagickPagesize("isob1", "2004x2835"),
     MagickPagesize("isob10", "88x125"),
+    MagickPagesize("isob1", "2004x2835"),
     MagickPagesize("isob2", "1417x2004"),
     MagickPagesize("isob3", "1001x1417"),
     MagickPagesize("isob4", "709x1001"),
@@ -148,8 +148,8 @@ static const PageInfo
     MagickPagesize("jisb6", "128x182"),
     MagickPagesize("ledger", "1224x792"),
     MagickPagesize("legal", "612x1008"),
-    MagickPagesize("letter", "612x792"),
     MagickPagesize("lettersmall", "612x792"),
+    MagickPagesize("letter", "612x792"),
     MagickPagesize("monarch", "279x540"),
     MagickPagesize("quarto", "610x780"),
     MagickPagesize("statement", "396x612"),
@@ -216,10 +216,20 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
   MagickStatusType
     flags;
 
+  size_t
+    parsed_height,
+    parsed_width;
+
+  ssize_t
+    parsed_offset;
+
   /*
     Remove whitespace and meta characters from geometry specification.
   */
   flags=NoValue;
+  parsed_height=0;
+  parsed_width=0;
+  parsed_offset=0;
   if ((geometry == (char *) NULL) || (*geometry == '\0'))
     return(flags);
   if (strlen(geometry) >= (MagickPathExtent-1))
@@ -232,7 +242,7 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
         (void) CopyMagickString(p,p+1,MagickPathExtent);
         continue;
       }
-    c=(int) *p;
+    c=(int) ((unsigned char) *p);
     switch (c)
     {
       case '%':
@@ -347,13 +357,12 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
             Parse width.
           */
           q=p;
+          if (LocaleNCompare(p,"0x",2) == 0)
+            parsed_width=(size_t) strtol(p,&p,10);
+          else
+            parsed_width=CastDoubleToSizeT(StringToDouble(p,&p)+0.5);
           if (width != (size_t *) NULL)
-            {
-              if (LocaleNCompare(p,"0x",2) == 0)
-                *width=(size_t) strtol(p,&p,10);
-              else
-                *width=CastDoubleToUnsigned(StringToDouble(p,&p)+0.5);
-            }
+            *width=parsed_width;
           if (p != q)
             flags|=WidthValue;
         }
@@ -370,8 +379,9 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
                 Parse height.
               */
               q=p;
+              parsed_height=CastDoubleToSizeT(StringToDouble(p,&p)+0.5);
               if (height != (size_t *) NULL)
-                *height=CastDoubleToUnsigned(StringToDouble(p,&p)+0.5);
+                *height=parsed_height;
               if (p != q)
                 flags|=HeightValue;
             }
@@ -389,14 +399,15 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
         p++;
       }
       q=p;
-      if (x != (ssize_t *) NULL)
-        *x=CastDoubleToLong(StringToDouble(p,&p));
+      parsed_offset=CastDoubleToSsizeT(StringToDouble(p,&p));
       if (p != q)
         {
           flags|=XValue;
-          if (((flags & XNegative) != 0) && (x != (ssize_t *) NULL))
-            *x=CastDoubleToLong(-1.0**x);
+          if ((flags & XNegative) != 0)
+            parsed_offset=CastDoubleToSsizeT(-1.0*(double) parsed_offset);
         }
+      if (x != (ssize_t *) NULL)
+        *x=parsed_offset;
     }
   if ((*p == '+') || (*p == '-'))
     {
@@ -410,14 +421,15 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
         p++;
       }
       q=p;
-      if (y != (ssize_t *) NULL)
-        *y=CastDoubleToLong(StringToDouble(p,&p));
+      parsed_offset=CastDoubleToSsizeT(StringToDouble(p,&p));
       if (p != q)
         {
           flags|=YValue;
-          if (((flags & YNegative) != 0) && (y != (ssize_t *) NULL))
-            *y=CastDoubleToLong(-1.0**y);
+          if ((flags & YNegative) != 0)
+            parsed_offset=CastDoubleToSsizeT(-1.0*(double) parsed_offset);
         }
+      if (y != (ssize_t *) NULL)
+        *y=parsed_offset;
     }
   if ((flags & PercentValue) != 0)
     {
@@ -555,14 +567,15 @@ MagickExport void GravityAdjustGeometry(const size_t width,
     case EastGravity:
     case SouthEastGravity:
     {
-      region->x=CastDoubleToLong((double) width-region->width-region->x);
+      region->x=CastDoubleToSsizeT((double) width-region->width-region->x);
       break;
     }
     case NorthGravity:
     case SouthGravity:
     case CenterGravity:
     {
-      region->x+=CastDoubleToLong(width/2.0-region->width/2.0);
+      region->x=CastDoubleToSsizeT((double) width/2.0-region->width/2.0+
+        region->x);
       break;
     }
     case ForgetGravity:
@@ -578,14 +591,15 @@ MagickExport void GravityAdjustGeometry(const size_t width,
     case SouthGravity:
     case SouthEastGravity:
     {
-      region->y=CastDoubleToLong((double) height-region->height-region->y);
+      region->y=CastDoubleToSsizeT((double) height-region->height-region->y);
       break;
     }
     case EastGravity:
     case WestGravity:
     case CenterGravity:
     {
-      region->y+=CastDoubleToLong(height/2.0-region->height/2.0);
+      region->y=CastDoubleToSsizeT((double) height/2.0-region->height/2.0+
+        region->y);
       break;
     }
     case ForgetGravity:
@@ -826,7 +840,9 @@ MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
 
   GetAffineMatrix(affine_matrix);
   flags=NoValue;
-  p=(char *) geometry;
+  if (geometry == (const char *) NULL)
+    return(flags);
+  p=geometry;
   for (i=0; (*p != '\0') && (i < 6); i++)
   {
     (void) GetNextToken(p,&p,MagickPathExtent,token);
@@ -870,7 +886,7 @@ MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
   }
   determinant=(affine_matrix->sx*affine_matrix->sy-affine_matrix->rx*
     affine_matrix->ry);
-  if (fabs(determinant) < MagickEpsilon)
+  if ((IsNaN(determinant) != 0) || (fabs(determinant) < MagickEpsilon))
     (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
       "InvalidArgument","'%s' : 'Indeterminate Matrix'",geometry);
   return(flags);
@@ -945,7 +961,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
     return(flags);
   if (strlen(geometry) >= (MagickPathExtent-1))
     return(flags);
-  c=sscanf(geometry,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf",&coordinate.rho,
+  c=MagickSscanf(geometry,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf",&coordinate.rho,
     &coordinate.sigma,&coordinate.xi,&coordinate.psi);
   if (c == 4)
     {
@@ -1203,7 +1219,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
         Normalize sampling factor (e.g. 4:2:2 => 2x1).
       */
       if ((flags & SigmaValue) != 0)
-        geometry_info->rho*=PerceptibleReciprocal(geometry_info->sigma);
+        geometry_info->rho*=MagickSafeReciprocal(geometry_info->sigma);
       geometry_info->sigma=1.0;
       if (((flags & XiValue) != 0) && (geometry_info->xi == 0.0))
         geometry_info->sigma=2.0;
@@ -1316,10 +1332,10 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
     height,
     width;
 
-  if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",geometry);
   if ((geometry == (char *) NULL) || (*geometry == '\0'))
     return(NoValue);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",geometry);
   SetGeometry(image,region_info);
   if (image->page.width != 0)
     region_info->width=image->page.width;
@@ -1355,8 +1371,8 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
       scale.y=geometry_info.sigma;
       if ((status & SigmaValue) == 0)
         scale.y=scale.x;
-      region_info->width=CastDoubleToUnsigned(scale.x*image->columns/100.0+0.5);
-      region_info->height=CastDoubleToUnsigned(scale.y*image->rows/100.0+0.5);
+      region_info->width=CastDoubleToSizeT(scale.x*image->columns/100.0+0.5);
+      region_info->height=CastDoubleToSizeT(scale.y*image->rows/100.0+0.5);
     }
   if ((flags & AspectRatioValue) != 0)
     {
@@ -1374,25 +1390,26 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
         flags|=XValue | YValue;
       (void) ParseGeometry(geometry,&geometry_info);
       geometry_ratio=geometry_info.rho;
-      image_ratio=(double) image->columns/image->rows;
+      image_ratio=(double) image->columns*MagickSafeReciprocal((double)
+        image->rows);
       region_info->width=image->columns;
       region_info->height=image->rows;
       if ((flags & MaximumValue) != 0)
         {
           if (geometry_ratio < image_ratio)
-            region_info->height=CastDoubleToUnsigned((double) image->rows*
-              image_ratio/geometry_ratio+0.5);
+            region_info->height=CastDoubleToSizeT((double) image->rows*
+              image_ratio*MagickSafeReciprocal(geometry_ratio)+0.5);
           else
-            region_info->width=CastDoubleToUnsigned((double) image->columns*
-              geometry_ratio/image_ratio+0.5);
+            region_info->width=CastDoubleToSizeT((double) image->columns*
+              geometry_ratio*MagickSafeReciprocal(image_ratio)+0.5);
         }
       else
         if (geometry_ratio >= image_ratio)
-          region_info->height=CastDoubleToUnsigned((double) image->rows*
-            image_ratio/geometry_ratio+0.5);
+          region_info->height=CastDoubleToSizeT((double) image->rows*
+            image_ratio*MagickSafeReciprocal(geometry_ratio)+0.5);
         else
-          region_info->width=CastDoubleToUnsigned((double) image->columns*
-            geometry_ratio/image_ratio+0.5);
+          region_info->width=CastDoubleToSizeT((double) image->columns*
+            geometry_ratio*MagickSafeReciprocal(image_ratio)+0.5);
     }
   /*
     Adjust offset according to gravity setting.
@@ -1400,9 +1417,11 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
   width=region_info->width;
   height=region_info->height;
   if (width == 0)
-    region_info->width=image->page.width | image->columns;
+    region_info->width=(image->page.width != 0) ? image->page.width :
+      image->columns;
   if (height == 0)
-    region_info->height=image->page.height | image->rows;
+    region_info->height=(image->page.height != 0) ? image->page.height :
+      image->rows;
   GravityAdjustGeometry(image->columns,image->rows,image->gravity,region_info);
   if ((flags & LessValue) != 0)
     if ((region_info->width < image->columns) &&
@@ -1486,10 +1505,10 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
   assert(y != (ssize_t *) NULL);
   assert(width != (size_t *) NULL);
   assert(height != (size_t *) NULL);
-  if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",geometry);
   if ((geometry == (char *) NULL) || (*geometry == '\0'))
     return(NoValue);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",geometry);
   /*
     Parse geometry using GetGeometry.
   */
@@ -1515,8 +1534,8 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
       scale.y=geometry_info.sigma;
       if ((percent_flags & SigmaValue) == 0)
         scale.y=scale.x;
-      *width=CastDoubleToUnsigned(scale.x*stasis_width/100.0+0.5);
-      *height=CastDoubleToUnsigned(scale.y*stasis_height/100.0+0.5);
+      *width=CastDoubleToSizeT(scale.x*stasis_width/100.0+0.5);
+      *height=CastDoubleToSizeT(scale.y*stasis_height/100.0+0.5);
       stasis_width=(*width);
       stasis_height=(*height);
     }
@@ -1531,17 +1550,17 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
       */
       (void) ParseGeometry(geometry,&geometry_info);
       geometry_ratio=geometry_info.rho;
-      image_ratio=(double) stasis_width*PerceptibleReciprocal((double)
+      image_ratio=(double) stasis_width*MagickSafeReciprocal((double)
         stasis_height);
       if (geometry_ratio >= image_ratio)
         {
           *width=stasis_width;
-          *height=CastDoubleToUnsigned((double) (PerceptibleReciprocal(
+          *height=CastDoubleToSizeT((double) (MagickSafeReciprocal(
             geometry_ratio)*stasis_height*image_ratio)+0.5);
         }
       else
         {
-          *width=CastDoubleToUnsigned(PerceptibleReciprocal(image_ratio)*
+          *width=CastDoubleToSizeT(MagickSafeReciprocal(image_ratio)*
             stasis_width*geometry_ratio+0.5);
           *height=stasis_height;
         }
@@ -1594,10 +1613,10 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
                   (scale_factor < ((double) *height/(double) stasis_width)))
                 scale_factor=(double) *height/(double) stasis_width;
             }
-      *width=CastDoubleToUnsigned(MagickMax(floor(scale_factor*stasis_width+
-        0.5),1.0));
-      *height=CastDoubleToUnsigned(MagickMax(floor(scale_factor*stasis_height+
-        0.5),1.0));
+      *width=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_width+0.5),
+        1.0));
+      *height=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_height+0.5),
+        1.0));
     }
   if ((flags & GreaterValue) != 0)
     {
@@ -1628,16 +1647,16 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
       (void) ParseGeometry(geometry,&geometry_info);
       area=geometry_info.rho+sqrt(MagickEpsilon);
       distance=sqrt((double) stasis_width*stasis_height);
-      scale.x=(double) stasis_width*PerceptibleReciprocal(distance*
-        PerceptibleReciprocal(sqrt(area)));
-      scale.y=(double) stasis_height*PerceptibleReciprocal(distance*
-        PerceptibleReciprocal(sqrt(area)));
+      scale.x=(double) stasis_width*MagickSafeReciprocal(distance*
+        MagickSafeReciprocal(sqrt(area)));
+      scale.y=(double) stasis_height*MagickSafeReciprocal(distance*
+        MagickSafeReciprocal(sqrt(area)));
       if ((scale.x < (double) *width) || (scale.y < (double) *height))
         {
-          *width=CastDoubleToUnsigned(stasis_width*PerceptibleReciprocal(
-            distance*PerceptibleReciprocal(sqrt(area)))+0.5);
-          *height=CastDoubleToUnsigned(stasis_height*PerceptibleReciprocal(
-            distance*PerceptibleReciprocal(sqrt(area)))+0.5);
+          *width=CastDoubleToSizeT((double) stasis_width*MagickSafeReciprocal(
+            distance*MagickSafeReciprocal(sqrt(area)))+0.5);
+          *height=CastDoubleToSizeT((double) stasis_height*MagickSafeReciprocal(
+            distance*MagickSafeReciprocal(sqrt(area)))+0.5);
         }
     }
   return(flags);
@@ -1683,6 +1702,8 @@ MagickExport MagickStatusType ParsePageGeometry(const Image *image,
     flags;
 
   SetGeometry(image,region_info);
+  if (geometry == (const char *) NULL)
+    return(NoValue);
   if (image->page.width != 0)
     region_info->width=image->page.width;
   if (image->page.height != 0)
@@ -1752,6 +1773,8 @@ MagickExport MagickStatusType ParseRegionGeometry(const Image *image,
     flags;
 
   SetGeometry(image,region_info);
+  if (geometry == (const char *) NULL)
+    return(NoValue);
   flags=ParseMetaGeometry(geometry,&region_info->x,&region_info->y,
     &region_info->width,&region_info->height);
   if (flags == NoValue)

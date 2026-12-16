@@ -21,10 +21,10 @@ namespace Magick
   MagickPPExport void CloneString(char **destination_,
     const std::string &source_);
 
-  // Disable OpenCL acceleration (only works when build with OpenCL support)
+  // Disable OpenCL acceleration (only works when built with OpenCL support)
   MagickPPExport void DisableOpenCL(void);
 
-  // Enable OpenCL acceleration (only works when build with OpenCL support)
+  // Enable OpenCL acceleration (only works when built with OpenCL support)
   MagickPPExport bool EnableOpenCL(void);
 
   // C library initialization routine
@@ -36,7 +36,31 @@ namespace Magick
   // Set the ImageMagick security policy.
   MagickPPExport bool SetSecurityPolicy(const std::string &policy_);
 
-  // C library initialization routine
-  MagickPPExport void TerminateMagick();
+  // C library de-initialize routine
+  MagickPPExport void TerminateMagick(void);
+
+  // Constructor to initialize the Magick++ environment
+  class MagickPPExport MagickPlusPlusGenesis
+  {
+  public:
+
+    // Constructor to initialize Magick++
+    explicit MagickPlusPlusGenesis(const char *path_)
+    {
+      InitializeMagick(path_);
+    }
+
+    // Destructor to de-initialize Magick++
+    ~MagickPlusPlusGenesis()
+    {
+      TerminateMagick();
+    }
+
+  private:
+
+    // Non-copyable: a copy would call TerminateMagick() a second time
+    MagickPlusPlusGenesis(const MagickPlusPlusGenesis&);
+    MagickPlusPlusGenesis& operator=(const MagickPlusPlusGenesis&);
+  };
 }
 #endif // Magick_Functions_header

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -84,6 +84,7 @@
 #include "MagickCore/quantize.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/random_.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/segment.h"
@@ -229,7 +230,7 @@ static double GetEdgeBackgroundCensus(const Image *image,
       GetPixelInfoPixel(edge_image,p,&pixel);
       if (IsFuzzyEquivalencePixelInfo(&pixel,&background) == MagickFalse)
         census++;
-      p+=GetPixelChannels(edge_image);
+      p+=(ptrdiff_t) GetPixelChannels(edge_image);
     }
   }
   census/=((double) edge_image->columns*edge_image->rows);
@@ -482,7 +483,7 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
   GetPixelInfo(image,&zero);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -533,7 +534,7 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
           bounding_box.width=(size_t) x;
           bounding_box.height=(size_t) y;
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
 #  pragma omp critical (MagickCore_GetImageBoundingBox)
@@ -550,7 +551,9 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
     }
   }
   image_view=DestroyCacheView(image_view);
-  if ((bounds.width == 0) || (bounds.height == 0))
+  if ((bounds.width == 0) || (bounds.height == 0) ||
+      (bounds.x > (ssize_t) bounds.width) ||
+      (bounds.y > (ssize_t) bounds.height))
     (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
       "GeometryDoesNotContainImage","`%s'",image->filename);
   else
@@ -592,7 +595,7 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
 static double LexicographicalOrder(PointInfo *a,PointInfo *b,PointInfo *c)
 {
   /*
-    Order by x-coordinate, and in case of a tie, by y-coordinate.
+    Cross product of (a,b) and (a,c).
   */
   return((b->x-a->x)*(c->y-a->y)-(b->y-a->y)*(c->x-a->x));
 }
@@ -617,7 +620,9 @@ static PixelInfo GetEdgeBackgroundColor(const Image *image,
   /*
     Most dominant color of edges/corners is the background color of the image.
   */
-  memset(&edge_background,0,sizeof(edge_background));
+  (void) memset(&edge_background,0,sizeof(edge_background));
+  (void) memset(background,0,sizeof(background));
+  (void) memset(census,0,sizeof(census));
   artifact=GetImageArtifact(image,"convex-hull:background-color");
   if (artifact == (const char *) NULL)
     artifact=GetImageArtifact(image,"background");
@@ -688,6 +693,8 @@ static PixelInfo GetEdgeBackgroundColor(const Image *image,
         break;
       }
     }
+    if (p == (const Quantum *) NULL)
+      continue;
     GetPixelInfoPixel(image,p,background+i);
     if (artifact != (const char *) NULL)
       (void) QueryColorCompliance(artifact,AllCompliance,background+i,
@@ -711,7 +718,7 @@ static PixelInfo GetEdgeBackgroundColor(const Image *image,
         GetPixelInfoPixel(edge_image,p,&pixel);
         if (IsFuzzyEquivalencePixelInfo(&pixel,background+i) == MagickFalse)
           census[i]++;
-        p+=GetPixelChannels(edge_image);
+        p+=(ptrdiff_t) GetPixelChannels(edge_image);
       }
     }
     edge_view=DestroyCacheView(edge_view);
@@ -798,10 +805,22 @@ MagickExport PointInfo *GetImageConvexHull(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   *number_vertices=0;
+  if (HeapOverflowSanityCheck(image->columns,image->rows*sizeof(*vertices)) != MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return((PointInfo *) NULL);
+    }
+  if (HeapOverflowSanityCheck(2*image->columns,2*image->rows*sizeof(*monotone_chain)) != MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return((PointInfo *) NULL);
+    }
   vertices_info=AcquireVirtualMemory(image->columns,image->rows*
     sizeof(*vertices));
-  monotone_info=AcquireVirtualMemory(2*image->columns,2*
-    image->rows*sizeof(*monotone_chain));
+  monotone_info=AcquireVirtualMemory(2*image->columns,2*image->rows*
+    sizeof(*monotone_chain));
   if ((vertices_info == (MemoryInfo *) NULL) ||
       (monotone_info == (MemoryInfo *) NULL))
     {
@@ -809,6 +828,8 @@ MagickExport PointInfo *GetImageConvexHull(const Image *image,
         monotone_info=(MemoryInfo *) RelinquishVirtualMemory(monotone_info);
       if (vertices_info != (MemoryInfo *) NULL)
         vertices_info=RelinquishVirtualMemory(vertices_info);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return((PointInfo *) NULL);
     }
   vertices=(PointInfo *) GetVirtualMemoryBlob(vertices_info);
@@ -845,10 +866,16 @@ MagickExport PointInfo *GetImageConvexHull(const Image *image,
           vertices[n].y=(double) y;
           n++;
         }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    {
+      monotone_info=RelinquishVirtualMemory(monotone_info);
+      vertices_info=RelinquishVirtualMemory(vertices_info);
+      return((PointInfo *) NULL);
+    }
   /*
     Return the convex hull of the image foreground object(s).
   */
@@ -858,6 +885,8 @@ MagickExport PointInfo *GetImageConvexHull(const Image *image,
   if (convex_hull != (PointInfo *) NULL)
     for (n=0; n < *number_vertices; n++)
       convex_hull[n]=(*monotone_chain[n]);
+  else
+    *number_vertices=0;
   monotone_info=RelinquishVirtualMemory(monotone_info);
   vertices_info=RelinquishVirtualMemory(vertices_info);
   return(convex_hull);
@@ -913,7 +942,13 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  /*
+    Snapshot the thread limit once.  number_threads is the capacity of
+    current_depth[] and every parallel region below is capped to it, so a
+    concurrent SetMagickResourceLimit(ThreadResource,...) cannot produce a
+    worker whose GetOpenMPThreadId() indexes past the end of the array.
+  */
+  number_threads=GetMagickThreadSlotCount(sizeof(*current_depth));
   current_depth=(size_t *) AcquireQuantumMemory(number_threads,
     sizeof(*current_depth));
   if (current_depth == (size_t *) NULL)
@@ -926,8 +961,13 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
     {
       for (i=0; i < (ssize_t) image->colors; i++)
       {
+        /*
+          Serial loop: always use slot 0.  GetOpenMPThreadId() could return
+          an enclosing team's thread number, which is not bounded by the
+          capacity of current_depth[].
+        */
         const int
-          id = GetOpenMPThreadId();
+          id = 0;
 
         while (current_depth[id] < MAGICKCORE_QUANTUM_DEPTH)
         {
@@ -996,7 +1036,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
       }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        magick_number_threads(image,image,image->rows,1)
+        magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -1028,7 +1068,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
             if (depth_map[ScaleQuantumToMap(p[j])] > current_depth[id])
               current_depth[id]=depth_map[ScaleQuantumToMap(p[j])];
           }
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (current_depth[id] == MAGICKCORE_QUANTUM_DEPTH)
           status=MagickFalse;
@@ -1048,7 +1088,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
   */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1094,7 +1134,7 @@ MagickExport size_t GetImageDepth(const Image *image,ExceptionInfo *exception)
           current_depth[id]++;
         }
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (current_depth[id] == MAGICKCORE_QUANTUM_DEPTH)
       status=MagickFalse;
@@ -1182,7 +1222,7 @@ static inline double getProjection(PointInfo *p,PointInfo *q,PointInfo *v)
   distance=getDistance(p,q);
   if (distance < MagickEpsilon)
     return(INFINITY);
-  return((q->x-p->x)*(v->x-p->x)+(v->y-p->y)*(q->y-p->y))/sqrt(distance);
+  return(((q->x-p->x)*(v->x-p->x)+(v->y-p->y)*(q->y-p->y))/sqrt(distance));
 }
 
 static inline double getFeretDiameter(PointInfo *p,PointInfo *q,PointInfo *v)
@@ -1196,7 +1236,7 @@ static inline double getFeretDiameter(PointInfo *p,PointInfo *q,PointInfo *v)
   distance=getDistance(p,q);
   if (distance < MagickEpsilon)
     return(INFINITY);
-  return((q->x-p->x)*(v->y-p->y)-(v->x-p->x)*(q->y-p->y))/sqrt(distance);
+  return(((q->x-p->x)*(v->y-p->y)-(v->x-p->x)*(q->y-p->y))/sqrt(distance));
 }
 
 MagickExport PointInfo *GetImageMinimumBoundingBox(Image *image,
@@ -1234,12 +1274,21 @@ MagickExport PointInfo *GetImageMinimumBoundingBox(Image *image,
   vertices=GetImageConvexHull(image,&number_hull_vertices,exception);
   if (vertices == (PointInfo *) NULL)
     return((PointInfo *) NULL);
+  if (number_hull_vertices == 0)
+    {
+      /*
+        No foreground object(s): there is nothing to bound.
+      */
+      vertices=(PointInfo *) RelinquishMagickMemory(vertices);
+      return((PointInfo *) NULL);
+    }
   *number_vertices=4;
   bounding_box=(PointInfo *) AcquireQuantumMemory(*number_vertices,
     sizeof(*bounding_box));
   if (bounding_box == (PointInfo *) NULL)
     {
       vertices=(PointInfo *) RelinquishMagickMemory(vertices);
+      *number_vertices=0;
       return((PointInfo *) NULL);
     }
   caliper_info.area=2.0*image->columns*image->rows;
@@ -1278,6 +1327,8 @@ MagickExport PointInfo *GetImageMinimumBoundingBox(Image *image,
           v=j;
         }
     }
+    if ((p < 0) || (q < 0) || (v < 0))
+      continue;
     for (k=0; k < (ssize_t) number_hull_vertices; k++)
     {
       double
@@ -1302,6 +1353,16 @@ MagickExport PointInfo *GetImageMinimumBoundingBox(Image *image,
         caliper_info.v=v;
       }
   }
+  if ((caliper_info.p < 0) || (caliper_info.q < 0) || (caliper_info.v < 0))
+    {
+      /*
+        Degenerate hull (e.g. a single point): no bounding box exists.
+      */
+      vertices=(PointInfo *) RelinquishMagickMemory(vertices);
+      bounding_box=(PointInfo *) RelinquishMagickMemory(bounding_box);
+      *number_vertices=0;
+      return((PointInfo *) NULL);
+    }
   /*
     Initialize minimum bounding box.
   */
@@ -1394,17 +1455,17 @@ MagickExport PointInfo *GetImageMinimumBoundingBox(Image *image,
 
         delta.x=bounding_box[(i+1) % 4].x-bounding_box[i].x;
         delta.y=bounding_box[(i+1) % 4].y-bounding_box[i].y;
-        slope=delta.y*PerceptibleReciprocal(delta.x);
+        slope=delta.y*MagickSafeReciprocal(delta.x);
         intercept=bounding_box[(i+1) % 4].y-slope*bounding_box[i].x;
         d=fabs((slope*bounding_box[i].x-bounding_box[i].y+intercept)*
-          PerceptibleReciprocal(sqrt(slope*slope+1.0)));
+          MagickSafeReciprocal(sqrt(slope*slope+1.0)));
         if ((i == 0) || (d < distance))
           {
             distance=d;
             point=delta;
           }
       }
-      angle=RadiansToDegrees(atan(point.y*PerceptibleReciprocal(point.x)));
+      angle=RadiansToDegrees(atan(point.y*MagickSafeReciprocal(point.x)));
       length=hypot(point.x,point.y);
       p_length=fabs((double) MagickMax(caliper_info.width,caliper_info.height)-
         length);
@@ -1547,7 +1608,7 @@ MagickExport ImageType GetImageType(const Image *image)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  IdentifyImageGray() returns grayscale if all the pixels in the image have
-%  the same red, green, and blue intensities, and bi-level is the intensity is
+%  the same red, green, and blue intensities, and bi-level if the intensity is
 %  either 0 or QuantumRange. Otherwise undefined is returned.
 %
 %  The format of the IdentifyImageGray method is:
@@ -1568,13 +1629,10 @@ MagickExport ImageType IdentifyImageGray(const Image *image,
     *image_view;
 
   ImageType
-    type;
+    type = BilevelType;
 
-  const Quantum
-    *p;
-
-  ssize_t
-    x;
+  MagickBooleanType
+    status = MagickTrue;
 
   ssize_t
     y;
@@ -1587,30 +1645,44 @@ MagickExport ImageType IdentifyImageGray(const Image *image,
     return(image->type);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     return(UndefinedType);
-  type=BilevelType;
   image_view=AcquireVirtualCacheView(image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(status,type) \
+    magick_number_threads(image,image,image->rows,2)
+#endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const Quantum
+      *p;
+
+    ssize_t
+      x;
+
+    if (status == MagickFalse)
+      continue;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        continue;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (IsPixelGray(image,p) == MagickFalse)
         {
-          type=UndefinedType;
+          status=MagickFalse;
           break;
         }
       if ((type == BilevelType) && (IsPixelMonochrome(image,p) == MagickFalse))
         type=GrayscaleType;
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    if (type == UndefinedType)
-      break;
   }
   image_view=DestroyCacheView(image_view);
   if ((type == GrayscaleType) && (image->alpha_trait != UndefinedPixelTrait))
     type=GrayscaleAlphaType;
+  if (status == MagickFalse)
+    return(UndefinedType);
   return(type);
 }
 
@@ -1647,14 +1719,8 @@ MagickExport MagickBooleanType IdentifyImageMonochrome(const Image *image,
   CacheView
     *image_view;
 
-  MagickBooleanType
-    bilevel;
-
-  ssize_t
-    x;
-
-  const Quantum
-    *p;
+  ImageType
+    type = BilevelType;
 
   ssize_t
     y;
@@ -1667,27 +1733,39 @@ MagickExport MagickBooleanType IdentifyImageMonochrome(const Image *image,
     return(MagickTrue);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     return(MagickFalse);
-  bilevel=MagickTrue;
   image_view=AcquireVirtualCacheView(image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(type) \
+    magick_number_threads(image,image,image->rows,2)
+#endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const Quantum
+      *p;
+
+    ssize_t
+      x;
+
+    if (type == UndefinedType)
+      continue;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        type=UndefinedType;
+        continue;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (IsPixelMonochrome(image,p) == MagickFalse)
         {
-          bilevel=MagickFalse;
+          type=UndefinedType;
           break;
         }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    if (bilevel == MagickFalse)
-      break;
   }
   image_view=DestroyCacheView(image_view);
-  return(bilevel);
+  return(type == BilevelType ? MagickTrue : MagickFalse);
 }
 
 /*
@@ -1849,11 +1927,8 @@ MagickExport MagickBooleanType IsImageOpaque(const Image *image,
   CacheView
     *image_view;
 
-  const Quantum
-    *p;
-
-  ssize_t
-    x;
+  MagickBooleanType
+    opaque = MagickTrue;
 
   ssize_t
     y;
@@ -1868,22 +1943,38 @@ MagickExport MagickBooleanType IsImageOpaque(const Image *image,
   if ((image->alpha_trait & BlendPixelTrait) == 0)
     return(MagickTrue);
   image_view=AcquireVirtualCacheView(image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(opaque) \
+    magick_number_threads(image,image,image->rows,2)
+#endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const Quantum
+      *p;
+
+    ssize_t
+      x;
+
+    if (opaque == MagickFalse)
+      continue;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        opaque=MagickFalse;
+        continue;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (GetPixelAlpha(image,p) != OpaqueAlpha)
-        break;
-      p+=GetPixelChannels(image);
+        {
+          opaque=MagickFalse;
+          break;
+        }
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    if (x < (ssize_t) image->columns)
-      break;
   }
   image_view=DestroyCacheView(image_view);
-  return(y < (ssize_t) image->rows ? MagickFalse : MagickTrue);
+  return(opaque);
 }
 
 /*
@@ -1915,11 +2006,140 @@ MagickExport MagickBooleanType IsImageOpaque(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType FloydSteinbergImageDepth(Image *image,
+  const size_t depth,ExceptionInfo *exception)
+{
+  CacheView
+    *image_view;
+
+  double
+    *distortion;
+
+  MagickBooleanType
+    status;
+
+  QuantumAny
+    range;
+
+  size_t
+    channels;
+
+  ssize_t
+    y;
+
+  /*
+    Dither pixels with Floyd Steinberg algorithm.
+  */
+  status=SetImageStorageClass(image,DirectClass,exception);
+  if (status == MagickFalse)
+    return(MagickFalse);
+  channels=GetPixelChannels(image);
+  distortion=(double *) AcquireQuantumMemory(image->columns,3*channels*
+    sizeof(*distortion));
+  if (distortion == (double *) NULL)
+    return(MagickFalse);
+  (void) memset(distortion,0,3*image->columns*channels*sizeof(*distortion));
+  range=GetQuantumRange(depth);
+  image_view=AcquireAuthenticCacheView(image,exception);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    Quantum
+      *magick_restrict q;
+
+    ssize_t
+      u,
+      v,
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
+    if (q == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    /*
+      Reset pixel distortion for current row.
+    */
+    u=(y % 3)*(ssize_t) (image->columns*channels);
+    (void) memset(distortion+u,0,image->columns*channels*sizeof(*distortion));
+    v=((y+1) % 3)*(ssize_t) (image->columns*channels);
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      ssize_t
+        i;
+
+      for (i=0; i < (ssize_t) channels; i++)
+      {
+        double
+          error,
+          pixel;
+
+        PixelChannel
+          channel;
+
+        PixelTrait
+          traits;
+
+        /*
+          Add distortion to current pixel then distribute new distortion.
+        */
+        channel=GetPixelChannelChannel(image,i);
+        traits=GetPixelChannelTraits(image,channel);
+        if ((traits & UpdatePixelTrait) == 0)
+          {
+            u++;
+            v++;
+            continue;
+          }
+        pixel=(double) q[i]+distortion[u];
+        q[i]=ScaleAnyToQuantum(ScaleQuantumToAny(ClampPixel((MagickRealType)
+          pixel),range),range);
+        /*
+          Distribute distortion for right.
+        */
+        error=pixel-(double) q[i];
+        if ((x+1) < (ssize_t) image->columns)
+          distortion[u+(ssize_t) channels]+=7.0*error/16.0;
+        if ((y+1) < (ssize_t) image->rows)
+          {
+            /*
+              Distribute distortion for bottom left, bottom, and bottom right.
+            */
+            if (x > 0)
+              distortion[v-(ssize_t) channels]+=3.0*error/16.0;
+            distortion[v]+=5.0*error/16.0;
+            if ((x+1) < (ssize_t) image->columns)
+              distortion[v+(ssize_t) channels]+=1.0*error/16.0;
+          }
+        u++;
+        v++;
+      }
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
+    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      {
+        status=MagickFalse;
+        continue;
+      }
+  }
+  image_view=DestroyCacheView(image_view);
+  distortion=(double *) RelinquishMagickMemory(distortion);
+  if (status != MagickFalse)
+    image->depth=depth;
+  return(status);
+}
+
 MagickExport MagickBooleanType SetImageDepth(Image *image,
   const size_t depth,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
+
+  const char
+    *artifact;
 
   MagickBooleanType
     status;
@@ -1939,6 +2159,11 @@ MagickExport MagickBooleanType SetImageDepth(Image *image,
       image->depth=depth;
       return(MagickTrue);
     }
+  status=MagickTrue;
+  artifact=GetImageArtifact(image,"dither");
+  if ((artifact != (const char *) NULL) &&
+      (LocaleCompare(artifact,"FloydSteinberg") == 0))
+    return(FloydSteinbergImageDepth(image,depth,exception));
   range=GetQuantumRange(depth);
   if (image->storage_class == PseudoClass)
     {
@@ -1989,7 +2214,7 @@ MagickExport MagickBooleanType SetImageDepth(Image *image,
           range);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        magick_number_threads(image,image,image->rows,1)
+        magick_number_threads(image,image,image->rows,2)
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -2027,7 +2252,7 @@ MagickExport MagickBooleanType SetImageDepth(Image *image,
               continue;
             q[j]=depth_map[ScaleQuantumToMap(q[j])];
           }
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
           {
@@ -2047,7 +2272,7 @@ MagickExport MagickBooleanType SetImageDepth(Image *image,
   */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2085,7 +2310,7 @@ MagickExport MagickBooleanType SetImageDepth(Image *image,
         q[i]=ScaleAnyToQuantum(ScaleQuantumToAny(ClampPixel((MagickRealType)
           q[i]),range),range);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       {
@@ -2140,7 +2365,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
   ImageInfo
     *image_info;
 
-  MagickBooleanType
+  MagickStatusType
     status;
 
   QuantizeInfo
@@ -2167,7 +2392,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       quantize_info=AcquireQuantizeInfo(image_info);
       quantize_info->number_colors=2;
       quantize_info->colorspace=GRAYColorspace;
-      status=QuantizeImage(quantize_info,image,exception);
+      status&=QuantizeImage(quantize_info,image,exception);
       quantize_info=DestroyQuantizeInfo(quantize_info);
       image->alpha_trait=UndefinedPixelTrait;
       break;
@@ -2195,7 +2420,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
         {
           quantize_info=AcquireQuantizeInfo(image_info);
           quantize_info->number_colors=256;
-          status=QuantizeImage(quantize_info,image,exception);
+          status&=QuantizeImage(quantize_info,image,exception);
           quantize_info=DestroyQuantizeInfo(quantize_info);
         }
       image->alpha_trait=UndefinedPixelTrait;
@@ -2214,7 +2439,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       (void) BilevelImage(image,(double) QuantumRange/2.0,exception);
       (void) SetImageChannelMask(image,channel_mask);
       quantize_info=AcquireQuantizeInfo(image_info);
-      status=QuantizeImage(quantize_info,image,exception);
+      status&=QuantizeImage(quantize_info,image,exception);
       quantize_info=DestroyQuantizeInfo(quantize_info);
       break;
     }
@@ -2225,8 +2450,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       if ((image->alpha_trait & BlendPixelTrait) == 0)
         (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
       quantize_info=AcquireQuantizeInfo(image_info);
-      quantize_info->colorspace=TransparentColorspace;
-      status=QuantizeImage(quantize_info,image,exception);
+      status&=QuantizeImage(quantize_info,image,exception);
       quantize_info=DestroyQuantizeInfo(quantize_info);
       break;
     }
@@ -2235,7 +2459,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
         status=TransformImageColorspace(image,sRGBColorspace,exception);
       if (image->storage_class != DirectClass)
-        status=SetImageStorageClass(image,DirectClass,exception);
+        status&=SetImageStorageClass(image,DirectClass,exception);
       image->alpha_trait=UndefinedPixelTrait;
       break;
     }
@@ -2244,7 +2468,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
         status=TransformImageColorspace(image,sRGBColorspace,exception);
       if (image->storage_class != DirectClass)
-        status=SetImageStorageClass(image,DirectClass,exception);
+        status&=SetImageStorageClass(image,DirectClass,exception);
       if ((image->alpha_trait & BlendPixelTrait) == 0)
         (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
       break;
@@ -2254,7 +2478,7 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       if (image->colorspace != CMYKColorspace)
         status=TransformImageColorspace(image,CMYKColorspace,exception);
       if (image->storage_class != DirectClass)
-        status=SetImageStorageClass(image,DirectClass,exception);
+        status&=SetImageStorageClass(image,DirectClass,exception);
       image->alpha_trait=UndefinedPixelTrait;
       break;
     }
@@ -2263,9 +2487,9 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       if (image->colorspace != CMYKColorspace)
         status=TransformImageColorspace(image,CMYKColorspace,exception);
       if (image->storage_class != DirectClass)
-        status=SetImageStorageClass(image,DirectClass,exception);
+        status&=SetImageStorageClass(image,DirectClass,exception);
       if ((image->alpha_trait & BlendPixelTrait) == 0)
-        status=SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
+        status&=SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
       break;
     }
     case OptimizeType:
@@ -2273,8 +2497,8 @@ MagickExport MagickBooleanType SetImageType(Image *image,const ImageType type,
       break;
   }
   image_info=DestroyImageInfo(image_info);
-  if (status == MagickFalse)
-    return(status);
+  if (status == 0)
+    return(MagickFalse);
   image->type=type;
   return(MagickTrue);
 }

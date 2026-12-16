@@ -23,13 +23,13 @@
 %                                 August 2003                                 %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2003 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -52,6 +52,7 @@
 #include "MagickWand/wand.h"
 #include "MagickWand/pixel-wand-private.h"
 #include "MagickCore/image-private.h"
+#include "MagickCore/nt-base-private.h"
 
 /*
   Define declarations.
@@ -97,7 +98,7 @@ static MagickWand *CloneMagickWandFromImages(const MagickWand *wand,
   clone_wand=(MagickWand *) AcquireCriticalMemory(sizeof(*clone_wand));
   (void) memset(clone_wand,0,sizeof(*clone_wand));
   clone_wand->id=AcquireWandId();
-  (void) FormatLocaleString(clone_wand->name,MagickPathExtent,"%s-%.20g",
+  (void) FormatLocaleString(clone_wand->name,MagickPathExtent,"%s-%.17g",
     MagickWandId,(double) clone_wand->id);
   clone_wand->exception=AcquireExceptionInfo();
   InheritException(clone_wand->exception,wand->exception);
@@ -152,7 +153,7 @@ WandExport Image *GetImageFromMagickWand(const MagickWand *wand)
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   M a g i c k A d a p t i v e S h a r p e n I m a g e                       %
+%   M a g i c k A d a p t i v e B l u r I m a g e                             %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -401,10 +402,12 @@ static inline MagickBooleanType InsertImageInWand(MagickWand *wand,
         wand->images=GetLastImageInList(images);
       return(MagickTrue);
     }
-  /* user jumped to first image, so prepend new images - remain active */
   if ((wand->insert_before != MagickFalse) &&
-       (wand->images->previous == (Image *) NULL))
+      (wand->images->previous == (Image *) NULL))
     {
+      /*
+        User jumped to first image, so prepend new images - remain active.
+      */
       PrependImageToList(&wand->images,images);
       wand->images=GetFirstImageInList(images);
       return(MagickTrue);
@@ -412,7 +415,7 @@ static inline MagickBooleanType InsertImageInWand(MagickWand *wand,
   /*
     Note you should never have 'insert_before' true when current image is not
     the first image in the wand!  That is no insert before current image, only
-    after current image
+    after current image.
   */
   if (wand->images->next == (Image *) NULL)
     {
@@ -928,8 +931,8 @@ WandExport MagickBooleanType MagickBilateralBlurImage(MagickWand *wand,
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if (wand->images == (Image *) NULL)
     ThrowWandException(WandError,"ContainsNoImages",wand->name);
-  blur_image=BilateralBlurImage(wand->images,radius,sigma,intensity_sigma,
-    spatial_sigma,wand->exception);
+  blur_image=BilateralBlurImage(wand->images,(size_t) radius,(size_t) sigma,
+    intensity_sigma,spatial_sigma,wand->exception);
   if (blur_image == (Image *) NULL)
     return(MagickFalse);
   ReplaceImageInList(&wand->images,blur_image);
@@ -2639,7 +2642,7 @@ WandExport MagickBooleanType MagickCycleColormapImage(MagickWand *wand,
 %
 %      MagickBooleanType MagickConstituteImage(MagickWand *wand,
 %        const size_t columns,const size_t rows,const char *map,
-%        const StorageType storage,void *pixels)
+%        const StorageType storage,const void *pixels)
 %
 %  A description of each parameter follows:
 %
@@ -3092,9 +3095,13 @@ WandExport MagickBooleanType MagickDrawImage(MagickWand *wand,
   if (wand->images == (Image *) NULL)
     ThrowWandException(WandError,"ContainsNoImages",wand->name);
   draw_info=PeekDrawingWand(drawing_wand);
-  if ((draw_info == (DrawInfo *) NULL) ||
-      (draw_info->primitive == (char *) NULL))
+  if (draw_info == (DrawInfo *) NULL)
     return(MagickFalse);
+  if (draw_info->primitive == (char *) NULL)
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      return(MagickFalse);
+    }
   primitive=AcquireString(draw_info->primitive);
   draw_info=DestroyDrawInfo(draw_info);
   draw_info=CloneDrawInfo(wand->image_info,(DrawInfo *) NULL);
@@ -3337,7 +3344,7 @@ WandExport MagickBooleanType MagickEqualizeImage(MagickWand *wand)
 %
 %      MagickBooleanType MagickEvaluateImage(MagickWand *wand,
 %        const MagickEvaluateOperator operator,const double value)
-%      MagickBooleanType MagickEvaluateImages(MagickWand *wand,
+%      MagickWand *MagickEvaluateImages(MagickWand *wand,
 %        const MagickEvaluateOperator operator)
 %
 %  A description of each parameter follows:
@@ -4072,7 +4079,7 @@ WandExport MagickBooleanType MagickGetImageAlphaChannel(MagickWand *wand)
 %
 %  The format of the MagickGetImageMask method is:
 %
-%      MagickWand *MagickGetImageMask(MagickWand *wand)
+%      MagickWand *MagickGetImageMask(MagickWand *wand, const PixelMask type)
 %
 %  A description of each parameter follows:
 %
@@ -4960,9 +4967,9 @@ WandExport MagickBooleanType MagickGetImageDistortion(MagickWand *wand,
 %
 %  Use MagickRelinquishMemory() to free the metrics when you are done with them.
 %
-%  The format of the MagickGetImageDistortion method is:
+%  The format of the MagickGetImageDistortions method is:
 %
-%      double *MagickGetImageDistortion(MagickWand *wand,
+%      double *MagickGetImageDistortions(MagickWand *wand,
 %        const MagickWand *reference,const MetricType metric)
 %
 %  A description of each parameter follows:
@@ -5388,6 +5395,11 @@ WandExport PixelWand **MagickGetImageHistogram(MagickWand *wand,
   if (histogram == (PixelInfo *) NULL)
     return((PixelWand **) NULL);
   pixel_wands=NewPixelWands(*number_colors);
+  if (pixel_wands == (PixelWand **) NULL)
+    {
+      histogram=(PixelInfo *) RelinquishMagickMemory(histogram);
+      return((PixelWand **) NULL);
+    }
   for (i=0; i < (ssize_t) *number_colors; i++)
   {
     PixelSetPixelColor(pixel_wands[i],&histogram[i]);
@@ -5653,7 +5665,7 @@ WandExport OrientationType MagickGetImageOrientation(MagickWand *wand)
 WandExport MagickBooleanType MagickGetImagePage(MagickWand *wand,
   size_t *width,size_t *height,ssize_t *x,ssize_t *y)
 {
-  assert(wand != (const MagickWand *) NULL);
+  assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
@@ -6279,6 +6291,74 @@ WandExport double MagickGetImageTotalInkDensity(MagickWand *wand)
   return(GetImageTotalInkDensity(wand->images,wand->exception));
 }
 
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   M a g i c k G u i d e d F i l t e r I m a g e                             %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  MagickGuidedFilterImage() applies the edge-preserving guided image filter
+%  (He, Sun, and Tang) to the current image, optionally steered by the
+%  current image of a separate guidance wand.
+%
+%  The format of the MagickGuidedFilterImage method is:
+%
+%      MagickBooleanType MagickGuidedFilterImage(MagickWand *wand,
+%        const MagickWand *guide_wand,const double radius,
+%        const double epsilon,const size_t subsampling)
+%
+%  A description of each parameter follows:
+%
+%    o wand: the magick wand.
+%
+%    o guide_wand: the guidance image wand, or NULL to guide the image with
+%      itself.  Its current image must have the same dimensions.
+%
+%    o radius: the box window radius in pixels (at least 1).
+%
+%    o epsilon: the regularization in normalized intensity units squared
+%      (e.g. 0.01).
+%
+%    o subsampling: the fast guided filter subsampling factor (1 = exact).
+%
+*/
+WandExport MagickBooleanType MagickGuidedFilterImage(MagickWand *wand,
+  const MagickWand *guide_wand,const double radius,const double epsilon,
+  const size_t subsampling)
+{
+  const Image
+    *guide_image;
+
+  Image
+    *filter_image;
+
+  assert(wand != (MagickWand *) NULL);
+  assert(wand->signature == MagickWandSignature);
+  if (wand->debug != MagickFalse)
+    (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  if (wand->images == (Image *) NULL)
+    ThrowWandException(WandError,"ContainsNoImages",wand->name);
+  guide_image=(const Image *) NULL;
+  if (guide_wand != (const MagickWand *) NULL)
+    {
+      assert(guide_wand->signature == MagickWandSignature);
+      if (guide_wand->images == (Image *) NULL)
+        ThrowWandException(WandError,"ContainsNoImages",guide_wand->name);
+      guide_image=guide_wand->images;
+    }
+  filter_image=GuidedFilterImage(wand->images,guide_image,radius,epsilon,
+    subsampling,wand->exception);
+  if (filter_image == (Image *) NULL)
+    return(MagickFalse);
+  ReplaceImageInList(&wand->images,filter_image);
+  return(MagickTrue);
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -7299,7 +7379,7 @@ WandExport MagickBooleanType MagickMagnifyImage(MagickWand *wand)
 %  The format of the MagickMeanShiftImage method is:
 %
 %      MagickBooleanType MagickMeanShiftImage(MagickWand *wand,
-%        const size_t number_terms,const double *terms)
+%        const size_t width,const size_t height,const double color_distance)
 %
 %  A description of each parameter follows:
 %
@@ -7507,7 +7587,7 @@ WandExport MagickBooleanType MagickModulateImage(MagickWand *wand,
 %  The format of the MagickMontageImage method is:
 %
 %      MagickWand *MagickMontageImage(MagickWand *wand,
-%        const DrawingWand drawing_wand,const char *tile_geometry,
+%        const DrawingWand *drawing_wand,const char *tile_geometry,
 %        const char *thumbnail_geometry,const MontageMode mode,
 %        const char *frame)
 %
@@ -7562,14 +7642,18 @@ WandExport MagickWand *MagickMontageImage(MagickWand *wand,
     }
     case UnframeMode:
     {
-      montage_info->frame=(char *) NULL;
+      if (montage_info->frame != (char *) NULL)
+        montage_info->frame=(char *) RelinquishMagickMemory(
+          montage_info->frame);
       montage_info->shadow=MagickFalse;
       montage_info->border_width=0;
       break;
     }
     case ConcatenateMode:
     {
-      montage_info->frame=(char *) NULL;
+      if (montage_info->frame != (char *) NULL)
+        montage_info->frame=(char *) RelinquishMagickMemory(
+          montage_info->frame);
       montage_info->shadow=MagickFalse;
       (void) CloneString(&montage_info->geometry,"+0+0");
       montage_info->border_width=0;
@@ -7580,7 +7664,10 @@ WandExport MagickWand *MagickMontageImage(MagickWand *wand,
   }
   font=DrawGetFont(drawing_wand);
   if (font != (char *) NULL)
-    (void) CloneString(&montage_info->font,font);
+    {
+      (void) CloneString(&montage_info->font,font);
+      font=DestroyString(font);
+    }
   if (frame != (char *) NULL)
     (void) CloneString(&montage_info->frame,frame);
   montage_info->pointsize=DrawGetFontSize(drawing_wand);
@@ -9137,6 +9224,8 @@ WandExport MagickBooleanType MagickRemapImage(MagickWand *wand,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  assert(remap_wand != (const MagickWand *) NULL);
+  assert(remap_wand->signature == MagickWandSignature);
   if ((wand->images == (Image *) NULL) ||
       (remap_wand->images == (Image *) NULL))
     ThrowWandException(WandError,"ContainsNoImages",wand->name);
@@ -9361,7 +9450,7 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %  The format of the MagickRollImage method is:
 %
 %      MagickBooleanType MagickRollImage(MagickWand *wand,const ssize_t x,
-%        const size_t y)
+%        const ssize_t y)
 %
 %  A description of each parameter follows:
 %
@@ -9577,7 +9666,7 @@ WandExport MagickBooleanType MagickScaleImage(MagickWand *wand,
 %      smoother second derivative.
 %
 */
-MagickExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
+WandExport MagickBooleanType MagickSegmentImage(MagickWand *wand,
   const ColorspaceType colorspace,const MagickBooleanType verbose,
   const double cluster_threshold,const double smooth_threshold)
 {
@@ -10436,7 +10525,7 @@ WandExport MagickBooleanType MagickSetImageEndian(MagickWand *wand,
 %  The format of the MagickSetImageExtent method is:
 %
 %      MagickBooleanType MagickSetImageExtent(MagickWand *wand,
-%        const size_t columns,const unsigned rows)
+%        const size_t columns,const size_t rows)
 %
 %  A description of each parameter follows:
 %
@@ -10895,7 +10984,7 @@ WandExport MagickBooleanType MagickSetImageIterations(MagickWand *wand,
 %  The format of the MagickSetImageMatte method is:
 %
 %      MagickBooleanType MagickSetImageMatte(MagickWand *wand,
-%        const MagickBooleanType *matte)
+%        const MagickBooleanType matte)
 %
 %  A description of each parameter follows:
 %
@@ -11121,11 +11210,14 @@ WandExport MagickBooleanType MagickSetImagePage(MagickWand *wand,
 WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
   const ssize_t x,const ssize_t y,const PixelWand *color)
 {
-  Quantum
-    *q;
-
   CacheView
     *image_view;
+
+  MagickBooleanType
+    status;
+
+  Quantum
+    *q;
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -11141,8 +11233,13 @@ WandExport MagickBooleanType MagickSetImagePixelColor(MagickWand *wand,
       return(MagickFalse);
     }
   PixelGetQuantumPixel(wand->images,color,q);
+  /*
+    Commit the write: without a sync the change is lost whenever the pixel
+    cache is not plain heap memory (disk, memory-mapped, distributed, OpenCL).
+  */
+  status=SyncCacheViewAuthenticPixels(image_view,wand->exception);
   image_view=DestroyCacheView(image_view);
-  return(MagickTrue);
+  return(status);
 }
 
 /*
@@ -11381,7 +11478,7 @@ WandExport MagickBooleanType MagickSetImageScene(MagickWand *wand,
 %  The format of the MagickSetImageTicksPerSecond method is:
 %
 %      MagickBooleanType MagickSetImageTicksPerSecond(MagickWand *wand,
-%        const ssize_t ticks_per-second)
+%        const ssize_t ticks_per_second)
 %
 %  A description of each parameter follows:
 %
@@ -12283,7 +12380,7 @@ WandExport MagickBooleanType MagickSpreadImage(MagickWand *wand,
 %  The format of the MagickStatisticImage method is:
 %
 %      MagickBooleanType MagickStatisticImage(MagickWand *wand,
-%        const StatisticType type,const double width,const size_t height)
+%        const StatisticType type,const size_t width,const size_t height)
 %
 %  A description of each parameter follows:
 %
@@ -13244,7 +13341,7 @@ WandExport MagickBooleanType MagickWaveletDenoiseImage(MagickWand *wand,
 %
 %  The format of the WhiteBalanceImage method is:
 %
-%      MagickBooleanType WhiteBalanceImage(MagickWand *wand)
+%      MagickBooleanType MagickWhiteBalanceImage(MagickWand *wand)
 %
 %  A description of each parameter follows:
 %

@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -27,18 +27,25 @@ extern "C" {
        "`%s'",option)
 
 #define CLIWandExceptionArg(severity,tag,option,arg) \
-  (void) CLIThrowException(cli_wand,GetMagickModule(),severity,tag, \
-       "'%s' '%s'",option, arg)
+  { \
+    char *message = GetExceptionMessage(errno); \
+    (void) CLIThrowException(cli_wand,GetMagickModule(),severity,tag, \
+      "'%s' '%s'",option, arg == (char *) NULL ? message : arg); \
+    message=DestroyString(message); \
+  }
 
 #define CLIWandWarnReplaced(message) \
-  if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
-    (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
-       "ReplacedOption", "'%s', use \"%s\"",option,message)
+  do { \
+    if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
+      (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
+         "ReplacedOption", "'%s', use \"%s\"",option,message); \
+  } while (0)
 
 #define CLIWandExceptionFile(severity,tag,context) \
-{ char *message=GetExceptionMessage(errno); \
+{  \
+  char *message=GetExceptionMessage(errno); \
   (void) CLIThrowException(cli_wand,GetMagickModule(),severity,tag, \
-       "'%s': %s",context,message); \
+    "'%s': %s",context,message); \
   message=DestroyString(message); \
 }
 
@@ -79,7 +86,7 @@ typedef enum
   /* Flag Groups for specific Situations */
   MagickCommandOptionFlags    = 0x8FFF,  /* Magick Command Flags */
   ConvertCommandOptionFlags   = 0x800F,  /* Convert Command Flags */
-  MagickScriptArgsFlags       = 0x000F,  /* Script CLI Process Args Flags */
+  MagickScriptArgsFlags       = 0x000F   /* Script CLI Process Args Flags */
 } ProcessOptionFlags;
 
 

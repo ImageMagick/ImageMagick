@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -181,8 +181,10 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
 }
 #define ThrowIdentifyException(asperity,tag,option) \
 { \
-  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag,"`%s'", \
-    option); \
+  char *message = GetExceptionMessage(errno);     \
+  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
+    "`%s'",option == (char *) NULL ? message : option); \
+  message=DestroyString(message); \
   DestroyIdentify(); \
   return(MagickFalse); \
 }
@@ -207,7 +209,7 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
   MagickBooleanType
     fire,
     pend,
-    respect_parenthesis;
+    respect_parentheses;
 
   MagickStatusType
     status;
@@ -216,7 +218,8 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
     i;
 
   size_t
-    count;
+    count,
+    number_files;
 
   ssize_t
     j,
@@ -248,13 +251,14 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
       return(MagickFalse);
     }
   count=0;
+  number_files=0;
   format=NULL;
   j=1;
   k=0;
   NewImageStack();
   option=(char *) NULL;
   pend=MagickFalse;
-  respect_parenthesis=MagickFalse;
+  respect_parentheses=MagickFalse;
   status=MagickTrue;
   /*
     Identify an image.
@@ -263,7 +267,7 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
   status=ExpandFilenames(&argc,&argv);
   if (status == MagickFalse)
     ThrowIdentifyException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   image_info->ping=MagickTrue;
   for (i=1; i < (ssize_t) argc; i++)
   {
@@ -300,10 +304,11 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
           Read input image.
         */
         FireImageStack(MagickFalse,MagickFalse,pend);
+        number_files++;
         identify_info=CloneImageInfo(image_info);
         identify_info->verbose=MagickFalse;
         filename=argv[i];
-        if ((LocaleCompare(filename,"--") == 0) && (i < (ssize_t) (argc-1)))
+        if ((LocaleCompare(filename,"--") == 0) && (i < ((ssize_t) argc-1)))
           filename=argv[++i];
         if (identify_info->ping != MagickFalse)
           images=PingImages(identify_info,filename,exception);
@@ -326,24 +331,37 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
               (void) IdentifyImage(image,stdout,image_info->verbose,exception);
               continue;
             }
-          if (metadata != (char **) NULL)
-            {
-              char
-                *text;
+          {
+            char
+              *text;
 
-              text=InterpretImageProperties(image_info,image,format,exception);
-              if (text == (char *) NULL)
-                ThrowIdentifyException(ResourceLimitError,
-                  "MemoryAllocationFailed",GetExceptionMessage(errno));
+            text=InterpretImageProperties(image_info,image,format,exception);
+            if (text == (char *) NULL)
+              ThrowIdentifyException(ResourceLimitError,
+                "MemoryAllocationFailed",(char *) NULL);
+            if (metadata != (char **) NULL)
               (void) ConcatenateString(&(*metadata),text);
-              text=DestroyString(text);
-            }
+            else
+              (void) fputs(text,stdout);
+            text=DestroyString(text);
+          }
         }
         RemoveAllImageStack();
         continue;
       }
     pend=image != (Image *) NULL ? MagickTrue : MagickFalse;
-    image_info->ping=MagickFalse;
+    {
+      const OptionInfo
+        *option_info = GetCommandOptionInfo(option);
+
+      if (option_info != (const OptionInfo *) NULL)
+        {
+          CommandOptionFlags option_type = (CommandOptionFlags)
+            option_info->flags;
+          if ((option_type & (SimpleOperatorFlag | ListOperatorFlag)) != 0)
+            image_info->ping=MagickFalse;
+        }
+    }
     switch (*(option+1))
     {
       case 'a':
@@ -493,6 +511,8 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
                   ThrowIdentifyException(OptionError,"NoSuchOption",argv[i]);
                 break;
               }
+            if (LocaleNCompare("identify:locate",argv[i],15) == 0)
+              image_info->ping=MagickFalse;
             break;
           }
         if (LocaleCompare("density",option+1) == 0)
@@ -573,6 +593,7 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
             if (i == (ssize_t) argc)
               ThrowIdentifyException(OptionError,"MissingArgument",option);
             format=argv[i];
+            image_info->ping=MagickFalse;
             break;
           }
         if (LocaleCompare("fuzz",option+1) == 0)
@@ -795,9 +816,10 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
       {
         if (LocaleCompare("regard-warnings",option+1) == 0)
           break;
-        if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
+        if ((LocaleNCompare("respect-parentheses",option+1,17) == 0) ||
+            (LocaleNCompare("respect-parenthesis",option+1,17) == 0))
           {
-            respect_parenthesis=(*option == '-') ? MagickTrue : MagickFalse;
+            respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
         ThrowIdentifyException(OptionError,"UnrecognizedOption",option)
@@ -921,9 +943,9 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
       FireImageStack(MagickFalse,MagickTrue,MagickTrue);
   }
   if (k != 0)
-    ThrowIdentifyException(OptionError,"UnbalancedParenthesis",argv[i]);
-  if (i != (ssize_t) argc)
-    ThrowIdentifyException(OptionError,"MissingAnImageFilename",argv[i]);
+    ThrowIdentifyException(OptionError,"UnbalancedParenthesis",argv[argc-1]);
+  if (number_files == 0)
+    ThrowIdentifyException(OptionError,"MissingAnImageFilename",argv[0]);
   DestroyIdentify();
   return(status != 0 ? MagickTrue : MagickFalse);
 }

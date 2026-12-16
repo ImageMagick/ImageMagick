@@ -21,7 +21,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -64,23 +64,32 @@
 %  Use DestroyMagickCLI() to dispose of the CLI wand when it is no longer
 %  needed.
 %
-%  The format of the NewMagickWand method is:
+%  The format of the AcquireMagickCLI method is:
 %
 %      MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
 %           ExceptionInfo *exception)
 %
+%  A description of each parameter follows:
+%
+%    o image_info: the image info to adopt (ownership passes to the CLI wand),
+%      or NULL to allocate a default one.
+%
+%    o exception: the exception info to adopt (ownership passes to the CLI
+%      wand), or NULL to allocate a default one.
+%
 */
 WandExport MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
-    ExceptionInfo *exception)
+  ExceptionInfo *exception)
 {
   MagickCLI
     *cli_wand;
 
   CheckMagickCoreCompatibility();
   cli_wand=(MagickCLI *) AcquireCriticalMemory(sizeof(*cli_wand));
+  (void) memset(cli_wand,0,sizeof(*cli_wand));
   cli_wand->wand.id=AcquireWandId();
   (void) FormatLocaleString(cli_wand->wand.name,MagickPathExtent,
-           "%s-%.20g","MagickWandCLI", (double) cli_wand->wand.id);
+    "%s-%.17g","MagickWandCLI", (double) cli_wand->wand.id);
   cli_wand->wand.images=NewImageList();
   if ( image_info == (ImageInfo *) NULL)
     cli_wand->wand.image_info=AcquireImageInfo();
@@ -92,15 +101,17 @@ WandExport MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
     cli_wand->wand.exception=exception;
   cli_wand->wand.debug=IsEventLogging();
   cli_wand->wand.signature=MagickWandSignature;
-
   /* Initialize CLI Part of MagickCLI */
-  cli_wand->draw_info=CloneDrawInfo(cli_wand->wand.image_info,(DrawInfo *) NULL);
+  cli_wand->draw_info=CloneDrawInfo(cli_wand->wand.image_info,
+    (DrawInfo *) NULL);
+  if (cli_wand->draw_info->image_info != (ImageInfo *) NULL)
+    cli_wand->draw_info->image_info =
+      DestroyImageInfo(cli_wand->draw_info->image_info);
   cli_wand->quantize_info=AcquireQuantizeInfo(cli_wand->wand.image_info);
   cli_wand->process_flags=MagickCommandOptionFlags;  /* assume "magick" CLI */
   cli_wand->command=(const OptionInfo *) NULL;     /* no option at this time */
   cli_wand->image_list_stack=(CLIStack *) NULL;
   cli_wand->image_info_stack=(CLIStack *) NULL;
-
   /* default exception location...
      EG: sprintf(location, filename, line, column);
   */
@@ -109,7 +120,6 @@ WandExport MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
   cli_wand->filename="unknown";       /* script filename, unknown source */
   cli_wand->line=0;                   /* line from script OR CLI argument */
   cli_wand->column=0;                 /* column from script */
-
   cli_wand->signature=MagickWandSignature;
   if (cli_wand->wand.debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",cli_wand->wand.name);
@@ -130,10 +140,13 @@ WandExport MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
 %  DestroyMagickCLI() destroys everything in a CLI wand, including image_info
 %  and any exceptions, if still present in the wand.
 %
-%  The format of the NewMagickWand method is:
+%  The format of the DestroyMagickCLI method is:
 %
-%    MagickWand *DestroyMagickCLI()
-%            Exception *exception)
+%      MagickCLI *DestroyMagickCLI(MagickCLI *cli_wand)
+%
+%  A description of each parameter follows:
+%
+%    o cli_wand: the CLI wand to destroy.  Always returns NULL.
 %
 */
 WandExport MagickCLI *DestroyMagickCLI(MagickCLI *cli_wand)
@@ -238,7 +251,6 @@ WandExport MagickBooleanType CLICatchException(MagickCLI *cli_wand,
 
   return(status);
 }
-
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -253,12 +265,55 @@ WandExport MagickBooleanType CLICatchException(MagickCLI *cli_wand,
 % CLILogEvent() is a wrapper around LogMagickEvent(), adding to it the
 % location of the option that is (about) to be executed.
 %
+% The location text is escaped before being merged into the format string, so
+% a script filename containing '%' cannot be misread as a format directive.
+%
 */
-WandExport MagickBooleanType CLILogEvent(MagickCLI *cli_wand,
-     const LogEventType type,const char *magick_module,const char *function,
-     const size_t line,const char *format,...)
+
+static void CLIFormatLocation(const MagickCLI *cli_wand,char *location,const size_t extent)
 {
   char
+    raw[MagickPathExtent];
+
+  const char
+    *p;
+
+  char
+    *q;
+
+  /*
+    Render the wand's location format into 'location'.
+  */
+  assert(extent > 2);
+  /*
+    The location formats use "%u"; size_t is 64-bit on LP64 and LLP64
+    (Windows) targets, so pass unsigned int to keep varargs well-defined.
+  */
+  (void) FormatLocaleString(raw,MagickPathExtent,cli_wand->location,
+    cli_wand->filename,(unsigned int) cli_wand->line,
+    (unsigned int) cli_wand->column);
+  q=location;
+  for (p=raw; *p != '\0'; p++)
+  {
+    if (*p == '%')
+      {
+        if ((size_t) (q-location) >= (extent-2))
+          break;
+        *q++='%';
+      }
+    else
+      if ((size_t) (q-location) >= (extent-1))
+        break;
+    *q++=*p;
+  }
+  *q='\0';
+}
+
+WandExport MagickBooleanType CLILogEvent(MagickCLI *cli_wand,const LogEventType type,
+  const char *magick_module,const char *function,const size_t line,const char *format,...)
+{
+  char
+    location[MagickPathExtent/2],
     new_format[MagickPathExtent];
 
   MagickBooleanType
@@ -267,16 +322,15 @@ WandExport MagickBooleanType CLILogEvent(MagickCLI *cli_wand,
   va_list
     operands;
 
+  /* 
+    Prepend the CLI location to format string.
+  */
+  assert(cli_wand != (MagickCLI *) NULL);
+  assert(cli_wand->signature == MagickWandSignature);
   if (IsEventLogging() == MagickFalse)
     return(MagickFalse);
-
-  /* HACK - prepend the CLI location to format string.
-     The better way would be add more arguments to the 'va' operands
-     list, but that does not appear to be possible! So we do some
-     pre-formatting of the location info here.
-  */
-  (void) FormatLocaleString(new_format,MagickPathExtent,cli_wand->location,
-       cli_wand->filename, cli_wand->line, cli_wand->column);
+  CLIFormatLocation(cli_wand,location,sizeof(location));
+  (void) CopyMagickString(new_format,location,MagickPathExtent);
   (void) ConcatenateMagickString(new_format," ",MagickPathExtent);
   (void) ConcatenateMagickString(new_format,format,MagickPathExtent);
 
@@ -301,12 +355,16 @@ WandExport MagickBooleanType CLILogEvent(MagickCLI *cli_wand,
 %
 % CLIThrowException() is a wrapper around ThrowMagickException(), adding to
 % it the location of the option that caused the exception to occur.
+%
+% The location text is escaped before being merged into the format string, so
+% a script filename containing '%' cannot be misread as a format directive.
 */
 WandExport MagickBooleanType CLIThrowException(MagickCLI *cli_wand,
   const char *magick_module,const char *function,const size_t line,
   const ExceptionType severity,const char *tag,const char *format,...)
 {
   char
+    location[MagickPathExtent/2],
     new_format[MagickPathExtent];
 
   size_t
@@ -318,17 +376,19 @@ WandExport MagickBooleanType CLIThrowException(MagickCLI *cli_wand,
   va_list
     operands;
 
-  /* HACK - append location to format string.
-     The better way would be add more arguments to the 'va' operands
-     list, but that does not appear to be possible! So we do some
-     pre-formatting of the location info here.
+  /*
+    Append location to format string.
   */
+  assert(cli_wand != (MagickCLI *) NULL);
+  assert(cli_wand->signature == MagickWandSignature);
+  assert(cli_wand->wand.signature == MagickWandSignature);
   (void) CopyMagickString(new_format,format,MagickPathExtent);
   (void) ConcatenateMagickString(new_format," ",MagickPathExtent);
 
+  CLIFormatLocation(cli_wand,location,sizeof(location));
   len=strlen(new_format);
-  (void) FormatLocaleString(new_format+len,MagickPathExtent-len,
-    cli_wand->location,cli_wand->filename,cli_wand->line,cli_wand->column);
+  if (strlen(location) < (MagickPathExtent-len))  /* never truncate mid-escape */
+    (void) CopyMagickString(new_format+len,location,MagickPathExtent-len);
 
   va_start(operands,format);
   status=ThrowMagickExceptionList(cli_wand->wand.exception,magick_module,

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -101,14 +101,8 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
-  ssize_t
-    x;
-
   Quantum
     *q;
-
-  unsigned char
-    *p;
 
   size_t
     height,
@@ -117,9 +111,11 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   ssize_t
     count,
+    x,
     y;
 
   unsigned char
+    *p,
     *pixels;
 
   /*
@@ -159,6 +155,26 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    /*
+      Reject dimensions that need more pixel data than the blob holds, so a
+      tiny file cannot force a huge canvas allocation.
+    */
+    if (GetBlobSize(image) != 0)
+      {
+        MagickOffsetType
+          offset;
+
+        MagickSizeType
+          available;
+
+        offset=TellBlob(image);
+        if (offset < 0)
+          offset=0;
+        available=GetBlobSize(image)-MagickMin(GetBlobSize(image),
+          (MagickSizeType) offset);
+        if ((MagickSizeType) height > ((available/4)/width))
+          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+      }
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -189,7 +205,7 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
         SetPixelAlpha(image,ScaleCharToQuantum(*p++),q);
         if (GetPixelAlpha(image,q) != OpaqueAlpha)
           image->alpha_trait=BlendPixelTrait;
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
         break;
@@ -389,7 +405,10 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
     {
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       q=pixels;
       for (x=0; x < (ssize_t) image->columns; x++)
       {
@@ -400,12 +419,15 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
           UndefinedPixelTrait ? GetPixelAlpha(image,p) : OpaqueAlpha));
         if (*q == 255)
           *q=254;
-        p+=GetPixelChannels(image);
+        p+=(ptrdiff_t) GetPixelChannels(image);
         q++;
       }
       count=WriteBlob(image,(size_t) (q-pixels),pixels);
       if (count != (ssize_t) (q-pixels))
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       if (image->previous == (Image *) NULL)
         {
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -415,6 +437,8 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
         }
     }
     pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

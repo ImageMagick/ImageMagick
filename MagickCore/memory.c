@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -57,7 +57,7 @@
 %      Free the memory reserve with RelinquishVirtualMemory().
 %    ResetMagickMemory(): fills the bytes of the memory area with a constant
 %      byte.
-%    
+%
 %  In addition, we provide hooks for your own memory constructor/destructors.
 %  You can also utilize our internal custom allocator as follows: Segregate
 %  our memory requirements from any program that calls our API.  This should
@@ -89,6 +89,7 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/memory-private.h"
 #include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/string_.h"
@@ -199,37 +200,15 @@ typedef struct _MemoryPool
 */
 static size_t
   max_memory_request = 0,
+  max_profile_size = 0,
   virtual_anonymous_memory = 0;
-
-#if defined _MSC_VER
-static void *MSCMalloc(size_t size)
-{
-  return(malloc(size));
-}
-
-static void *MSCRealloc(void* ptr, size_t size)
-{
-  return(realloc(ptr,size));
-}
-
-static void MSCFree(void* ptr)
-{
-  free(ptr);
-}
-#endif
 
 static MagickMemoryMethods
   memory_methods =
   {
-#if defined _MSC_VER
-    (AcquireMemoryHandler) MSCMalloc,
-    (ResizeMemoryHandler) MSCRealloc,
-    (DestroyMemoryHandler) MSCFree,
-#else
     (AcquireMemoryHandler) malloc,
     (ResizeMemoryHandler) realloc,
     (DestroyMemoryHandler) free,
-#endif
     (AcquireAlignedMemoryHandler) NULL,
     (RelinquishAlignedMemoryHandler) NULL
   };
@@ -367,14 +346,19 @@ MagickExport void *AcquireAlignedMemory(const size_t count,const size_t quantum)
   size_t
     size;
 
-  if (HeapOverflowSanityCheckGetSize(count,quantum,&size) != MagickFalse)
+  if ((HeapOverflowSanityCheckGetSize(count,quantum,&size) != MagickFalse) ||
+      (size > GetMaxMemoryRequest()))
     {
       errno=ENOMEM;
       return(NULL);
     }
   if (memory_methods.acquire_aligned_memory_handler != (AcquireAlignedMemoryHandler) NULL)
     return(memory_methods.acquire_aligned_memory_handler(size,CACHE_LINE_SIZE));
-  return(AcquireAlignedMemory_Actual(size));
+  /*
+    A zero-byte request may legitimately yield NULL from aligned_alloc() or
+    posix_memalign(), which callers would misread as out-of-memory.
+  */
+  return(AcquireAlignedMemory_Actual(size == 0 ? 1UL : size));
 }
 
 #if defined(MAGICKCORE_ANONYMOUS_MEMORY_SUPPORT)
@@ -482,8 +466,10 @@ static void *AcquireBlock(size_t size)
     *block;
 
   /*
-    Find free block.
+    Find free block.  Reject requests whose rounded size would overflow.
   */
+  if (size > ((size_t) MAGICK_SSIZE_MAX-(size_t) (8*sizeof(size_t))))
+    return((void *) NULL);
   size=(size_t) (size+sizeof(size_t)+6*sizeof(size_t)-1) & -(4U*sizeof(size_t));
   i=AllocationPolicy(size);
   block=memory_pool.blocks[i];
@@ -492,11 +478,11 @@ static void *AcquireBlock(size_t size)
   if (block == (void *) NULL)
     {
       i++;
-      while (memory_pool.blocks[i] == (void *) NULL)
+      while ((i < MaxBlocks) && (memory_pool.blocks[i] == (void *) NULL))
         i++;
-      block=memory_pool.blocks[i];
       if (i >= MaxBlocks)
         return((void *) NULL);
+      block=memory_pool.blocks[i];
     }
   assert((*BlockHeader(NextBlock(block)) & PreviousBlockBit) == 0);
   assert(SizeOfBlock(block) >= size);
@@ -625,6 +611,13 @@ MagickExport void *AcquireMagickMemory(const size_t size)
 */
 MagickExport void *AcquireCriticalMemory(const size_t size)
 {
+#if !defined(STDERR_FILENO)
+#define STDERR_FILENO 2
+#endif
+
+  static const char fatal_message[] =
+    "ImageMagick: fatal error: unable to acquire critical memory\n";
+
   void
     *memory;
 
@@ -632,9 +625,11 @@ MagickExport void *AcquireCriticalMemory(const size_t size)
     Fail if memory request cannot be fulfilled.
   */
   memory=AcquireMagickMemory(size);
-  if (memory == (void *) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-  return(memory);
+  if (memory != (void *) NULL)
+    return(memory);
+  (void) MagickWrite(STDERR_FILENO,fatal_message,sizeof(fatal_message)-1);
+  MagickCoreTerminus();
+  _exit(EXIT_FAILURE);
 }
 
 /*
@@ -719,6 +714,8 @@ MagickExport MemoryInfo *AcquireVirtualMemory(const size_t count,
       errno=ENOMEM;
       return((MemoryInfo *) NULL);
     }
+  if (size == 0)
+    size=1;
   if (virtual_anonymous_memory == 0)
     {
       virtual_anonymous_memory=1;
@@ -783,14 +780,17 @@ MagickExport MemoryInfo *AcquireVirtualMemory(const size_t count,
 #endif
                   if (memory_info->blob != NULL)
                     memory_info->type=MapVirtualMemory;
-                  else
-                    {
-                      (void) RelinquishUniqueFileResource(
-                        memory_info->filename);
-                      *memory_info->filename='\0';
-                    }
                 }
-              (void) close(file);
+              (void) close_utf8(file);
+              if (memory_info->blob == NULL)
+                {
+                  /*
+                    Seek, write, fallocate, or map failed: do not leak the
+                    temporary file.
+                  */
+                  (void) RelinquishUniqueFileResource(memory_info->filename);
+                  *memory_info->filename='\0';
+                }
             }
         }
     }
@@ -949,8 +949,16 @@ static MagickBooleanType ExpandHeap(size_t size)
   void
     *segment;
 
+  /*
+    Guard against arithmetic overflow and segment table exhaustion; these were
+    previously asserts only, which vanish in release builds.
+  */
+  if (size > ((size_t) MAGICK_SSIZE_MAX-(size_t) (12*sizeof(size_t)+SegmentSize)))
+    return(MagickFalse);
+  if ((memory_pool.number_segments >= MaxSegments) ||
+      (free_segments == (DataSegmentInfo *) NULL))
+    return(MagickFalse);
   blocksize=((size+12*sizeof(size_t))+SegmentSize-1) & -SegmentSize;
-  assert(memory_pool.number_segments < MaxSegments);
   segment=MapBlob(-1,IOMode,0,blocksize);
   mapped=segment != (void *) NULL ? MagickTrue : MagickFalse;
   if (segment == (void *) NULL)
@@ -1034,35 +1042,93 @@ MagickExport void GetMagickMemoryMethods(
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetMaxMemoryRequest() returns the max_memory_request value.
+%  GetMaxMemoryRequest() returns the max memory request value.
 %
 %  The format of the GetMaxMemoryRequest method is:
 %
 %      size_t GetMaxMemoryRequest(void)
 %
 */
-MagickExport size_t GetMaxMemoryRequest(void)
+static size_t GetMaxMemoryRequestFromPolicy(void)
 {
 #define MinMemoryRequest "16MiB"
 
+  char
+    *value;
+
+  size_t
+    max_memory = (size_t) MAGICK_SSIZE_MAX;
+
+  value=GetPolicyValue("system:max-memory-request");
+  if (value != (char *) NULL)
+    {
+      /*
+        The security policy sets a max memory request limit.
+      */
+      max_memory=MagickMax(StringToSizeType(value,100.0),StringToSizeType(
+        MinMemoryRequest,100.0));
+      value=DestroyString(value);
+    }
+  return(MagickMin(max_memory,(size_t) MAGICK_SSIZE_MAX));
+}
+
+MagickExport size_t GetMaxMemoryRequest(void)
+{
   if (max_memory_request == 0)
     {
-      char
-        *value;
-
+      /*
+        Setting this to unlimited before we check the policy value to avoid
+        recursive calls to GetMaxMemoryRequestFromPolicy()
+      */
       max_memory_request=(size_t) MAGICK_SSIZE_MAX;
-      value=GetPolicyValue("system:max-memory-request");
-      if (value != (char *) NULL)
-        {
-          /*
-            The security policy sets a max memory request limit.
-          */
-          max_memory_request=MagickMax(StringToSizeType(value,100.0),
-            StringToSizeType(MinMemoryRequest,100.0));
-          value=DestroyString(value);
-        }
+      max_memory_request=GetMaxMemoryRequestFromPolicy();
     }
-  return(MagickMin(max_memory_request,(size_t) MAGICK_SSIZE_MAX));
+  return(max_memory_request);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   G e t M a x P r o f i l e S i z e                                         %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetMaxProfileSize() returns the max profile size value.
+%
+%  The format of the GetMaxMemoryRequest method is:
+%
+%      size_t GetMaxProfileSize(void)
+%
+*/
+static size_t GetMaxProfileSizeFromPolicy(void)
+{
+  char
+    *value;
+
+  size_t
+    max=(size_t) MAGICK_SSIZE_MAX;
+
+  value=GetPolicyValue("system:max-profile-size");
+  if (value != (char *) NULL)
+    {
+      /*
+        The security policy sets a max profile size limit.
+      */
+      max=StringToSizeType(value,100.0);
+      value=DestroyString(value);
+    }
+  return(MagickMin(max,(size_t) MAGICK_SSIZE_MAX));
+}
+
+MagickExport size_t GetMaxProfileSize(void)
+{
+  if (max_profile_size == 0)
+    max_profile_size=GetMaxProfileSizeFromPolicy();
+  return(max_profile_size);
 }
 
 /*
@@ -1271,7 +1337,8 @@ MagickExport MemoryInfo *RelinquishVirtualMemory(MemoryInfo *memory_info)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ResetMagickMemory() fills the first size bytes of the memory area pointed to %  by memory with the constant byte c.  We use a volatile pointer when
+%  ResetMagickMemory() fills the first size bytes of the memory area pointed to
+%  by memory with the constant byte c.  We use a volatile pointer when
 %  updating the byte string.  Most compilers will avoid optimizing away access
 %  to a volatile pointer, even if the pointer appears to be unused after the
 %  call.
@@ -1299,31 +1366,8 @@ MagickExport void *ResetMagickMemory(void *memory,int c,const size_t size)
 
   assert(memory != (void *) NULL);
   while (n-- != 0)
-  	*p++=(unsigned char) c;
+    *p++=(unsigned char) c;
   return(memory);
-}
-
-/*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-+   R e s e t M a x M e m o r y R e q u e s t                                 %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%
-%  ResetMaxMemoryRequest() resets the max_memory_request value.
-%
-%  The format of the ResetMaxMemoryRequest method is:
-%
-%      void ResetMaxMemoryRequest(void)
-%
-*/
-MagickPrivate void ResetMaxMemoryRequest(void)
-{
-  max_memory_request=0;
 }
 
 /*
@@ -1488,7 +1532,7 @@ MagickExport void *ResizeQuantumMemory(void *memory,const size_t count,
 %
 %  The format of the SetMagickAlignedMemoryMethods() method is:
 %
-%      SetMagickAlignedMemoryMethods(
+%      void SetMagickAlignedMemoryMethods(
 %        AcquireAlignedMemoryHandler acquire_aligned_memory_handler,
 %        RelinquishAlignedMemoryHandler relinquish_aligned_memory_handler)
 %
@@ -1525,7 +1569,7 @@ MagickExport void SetMagickAlignedMemoryMethods(
 %
 %  The format of the SetMagickMemoryMethods() method is:
 %
-%      SetMagickMemoryMethods(AcquireMemoryHandler acquire_memory_handler,
+%      void SetMagickMemoryMethods(AcquireMemoryHandler acquire_memory_handler,
 %        ResizeMemoryHandler resize_memory_handler,
 %        DestroyMemoryHandler destroy_memory_handler)
 %
@@ -1565,9 +1609,9 @@ MagickExport void SetMagickMemoryMethods(
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  SetMaxMemoryRequest() sets the max_memory_request value.
+%  SetMaxMemoryRequest() sets the max memory request value.
 %
-%  The format of the ResetMaxMemoryRequest method is:
+%  The format of the SetMaxMemoryRequest method is:
 %
 %      void SetMaxMemoryRequest(const MagickSizeType limit)
 %
@@ -1578,7 +1622,34 @@ MagickExport void SetMagickMemoryMethods(
 */
 MagickPrivate void SetMaxMemoryRequest(const MagickSizeType limit)
 {
-  max_memory_request=MagickMin(limit,GetMaxMemoryRequest());
+  max_memory_request=(size_t) MagickMin(limit,GetMaxMemoryRequestFromPolicy());
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   S e t M a x P r o f i l e S i z e                                         %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  SetMaxProfileSize() sets the max profile size value.
+%
+%  The format of the SetMaxProfileSize method is:
+%
+%      void SetMaxProfileSize(const MagickSizeType limit)
+%
+%  A description of each parameter follows:
+%
+%    o limit: the maximum profile size limit.
+%
+*/
+MagickPrivate void SetMaxProfileSize(const MagickSizeType limit)
+{
+  max_profile_size=(size_t) MagickMin(limit,GetMaxProfileSizeFromPolicy());
 }
 
 /*
@@ -1628,24 +1699,7 @@ MagickPrivate MagickBooleanType ShredMagickMemory(void *memory,
   if ((memory == NULL) || (length == 0))
     return(MagickFalse);
   if (passes == -1)
-    {
-      char
-        *property;
-
-      passes=0;
-      property=GetEnvironmentValue("MAGICK_SHRED_PASSES");
-      if (property != (char *) NULL)
-        {
-          passes=(ssize_t) StringToInteger(property);
-          property=DestroyString(property);
-        }
-      property=GetPolicyValue("system:shred");
-      if (property != (char *) NULL)
-        {
-          passes=(ssize_t) StringToInteger(property);
-          property=DestroyString(property);
-        }
-    }
+    passes=GetShredPasses();
   if (passes == 0)
     return(MagickTrue);
   /*
@@ -1668,7 +1722,7 @@ MagickPrivate MagickBooleanType ShredMagickMemory(void *memory,
         SetRandomKey(random_info,quantum,GetStringInfoDatum(key));
       (void) memcpy(p,GetStringInfoDatum(key),(size_t)
         MagickMin(quantum,length-j));
-      p+=quantum;
+      p+=(ptrdiff_t) quantum;
     }
     if (j < length)
       break;

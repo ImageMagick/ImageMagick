@@ -21,13 +21,13 @@
 %                                April 2016                                   %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2010 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -134,7 +134,7 @@ static MagickBooleanType checkAccelerateCondition(const Image* image)
   if (image->number_channels > 4)
     return(MagickFalse);
 
-  /* check if */
+  /* check that the channel mask fits in 32 bits */
   if ((image->channel_mask != AllChannels) &&
       (image->channel_mask > 0x7ffffff))
     return(MagickFalse);
@@ -282,7 +282,7 @@ static cl_mem createKernelInfo(MagickCLDevice device,const double radius,
     i;
 
   (void) FormatLocaleString(geometry,MagickPathExtent,
-    "blur:%.20gx%.20g;blur:%.20gx%.20g+90",radius,sigma,radius,sigma);
+    "blur:%.17gx%.17g;blur:%.17gx%.17g+90",radius,sigma,radius,sigma);
   kernel=AcquireKernelInfo(geometry,exception);
   if (kernel == (KernelInfo *) NULL)
   {
@@ -341,17 +341,15 @@ static MagickBooleanType LaunchHistogramKernel(MagickCLEnv clEnv,
 
   cl_uint
     colorspace,
+    i,
     method;
-
-  ssize_t
-    i;
 
   size_t
     global_work_size[2];
 
-  histogramKernel = NULL;
+  histogramKernel=NULL;
+  outputReady=MagickFalse;
 
-  outputReady = MagickFalse;
   colorspace = image->colorspace;
   method = image->intensity;
 
@@ -364,7 +362,7 @@ static MagickBooleanType LaunchHistogramKernel(MagickCLEnv clEnv,
   }
 
   /* set the kernel arguments */
-  i = 0;
+  i=0;
   clStatus=clEnv->library->clSetKernelArg(histogramKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
   clStatus|=clEnv->library->clSetKernelArg(histogramKernel,i++,sizeof(cl_int),&channel_mask);
   clStatus|=clEnv->library->clSetKernelArg(histogramKernel,i++,sizeof(cl_uint),&colorspace);
@@ -446,15 +444,14 @@ static Image *ComputeBlurImage(const Image* image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   size_t
     chunkSize=256,
     gsize[2],
     i,
+    length,
     lsize[2];
 
+  queue=NULL;
   filteredImage=NULL;
   imageBuffer=NULL;
   filteredImageBuffer=NULL;
@@ -470,7 +467,11 @@ static Image *ComputeBlurImage(const Image* image,MagickCLEnv clEnv,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=cloneImage(image,exception);
   if (filteredImage == (Image *) NULL)
     goto cleanup;
@@ -661,12 +662,17 @@ static MagickBooleanType ComputeContrastImage(Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
+  queue=NULL;
   contrastKernel=NULL;
   imageBuffer=NULL;
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   imageBuffer=GetAuthenticOpenCLBuffer(image,device,exception);
   if (imageBuffer == (cl_mem) NULL)
     goto cleanup;
@@ -782,6 +788,9 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   cl_event
     event;
 
+  cl_uint
+    i;
+
   cl_uint4
     *histogram;
 
@@ -799,17 +808,12 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   PixelPacket
     *stretch_map;
 
-  ssize_t
-    i;
-
   size_t
-    global_work_size[2];
+    global_work_size[2],
+    length;
 
   void
     *hostPtr,
@@ -819,25 +823,28 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-
+  
+  queue=NULL;
+  image_view=NULL;
   histogram=NULL;
   stretch_map=NULL;
-  inputPixels = NULL;
-  imageBuffer = NULL;
-  histogramBuffer = NULL;
-  stretchMapBuffer = NULL;
-  histogramKernel = NULL;
-  stretchKernel = NULL;
-  queue = NULL;
-  outputReady = MagickFalse;
-
-  /* exception=(&image->exception); */
+  inputPixels=NULL;
+  imageBuffer=NULL;
+  histogramBuffer=NULL;
+  stretchMapBuffer=NULL;
+  histogramKernel=NULL;
+  stretchKernel=NULL;
+  outputReady=MagickFalse;
 
   /*
     Initialize opencl environment.
   */
-  device = RequestOpenCLDevice(clEnv);
-  queue = AcquireOpenCLCommandQueue(device);
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
 
   /*
     Allocate and initialize histogram arrays.
@@ -845,7 +852,11 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   histogram=(cl_uint4 *) AcquireQuantumMemory(MaxMap+1UL, sizeof(*histogram));
 
   if (histogram == (cl_uint4 *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed", image->filename);
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      goto cleanup;
+    }
 
   /* reset histogram */
   (void) memset(histogram,0,(MaxMap+1)*sizeof(*histogram));
@@ -1045,8 +1056,11 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
     sizeof(*stretch_map));
 
   if (stretch_map == (PixelPacket *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      goto cleanup;
+    }
 
   /*
     Stretch the histogram to create the stretched image mapping.
@@ -1056,51 +1070,51 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   {
     if ((image->channel_mask & RedChannel) != 0)
     {
-      if (i < (ssize_t) black.x)
-        stretch_map[i].red=(Quantum) 0;
+      if (i < (cl_uint) black.x)
+        stretch_map[i].red=0;
       else
-        if (i > (ssize_t) white.x)
-          stretch_map[i].red=QuantumRange;
+        if (i > (cl_uint) white.x)
+          stretch_map[i].red=(unsigned int) QuantumRange;
         else
           if (black.x != white.x)
-            stretch_map[i].red=ScaleMapToQuantum((MagickRealType) (MaxMap*
-                  (i-black.x)/(white.x-black.x)));
+            stretch_map[i].red=(unsigned int) ScaleMapToQuantum(
+              (MagickRealType) (MaxMap*(i-black.x)/(white.x-black.x)));
     }
     if ((image->channel_mask & GreenChannel) != 0)
     {
-      if (i < (ssize_t) black.y)
+      if (i < (cl_uint) black.y)
         stretch_map[i].green=0;
       else
-        if (i > (ssize_t) white.y)
-          stretch_map[i].green=QuantumRange;
+        if (i > (cl_uint) white.y)
+          stretch_map[i].green=(unsigned int) QuantumRange;
         else
           if (black.y != white.y)
-            stretch_map[i].green=ScaleMapToQuantum((MagickRealType) (MaxMap*
-                  (i-black.y)/(white.y-black.y)));
+            stretch_map[i].green=(unsigned int) ScaleMapToQuantum(
+              (MagickRealType) (MaxMap*(i-black.y)/(white.y-black.y)));
     }
     if ((image->channel_mask & BlueChannel) != 0)
     {
-      if (i < (ssize_t) black.z)
+      if (i < (cl_uint) black.z)
         stretch_map[i].blue=0;
       else
-        if (i > (ssize_t) white.z)
-          stretch_map[i].blue= QuantumRange;
+        if (i > (cl_uint) white.z)
+          stretch_map[i].blue=(unsigned int) QuantumRange;
         else
           if (black.z != white.z)
-            stretch_map[i].blue=ScaleMapToQuantum((MagickRealType) (MaxMap*
-                  (i-black.z)/(white.z-black.z)));
+            stretch_map[i].blue=(unsigned int) ScaleMapToQuantum(
+              (MagickRealType) (MaxMap*(i-black.z)/(white.z-black.z)));
     }
     if ((image->channel_mask & AlphaChannel) != 0)
     {
-      if (i < (ssize_t) black.w)
+      if (i < (cl_uint) black.w)
         stretch_map[i].alpha=0;
       else
-        if (i > (ssize_t) white.w)
-          stretch_map[i].alpha=QuantumRange;
+        if (i > (cl_uint) white.w)
+          stretch_map[i].alpha=(unsigned int) QuantumRange;
         else
           if (black.w != white.w)
-            stretch_map[i].alpha=ScaleMapToQuantum((MagickRealType) (MaxMap*
-                  (i-black.w)/(white.w-black.w)));
+            stretch_map[i].alpha=(unsigned int) ScaleMapToQuantum(
+              (MagickRealType) (MaxMap*(i-black.w)/(white.w-black.w)));
     }
   }
 
@@ -1115,31 +1129,31 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
     /*
        Stretch colormap.
        */
-    for (i=0; i < (ssize_t) image->colors; i++)
+    for (i=0; i < (cl_uint) image->colors; i++)
     {
       if ((image->channel_mask & RedChannel) != 0)
       {
         if (black.x != white.x)
           image->colormap[i].red=stretch_map[
-            ScaleQuantumToMap(image->colormap[i].red)].red;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].red)].red;
       }
       if ((image->channel_mask & GreenChannel) != 0)
       {
         if (black.y != white.y)
           image->colormap[i].green=stretch_map[
-            ScaleQuantumToMap(image->colormap[i].green)].green;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].green)].green;
       }
       if ((image->channel_mask & BlueChannel) != 0)
       {
         if (black.z != white.z)
           image->colormap[i].blue=stretch_map[
-            ScaleQuantumToMap(image->colormap[i].blue)].blue;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].blue)].blue;
       }
       if ((image->channel_mask & AlphaChannel) != 0)
       {
         if (black.w != white.w)
           image->colormap[i].alpha=stretch_map[
-            ScaleQuantumToMap(image->colormap[i].alpha)].alpha;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].alpha)].alpha;
       }
     }
   }
@@ -1205,7 +1219,7 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
   }
 
   /* set the kernel arguments */
-  i = 0;
+  i=0;
   clStatus=clEnv->library->clSetKernelArg(stretchKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
   clStatus|=clEnv->library->clSetKernelArg(stretchKernel,i++,sizeof(cl_int),&channel_mask);
   clStatus|=clEnv->library->clSetKernelArg(stretchKernel,i++,sizeof(cl_mem),(void *)&stretchMapBuffer);
@@ -1251,7 +1265,8 @@ static MagickBooleanType ComputeContrastStretchImage(Image *image,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
 
   if (imageBuffer!=NULL)
     clEnv->library->clReleaseMemObject(imageBuffer);
@@ -1364,11 +1379,9 @@ static Image *ComputeDespeckleImage(const Image *image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   size_t
-    global_work_size[2];
+    global_work_size[2],
+    length;
 
   unsigned int
     imageHeight,
@@ -1378,20 +1391,26 @@ static Image *ComputeDespeckleImage(const Image *image,MagickCLEnv clEnv,
     *filteredPixels,
     *hostPtr;
 
-  outputReady = MagickFalse;
-  inputPixels = NULL;
-  filteredImage = NULL;
-  filteredImage_view = NULL;
-  filteredPixels = NULL;
-  imageBuffer = NULL;
-  filteredImageBuffer = NULL;
-  hullPass1 = NULL;
-  hullPass2 = NULL;
-  queue = NULL;
-  tempImageBuffer[0] = tempImageBuffer[1] = NULL;
+  queue=NULL;
+  image_view=NULL;
+  inputPixels=NULL;
+  filteredImage=NULL;
+  filteredImage_view=NULL;
+  filteredPixels=NULL;
+  imageBuffer=NULL;
+  filteredImageBuffer=NULL;
+  hullPass1=NULL;
+  hullPass2=NULL;
+  tempImageBuffer[0]=NULL;
+  tempImageBuffer[1]=NULL;
+  outputReady=MagickFalse;
 
-  device = RequestOpenCLDevice(clEnv);
-  queue = AcquireOpenCLCommandQueue(device);
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
 
   image_view=AcquireAuthenticCacheView(image,exception);
   inputPixels=GetCacheViewAuthenticPixels(image_view,0,0,image->columns,image->rows,exception);
@@ -1431,7 +1450,8 @@ static Image *ComputeDespeckleImage(const Image *image,MagickCLEnv clEnv,
   }
 
   filteredImage = CloneImage(image,0,0,MagickTrue,exception);
-  assert(filteredImage != NULL);
+  if (filteredImage == (Image *) NULL)
+    goto cleanup;
   if (SetImageStorageClass(filteredImage,DirectClass,exception) != MagickTrue)
   {
     (void) OpenCLThrowMagickException(device,exception, GetMagickModule(), ResourceLimitWarning, "CloneImage failed.", ".");
@@ -1466,6 +1486,12 @@ static Image *ComputeDespeckleImage(const Image *image,MagickCLEnv clEnv,
 
   hullPass1 = AcquireOpenCLKernel(device,"HullPass1");
   hullPass2 = AcquireOpenCLKernel(device,"HullPass2");
+  if ((hullPass1 == NULL) || (hullPass2 == NULL))
+  {
+    (void) OpenCLThrowMagickException(device,exception,GetMagickModule(),
+      ResourceLimitWarning,"AcquireOpenCLKernel failed.",".");
+    goto cleanup;
+  }
 
   clStatus =clEnv->library->clSetKernelArg(hullPass1,0,sizeof(cl_mem),(void *)&imageBuffer);
   clStatus |=clEnv->library->clSetKernelArg(hullPass1,1,sizeof(cl_mem),(void *)(tempImageBuffer+1));
@@ -1653,7 +1679,8 @@ static Image *ComputeDespeckleImage(const Image *image,MagickCLEnv clEnv,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
   if (filteredImage_view != NULL)
     filteredImage_view=DestroyCacheView(filteredImage_view);
 
@@ -1745,6 +1772,9 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
   cl_event
     event;
 
+  cl_uint
+    i;
+
   cl_uint4
     *histogram;
 
@@ -1761,17 +1791,12 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   PixelPacket
     *equalize_map;
 
-  ssize_t
-    i;
-
   size_t
-    global_work_size[2];
+    global_work_size[2],
+    length;
 
   void
     *hostPtr,
@@ -1782,30 +1807,39 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
+  queue=NULL;
+  image_view=NULL;
   map=NULL;
   histogram=NULL;
   equalize_map=NULL;
-  inputPixels = NULL;
-  imageBuffer = NULL;
-  histogramBuffer = NULL;
-  equalizeMapBuffer = NULL;
-  histogramKernel = NULL;
-  equalizeKernel = NULL;
-  queue = NULL;
-  outputReady = MagickFalse;
+  inputPixels=NULL;
+  imageBuffer=NULL;
+  histogramBuffer=NULL;
+  equalizeMapBuffer=NULL;
+  histogramKernel=NULL;
+  equalizeKernel=NULL;
+  outputReady=MagickFalse;
 
   /*
    * initialize opencl env
    */
-  device = RequestOpenCLDevice(clEnv);
-  queue = AcquireOpenCLCommandQueue(device);
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
 
   /*
     Allocate and initialize histogram arrays.
   */
   histogram=(cl_uint4 *) AcquireQuantumMemory(MaxMap+1UL, sizeof(*histogram));
   if (histogram == (cl_uint4 *) NULL)
-      ThrowBinaryException(ResourceLimitWarning,"MemoryAllocationFailed", image->filename);
+      {
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      goto cleanup;
+    }
 
   /* reset histogram */
   (void) memset(histogram,0,(MaxMap+1)*sizeof(*histogram));
@@ -1904,11 +1938,19 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
   /* CPU stuff */
   equalize_map=(PixelPacket *) AcquireQuantumMemory(MaxMap+1UL, sizeof(*equalize_map));
   if (equalize_map == (PixelPacket *) NULL)
-    ThrowBinaryException(ResourceLimitWarning,"MemoryAllocationFailed", image->filename);
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      goto cleanup;
+    }
 
   map=(cl_float4 *) AcquireQuantumMemory(MaxMap+1UL,sizeof(*map));
   if (map == (cl_float4 *) NULL)
-    ThrowBinaryException(ResourceLimitWarning,"MemoryAllocationFailed", image->filename);
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      goto cleanup;
+    }
 
   /*
     Integrate the histogram to get the equalization map.
@@ -1940,22 +1982,22 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
     if ((image->channel_mask & SyncChannels) != 0)
     {
       if (white.x != black.x)
-        equalize_map[i].red=ScaleMapToQuantum((MagickRealType) ((MaxMap*
-                (map[i].x-black.x))/(white.x-black.x)));
+        equalize_map[i].red=(unsigned int) ScaleMapToQuantum(
+          (MagickRealType) ((MaxMap*(map[i].x-black.x))/(white.x-black.x)));
       continue;
     }
     if (((image->channel_mask & RedChannel) != 0) && (white.x != black.x))
-      equalize_map[i].red=ScaleMapToQuantum((MagickRealType) ((MaxMap*
-              (map[i].x-black.x))/(white.x-black.x)));
+      equalize_map[i].red=(unsigned int) ScaleMapToQuantum(
+        (MagickRealType) ((MaxMap*(map[i].x-black.x))/(white.x-black.x)));
     if (((image->channel_mask & GreenChannel) != 0) && (white.y != black.y))
-      equalize_map[i].green=ScaleMapToQuantum((MagickRealType) ((MaxMap*
-              (map[i].y-black.y))/(white.y-black.y)));
+      equalize_map[i].green=(unsigned int) ScaleMapToQuantum(
+        (MagickRealType) ((MaxMap*(map[i].y-black.y))/(white.y-black.y)));
     if (((image->channel_mask & BlueChannel) != 0) && (white.z != black.z))
-      equalize_map[i].blue=ScaleMapToQuantum((MagickRealType) ((MaxMap*
-              (map[i].z-black.z))/(white.z-black.z)));
+      equalize_map[i].blue=(unsigned int) ScaleMapToQuantum(
+        (MagickRealType) ((MaxMap*(map[i].z-black.z))/(white.z-black.z)));
     if (((image->channel_mask & AlphaChannel) != 0) && (white.w != black.w))
-      equalize_map[i].alpha=ScaleMapToQuantum((MagickRealType) ((MaxMap*
-              (map[i].w-black.w))/(white.w-black.w)));
+      equalize_map[i].alpha=(unsigned int) ScaleMapToQuantum(
+        (MagickRealType) ((MaxMap*(map[i].w-black.w))/(white.w-black.w)));
   }
 
   if (image->storage_class == PseudoClass)
@@ -1963,35 +2005,35 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
     /*
        Equalize colormap.
        */
-    for (i=0; i < (ssize_t) image->colors; i++)
+    for (i=0; i < (cl_uint) image->colors; i++)
     {
       if ((image->channel_mask & SyncChannels) != 0)
       {
         if (white.x != black.x)
         {
           image->colormap[i].red=equalize_map[
-            ScaleQuantumToMap(image->colormap[i].red)].red;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].red)].red;
           image->colormap[i].green=equalize_map[
-            ScaleQuantumToMap(image->colormap[i].green)].red;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].green)].red;
           image->colormap[i].blue=equalize_map[
-            ScaleQuantumToMap(image->colormap[i].blue)].red;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].blue)].red;
           image->colormap[i].alpha=equalize_map[
-            ScaleQuantumToMap(image->colormap[i].alpha)].red;
+            ScaleQuantumToMap((const Quantum) image->colormap[i].alpha)].red;
         }
         continue;
       }
       if (((image->channel_mask & RedChannel) != 0) && (white.x != black.x))
         image->colormap[i].red=equalize_map[
-          ScaleQuantumToMap(image->colormap[i].red)].red;
+          ScaleQuantumToMap((const Quantum) image->colormap[i].red)].red;
       if (((image->channel_mask & GreenChannel) != 0) && (white.y != black.y))
         image->colormap[i].green=equalize_map[
-          ScaleQuantumToMap(image->colormap[i].green)].green;
+          ScaleQuantumToMap((const Quantum) image->colormap[i].green)].green;
       if (((image->channel_mask & BlueChannel) != 0) && (white.z != black.z))
         image->colormap[i].blue=equalize_map[
-          ScaleQuantumToMap(image->colormap[i].blue)].blue;
+          ScaleQuantumToMap((const Quantum) image->colormap[i].blue)].blue;
       if (((image->channel_mask & AlphaChannel) != 0) && (white.w != black.w))
         image->colormap[i].alpha=equalize_map[
-          ScaleQuantumToMap(image->colormap[i].alpha)].alpha;
+          ScaleQuantumToMap((const Quantum) image->colormap[i].alpha)].alpha;
     }
   }
 
@@ -2055,7 +2097,7 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
   }
 
   /* set the kernel arguments */
-  i = 0;
+  i=0;
   clStatus=clEnv->library->clSetKernelArg(equalizeKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
   clStatus|=clEnv->library->clSetKernelArg(equalizeKernel,i++,sizeof(cl_int),&channel_mask);
   clStatus|=clEnv->library->clSetKernelArg(equalizeKernel,i++,sizeof(cl_mem),(void *)&equalizeMapBuffer);
@@ -2101,7 +2143,8 @@ static MagickBooleanType ComputeEqualizeImage(Image *image,MagickCLEnv clEnv,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
 
   if (imageBuffer!=NULL)
     clEnv->library->clReleaseMemObject(imageBuffer);
@@ -2204,14 +2247,19 @@ static MagickBooleanType ComputeFunctionImage(Image *image,MagickCLEnv clEnv,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-
-  outputReady=MagickFalse;
+  
+  queue=NULL;
   imageBuffer=NULL;
   functionKernel=NULL;
   parametersBuffer=NULL;
+  outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   imageBuffer=GetAuthenticOpenCLBuffer(image,device,exception);
   if (imageBuffer == (cl_mem) NULL)
     goto cleanup;
@@ -2353,12 +2401,17 @@ static MagickBooleanType ComputeGrayscaleImage(Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
-  outputReady=MagickFalse;
+  queue=NULL;
   imageBuffer=NULL;
   grayscaleKernel=NULL;
+  outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   imageBuffer=GetAuthenticOpenCLBuffer(image,device,exception);
   if (imageBuffer == (cl_mem) NULL)
     goto cleanup;
@@ -2483,6 +2536,9 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
   cl_mem_flags
     mem_flags;
 
+  cl_uint
+    i;
+
   const void
     *inputPixels;
 
@@ -2495,7 +2551,7 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
+  size_t
     length;
 
   void
@@ -2503,24 +2559,28 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
     *hostPtr;
 
   unsigned int
-    i,
     imageColumns,
     imageRows,
     passes;
 
-  filteredImage = NULL;
-  filteredImage_view = NULL;
-  imageBuffer = NULL;
-  filteredImageBuffer = NULL;
-  tempImageBuffer = NULL;
-  imageKernelBuffer = NULL;
-  blurRowKernel = NULL;
-  blurColumnKernel = NULL;
-  queue = NULL;
-  outputReady = MagickFalse;
+  queue=NULL;
+  image_view=NULL;
+  filteredImage=NULL;
+  filteredImage_view=NULL;
+  imageBuffer=NULL;
+  filteredImageBuffer=NULL;
+  tempImageBuffer=NULL;
+  imageKernelBuffer=NULL;
+  blurRowKernel=NULL;
+  blurColumnKernel=NULL;
+  outputReady=MagickFalse;
 
-  device = RequestOpenCLDevice(clEnv);
-  queue = AcquireOpenCLCommandQueue(device);
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
 
   /* Create and initialize OpenCL buffers. */
   {
@@ -2556,7 +2616,8 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
   /* create output */
   {
     filteredImage = CloneImage(image,0,0,MagickTrue,exception);
-    assert(filteredImage != NULL);
+    if (filteredImage == (Image *) NULL)
+      goto cleanup;
     if (SetImageStorageClass(filteredImage,DirectClass,exception) != MagickTrue)
     {
       (void) OpenCLThrowMagickException(device,exception, GetMagickModule(), ResourceLimitWarning, "CloneImage failed.", ".");
@@ -2623,13 +2684,14 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
     {
       imageColumns = (unsigned int) image->columns;
       imageRows = (unsigned int) image->rows;
-      iRadius = (cl_int) (image->rows > image->columns ? image->rows : image->columns) * 0.002f * fabs(radius); /* Normalized radius, 100% gives blur radius of 20% of the largest dimension */
+      /* Normalized radius, 100% gives blur radius of 20% of the largest dimension */
+      iRadius = (cl_int) ((image->rows > image->columns ? image->rows : image->columns) * 0.002f * fabs(radius)); 
 
-      passes = (((1.0f * imageRows) * imageColumns * iRadius) + 3999999999) / 4000000000.0f;
+      passes = (unsigned int) ((((1.0f * imageRows) * imageColumns * iRadius) + 3999999999) / 4000000000.0f);
       passes = (passes < 1) ? 1: passes;
 
       /* set the kernel arguments */
-      i = 0;
+      i=0;
       clStatus=clEnv->library->clSetKernelArg(blurRowKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
       clStatus|=clEnv->library->clSetKernelArg(blurRowKernel,i++,sizeof(cl_mem),(void *)&filteredImageBuffer);
       clStatus|=clEnv->library->clSetKernelArg(blurRowKernel,i++,sizeof(cl_mem),(void *)&tempImageBuffer);
@@ -2647,7 +2709,7 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
     /* launch the kernel */
     {
       int x;
-      for (x = 0; x < passes; ++x) {
+      for (x = 0; x < (int) passes; ++x) {
         size_t gsize[2];
         size_t wsize[2];
         size_t goffset[2];
@@ -2671,8 +2733,8 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
     }
 
     {
-      cl_float FStrength = strength;
-      i = 0;
+      cl_float FStrength = (cl_float) strength;
+      i=0;
       clStatus=clEnv->library->clSetKernelArg(blurColumnKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
       clStatus|=clEnv->library->clSetKernelArg(blurColumnKernel,i++,sizeof(cl_mem),(void *)&filteredImageBuffer);
       clStatus|=clEnv->library->clSetKernelArg(blurColumnKernel,i++,sizeof(cl_mem),(void *)&tempImageBuffer);
@@ -2691,7 +2753,7 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
     /* launch the kernel */
     {
       int x;
-      for (x = 0; x < passes; ++x) {
+      for (x = 0; x < (int) passes; ++x) {
         size_t gsize[2];
         size_t wsize[2];
         size_t goffset[2];
@@ -2736,7 +2798,8 @@ static Image *ComputeLocalContrastImage(const Image *image,MagickCLEnv clEnv,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
   if (filteredImage_view != NULL)
     filteredImage_view=DestroyCacheView(filteredImage_view);
 
@@ -2833,6 +2896,9 @@ static MagickBooleanType ComputeModulateImage(Image *image,MagickCLEnv clEnv,
   cl_mem
     imageBuffer;
 
+  cl_uint
+    i;
+
   cl_mem_flags
     mem_flags;
 
@@ -2842,11 +2908,8 @@ static MagickBooleanType ComputeModulateImage(Image *image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
+  size_t
     length;
-
-  ssize_t
-    i;
 
   void
     *inputPixels;
@@ -2856,17 +2919,22 @@ static MagickBooleanType ComputeModulateImage(Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
-  inputPixels = NULL;
-  imageBuffer = NULL;
-  modulateKernel = NULL;
+  queue=NULL;
+  image_view=NULL;
+  inputPixels=NULL;
+  imageBuffer=NULL;
+  modulateKernel=NULL;
+  outputReady=MagickFalse;
 
   /*
    * initialize opencl env
    */
-  device = RequestOpenCLDevice(clEnv);
-  queue = AcquireOpenCLCommandQueue(device);
-
-  outputReady = MagickFalse;
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
 
   /* Create and initialize OpenCL buffers.
    inputPixels = AcquirePixelCachePixels(image, &length, exception);
@@ -2908,17 +2976,17 @@ static MagickBooleanType ComputeModulateImage(Image *image,MagickCLEnv clEnv,
     goto cleanup;
   }
 
-  bright=percent_brightness;
-  hue=percent_hue;
-  saturation=percent_saturation;
-  color=colorspace;
+  bright=(cl_float) percent_brightness;
+  hue=(cl_float) percent_hue;
+  saturation=(cl_float) percent_saturation;
+  color=(cl_int) colorspace;
 
-  i = 0;
+  i=0;
   clStatus=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_mem),(void *)&imageBuffer);
   clStatus|=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_float),&bright);
   clStatus|=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_float),&hue);
   clStatus|=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_float),&saturation);
-  clStatus|=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_float),&color);
+  clStatus|=clEnv->library->clSetKernelArg(modulateKernel,i++,sizeof(cl_int),&color);
   if (clStatus != CL_SUCCESS)
   {
     (void) OpenCLThrowMagickException(device,exception, GetMagickModule(), ResourceLimitWarning, "clEnv->library->clSetKernelArg failed.", ".");
@@ -2959,7 +3027,8 @@ static MagickBooleanType ComputeModulateImage(Image *image,MagickCLEnv clEnv,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
 
   if (imageBuffer!=NULL)
     clEnv->library->clReleaseMemObject(imageBuffer);
@@ -3071,11 +3140,9 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   PixelInfo
     bias;
 
-  MagickSizeType
-    length;
-
   size_t
     global_work_size[2],
+    length,
     local_work_size[2];
 
   unsigned int
@@ -3093,16 +3160,20 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
-  outputReady = MagickFalse;
-  filteredImage = NULL;
-  filteredImage_view = NULL;
-  imageBuffer = NULL;
-  filteredImageBuffer = NULL;
-  imageKernelBuffer = NULL;
-  motionBlurKernel = NULL;
-  queue = NULL;
+  queue=NULL;
+  image_view=NULL;
+  filteredImage=NULL;
+  filteredImage_view=NULL;
+  imageBuffer=NULL;
+  filteredImageBuffer=NULL;
+  imageKernelBuffer=NULL;
+  offsetBuffer=NULL;
+  motionBlurKernel=NULL;
+  outputReady=MagickFalse;
 
-  device = RequestOpenCLDevice(clEnv);
+  device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
 
   /* Create and initialize OpenCL buffers. */
 
@@ -3145,7 +3216,8 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
 
   filteredImage = CloneImage(image,image->columns,image->rows,
     MagickTrue,exception);
-  assert(filteredImage != NULL);
+  if (filteredImage == (Image *) NULL)
+    goto cleanup;
   if (SetImageStorageClass(filteredImage,DirectClass,exception) != MagickTrue)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
@@ -3195,7 +3267,9 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
     goto cleanup;
   }
 
-  queue = AcquireOpenCLCommandQueue(device);
+  queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   kernelBufferPtr = (float*)clEnv->library->clEnqueueMapBuffer(queue, imageKernelBuffer,
     CL_TRUE, CL_MAP_WRITE, 0, width * sizeof(float), 0, NULL, NULL, &clStatus);
   if (clStatus != CL_SUCCESS)
@@ -3283,10 +3357,10 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
     (void *)&offsetBuffer);
 
   GetPixelInfo(image,&bias);
-  biasPixel.s[0] = bias.red;
-  biasPixel.s[1] = bias.green;
-  biasPixel.s[2] = bias.blue;
-  biasPixel.s[3] = bias.alpha;
+  biasPixel.s[0] = (cl_float) bias.red;
+  biasPixel.s[1] = (cl_float) bias.green;
+  biasPixel.s[2] = (cl_float) bias.blue;
+  biasPixel.s[3] = (cl_float) bias.alpha;
   clStatus|=clEnv->library->clSetKernelArg(motionBlurKernel,i++,sizeof(cl_float4), &biasPixel);
 
   clStatus|=clEnv->library->clSetKernelArg(motionBlurKernel,i++,sizeof(cl_int),&channel_mask);
@@ -3342,7 +3416,8 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
 
 cleanup:
 
-  image_view=DestroyCacheView(image_view);
+  if (image_view != (CacheView *) NULL)
+    image_view=DestroyCacheView(image_view);
   if (filteredImage_view != NULL)
     filteredImage_view=DestroyCacheView(filteredImage_view);
 
@@ -3352,6 +3427,8 @@ cleanup:
     clEnv->library->clReleaseMemObject(imageBuffer);
   if (imageKernelBuffer!=NULL)
     clEnv->library->clReleaseMemObject(imageKernelBuffer);
+  if (offsetBuffer!=NULL)
+    clEnv->library->clReleaseMemObject(offsetBuffer);
   if (motionBlurKernel!=NULL)
     ReleaseOpenCLKernel(motionBlurKernel);
   if (queue != NULL)
@@ -3416,6 +3493,9 @@ static MagickBooleanType resizeHorizontalFilter(MagickCLDevice device,
   cl_int
     status;
 
+  cl_uint
+    i;
+
   const unsigned int
     workgroupSize = 256;
 
@@ -3438,7 +3518,6 @@ static MagickBooleanType resizeHorizontalFilter(MagickCLDevice device,
   size_t
     gammaAccumulatorLocalMemorySize,
     gsize[2],
-    i,
     imageCacheLocalMemorySize,
     pixelAccumulatorLocalMemorySize,
     lsize[2],
@@ -3455,8 +3534,8 @@ static MagickBooleanType resizeHorizontalFilter(MagickCLDevice device,
   /*
   Apply filter to resize vertically from image to resize image.
   */
-  scale=MAGICK_MAX(1.0/xFactor+MagickEpsilon,1.0);
-  support=scale*GetResizeFilterSupport(resizeFilter);
+  scale=(float) MAGICK_MAX(1.0/xFactor+MagickEpsilon,1.0);
+  support=scale*(float) GetResizeFilterSupport(resizeFilter);
   if (support < 0.5)
   {
     /*
@@ -3466,7 +3545,7 @@ static MagickBooleanType resizeHorizontalFilter(MagickCLDevice device,
     support=(float) 0.5;
     scale=1.0;
   }
-  scale=PerceptibleReciprocal(scale);
+  scale=(float) MagickSafeReciprocal(scale);
 
   if (resizedColumns < workgroupSize)
   {
@@ -3634,8 +3713,8 @@ static MagickBooleanType resizeVerticalFilter(MagickCLDevice device,
   /*
   Apply filter to resize vertically from image to resize image.
   */
-  scale=MAGICK_MAX(1.0/yFactor+MagickEpsilon,1.0);
-  support=scale*GetResizeFilterSupport(resizeFilter);
+  scale=(float) MAGICK_MAX(1.0/yFactor+MagickEpsilon,1.0);
+  support=scale*(float) GetResizeFilterSupport(resizeFilter);
   if (support < 0.5)
   {
     /*
@@ -3645,7 +3724,7 @@ static MagickBooleanType resizeVerticalFilter(MagickCLDevice device,
     support=(float) 0.5;
     scale=1.0;
   }
-  scale=PerceptibleReciprocal(scale);
+  scale=(float) MagickSafeReciprocal(scale);
 
   if (resizedRows < workgroupSize)
   {
@@ -3790,15 +3869,14 @@ static Image *ComputeResizeImage(const Image* image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   Image
     *filteredImage;
 
   size_t
-    i;
+    i,
+    length;
 
+  queue=NULL;
   filteredImage=NULL;
   imageBuffer=NULL;
   filteredImageBuffer=NULL;
@@ -3807,7 +3885,11 @@ static Image *ComputeResizeImage(const Image* image,MagickCLEnv clEnv,
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=CloneImage(image,resizedColumns,resizedRows,MagickTrue,
     exception);
   if (filteredImage == (Image *) NULL)
@@ -4023,6 +4105,7 @@ static Image* ComputeRotationalBlurImage(const Image *image,MagickCLEnv clEnv,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
+  queue=NULL;
   filteredImage=NULL;
   imageBuffer=NULL;
   filteredImageBuffer=NULL;
@@ -4032,7 +4115,11 @@ static Image* ComputeRotationalBlurImage(const Image *image,MagickCLEnv clEnv,
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=cloneImage(image,exception);
   if (filteredImage == (Image *) NULL)
     goto cleanup;
@@ -4045,9 +4132,9 @@ static Image* ComputeRotationalBlurImage(const Image *image,MagickCLEnv clEnv,
   if (filteredImageBuffer == (cl_mem) NULL)
     goto cleanup;
 
-  blurCenter.x=(float) (image->columns-1)/2.0;
-  blurCenter.y=(float) (image->rows-1)/2.0;
-  blurRadius=hypot(blurCenter.x,blurCenter.y);
+  blurCenter.x=(cl_float) ((image->columns-1)/2.0);
+  blurCenter.y=(cl_float) ((image->rows-1)/2.0);
+  blurRadius=(float) hypot(blurCenter.x,blurCenter.y);
   cossin_theta_size=(unsigned int) fabs(4.0*DegreesToRadians(angle)*sqrt(
     (double) blurRadius)+2UL);
 
@@ -4061,9 +4148,9 @@ static Image* ComputeRotationalBlurImage(const Image *image,MagickCLEnv clEnv,
     goto cleanup;
   }
 
-  theta=DegreesToRadians(angle)/(double) (cossin_theta_size-1);
-  offset=theta*(float) (cossin_theta_size-1)/2.0;
-  for (i=0; i < (ssize_t) cossin_theta_size; i++)
+  theta=(float) (DegreesToRadians(angle)/(double) (cossin_theta_size-1));
+  offset=theta*(float) ((cossin_theta_size-1)/2.0);
+  for (i=0; i < (size_t) cossin_theta_size; i++)
   {
     cosThetaPtr[i]=(float)cos((double) (theta*i-offset));
     sinThetaPtr[i]=(float)sin((double) (theta*i-offset));
@@ -4216,14 +4303,13 @@ static Image *ComputeUnsharpMaskImage(const Image *image,MagickCLEnv clEnv,
   MagickCLDevice
     device;
 
-  MagickSizeType
-    length;
-
   size_t
     gsize[2],
     i,
+    length,
     lsize[2];
 
+  queue=NULL;
   filteredImage=NULL;
   imageBuffer=NULL;
   filteredImageBuffer=NULL;
@@ -4234,7 +4320,11 @@ static Image *ComputeUnsharpMaskImage(const Image *image,MagickCLEnv clEnv,
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=cloneImage(image,exception);
   if (filteredImage == (Image *) NULL)
     goto cleanup;
@@ -4249,6 +4339,8 @@ static Image *ComputeUnsharpMaskImage(const Image *image,MagickCLEnv clEnv,
 
   imageKernelBuffer=createKernelInfo(device,radius,sigma,&kernelWidth,
     exception);
+  if (imageKernelBuffer == (cl_mem) NULL)
+    goto cleanup;
 
   length=image->columns*image->rows;
   tempImageBuffer=CreateOpenCLBuffer(device,CL_MEM_READ_WRITE,length*
@@ -4307,6 +4399,8 @@ static Image *ComputeUnsharpMaskImage(const Image *image,MagickCLEnv clEnv,
   outputReady=EnqueueOpenCLKernel(queue,blurRowKernel,2,
     (const size_t *) NULL,gsize,lsize,image,filteredImage,MagickFalse,
     exception);
+  if (outputReady == MagickFalse)
+    goto cleanup;
 
   chunkSize=256;
   fGain=(float) gain;
@@ -4408,6 +4502,7 @@ static Image *ComputeUnsharpMaskImageSingle(const Image *image,
     i,
     lsize[2];
 
+  queue=NULL;
   filteredImage=NULL;
   imageBuffer=NULL;
   filteredImageBuffer=NULL;
@@ -4416,7 +4511,11 @@ static Image *ComputeUnsharpMaskImageSingle(const Image *image,
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=cloneImage(image,exception);
   if (filteredImage == (Image *) NULL)
     goto cleanup;
@@ -4431,6 +4530,8 @@ static Image *ComputeUnsharpMaskImageSingle(const Image *image,
 
   imageKernelBuffer=createKernelInfo(device,radius,sigma,&kernelWidth,
     exception);
+  if (imageKernelBuffer == (cl_mem) NULL)
+    goto cleanup;
 
   unsharpMaskKernel=AcquireOpenCLKernel(device,"UnsharpMask");
   if (unsharpMaskKernel == NULL)
@@ -4579,10 +4680,14 @@ static Image *ComputeWaveletDenoiseImage(const Image *image,MagickCLEnv clEnv,
   outputReady=MagickFalse;
 
   device=RequestOpenCLDevice(clEnv);
+  if (device == (MagickCLDevice) NULL)
+    goto cleanup;
   /* Work around an issue on low end Intel devices */
   if (strcmp("Intel(R) HD Graphics",device->name) == 0)
     goto cleanup;
   queue=AcquireOpenCLCommandQueue(device);
+  if (queue == (cl_command_queue) NULL)
+    goto cleanup;
   filteredImage=CloneImage(image,0,0,MagickTrue,
     exception);
   if (filteredImage == (Image *) NULL)
@@ -4610,8 +4715,8 @@ static Image *ComputeWaveletDenoiseImage(const Image *image,MagickCLEnv clEnv,
   max_channels=number_channels;
   if ((max_channels == 4) || (max_channels == 2))
     max_channels=max_channels-1;
-  thresh=threshold;
-  passes=(((1.0f*image->columns)*image->rows)+1999999.0f)/2000000.0f;
+  thresh=(cl_float) threshold;
+  passes=(size_t) ((((1.0f*image->columns)*image->rows)+1999999.0f)/2000000.0f);
   passes=(passes < 1) ? 1 : passes;
 
   i=0;

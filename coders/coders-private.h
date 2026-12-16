@@ -1,12 +1,12 @@
 /*
   Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -20,6 +20,7 @@
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/thread-private.h"
 
 #define MagickCoderHeader(coder,offset,magic) \
   { coder, offset, (const unsigned char *) (magic), sizeof(magic)-1, MagickFalse },
@@ -35,8 +36,7 @@ extern ModuleExport size_t \
 extern ModuleExport void \
   Unregister ## coder ## Image(void);
 
-static inline ImageType IdentifyImageCoderType(const Image *image,
-  ExceptionInfo *exception)
+static inline ImageType IdentifyImageCoderType(const Image *image,ExceptionInfo *exception)
 {
   const char
     *value;
@@ -47,8 +47,7 @@ static inline ImageType IdentifyImageCoderType(const Image *image,
   return(IdentifyImageType(image,exception));
 }
 
-static inline ImageType IdentifyImageCoderGrayType(const Image *image,
-  ExceptionInfo *exception)
+static inline ImageType IdentifyImageCoderGrayType(const Image *image,ExceptionInfo *exception)
 {
   const char
     *value;
@@ -59,8 +58,7 @@ static inline ImageType IdentifyImageCoderGrayType(const Image *image,
   return(IdentifyImageGray(image,exception));
 }
 
-static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,
-  ExceptionInfo *exception)
+static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,ExceptionInfo *exception)
 {
   ImageType
     type;
@@ -69,8 +67,7 @@ static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,
   return(IsGrayImageType(type));
 }
 
-static inline MagickBooleanType SetImageCoderGray(Image *image,
-  ExceptionInfo *exception)
+static inline MagickBooleanType SetImageCoderGray(Image *image,ExceptionInfo *exception)
 {
   ImageType
     type;

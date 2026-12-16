@@ -1,15 +1,27 @@
 on:
   workflow_dispatch:
-  schedule:
-  - cron: 0 6 * * *
+  push:
+    branches:
+    - main
+    tags:
+    - '!*'
+  pull_request:
+    branches:
+    - main
 
-name: codeql analysis
+permissions: {}
+
+name: Codeql analysis
 jobs:
-  scan_linux:
-    name: 'Linux Q${{matrix.quantum}}-x64 hdri=${{matrix.hdri}} (${{matrix.modules}})'
-    runs-on: ubuntu-latest
+  c_cpp:
+    name: Linux Q${{matrix.quantum}}-x64 hdri=${{matrix.hdri}} (${{matrix.modules}})
+    runs-on: ubuntu-24.04
+
+    env:
+      CODEQL_OVERLAY_DATABASE_MODE: none
 
     permissions:
+      contents: read
       security-events: write
 
     strategy:
@@ -20,24 +32,55 @@ jobs:
         modules: [ 'with-modules', 'without-modules' ]
 
     steps:
-    - uses: actions/checkout@v3
-      with:
-        fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: Configure ImageMagick
-      run: |
-        export CFLAGS="-Wno-deprecated-declarations"
-        ./configure --with-quantum-depth=${{matrix.quantum}} --enable-hdri=${{matrix.hdri}} --${{matrix.modules}}
-        echo "" > config.status
+      - name: Install dependencies
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -y
+          sudo apt-get install -y libltdl-dev
 
-    - name: Initialize CodeQL
-      uses: github/codeql-action/init@v2
-      with:
-        languages: cpp
+      - name: Configure ImageMagick
+        run: |
+          export CFLAGS="-Wno-deprecated-declarations"
+          autoreconf -fiv
+          ./configure --with-quantum-depth=${{matrix.quantum}} --enable-hdri=${{matrix.hdri}} --${{matrix.modules}}
+          echo "" > config.status
 
-    - name: Build ImageMagick
-      run: |
-        make
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 #v4.39.5
+        with:
+          languages: c-cpp
+          build-mode: manual
+          trap-caching: false
 
-    - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v2
+      - name: Build ImageMagick
+        run: |
+          make
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 #v4.39.5
+
+  actions:
+    name: CodeQL analysis (GitHub Actions)
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 #v4.39.5
+        with:
+          languages: actions
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 #v4.39.5

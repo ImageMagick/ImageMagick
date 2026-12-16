@@ -1,11 +1,11 @@
 /*
-  Copyright @ 2003 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
 
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,12 +18,49 @@
 #ifndef MAGICKCORE_STRING_PRIVATE_H
 #define MAGICKCORE_STRING_PRIVATE_H
 
+#include <ctype.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "MagickCore/locale_.h"
+#include "MagickCore/string_.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
+
+#define MagickOffsetTypeMax  ((MagickOffsetType) (MagickULLConstant(~0) >> 1))
+#define MagickOffsetTypeMin  (-MagickOffsetTypeMax-1)
+
+static inline int MagickSscanf(const char *buffer,const char *format,...)
+{
+  int
+    ret;
+
+  va_list
+    args;
+
+  /*
+    Custom implementation so we can use sscanf without defining
+    _CRT_SECURE_NO_WARNINGS.
+  */
+  if ((buffer == (const char *) NULL) || (format == (const char *) NULL))
+    return(EOF);
+  va_start(args,format);
+#if defined(_MSC_VER)
+  #pragma warning(push)
+  #pragma warning(disable:4996)
+#endif
+  ret=vsscanf(buffer,format,args);
+#if defined(_MSC_VER)
+  #pragma warning(pop)
+#endif
+  va_end(args);
+  return(ret);
+}
 
 static inline double SiPrefixToDoubleInterval(const char *string,
   const double interval)
@@ -34,8 +71,11 @@ static inline double SiPrefixToDoubleInterval(const char *string,
   double
     value;
 
+  if (string == (const char *) NULL)
+    return(0.0);
+  q=(char *) NULL;
   value=InterpretSiPrefixValue(string,&q);
-  if (*q == '%')
+  if ((q != (char *) NULL) && (*q == '%'))
     value*=interval/100.0;
   return(value);
 }
@@ -46,41 +86,48 @@ static inline double StringToDouble(const char *magick_restrict string,
   return(InterpretLocaleValue(string,sentinel));
 }
 
+static inline float StringToFloat(const char *magick_restrict string,
+  char *magick_restrict *sentinel)
+{
+  return((float) InterpretLocaleValue(string,sentinel));
+}
+
 static inline const char *StringLocateSubstring(const char *haystack,
   const char *needle)
 {
+  if ((haystack == (const char *) NULL) || (needle == (const char *) NULL))
+    return((const char *) NULL);
 #if defined(MAGICKCORE_HAVE_STRCASESTR)
   return(strcasestr(haystack,needle));
 #else
   {
     size_t
-      length_needle,
-      length_haystack;
+      i,
+      length_haystack,
+      length_needle;
 
-    size_t
-      i;
-
-    if (!haystack || !needle)
-      return(NULL);
     length_needle=strlen(needle);
-    length_haystack=strlen(haystack)-length_needle+1;
-    for (i=0; i < length_haystack; i++)
+    if (length_needle == 0)
+      return(haystack);
+    length_haystack=strlen(haystack);
+    /*
+      Guard against size_t underflow when needle is longer than haystack.
+    */
+    if (length_needle > length_haystack)
+      return((const char *) NULL);
+    for (i=0; i <= (length_haystack-length_needle); i++)
     {
       size_t
         j;
 
       for (j=0; j < length_needle; j++)
-      {
-        unsigned char c1 = (unsigned char) haystack[i+j];
-        unsigned char c2 = (unsigned char) needle[j];
-        if (toupper((int) c1) != toupper((int) c2))
-          goto next;
-      }
-      return((char *) haystack+i);
-      next:
-       ;
+        if (toupper((int) ((unsigned char) haystack[i+j])) !=
+            toupper((int) ((unsigned char) needle[j])))
+          break;
+      if (j == length_needle)
+        return(haystack+i);
     }
-    return((char *) NULL);
+    return((const char *) NULL);
   }
 #endif
 }
@@ -94,17 +141,33 @@ static inline double StringToDoubleInterval(const char *string,
   double
     value;
 
+  if (string == (const char *) NULL)
+    return(0.0);
+  q=(char *) NULL;
   value=InterpretLocaleValue(string,&q);
-  if (*q == '%')
+  if ((q != (char *) NULL) && (*q == '%'))
     value*=interval/100.0;
   return(value);
 }
 
 static inline int StringToInteger(const char *magick_restrict value)
 {
+  long
+    result;
+
   if (value == (const char *) NULL)
     return(0);
-  return((int) strtol(value,(char **) NULL,10));
+  result=strtol(value,(char **) NULL,10);
+#if LONG_MAX > INT_MAX
+  /*
+    Clamp rather than silently truncate when long is wider than int.
+  */
+  if (result > (long) INT_MAX)
+    return(INT_MAX);
+  if (result < (long) INT_MIN)
+    return(INT_MIN);
+#endif
+  return((int) result);
 }
 
 static inline long StringToLong(const char *magick_restrict value)
@@ -121,8 +184,12 @@ static inline MagickOffsetType StringToMagickOffsetType(const char *string,
     value;
 
   value=SiPrefixToDoubleInterval(string,interval);
-  if (value >= (double) MagickULLConstant(~0))
-    return((MagickOffsetType) MagickULLConstant(~0));
+  if (value != value)  /* NaN */
+    return(0);
+  if (value >= (double) MagickOffsetTypeMax)
+    return(MagickOffsetTypeMax);
+  if (value <= (double) MagickOffsetTypeMin)
+    return(MagickOffsetTypeMin);
   return((MagickOffsetType) value);
 }
 
@@ -133,6 +200,8 @@ static inline MagickSizeType StringToMagickSizeType(const char *string,
     value;
 
   value=SiPrefixToDoubleInterval(string,interval);
+  if (!(value > 0.0))  /* negative, zero, or NaN */
+    return(0);
   if (value >= (double) MagickULLConstant(~0))
     return(MagickULLConstant(~0));
   return((MagickSizeType) value);
@@ -144,8 +213,13 @@ static inline size_t StringToSizeType(const char *string,const double interval)
     value;
 
   value=SiPrefixToDoubleInterval(string,interval);
-  if (value >= (double) MagickULLConstant(~0))
-    return(~0UL);
+  if (!(value > 0.0))  /* negative, zero, or NaN */
+    return(0);
+  /*
+    Compare against SIZE_MAX.
+  */
+  if (value >= (double) SIZE_MAX)
+    return((size_t) SIZE_MAX);
   return((size_t) value);
 }
 
@@ -154,6 +228,19 @@ static inline unsigned long StringToUnsignedLong(
 {
   if (value == (const char *) NULL)
     return(0);
+  {
+    const char
+      *p;
+
+    /*
+      strtoul() silently wraps negative input to a huge value; treat it as 0.
+    */
+    p=value;
+    while (isspace((int) ((unsigned char) *p)) != 0)
+      p++;
+    if (*p == '-')
+      return(0);
+  }
   return(strtoul(value,(char **) NULL,10));
 }
 

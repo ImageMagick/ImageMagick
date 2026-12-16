@@ -17,13 +17,13 @@
 %                                 March 2000                                  %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2000 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -117,6 +117,12 @@ MagickExport MagickBooleanType DefineImageRegistry(const RegistryType type,
     *p;
 
   assert(option != (const char *) NULL);
+  if ((type != StringRegistryType) && (type != UndefinedRegistryType))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),RegistryError,
+        "UnableToSetRegistry","%s",option);
+      return(MagickFalse);
+    }
   (void) CopyMagickString(key,option,MagickPathExtent);
   for (p=key; *p != '\0'; p++)
     if (*p == '=')
@@ -152,12 +158,23 @@ MagickExport MagickBooleanType DefineImageRegistry(const RegistryType type,
 */
 MagickExport MagickBooleanType DeleteImageRegistry(const char *key)
 {
+  MagickBooleanType
+    status;
+
   assert(key != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",key);
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
   if (registry == (void *) NULL)
-    return(MagickFalse);
-  return(DeleteNodeFromSplayTree(registry,key));
+    {
+      UnlockSemaphoreInfo(registry_semaphore);
+      return(MagickFalse);
+    }
+  status=DeleteNodeFromSplayTree(registry,key);
+  UnlockSemaphoreInfo(registry_semaphore);
+  return(status);
 }
 
 /*
@@ -199,11 +216,20 @@ MagickExport void *GetImageRegistry(const RegistryType type,const char *key,
   assert(key != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",key);
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
   if (registry == (void *) NULL)
-    return((void *) NULL);
+    {
+      UnlockSemaphoreInfo(registry_semaphore);
+      return((void *) NULL);
+    }
   registry_info=(RegistryInfo *) GetValueFromSplayTree(registry,key);
   if (registry_info == (void *) NULL)
-    return((void *) NULL);
+    {
+      UnlockSemaphoreInfo(registry_semaphore);
+      return((void *) NULL);
+    }
   value=(void *) NULL;
   switch (type)
   {
@@ -225,13 +251,13 @@ MagickExport void *GetImageRegistry(const RegistryType type,const char *key,
       {
         case ImageRegistryType:
         {
-          value=(Image *) ConstantString(((Image *)
+          value=(void *) ConstantString(((Image *)
             registry_info->value)->filename);
           break;
         }
         case ImageInfoRegistryType:
         {
-          value=(Image *) ConstantString(((ImageInfo *)
+          value=(void *) ConstantString(((ImageInfo *)
             registry_info->value)->filename);
           break;
         }
@@ -248,6 +274,7 @@ MagickExport void *GetImageRegistry(const RegistryType type,const char *key,
     default:
       break;
   }
+  UnlockSemaphoreInfo(registry_semaphore);
   return(value);
 }
 
@@ -271,11 +298,19 @@ MagickExport void *GetImageRegistry(const RegistryType type,const char *key,
 */
 MagickExport char *GetNextImageRegistry(void)
 {
+  char
+    *key;
+
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
-  if (registry == (void *) NULL)
-    return((char *) NULL);
-  return((char *) GetNextKeyInSplayTree(registry));
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
+  key=(char *) NULL;
+  if (registry != (void *) NULL)
+    key=(char *) GetNextKeyInSplayTree(registry);
+  UnlockSemaphoreInfo(registry_semaphore);
+  return(key);
 }
 
 /*
@@ -316,7 +351,7 @@ MagickPrivate MagickBooleanType RegistryComponentGenesis(void)
 %
 %  RegistryComponentTerminus() destroys the registry component.
 %
-%  The format of the DestroyDefines method is:
+%  The format of the RegistryComponentTerminus method is:
 %
 %      void RegistryComponentTerminus(void)
 %
@@ -346,7 +381,10 @@ MagickPrivate void RegistryComponentTerminus(void)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  RemoveImageRegistry() removes a key from the image registry and returns its
-%  value.
+%  value.  The caller owns the returned value and must free it according to
+%  the type it was registered with: DestroyImageList() for ImageRegistryType,
+%  DestroyImageInfo() for ImageInfoRegistryType, or RelinquishMagickMemory()
+%  for StringRegistryType.
 %
 %  The format of the RemoveImageRegistry method is:
 %
@@ -359,12 +397,36 @@ MagickPrivate void RegistryComponentTerminus(void)
 */
 MagickExport void *RemoveImageRegistry(const char *key)
 {
+  RegistryInfo
+    *registry_info;
+
+  void
+    *value;
+
   assert(key != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",key);
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
   if (registry == (void *) NULL)
+    {
+      UnlockSemaphoreInfo(registry_semaphore);
+      return((void *) NULL);
+    }
+  registry_info=(RegistryInfo *) RemoveNodeFromSplayTree(registry,key);
+  UnlockSemaphoreInfo(registry_semaphore);
+  if (registry_info == (RegistryInfo *) NULL)
     return((void *) NULL);
-  return(RemoveNodeFromSplayTree(registry,key));
+  /*
+    Hand the stored value (not the private RegistryInfo wrapper) to the
+    caller, who now owns it, and release the wrapper.
+  */
+  value=registry_info->value;
+  registry_info->value=(void *) NULL;
+  registry_info->signature=(~MagickCoreSignature);
+  registry_info=(RegistryInfo *) RelinquishMagickMemory(registry_info);
+  return(value);
 }
 
 /*
@@ -384,16 +446,50 @@ MagickExport void *RemoveImageRegistry(const char *key)
 %
 %  The format of the ResetImageRegistryIterator method is:
 %
-%      ResetImageRegistryIterator(void)
+%      void ResetImageRegistryIterator(void)
 %
 */
 MagickExport void ResetImageRegistryIterator(void)
 {
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
-  if (registry == (void *) NULL)
-    return;
-  ResetSplayTreeIterator(registry);
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
+  if (registry != (void *) NULL)
+    ResetSplayTreeIterator(registry);
+  UnlockSemaphoreInfo(registry_semaphore);
+}
+
+/*
+  Private helper: relinquish a registry node and the value it owns.
+*/
+static void *DestroyRegistryNode(void *registry_info)
+{
+  RegistryInfo
+    *p;
+
+  p=(RegistryInfo *) registry_info;
+  switch (p->type)
+  {
+    case StringRegistryType:
+    default:
+    {
+      p->value=RelinquishMagickMemory(p->value);
+      break;
+    }
+    case ImageRegistryType:
+    {
+      p->value=(void *) DestroyImageList((Image *) p->value);
+      break;
+    }
+    case ImageInfoRegistryType:
+    {
+      p->value=(void *) DestroyImageInfo((ImageInfo *) p->value);
+      break;
+    }
+  }
+  return(RelinquishMagickMemory(p));
 }
 
 /*
@@ -425,35 +521,6 @@ MagickExport void ResetImageRegistryIterator(void)
 %    o exception: the exception.
 %
 */
-
-static void *DestroyRegistryNode(void *registry_info)
-{
-  RegistryInfo
-    *p;
-
-  p=(RegistryInfo *) registry_info;
-  switch (p->type)
-  {
-    case StringRegistryType:
-    default:
-    {
-      p->value=RelinquishMagickMemory(p->value);
-      break;
-    }
-    case ImageRegistryType:
-    {
-      p->value=(void *) DestroyImageList((Image *) p->value);
-      break;
-    }
-    case ImageInfoRegistryType:
-    {
-      p->value=(void *) DestroyImageInfo((ImageInfo *) p->value);
-      break;
-    }
-  }
-  return(RelinquishMagickMemory(p));
-}
-
 MagickExport MagickBooleanType SetImageRegistry(const RegistryType type,
   const char *key,const void *value,ExceptionInfo *exception)
 {
@@ -462,6 +529,9 @@ MagickExport MagickBooleanType SetImageRegistry(const RegistryType type,
 
   void
     *clone_value;
+
+  MagickBooleanType
+    status;
 
   assert(key != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
@@ -520,18 +590,29 @@ MagickExport MagickBooleanType SetImageRegistry(const RegistryType type,
     return(MagickFalse);
   registry_info=(RegistryInfo *) AcquireCriticalMemory(sizeof(*registry_info));
   (void) memset(registry_info,0,sizeof(*registry_info));
-  registry_info->type=type;
+  registry_info->type=StringRegistryType;
+  if ((type == ImageRegistryType) || (type == ImageInfoRegistryType))
+    registry_info->type=type;
   registry_info->value=clone_value;
   registry_info->signature=MagickCoreSignature;
+  if (registry_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&registry_semaphore);
+  LockSemaphoreInfo(registry_semaphore);
   if (registry == (SplayTreeInfo *) NULL)
-    {
-      if (registry_semaphore == (SemaphoreInfo *) NULL)
-        ActivateSemaphoreInfo(&registry_semaphore);
-      LockSemaphoreInfo(registry_semaphore);
-      if (registry == (SplayTreeInfo *) NULL)
-        registry=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,
-          DestroyRegistryNode);
-      UnlockSemaphoreInfo(registry_semaphore);
-    }
-  return(AddValueToSplayTree(registry,ConstantString(key),registry_info));
+    registry=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,
+      DestroyRegistryNode);
+  {
+    char
+      *registry_key;
+
+    registry_key=ConstantString(key);
+    status=AddValueToSplayTree(registry,registry_key,registry_info);
+    if (status == MagickFalse)
+      {
+        registry_key=DestroyString(registry_key);
+        registry_info=(RegistryInfo *) DestroyRegistryNode(registry_info);
+      }
+  }
+  UnlockSemaphoreInfo(registry_semaphore);
+  return(status);
 }

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -112,7 +112,7 @@
 */
 #define XBlueGamma(color) ClampToQuantum(blue_gamma == 1.0 ? (double) \
   (color) : ((pow((QuantumScale*(double) (color)),1.0* \
-  PerceptibleReciprocal((double) blue_gamma))*(double) QuantumRange)))
+  MagickSafeReciprocal((double) blue_gamma))*(double) QuantumRange)))
 #define XGammaPacket(map,color)  (size_t) (map->base_pixel+ \
   ((ScaleQuantumToShort(XRedGamma((color)->red))*map->red_max/65535L)* \
     map->red_mult)+ \
@@ -129,10 +129,10 @@
     map->blue_mult))
 #define XGreenGamma(color) ClampToQuantum(green_gamma == 1.0 ? (double) \
   (color) : ((pow((QuantumScale*(double) (color)),1.0* \
-  PerceptibleReciprocal((double) green_gamma))*(double) QuantumRange)))
+  MagickSafeReciprocal((double) green_gamma))*(double) QuantumRange)))
 #define XRedGamma(color) ClampToQuantum(red_gamma == 1.0 ? (double) \
   (color) : ((pow((QuantumScale*(double) (color)),1.0* \
-  PerceptibleReciprocal((double) red_gamma))*(double) QuantumRange)))
+  MagickSafeReciprocal((double) red_gamma))*(double) QuantumRange)))
 #define XStandardPixel(map,color)  (size_t) (map->base_pixel+ \
   (((color)->red*map->red_max/65535L)*map->red_mult)+ \
   (((color)->green*map->green_max/65535L)*map->green_mult)+ \
@@ -324,6 +324,11 @@ MagickExport void DestroyXResources(void)
         (void) XFreePixmap(windows->display,magick_windows[i]->pixmap);
         magick_windows[i]->pixmap=(Pixmap) NULL;
       }
+    if (magick_windows[i]->matte_pixmap != (Pixmap) NULL)
+      {
+        (void) XFreePixmap(windows->display,magick_windows[i]->matte_pixmap);
+        magick_windows[i]->matte_pixmap=(Pixmap) NULL;
+      }
     if (magick_windows[i]->id != (Window) NULL)
       {
         (void) XDestroyWindow(windows->display,magick_windows[i]->id);
@@ -335,12 +340,6 @@ MagickExport void DestroyXResources(void)
           {
             magick_windows[i]->image=DestroyImage(magick_windows[i]->image);
             magick_windows[i]->image=NewImageList();
-          }
-        if (magick_windows[i]->matte_pixmap != (Pixmap) NULL)
-          {
-            (void) XFreePixmap(windows->display,
-              magick_windows[i]->matte_pixmap);
-            magick_windows[i]->matte_pixmap=(Pixmap) NULL;
           }
       }
     if (magick_windows[i]->segment_info != (void *) NULL)
@@ -515,6 +514,10 @@ MagickPrivate MagickBooleanType XAnnotateImage(Display *display,
   /*
     Initialize annotated pixmap.
   */
+  if ((annotate_info->width == 0) || (annotate_info->height == 0) ||
+      (annotate_info->font_info == (XFontStruct *) NULL) ||
+      (annotate_info->text == (char *) NULL))
+    return(MagickFalse);
   root_window=XRootWindow(display,XDefaultScreen(display));
   depth=(unsigned int) XDefaultDepth(display,XDefaultScreen(display));
   annotate_pixmap=XCreatePixmap(display,root_window,annotate_info->width,
@@ -530,7 +533,10 @@ MagickPrivate MagickBooleanType XAnnotateImage(Display *display,
   annotate_context=XCreateGC(display,root_window,(unsigned long)
     (GCBackground | GCFont | GCForeground),&context_values);
   if (annotate_context == (GC) NULL)
-    return(MagickFalse);
+    {
+      (void) XFreePixmap(display,annotate_pixmap);
+      return(MagickFalse);
+    }
   /*
     Draw text to pixmap.
   */
@@ -543,15 +549,18 @@ MagickPrivate MagickBooleanType XAnnotateImage(Display *display,
   */
   annotate_ximage=XGetImage(display,annotate_pixmap,0,0,annotate_info->width,
     annotate_info->height,AllPlanes,ZPixmap);
+  (void) XFreePixmap(display,annotate_pixmap);
   if (annotate_ximage == (XImage *) NULL)
     return(MagickFalse);
-  (void) XFreePixmap(display,annotate_pixmap);
   /*
     Initialize annotated image.
   */
   annotate_image=AcquireImage((ImageInfo *) NULL,exception);
   if (annotate_image == (Image *) NULL)
-    return(MagickFalse);
+    {
+      XDestroyImage(annotate_ximage);
+      return(MagickFalse);
+    }
   annotate_image->columns=annotate_info->width;
   annotate_image->rows=annotate_info->height;
   /*
@@ -611,7 +620,7 @@ MagickPrivate MagickBooleanType XAnnotateImage(Display *display,
           if (annotate_info->stencil == BackgroundStencil)
             SetPixelAlpha(annotate_image,TransparentAlpha,q);
         }
-      q+=GetPixelChannels(annotate_image);
+      q+=(ptrdiff_t) GetPixelChannels(annotate_image);
     }
     if (SyncCacheViewAuthenticPixels(annotate_view,exception) == MagickFalse)
       break;
@@ -652,7 +661,10 @@ MagickPrivate MagickBooleanType XAnnotateImage(Display *display,
       */
       rotate_image=RotateImage(annotate_image,annotate_info->degrees,exception);
       if (rotate_image == (Image *) NULL)
-        return(MagickFalse);
+        {
+          annotate_image=DestroyImage(annotate_image);
+          return(MagickFalse);
+        }
       annotate_image=DestroyImage(annotate_image);
       annotate_image=rotate_image;
       /*
@@ -782,7 +794,13 @@ static char **FontToList(char *font)
       sizeof(*fontlist[i]));
     if (fontlist[i] == (char *) NULL)
       {
+        int
+          j;
+
         ThrowXWindowException(ResourceLimitError,"MemoryAllocationFailed",font);
+        for (j=0; j < i; j++)
+          fontlist[j]=DestroyString(fontlist[j]);
+        fontlist=(char **) RelinquishMagickMemory(fontlist);
         return((char **) NULL);
       }
     (void) CopyMagickString(fontlist[i],p,(size_t) (q-p+1));
@@ -1155,7 +1173,7 @@ MagickPrivate XVisualInfo *XBestVisualInfo(Display *display,
   XStandardColormap *map_info,XResourceInfo *resource_info)
 {
 #define MaxStandardColormaps  7
-#define XVisualColormapSize(visual_info) MagickMin((unsigned int) (\
+#define XVisualColormapSize(visual_info) MagickMin((unsigned long int) (\
   (visual_info->klass == TrueColor) || (visual_info->klass == DirectColor) ? \
    visual_info->red_mask | visual_info->green_mask | visual_info->blue_mask : \
    (unsigned long) visual_info->colormap_size),1UL << visual_info->depth)
@@ -1308,6 +1326,7 @@ MagickPrivate XVisualInfo *XBestVisualInfo(Display *display,
       root_window=XRootWindow(display,XDefaultScreen(display));
       status=False;
       number_maps=0;
+      map_list=(XStandardColormap *) NULL;
       if (LocaleCompare(map_type,"list") != 0)
         {
           /*
@@ -1354,6 +1373,7 @@ MagickPrivate XVisualInfo *XBestVisualInfo(Display *display,
         {
           ThrowXWindowException(XServerError,"UnableToGetStandardColormap",
             map_type);
+          (void) XFree((void *) visual_list);
           return((XVisualInfo *) NULL);
         }
       /*
@@ -1376,6 +1396,8 @@ MagickPrivate XVisualInfo *XBestVisualInfo(Display *display,
         {
           ThrowXWindowException(XServerError,
             "UnableToMatchVisualToStandardColormap",map_type);
+          (void) XFree((void *) map_list);
+          (void) XFree((void *) visual_list);
           return((XVisualInfo *) NULL);
         }
 #endif
@@ -1383,6 +1405,8 @@ MagickPrivate XVisualInfo *XBestVisualInfo(Display *display,
         {
           ThrowXWindowException(XServerError,"StandardColormapIsNotInitialized",
             map_type);
+          (void) XFree((void *) map_list);
+          (void) XFree((void *) visual_list);
           return((XVisualInfo *) NULL);
         }
       (void) XFree((void *) map_list);
@@ -1633,8 +1657,11 @@ static Window XClientWindow(Display *display,Window target_window)
   if (state == (Atom) NULL)
     return(target_window);
   type=(Atom) NULL;
+  data=(unsigned char *) NULL;
   status=XGetWindowProperty(display,target_window,state,0L,0L,MagickFalse,
     (Atom) AnyPropertyType,&type,&format,&number_items,&after,&data);
+  if (data != (unsigned char *) NULL)
+    (void) XFree((void *) data);
   if ((status == Success) && (type != (Atom) NULL))
     return(target_window);
   client_window=XWindowByProperty(display,target_window,state);
@@ -1998,6 +2025,11 @@ MagickPrivate void XDisplayImageInfo(Display *display,
     file=fdopen(unique_file,"w");
   if ((unique_file == -1) || (file == (FILE *) NULL))
     {
+      if (unique_file != -1)
+        {
+          (void) close(unique_file);
+          (void) RelinquishUniqueFileResource(filename);
+        }
       XNoticeWidget(display,windows,"Unable to display image info",filename);
       return;
     }
@@ -2051,9 +2083,9 @@ MagickPrivate void XDisplayImageInfo(Display *display,
     undo_image=GetPreviousImageInList(undo_image);
   }
   (void) FormatLocaleFile(file,"Undo Edit Cache\n  levels: %u\n",levels);
-  (void) FormatLocaleFile(file,"  bytes: %.20gmb\n",(double)
+  (void) FormatLocaleFile(file,"  bytes: %.17gmb\n",(double)
     ((bytes+(1 << 19)) >> 20));
-  (void) FormatLocaleFile(file,"  limit: %.20gmb\n\n",(double)
+  (void) FormatLocaleFile(file,"  limit: %.17gmb\n\n",(double)
     resource_info->undo_cache);
   /*
     Write info about the image to a file.
@@ -2154,9 +2186,6 @@ static void XDitherImage(Image *image,XImage *ximage,ExceptionInfo *exception)
     x,
     y;
 
-  PixelInfo
-    color;
-
   size_t
     pixel;
 
@@ -2175,11 +2204,11 @@ static void XDitherImage(Image *image,XImage *ximage,ExceptionInfo *exception)
     for (j=0; j < 16; j++)
     {
       red_map[i][j]=(unsigned char *) AcquireCriticalMemory(256UL*
-        sizeof(*red_map));
+        sizeof(*red_map[i][j]));
       green_map[i][j]=(unsigned char *) AcquireCriticalMemory(256UL*
-        sizeof(*green_map));
+        sizeof(*green_map[i][j]));
       blue_map[i][j]=(unsigned char *) AcquireCriticalMemory(256UL*
-        sizeof(*blue_map));
+        sizeof(*blue_map[i][j]));
     }
   /*
     Initialize dither tables.
@@ -2224,22 +2253,19 @@ static void XDitherImage(Image *image,XImage *ximage,ExceptionInfo *exception)
       break;
     for (x=0; x < (int) image->columns; x++)
     {
-      color.red=(double) ClampToQuantum((double) (red_map[i][j][
-        (int) ScaleQuantumToChar(GetPixelRed(image,p))] << 8));
-      color.green=(double) ClampToQuantum((double) (green_map[i][j][
-        (int) ScaleQuantumToChar(GetPixelGreen(image,p))] << 8));
-      color.blue=(double) ClampToQuantum((double) (blue_map[i][j][
-        (int) ScaleQuantumToChar(GetPixelBlue(image,p))] << 8));
-      pixel=(size_t) (((size_t) color.red & 0xe0) |
-        (((size_t) color.green & 0xe0) >> 3) |
-        (((size_t) color.blue & 0xc0) >> 6));
+      pixel=(size_t) (((size_t) red_map[i][j][
+        (int) ScaleQuantumToChar(GetPixelRed(image,p))] & 0xe0) |
+        (((size_t) green_map[i][j][
+        (int) ScaleQuantumToChar(GetPixelGreen(image,p))] & 0xe0) >> 3) |
+        (((size_t) blue_map[i][j][
+        (int) ScaleQuantumToChar(GetPixelBlue(image,p))] & 0xc0) >> 6));
       *q++=(char) pixel;
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
       j++;
       if (j == 16)
         j=0;
     }
-    q+=scanline_pad;
+    q+=(ptrdiff_t) scanline_pad;
     i++;
     if (i == 2)
       i=0;
@@ -2338,6 +2364,8 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
   /*
     Initialize drawd pixmap.
   */
+  if ((draw_info->width == 0) || (draw_info->height == 0))
+    return(MagickFalse);
   root_window=XRootWindow(display,XDefaultScreen(display));
   depth=(unsigned int) XDefaultDepth(display,XDefaultScreen(display));
   draw_pixmap=XCreatePixmap(display,root_window,draw_info->width,
@@ -2353,7 +2381,10 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
   draw_context=XCreateGC(display,root_window,(size_t)
     (GCBackground | GCForeground | GCLineWidth),&context_values);
   if (draw_context == (GC) NULL)
-    return(MagickFalse);
+    {
+      (void) XFreePixmap(display,draw_pixmap);
+      return(MagickFalse);
+    }
   /*
     Clear pixmap.
   */
@@ -2426,6 +2457,8 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
         *coordinate_info;
 
       coordinate_info=draw_info->coordinate_info;
+      if (draw_info->number_coordinates == 0)
+        break;
       (void) XDrawLines(display,draw_pixmap,draw_context,coordinate_info,
         (int) draw_info->number_coordinates,CoordModeOrigin);
       (void) XDrawLine(display,draw_pixmap,draw_context,
@@ -2448,15 +2481,18 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
   */
   draw_ximage=XGetImage(display,draw_pixmap,0,0,draw_info->width,
     draw_info->height,AllPlanes,ZPixmap);
+  (void) XFreePixmap(display,draw_pixmap);
   if (draw_ximage == (XImage *) NULL)
     return(MagickFalse);
-  (void) XFreePixmap(display,draw_pixmap);
   /*
     Initialize draw image.
   */
   draw_image=AcquireImage((ImageInfo *) NULL,exception);
   if (draw_image == (Image *) NULL)
-    return(MagickFalse);
+    {
+      XDestroyImage(draw_ximage);
+      return(MagickFalse);
+    }
   draw_image->columns=draw_info->width;
   draw_image->rows=draw_info->height;
   /*
@@ -2470,7 +2506,11 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
   (void) GetOneVirtualPixelInfo(image,UndefinedVirtualPixelMethod,(ssize_t) x,
     (ssize_t) y,&draw_image->background_color,exception);
   if (SetImageStorageClass(draw_image,DirectClass,exception) == MagickFalse)
-    return(MagickFalse);
+    {
+      XDestroyImage(draw_ximage);
+      draw_image=DestroyImage(draw_image);
+      return(MagickFalse);
+    }
   draw_image->alpha_trait=BlendPixelTrait;
   draw_view=AcquireAuthenticCacheView(draw_image,exception);
   for (y=0; y < (int) draw_image->rows; y++)
@@ -2510,7 +2550,7 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
           SetPixelAlpha(draw_image,(Quantum) (draw_info->stencil ==
             OpaqueStencil ? OpaqueAlpha : TransparentAlpha),q);
         }
-      q+=GetPixelChannels(draw_image);
+      q+=(ptrdiff_t) GetPixelChannels(draw_image);
     }
     if (SyncCacheViewAuthenticPixels(draw_view,exception) == MagickFalse)
       break;
@@ -2551,7 +2591,10 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
       */
       rotate_image=RotateImage(draw_image,draw_info->degrees,exception);
       if (rotate_image == (Image *) NULL)
-        return(MagickFalse);
+        {
+          draw_image=DestroyImage(draw_image);
+          return(MagickFalse);
+        }
       draw_image=DestroyImage(draw_image);
       draw_image=rotate_image;
       /*
@@ -2613,9 +2656,9 @@ MagickPrivate MagickBooleanType XDrawImage(Display *display,
       break;
     for (x=0; x < (int) draw_image->columns; x++)
     {
-      if (GetPixelAlpha(image,q) != TransparentAlpha)
+      if (GetPixelAlpha(draw_image,q) != TransparentAlpha)
         SetPixelAlpha(draw_image,OpaqueAlpha,q);
-      q+=GetPixelChannels(draw_image);
+      q+=(ptrdiff_t) GetPixelChannels(draw_image);
     }
     if (SyncCacheViewAuthenticPixels(draw_view,exception) == MagickFalse)
       break;
@@ -2765,7 +2808,9 @@ MagickPrivate void XFreeResources(Display *display,XVisualInfo *visual_info,
           /*
             Free destroy window and free cursors.
           */
-          if (window_info->id != XRootWindow(display,visual_info->screen))
+          if (window_info->id != XRootWindow(display,
+                visual_info != (XVisualInfo *) NULL ? visual_info->screen :
+                XDefaultScreen(display)))
             (void) XDestroyWindow(display,window_info->id);
           if (window_info->annotate_context != (GC) NULL)
             (void) XFreeGC(display,window_info->annotate_context);
@@ -2794,7 +2839,8 @@ MagickPrivate void XFreeResources(Display *display,XVisualInfo *visual_info,
       /*
         Free X Standard Colormap.
       */
-      if (resource_info->map_type == (char *) NULL)
+      if ((resource_info->map_type == (char *) NULL) &&
+          (visual_info != (XVisualInfo *) NULL))
         (void) XFreeStandardColormap(display,visual_info,map_info,pixel);
       (void) XFree((void *) map_info);
     }
@@ -3075,7 +3121,7 @@ MagickPrivate void XGetPixelInfo(Display *display,
     sizeof(*pixel->pixels));
   if (pixel->pixels == (unsigned long *) NULL)
     ThrowXWindowFatalException(ResourceLimitFatalError,"UnableToGetPixelInfo",
-      image->filename);
+      image != (Image *) NULL ? image->filename : "...");
   /*
     Set foreground color.
   */
@@ -3199,6 +3245,9 @@ MagickPrivate void XGetPixelInfo(Display *display,
   pixel->pen_index=1;
   if (image != (Image *) NULL)
     {
+      red_gamma=1.0;
+      green_gamma=1.0;
+      blue_gamma=1.0;
       if ((resource_info->gamma_correct != MagickFalse) &&
           (image->gamma != 0.0))
         {
@@ -3607,7 +3656,7 @@ MagickExport void XGetResourceInfo(const ImageInfo *image_info,
   resource_info->title=XGetResourceClass(database,client_name,"title",
     (char *) NULL);
   resource_value=XGetResourceClass(database,client_name,"undoCache",
-    (char *) "256");
+    (char *) "4096");
   resource_info->undo_cache=(unsigned int) StringToUnsignedLong(resource_value);
   resource_value=XGetResourceClass(database,client_name,"update",
     (char *) "False");
@@ -3729,10 +3778,14 @@ MagickExport char *XGetScreenDensity(Display *display)
   /*
     Set density as determined by screen size.
   */
-  x_density=((((double) DisplayWidth(display,XDefaultScreen(display)))*25.4)/
-    ((double) DisplayWidthMM(display,XDefaultScreen(display))));
-  y_density=((((double) DisplayHeight(display,XDefaultScreen(display)))*25.4)/
-    ((double) DisplayHeightMM(display,XDefaultScreen(display))));
+  x_density=72.0;
+  y_density=72.0;
+  if (DisplayWidthMM(display,XDefaultScreen(display)) > 0)
+    x_density=((((double) DisplayWidth(display,XDefaultScreen(display)))*
+      25.4)/((double) DisplayWidthMM(display,XDefaultScreen(display))));
+  if (DisplayHeightMM(display,XDefaultScreen(display)) > 0)
+    y_density=((((double) DisplayHeight(display,XDefaultScreen(display)))*
+      25.4)/((double) DisplayHeightMM(display,XDefaultScreen(display))));
   (void) FormatLocaleString(density,MagickPathExtent,"%gx%g",x_density,
     y_density);
   return(GetPageGeometry(density));
@@ -4084,10 +4137,10 @@ static Image *XGetWindowImage(Display *display,const Window window,
       crop_info.y=0;
     }
   display_width=XDisplayWidth(display,XDefaultScreen(display));
-  if ((crop_info.x+(int) crop_info.width) > display_width)
+  if ((int) (crop_info.x+(int) crop_info.width) > display_width)
     crop_info.width=(size_t) (display_width-crop_info.x);
   display_height=XDisplayHeight(display,XDefaultScreen(display));
-  if ((crop_info.y+(int) crop_info.height) > display_height)
+  if ((int) (crop_info.y+(int) crop_info.height) > display_height)
     crop_info.height=(size_t) (display_height-crop_info.y);
   /*
     Initialize window info attributes.
@@ -4175,6 +4228,7 @@ static Image *XGetWindowImage(Display *display,const Window window,
         y;
 
       MagickBooleanType
+        failed,
         import;
 
       int
@@ -4200,6 +4254,7 @@ static Image *XGetWindowImage(Display *display,const Window window,
         Get X image for each window in the list.
       */
       image=NewImageList();
+      failed=MagickFalse;
       for (id=0; id < number_windows; id++)
       {
         /*
@@ -4261,7 +4316,8 @@ static Image *XGetWindowImage(Display *display,const Window window,
                 if (colors == (XColor *) NULL)
                   {
                     XDestroyImage(ximage);
-                    return((Image *) NULL);
+                    failed=MagickTrue;
+                    goto relinquish;
                   }
                 if ((window_info[id].visual->klass != DirectColor) &&
                     (window_info[id].visual->klass != TrueColor))
@@ -4314,7 +4370,12 @@ static Image *XGetWindowImage(Display *display,const Window window,
                 */
                 p=(ColormapInfo *) AcquireMagickMemory(sizeof(*p));
                 if (p == (ColormapInfo *) NULL)
-                  return((Image *) NULL);
+                  {
+                    colors=(XColor *) RelinquishMagickMemory(colors);
+                    XDestroyImage(ximage);
+                    failed=MagickTrue;
+                    goto relinquish;
+                  }
                 p->colormap=window_info[id].colormap;
                 p->colors=colors;
                 p->next=colormap_info;
@@ -4329,7 +4390,8 @@ static Image *XGetWindowImage(Display *display,const Window window,
         if (composite_image == (Image *) NULL)
           {
             XDestroyImage(ximage);
-            return((Image *) NULL);
+            failed=MagickTrue;
+            goto relinquish;
           }
         /*
           Convert X image to MIFF format.
@@ -4404,7 +4466,7 @@ static Image *XGetWindowImage(Display *display,const Window window,
                   index=(pixel >> blue_shift) & blue_mask;
                   SetPixelBlue(composite_image,
                     ScaleShortToQuantum(colors[index].blue),q);
-                  q+=GetPixelChannels(composite_image);
+                  q+=(ptrdiff_t) GetPixelChannels(composite_image);
                 }
                 status=SyncCacheViewAuthenticPixels(composite_view,exception)
                   == MagickFalse ? 0 : 1;
@@ -4436,7 +4498,7 @@ static Image *XGetWindowImage(Display *display,const Window window,
                     color=(65535UL*color)/blue_mask;
                   SetPixelBlue(composite_image,ScaleShortToQuantum(
                     (unsigned short) color),q);
-                  q+=GetPixelChannels(composite_image);
+                  q+=(ptrdiff_t) GetPixelChannels(composite_image);
                 }
                 status=SyncCacheViewAuthenticPixels(composite_view,exception)
                   == MagickFalse ? 0 : 1;
@@ -4454,9 +4516,11 @@ static Image *XGetWindowImage(Display *display,const Window window,
               exception) == MagickFalse ? 0 : 1;
             if (status == MagickFalse)
               {
+                composite_view=DestroyCacheView(composite_view);
                 XDestroyImage(ximage);
                 composite_image=DestroyImage(composite_image);
-                return((Image *) NULL);
+                failed=MagickTrue;
+                goto relinquish;
               }
             if (colors == (XColor *) NULL)
               break;
@@ -4480,11 +4544,14 @@ static Image *XGetWindowImage(Display *display,const Window window,
                 break;
               for (x=0; x < (int) composite_image->columns; x++)
               {
-                index=(Quantum) XGetPixel(ximage,x,y);
+                pixel=XGetPixel(ximage,x,y);
+                if (pixel >= composite_image->colors)
+                  pixel=composite_image->colors-1;
+                index=(Quantum) pixel;
                 SetPixelIndex(composite_image,index,q);
                 SetPixelViaPixelInfo(composite_image,
                   composite_image->colormap+(ssize_t) index,q);
-                q+=GetPixelChannels(composite_image);
+                q+=(ptrdiff_t) GetPixelChannels(composite_image);
               }
               status=SyncCacheViewAuthenticPixels(composite_view,exception)
                 == MagickFalse ? 0 : 1;
@@ -4519,6 +4586,7 @@ static Image *XGetWindowImage(Display *display,const Window window,
       /*
         Relinquish resources.
       */
+    relinquish:
       while (colormap_info != (ColormapInfo *) NULL)
       {
         next=colormap_info->next;
@@ -4534,6 +4602,12 @@ static Image *XGetWindowImage(Display *display,const Window window,
       max_windows=0;
       number_windows=0;
       colormap_info=(ColormapInfo *) NULL;
+      if (failed != MagickFalse)
+        {
+          if (image != (Image *) NULL)
+            image=DestroyImage(image);
+          return((Image *) NULL);
+        }
       return(image);
     }
   return((Image *) NULL);
@@ -4618,7 +4692,7 @@ MagickPrivate void XGetWindowInfo(Display *display,XVisualInfo *visual_info,
       if (window->icon_name == (char *) NULL)
         window->icon_name=AcquireString("");
       window->x=XDisplayWidth(display,visual_info->screen) >> 1;
-      window->y=XDisplayWidth(display,visual_info->screen) >> 1;
+      window->y=XDisplayHeight(display,visual_info->screen) >> 1;
       window->ximage=(XImage *) NULL;
       window->matte_image=(XImage *) NULL;
       window->pixmap=(Pixmap) NULL;
@@ -4958,8 +5032,12 @@ MagickExport Image *XImportImage(const ImageInfo *image_info,
   if (target == (Window) NULL)
     target=XSelectWindow(display,&crop_info);
   if (target == (Window) NULL)
-    ThrowXWindowException(XServerError,"UnableToReadXWindowImage",
-      image_info->filename);
+    {
+      ThrowXWindowException(XServerError,"UnableToReadXWindowImage",
+        image_info->filename);
+      (void) XCloseDisplay(display);
+      return((Image *) NULL);
+    }
   client=target;   /* obsolete */
   if (target != root)
     {
@@ -5064,10 +5142,7 @@ MagickExport Image *XImportImage(const ImageInfo *image_info,
   image=XGetWindowImage(display,target,ximage_info->borders,
     ximage_info->descend ? 1U : 0U,exception);
   (void) XUngrabServer(display);
-  if (image == (Image *) NULL)
-    ThrowXWindowException(XServerError,"UnableToReadXWindowImage",
-      image_info->filename)
-  else
+  if (image != (Image *) NULL)
     {
       (void) CopyMagickString(image->filename,image_info->filename,
         MagickPathExtent);
@@ -5091,7 +5166,7 @@ MagickExport Image *XImportImage(const ImageInfo *image_info,
         {
           if (*image_info->filename == '\0')
             (void) CopyMagickString(image->filename,(char *) window_name.value,
-              (size_t) window_name.nitems+1);
+              (size_t) MagickMin(window_name.nitems+1,MagickPathExtent));
           (void) XFree((void *) window_name.value);
         }
     }
@@ -5384,6 +5459,10 @@ MagickPrivate Cursor XMakeCursor(Display *display,Window window,
     scope_width,scope_height);
   if ((source == (Pixmap) NULL) || (mask == (Pixmap) NULL))
     {
+      if (source != (Pixmap) NULL)
+        (void) XFreePixmap(display,source);
+      if (mask != (Pixmap) NULL)
+        (void) XFreePixmap(display,mask);
       ThrowXWindowException(XServerError,"UnableToCreatePixmap","...");
       return((Cursor) NULL);
     }
@@ -5466,7 +5545,8 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
   (void) XCheckDefineCursor(display,window->id,window->busy_cursor);
   (void) XFlush(display);
   depth=(int) window->depth;
-  if (window->destroy)
+  if ((window->destroy != MagickFalse) &&
+      (window->image != (Image *) NULL))
     window->image=DestroyImage(window->image);
   window->image=image;
   window->destroy=MagickFalse;
@@ -5562,10 +5642,16 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
             window->shared_memory=MagickFalse;
         }
       if (window->shared_memory != MagickFalse)
-        segment_info[1].shmid=shmget(IPC_PRIVATE,length,IPC_CREAT | 0777);
-      if (window->shared_memory != MagickFalse)
-        segment_info[1].shmaddr=(char *) shmat(segment_info[1].shmid,0,0);
-      if (segment_info[1].shmid < 0)
+        segment_info[1].shmid=shmget(IPC_PRIVATE,length,IPC_CREAT | 0600);
+      if ((window->shared_memory != MagickFalse) &&
+          (segment_info[1].shmid >= 0))
+        {
+          segment_info[1].shmaddr=(char *) shmat(segment_info[1].shmid,0,0);
+          if (segment_info[1].shmaddr == (char *) -1)
+            segment_info[1].shmaddr=(char *) NULL;
+        }
+      if ((segment_info[1].shmid < 0) ||
+          (segment_info[1].shmaddr == (char *) NULL))
         window->shared_memory=MagickFalse;
       if (window->shared_memory != MagickFalse)
         (void) shmctl(segment_info[1].shmid,IPC_RMID,0);
@@ -5742,7 +5828,8 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
         */
         matte_image=XCreateImage(display,window->visual,1,XYBitmap,0,
           (char *) NULL,width,height,XBitmapPad(display),0);
-        if ((GetLogEventMask() & X11Event) != 0)
+        if (((GetLogEventMask() & X11Event) != 0) &&
+            (matte_image != (XImage *) NULL))
           {
             (void) LogMagickEvent(X11Event,GetMagickModule(),"Matte Image:");
             (void) LogMagickEvent(X11Event,GetMagickModule(),
@@ -5936,7 +6023,7 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
         resource_info->image_info->texture != (char *) NULL ?
         resource_info->image_info->texture : "pattern:checkerboard",
         MagickPathExtent);
-      (void) FormatLocaleString(size,MagickPathExtent,"%.20gx%.20g",(double)
+      (void) FormatLocaleString(size,MagickPathExtent,"%.17gx%.17g",(double)
         image->columns,(double) image->rows);
       image_info->size=ConstantString(size);
       pattern=ReadImage(image_info,exception);
@@ -5976,11 +6063,15 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
       foreground=(unsigned char)
         (XPixelIntensity(&window->pixel_info->background_color) <
          XPixelIntensity(&window->pixel_info->foreground_color) ? 0x80 : 0x00);
-      polarity=(unsigned short) ((GetPixelInfoIntensity(image,
-        &canvas->colormap[0])) < ((double) QuantumRange/2.0) ? 1 : 0);
-      if (canvas->colors == 2)
-        polarity=GetPixelInfoIntensity(image,&canvas->colormap[0]) <
-          GetPixelInfoIntensity(image,&canvas->colormap[1]);
+      polarity=0;
+      if (canvas->colormap != (PixelInfo *) NULL)
+        {
+          polarity=(unsigned short) ((GetPixelInfoIntensity(image,
+            &canvas->colormap[0])) < ((double) QuantumRange/2.0) ? 1 : 0);
+          if (canvas->colors == 2)
+            polarity=GetPixelInfoIntensity(image,&canvas->colormap[0]) <
+              GetPixelInfoIntensity(image,&canvas->colormap[1]);
+        }
       for (y=0; y < (int) canvas->rows; y++)
       {
         p=GetCacheViewVirtualPixels(canvas_view,0,(ssize_t) y,canvas->columns,1,
@@ -6003,11 +6094,11 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
               bit=0;
               byte=0;
             }
-          p+=GetPixelChannels(canvas);
+          p+=(ptrdiff_t) GetPixelChannels(canvas);
         }
         if (bit != 0)
           *q=byte >> (8-bit);
-        q+=scanline_pad;
+        q+=(ptrdiff_t) scanline_pad;
       }
     }
   else
@@ -6060,9 +6151,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6100,9 +6191,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6128,9 +6219,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
             {
               pixel=pixels[(ssize_t) GetPixelIndex(canvas,p)];
               *q++=(unsigned char) pixel;
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6160,9 +6251,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                 *q++=(unsigned char) (pixel & 0xff);
                 pixel>>=8;
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6217,9 +6308,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6258,9 +6349,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6286,9 +6377,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
             {
               pixel=XGammaPixel(canvas,map_info,p);
               *q++=(unsigned char) pixel;
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6323,7 +6414,7 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                       *q++=ScaleQuantumToChar(XRedGamma(
                         GetPixelRed(canvas,p)));
                       *q++=0;
-                      p+=GetPixelChannels(canvas);
+                      p+=(ptrdiff_t) GetPixelChannels(canvas);
                     }
                     continue;
                   }
@@ -6333,7 +6424,7 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                   *q++=ScaleQuantumToChar((Quantum) GetPixelGreen(canvas,p));
                   *q++=ScaleQuantumToChar((Quantum) GetPixelRed(canvas,p));
                   *q++=0;
-                  p+=GetPixelChannels(canvas);
+                  p+=(ptrdiff_t) GetPixelChannels(canvas);
                 }
               }
             }
@@ -6367,7 +6458,7 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                         *q++=ScaleQuantumToChar(XBlueGamma(
                           GetPixelBlue(canvas,p)));
                         *q++=0;
-                        p+=GetPixelChannels(canvas);
+                        p+=(ptrdiff_t) GetPixelChannels(canvas);
                       }
                       continue;
                     }
@@ -6377,7 +6468,7 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                     *q++=ScaleQuantumToChar((Quantum) GetPixelGreen(canvas,p));
                     *q++=ScaleQuantumToChar((Quantum) GetPixelBlue(canvas,p));
                     *q++=0;
-                    p+=GetPixelChannels(canvas);
+                    p+=(ptrdiff_t) GetPixelChannels(canvas);
                   }
                 }
               }
@@ -6407,9 +6498,9 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
                       *q++=(unsigned char) (pixel & 0xff);
                       pixel>>=8;
                     }
-                    p+=GetPixelChannels(canvas);
+                    p+=(ptrdiff_t) GetPixelChannels(canvas);
                   }
-                  q+=scanline_pad;
+                  q+=(ptrdiff_t) scanline_pad;
                 }
               }
           break;
@@ -6443,11 +6534,11 @@ static void XMakeImageLSBFirst(const XResourceInfo *resource_info,
               bit=0;
               byte=0;
             }
-          p+=GetPixelChannels(canvas);
+          p+=(ptrdiff_t) GetPixelChannels(canvas);
         }
         if (bit != 0)
           *q=byte >> (8-bit);
-        q+=scanline_pad;
+        q+=(ptrdiff_t) scanline_pad;
       }
     }
   canvas_view=DestroyCacheView(canvas_view);
@@ -6536,7 +6627,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   canvas=image;
-  if ((window->immutable != MagickFalse) &&
+  if ((window->immutable == MagickFalse) &&
       (image->storage_class == DirectClass) &&
       (image->alpha_trait != UndefinedPixelTrait))
     {
@@ -6554,7 +6645,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
         resource_info->image_info->texture != (char *) NULL ?
         resource_info->image_info->texture : "pattern:checkerboard",
         MagickPathExtent);
-      (void) FormatLocaleString(size,MagickPathExtent,"%.20gx%.20g",(double)
+      (void) FormatLocaleString(size,MagickPathExtent,"%.17gx%.17g",(double)
         image->columns,(double) image->rows);
       image_info->size=ConstantString(size);
       pattern=ReadImage(image_info,exception);
@@ -6564,7 +6655,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
           canvas=CloneImage(image,0,0,MagickTrue,exception);
           if (canvas == (Image *) NULL)
             return;
-          (void) CompositeImage(canvas,pattern,DstOverCompositeOp,MagickFalse,
+          (void) CompositeImage(canvas,pattern,DstOverCompositeOp,MagickTrue,
             0,0,exception);
           pattern=DestroyImage(pattern);
         }
@@ -6594,11 +6685,15 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
       foreground=(unsigned char)
         (XPixelIntensity(&window->pixel_info->background_color) <
          XPixelIntensity(&window->pixel_info->foreground_color) ?  0x01 : 0x00);
-      polarity=(unsigned short) ((GetPixelInfoIntensity(image,
-        &canvas->colormap[0])) < ((double) QuantumRange/2.0) ? 1 : 0);
-      if (canvas->colors == 2)
-        polarity=GetPixelInfoIntensity(image,&canvas->colormap[0]) <
-          GetPixelInfoIntensity(image,&canvas->colormap[1]);
+      polarity=0;
+      if (canvas->colormap != (PixelInfo *) NULL)
+        {
+          polarity=(unsigned short) ((GetPixelInfoIntensity(image,
+            &canvas->colormap[0])) < ((double) QuantumRange/2.0) ? 1 : 0);
+          if (canvas->colors == 2)
+            polarity=GetPixelInfoIntensity(image,&canvas->colormap[0]) <
+              GetPixelInfoIntensity(image,&canvas->colormap[1]);
+        }
       for (y=0; y < (int) canvas->rows; y++)
       {
         p=GetCacheViewVirtualPixels(canvas_view,0,(ssize_t) y,canvas->columns,1,
@@ -6621,11 +6716,11 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
               bit=0;
               byte=0;
             }
-          p+=GetPixelChannels(canvas);
+          p+=(ptrdiff_t) GetPixelChannels(canvas);
         }
         if (bit != 0)
           *q=byte << (8-bit);
-        q+=scanline_pad;
+        q+=(ptrdiff_t) scanline_pad;
       }
     }
   else
@@ -6679,9 +6774,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6720,9 +6815,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6748,9 +6843,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
             {
               pixel=pixels[(ssize_t) GetPixelIndex(canvas,p)];
               *q++=(unsigned char) pixel;
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6786,9 +6881,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
               }
               for (k=0; k < (int) bytes_per_pixel; k++)
                 *q++=channel[k];
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6843,9 +6938,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6884,9 +6979,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                   break;
                 }
               }
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6912,9 +7007,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
             {
               pixel=XGammaPixel(canvas,map_info,p);
               *q++=(unsigned char) pixel;
-              p+=GetPixelChannels(canvas);
+              p+=(ptrdiff_t) GetPixelChannels(canvas);
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           break;
         }
@@ -6949,7 +7044,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                         GetPixelGreen(canvas,p)));
                       *q++=ScaleQuantumToChar(XBlueGamma(
                         GetPixelBlue(canvas,p)));
-                      p+=GetPixelChannels(canvas);
+                      p+=(ptrdiff_t) GetPixelChannels(canvas);
                     }
                     continue;
                   }
@@ -6959,7 +7054,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                   *q++=ScaleQuantumToChar((Quantum) GetPixelRed(canvas,p));
                   *q++=ScaleQuantumToChar((Quantum) GetPixelGreen(canvas,p));
                   *q++=ScaleQuantumToChar((Quantum) GetPixelBlue(canvas,p));
-                  p+=GetPixelChannels(canvas);
+                  p+=(ptrdiff_t) GetPixelChannels(canvas);
                 }
               }
             }
@@ -6993,7 +7088,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                           GetPixelGreen(canvas,p)));
                         *q++=ScaleQuantumToChar(XRedGamma(
                           GetPixelRed(canvas,p)));
-                        p+=GetPixelChannels(canvas);
+                        p+=(ptrdiff_t) GetPixelChannels(canvas);
                       }
                       continue;
                     }
@@ -7003,7 +7098,7 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                     *q++=ScaleQuantumToChar((Quantum) GetPixelBlue(canvas,p));
                     *q++=ScaleQuantumToChar((Quantum) GetPixelGreen(canvas,p));
                     *q++=ScaleQuantumToChar((Quantum) GetPixelRed(canvas,p));
-                    p+=GetPixelChannels(canvas);
+                    p+=(ptrdiff_t) GetPixelChannels(canvas);
                   }
                 }
               }
@@ -7038,9 +7133,9 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
                     }
                     for (k=0; k < (int) bytes_per_pixel; k++)
                       *q++=channel[k];
-                    p+=GetPixelChannels(canvas);
+                    p+=(ptrdiff_t) GetPixelChannels(canvas);
                   }
-                  q+=scanline_pad;
+                  q+=(ptrdiff_t) scanline_pad;
                 }
               }
           break;
@@ -7074,11 +7169,11 @@ static void XMakeImageMSBFirst(const XResourceInfo *resource_info,
               bit=0;
               byte=0;
             }
-          p+=GetPixelChannels(canvas);
+          p+=(ptrdiff_t) GetPixelChannels(canvas);
         }
         if (bit != 0)
           *q=byte << (8-bit);
-        q+=scanline_pad;
+        q+=(ptrdiff_t) scanline_pad;
       }
     }
   canvas_view=DestroyCacheView(canvas_view);
@@ -7196,7 +7291,7 @@ MagickPrivate void XMakeMagnifyImage(Display *display,XWindows *windows,
       while ((1 << i) <= (int) magnify)
         i++;
       (void) FormatLocaleString(windows->magnify.name,MagickPathExtent,
-        "Magnify %.20gX",(double) i);
+        "Magnify %.17gX",(double) i);
       status=XStringListToTextProperty(&windows->magnify.name,1,&window_name);
       if (status != False)
         {
@@ -7310,10 +7405,10 @@ MagickPrivate void XMakeMagnifyImage(Display *display,XWindows *windows,
                     p++;
                     p_bit=0;
                   }
-                if (q_bit != 0)
-                  *q=byte >> (8-q_bit);
-                q+=scanline_pad;
               }
+              if (q_bit != 0)
+                *q=byte >> (8-q_bit);
+              q+=(ptrdiff_t) scanline_pad;
             }
             y++;
           }
@@ -7382,10 +7477,10 @@ MagickPrivate void XMakeMagnifyImage(Display *display,XWindows *windows,
                     p++;
                     p_bit=0;
                   }
-                if (q_bit != 0)
-                  *q=byte << (8-q_bit);
-                q+=scanline_pad;
               }
+              if (q_bit != 0)
+                *q=byte << (8-q_bit);
+              q+=(ptrdiff_t) scanline_pad;
             }
             y++;
           }
@@ -7420,7 +7515,7 @@ MagickPrivate void XMakeMagnifyImage(Display *display,XWindows *windows,
                 *q++=(*p);
               p++;
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           y++;
         }
@@ -7453,9 +7548,9 @@ MagickPrivate void XMakeMagnifyImage(Display *display,XWindows *windows,
               for (l=0; l < magnify; l++)
                 for (m=0; m < bytes_per_pixel; m++)
                   *q++=(*(p+m));
-              p+=bytes_per_pixel;
+              p+=(ptrdiff_t) bytes_per_pixel;
             }
-            q+=scanline_pad;
+            q+=(ptrdiff_t) scanline_pad;
           }
           y++;
         }
@@ -7713,29 +7808,38 @@ static inline double DiversityPixelIntensity(
 
 static int IntensityCompare(const void *x,const void *y)
 {
-  DiversityPacket
+  const DiversityPacket
     *color_1,
     *color_2;
 
-  int
-    diversity;
+  double
+    intensity_1,
+    intensity_2;
 
-  color_1=(DiversityPacket *) x;
-  color_2=(DiversityPacket *) y;
-  diversity=(int) (DiversityPixelIntensity(color_2)-
-    DiversityPixelIntensity(color_1));
-  return(diversity);
+  color_1=(const DiversityPacket *) x;
+  color_2=(const DiversityPacket *) y;
+  intensity_1=DiversityPixelIntensity(color_1);
+  intensity_2=DiversityPixelIntensity(color_2);
+  if (intensity_2 > intensity_1)
+    return(1);
+  if (intensity_2 < intensity_1)
+    return(-1);
+  return(0);
 }
 
 static int PopularityCompare(const void *x,const void *y)
 {
-  DiversityPacket
+  const DiversityPacket
     *color_1,
     *color_2;
 
-  color_1=(DiversityPacket *) x;
-  color_2=(DiversityPacket *) y;
-  return((int) color_2->count-(int) color_1->count);
+  color_1=(const DiversityPacket *) x;
+  color_2=(const DiversityPacket *) y;
+  if (color_2->count > color_1->count)
+    return(1);
+  if (color_2->count < color_1->count)
+    return(-1);
+  return(0);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -7819,22 +7923,22 @@ MagickPrivate void XMakeStandardColormap(Display *display,
               {
                 for (i=0; i < (ssize_t) number_colors; i++)
                 {
-                  SetPixelRed(affinity_image,0,q);
+                  SetPixelRed(affinity_image,(Quantum) 0,q);
                   if (map_info->red_max != 0)
                     SetPixelRed(affinity_image,ScaleXToQuantum((size_t)
                       (i/(ssize_t) map_info->red_mult),map_info->red_max),q);
-                  SetPixelGreen(affinity_image,0,q);
+                  SetPixelGreen(affinity_image,(Quantum) 0,q);
                   if (map_info->green_max != 0)
                     SetPixelGreen(affinity_image,ScaleXToQuantum((size_t)
                       ((i/(ssize_t) map_info->green_mult) % (ssize_t)
                       (map_info->green_max+1)),map_info->green_max),q);
-                  SetPixelBlue(affinity_image,0,q);
+                  SetPixelBlue(affinity_image,(Quantum) 0,q);
                   if (map_info->blue_max != 0)
                     SetPixelBlue(affinity_image,ScaleXToQuantum((size_t)
                       (i % (ssize_t) map_info->green_mult),map_info->blue_max),
                       q);
                   SetPixelAlpha(affinity_image,TransparentAlpha,q);
-                  q+=GetPixelChannels(affinity_image);
+                  q+=(ptrdiff_t) GetPixelChannels(affinity_image);
                 }
                 (void) SyncAuthenticPixels(affinity_image,exception);
                 (void) RemapImage(resource_info->quantize_info,image,
@@ -8021,8 +8125,10 @@ MagickPrivate void XMakeStandardColormap(Display *display,
               break;
             for (x=(int) image->columns-1; x >= 0; x--)
             {
-              diversity[(ssize_t) GetPixelIndex(image,p)].count++;
-              p+=GetPixelChannels(image);
+              ssize_t index = (ssize_t) GetPixelIndex(image,p);
+              if (index < (ssize_t) image->colors)
+                diversity[index].count++;
+              p+=(ptrdiff_t) GetPixelChannels(image);
             }
           }
           image_view=DestroyCacheView(image_view);
@@ -8864,6 +8970,9 @@ MagickPrivate void XRefreshWindow(Display *display,const XWindowInfo *window,
   /*
     Check boundary conditions.
   */
+  if (((window->ximage->width-(x+window->x)) <= 0) ||
+      ((window->ximage->height-(y+window->y)) <= 0))
+    return;
   if ((window->ximage->width-(x+window->x)) < (int) width)
     width=(unsigned int) (window->ximage->width-(x+window->x));
   if ((window->ximage->height-(y+window->y)) < (int) height)
@@ -9026,6 +9135,9 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
   static Display
     *display = (Display *) NULL;
 
+  static char
+    *cache_font = (char *) NULL;
+
   static DrawInfo
     cache_info;
 
@@ -9089,6 +9201,8 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
         {
           ThrowXWindowException(ResourceLimitError,"MemoryAllocationFailed",
             image->filename);
+          (void) XCloseDisplay(display);
+          display=(Display *) NULL;
           return(MagickFalse);
         }
       /*
@@ -9101,6 +9215,8 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
             &resource_info,(XWindowInfo *) NULL);
           ThrowXWindowException(XServerError,"UnableToGetVisual",
             image->filename);
+          (void) XCloseDisplay(display);
+          display=(Display *) NULL;
           return(MagickFalse);
         }
       map_info->colormap=(Colormap) NULL;
@@ -9122,21 +9238,26 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
             &resource_info,(XWindowInfo *) NULL);
           ThrowXWindowException(XServerError,"UnableToLoadFont",
             draw_info->font);
+          (void) XCloseDisplay(display);
+          display=(Display *) NULL;
           return(MagickFalse);
         }
       cache_info=(*draw_info);
+      cache_font=DestroyString(cache_font);
+      cache_font=ConstantString(draw_info->font);
     }
   /*
     Initialize annotate info.
   */
   XGetAnnotateInfo(&annotate_info);
   annotate_info.stencil=ForegroundStencil;
-  if (cache_info.font != draw_info->font)
+  if (LocaleCompare(cache_font != (char *) NULL ? cache_font : "",draw_info->font != (char *) NULL ? draw_info->font : "") != 0)
     {
       /*
         Type name has changed.
       */
-      (void) XFreeFont(display,font_info);
+      if (font_info != (XFontStruct *) NULL)
+        (void) XFreeFont(display,font_info);
       (void) CloneString(&resource_info.font,draw_info->font);
       font_info=XBestFont(display,&resource_info,MagickFalse);
       if (font_info == (XFontStruct *) NULL)
@@ -9145,12 +9266,17 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
             draw_info->font);
           return(MagickFalse);
         }
+      cache_font=DestroyString(cache_font);
+      cache_font=ConstantString(draw_info->font);
     }
+  if (draw_info->text == (char *) NULL)
+    return(MagickFalse);
   if (draw_info->debug != MagickFalse)
     (void) LogMagickEvent(AnnotateEvent,GetMagickModule(),
       "Font %s; pointsize %g",draw_info->font != (char *) NULL ?
       draw_info->font : "none",draw_info->pointsize);
   cache_info=(*draw_info);
+  (void) cache_info;
   annotate_info.font_info=font_info;
   annotate_info.text=(char *) draw_info->text;
   annotate_info.width=(unsigned int) XTextWidth(font_info,draw_info->text,(int)
@@ -9187,7 +9313,7 @@ MagickPrivate MagickBooleanType XRenderImage(Image *image,
           atan2(draw_info->affine.rx,draw_info->affine.sx);
     }
   (void) FormatLocaleString(annotate_info.geometry,MagickPathExtent,
-    "%.20gx%.20g%+.20g%+.20g",(double) width,(double) height,
+    "%.17gx%.17g%+.20g%+.20g",(double) width,(double) height,
     ceil(offset->x-0.5),ceil(offset->y-metrics->ascent-metrics->descent+
     draw_info->interline_spacing-0.5));
   pixel.pen_color.red=ScaleQuantumToShort(
@@ -9340,7 +9466,7 @@ static Window XSelectWindow(Display *display,RectangleInfo *crop_info)
   annotate_context=XCreateGC(display,root_window,(size_t) (GCBackground |
     GCForeground | GCFunction | GCSubwindowMode),&context_values);
   if (annotate_context == (GC) NULL)
-    return(MagickFalse);
+    return((Window) NULL);
   /*
     Grab the pointer using target cursor.
   */
@@ -9351,6 +9477,9 @@ static Window XSelectWindow(Display *display,RectangleInfo *crop_info)
     GrabModeAsync,root_window,target_cursor,CurrentTime);
   if (status != GrabSuccess)
     {
+      if (target_cursor != (Cursor) NULL)
+        (void) XFreeCursor(display,target_cursor);
+      (void) XFreeGC(display,annotate_context);
       ThrowXWindowException(XServerError,"UnableToGrabMouse","");
       return((Window) NULL);
     }
@@ -9443,6 +9572,8 @@ static Window XSelectWindow(Display *display,RectangleInfo *crop_info)
     }
   if ((crop_info->width != 0) && (crop_info->height != 0))
     target_window=root_window;
+  if (event.xbutton.button == Button3)
+    target_window=(Window) NULL;
   return(target_window);
 }
 
@@ -9502,7 +9633,7 @@ MagickPrivate void XSetCursorState(Display *display,XWindows *windows,
         windows->magnify.cursor);
       (void) XCheckDefineCursor(display,windows->command.id,
         windows->command.cursor);
-      (void) XCheckDefineCursor(display,windows->command.id,
+      (void) XCheckDefineCursor(display,windows->widget.id,
         windows->widget.cursor);
       (void) XWithdrawWindow(display,windows->info.id,windows->info.screen);
     }
@@ -9615,7 +9746,7 @@ MagickPrivate void XUserPreferences(XResourceInfo *resource_info)
   value=resource_info->gamma_correct ? "True" : "False";
   XrmPutStringResource(&preferences_database,specifier,(char *) value);
   (void) FormatLocaleString(specifier,MagickPathExtent,"%s.undoCache",client_name);
-  (void) FormatLocaleString(cache,MagickPathExtent,"%.20g",(double)
+  (void) FormatLocaleString(cache,MagickPathExtent,"%.17g",(double)
     resource_info->undo_cache);
   XrmPutStringResource(&preferences_database,specifier,cache);
   (void) FormatLocaleString(specifier,MagickPathExtent,"%s.usePixmap",client_name);
@@ -9625,6 +9756,7 @@ MagickPrivate void XUserPreferences(XResourceInfo *resource_info)
     X11_PREFERENCES_PATH,client_name);
   ExpandFilename(filename);
   XrmPutFileDatabase(preferences_database,filename);
+  XrmDestroyDatabase(preferences_database);
 #endif
 }
 
@@ -9709,7 +9841,8 @@ MagickPrivate void XWarning(const ExceptionType magick_unused(warning),
   (void) CopyMagickString(text,reason,MagickPathExtent);
   (void) ConcatenateMagickString(text,":",MagickPathExtent);
   windows=XSetWindows((XWindows *) ~0);
-  XNoticeWidget(windows->display,windows,text,(char *) description);
+  if (windows != (XWindows *) NULL)
+     XNoticeWidget(windows->display,windows,text,(char *) description);
 }
 
 /*
@@ -9846,9 +9979,22 @@ MagickPrivate Window XWindowByName(Display *display,const Window root_window,
   assert(name != (char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",name);
+  window_name.value=(unsigned char *) NULL;
   if (XGetWMName(display,root_window,&window_name) != 0)
-    if (LocaleCompare((char *) window_name.value,name) == 0)
-      return(root_window);
+    {
+      MagickBooleanType
+        match;
+
+      match=MagickFalse;
+      if (window_name.value != (unsigned char *) NULL)
+        {
+          match=LocaleCompare((char *) window_name.value,name) == 0 ?
+            MagickTrue : MagickFalse;
+          (void) XFree((void *) window_name.value);
+        }
+      if (match != MagickFalse)
+        return(root_window);
+    }
   status=XQueryTree(display,root_window,&child,&child,&children,
     &number_children);
   if (status == False)
@@ -9940,6 +10086,7 @@ MagickPrivate Window XWindowByProperty(Display *display,const Window window,
   child=(Window) NULL;
   for (i=0; (i < number_children) && (child == (Window) NULL); i++)
   {
+    data=(unsigned char *) NULL;
     status=XGetWindowProperty(display,children[i],property,0L,0L,MagickFalse,
       (Atom) AnyPropertyType,&type,&format,&number_items,&after,&data);
     if (data != NULL)

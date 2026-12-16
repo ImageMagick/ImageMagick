@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -216,7 +216,6 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
       XCloseDisplay(display); \
       display=(Display *) NULL; \
     } \
-  XDestroyResourceInfo(&resource_info); \
   DestroyImageStack(); \
   for (i=0; i < (ssize_t) argc; i++) \
     argv[i]=DestroyString(argv[i]); \
@@ -256,7 +255,7 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
   MagickBooleanType
     fire,
     pend,
-    respect_parenthesis;
+    respect_parentheses;
 
   MagickStatusType
     status;
@@ -283,9 +282,9 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
-  wand_unreferenced(metadata);
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
+      image_info->filename);
   if (argc == 2)
     {
       option=argv[1];
@@ -296,15 +295,15 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
           return(MagickTrue);
         }
     }
-  status=MagickTrue;
   SetNotifyHandlers;
   display=(Display *) NULL;
+  image=(Image *) NULL;
   j=1;
   k=0;
   NewImageStack();
   option=(char *) NULL;
   pend=MagickFalse;
-  respect_parenthesis=MagickFalse;
+  respect_parentheses=MagickFalse;
   resource_database=(XrmDatabase) NULL;
   (void) memset(&resource_info,0,sizeof(XResourceInfo));
   server_name=(char *) NULL;
@@ -414,7 +413,7 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
         */
         FireImageStack(MagickFalse,MagickFalse,pend);
         filename=option;
-        if ((LocaleCompare(filename,"--") == 0) && (i < (ssize_t) (argc-1)))
+        if ((LocaleCompare(filename,"--") == 0) && (i < ((ssize_t) argc-1)))
           {
             option=argv[++i];
             filename=option;
@@ -496,8 +495,10 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
             if (*option == '+')
               break;
             i++;
-            if ((i == (ssize_t) argc) || (IsGeometry(argv[i]) == MagickFalse))
+            if (i == (ssize_t) argc)
               ThrowAnimateException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowAnimateInvalidArgumentException(option,argv[i]);
             resource_info.border_width=(unsigned int)
               StringToUnsignedLong(argv[i]);
             break;
@@ -1195,7 +1196,7 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
           }
         if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
           {
-            respect_parenthesis=(*option == '-') ? MagickTrue : MagickFalse;
+            respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
         if (LocaleCompare("rotate",option+1) == 0)
@@ -1413,15 +1414,12 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
   if (k != 0)
     ThrowAnimateException(OptionError,"UnbalancedParenthesis",argv[i]);
   if (image == (Image *) NULL)
-    ThrowAnimateException(OptionError,"MissingAnImageFilename",argv[argc-1])
+    ThrowAnimateException(OptionError,"MissingAnImageFilename",argv[argc-1]);
   FinalizeImageSettings(image_info,image,MagickTrue);
   if (image == (Image *) NULL)
-    ThrowAnimateException(OptionError,"MissingAnImageFilename",argv[argc-1])
+    ThrowAnimateException(OptionError,"MissingAnImageFilename",argv[argc-1]);
   if (resource_info.window_id != (char *) NULL)
-    {
-      XAnimateBackgroundImage(display,&resource_info,image,exception);
-      status&=(MagickStatusType) MagickTrue;
-    }
+    XAnimateBackgroundImage(display,&resource_info,image,exception);
   else
     {
       Image

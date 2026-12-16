@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -61,7 +61,6 @@
 #include "MagickCore/module.h"
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
-#include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/property.h"
@@ -72,6 +71,7 @@
 #include "MagickCore/timer-private.h"
 #include "MagickCore/utility.h"
 #include "coders/coders-private.h"
+#include "coders/ghostscript-private.h"
 
 /*
   Define declarations.
@@ -225,6 +225,82 @@ static MagickBooleanType Huffman2DEncodeImage(const ImageInfo *image_info,
   return(status);
 }
 
+static inline void FilenameToTitle(const char *filename,char *title,
+  const size_t extent)
+{
+  int
+    depth = 0;
+
+  ssize_t
+    i,
+    offset = 0;
+
+  if (extent == 0)
+    return;
+  for (i=0; (filename[i] != '\0') && ((offset+1) < (ssize_t) extent); i++)
+  {
+    unsigned char
+      c = filename[i];
+
+    /*
+      Only allow printable ASCII.
+    */
+    if ((c < 32) || (c > 126))
+      {
+        title[offset++]='_';
+        continue;
+      }
+    /*
+      Percent signs break DSC parsing.
+    */
+    if (c == '%')
+      {
+        title[offset++]='_';
+        continue;
+      }
+    /*
+      Parentheses must remain balanced.
+    */
+    if (c == '(')
+      {
+        depth++;
+        title[offset++] = '(';
+        continue;
+      }
+    if (c == ')')
+      {
+        if (depth <= 0)
+          title[offset++]='_';
+        else
+          {
+            depth--;
+            title[offset++]=')';
+          }
+         continue;
+     }
+    /*
+      Everything else is allowed.
+    */
+    title[offset++]=c;
+  }
+  /*
+    If parentheses remain unbalanced, close them.
+  */
+  while ((depth > 0) && ((offset+1) < (ssize_t) extent)) {
+    title[offset++]=')';
+    depth--;
+  }
+  title[offset]='\0';
+  /*
+    Ensure non-empty result.
+  */
+  if (offset == 0)
+    {
+      (void) CopyMagickString(title,"Untitled",extent-1);
+      title[extent-1]='\0';
+    }
+}
+
 static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -316,7 +392,11 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
       "    %%\n"
       "    /colormap colors 3 mul string def\n"
       "    currentfile colormap readhexstring pop pop\n"
-      "    currentfile buffer readline pop\n"
+      "    %%\n"
+      "    %% readline leaves a substring and a boolean on the stack; discard\n"
+      "    %% both so the operand stack stays balanced (save/restore safe).\n"
+      "    %%\n"
+      "    currentfile buffer readline pop pop\n"
       "    [ /Indexed /DeviceRGB colors 1 sub colormap ] setcolorspace\n"
       "    <<\n"
       "      /ImageType 1\n"
@@ -509,14 +589,14 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
         resolution.y=(double) (100.0*2.54*resolution.y+0.5)/100.0;
       }
     SetGeometry(image,&geometry);
-    (void) FormatLocaleString(page_geometry,MagickPathExtent,"%.20gx%.20g",
+    (void) FormatLocaleString(page_geometry,MagickPathExtent,"%.17gx%.17g",
       (double) image->columns,(double) image->rows);
     if (image_info->page != (char *) NULL)
       (void) CopyMagickString(page_geometry,image_info->page,MagickPathExtent);
     else
       if ((image->page.width != 0) && (image->page.height != 0))
         (void) FormatLocaleString(page_geometry,MagickPathExtent,
-          "%.20gx%.20g%+.20g%+.20g",(double) image->page.width,(double)
+          "%.17gx%.17g%+.20g%+.20g",(double) image->page.width,(double)
           image->page.height,(double) image->page.x,(double) image->page.y);
       else
         if ((image->gravity != UndefinedGravity) &&
@@ -526,10 +606,10 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
     (void) ConcatenateMagickString(page_geometry,">",MagickPathExtent);
     (void) ParseMetaGeometry(page_geometry,&geometry.x,&geometry.y,
       &geometry.width,&geometry.height);
-    scale.x=PerceptibleReciprocal(resolution.x)*geometry.width*delta.x;
-    geometry.width=CastDoubleToUnsigned(scale.x+0.5);
-    scale.y=PerceptibleReciprocal(resolution.y)*geometry.height*delta.y;
-    geometry.height=CastDoubleToUnsigned(scale.y+0.5);
+    scale.x=MagickSafeReciprocal(resolution.x)*geometry.width*delta.x;
+    geometry.width=CastDoubleToSizeT(scale.x+0.5);
+    scale.y=MagickSafeReciprocal(resolution.y)*geometry.height*delta.y;
+    geometry.height=CastDoubleToSizeT(scale.y+0.5);
     (void) ParseAbsoluteGeometry(page_geometry,&media_info);
     (void) ParseGravityGeometry(image,page_geometry,&page_info,exception);
     if (image->gravity != UndefinedGravity)
@@ -547,6 +627,9 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
       text_size=(size_t) (MultilineCensus(value)*pointsize+12);
     if (page == 1)
       {
+        char
+          title[MagickPathExtent];
+
         /*
           Output Postscript header.
         */
@@ -557,8 +640,9 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
             MagickPathExtent);
         (void) WriteBlobString(image,buffer);
         (void) WriteBlobString(image,"%%Creator: (ImageMagick)\n");
+        FilenameToTitle(image->filename,title,MagickPathExtent);
         (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Title: (%s)\n",
-          image->filename);
+          title);
         (void) WriteBlobString(image,buffer);
         timer=GetMagickTime();
         (void) FormatMagickTime(timer,sizeof(date),date);
@@ -576,7 +660,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
         else
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%%%%BoundingBox: %.20g %.20g %.20g %.20g\n",ceil(bounds.x1-0.5),
+              "%%%%BoundingBox: %.17g %.17g %.17g %.17g\n",ceil(bounds.x1-0.5),
               ceil(bounds.y1-0.5),floor(bounds.x2+0.5),floor(bounds.y2+0.5));
             (void) WriteBlobString(image,buffer);
             (void) FormatLocaleString(buffer,MagickPathExtent,
@@ -599,7 +683,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
               (void) CopyMagickString(buffer,"%%Pages: 1\n",MagickPathExtent);
             else
               (void) FormatLocaleString(buffer,MagickPathExtent,
-                "%%%%Pages: %.20g\n",(double) number_scenes);
+                "%%%%Pages: %.17g\n",(double) number_scenes);
             (void) WriteBlobString(image,buffer);
           }
         if (image->colorspace == CMYKColorspace)
@@ -665,11 +749,11 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
         (void) WriteBlobString(image,"} bind def\n");
         (void) WriteBlobString(image,"%%EndProlog\n");
       }
-    (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Page:  1 %.20g\n",
+    (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Page:  1 %.17g\n",
       (double) page++);
     (void) WriteBlobString(image,buffer);
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "%%%%PageBoundingBox: %.20g %.20g %.20g %.20g\n",(double) geometry.x,
+      "%%%%PageBoundingBox: %.17g %.17g %.17g %.17g\n",(double) geometry.x,
       (double) geometry.y,geometry.x+(double) geometry.width,geometry.y+(double)
       (geometry.height+text_size));
     (void) WriteBlobString(image,buffer);
@@ -698,7 +782,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
       Output image data.
     */
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "%.20g %.20g\n%g %g\n%g\n",(double) geometry.x,(double) geometry.y,
+      "%.17g %.17g\n%g %g\n%g\n",(double) geometry.x,(double) geometry.y,
       scale.x,scale.y,pointsize);
     (void) WriteBlobString(image,buffer);
     labels=(char **) NULL;
@@ -709,8 +793,12 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
       {
         for (i=0; labels[i] != (char *) NULL; i++)
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"%s \n",
-            labels[i]);
+          char
+            *escape;
+
+          escape=EscapeParenthesis(labels[i],510,exception);
+          (void) FormatLocaleString(buffer,MagickPathExtent,"%s \n",escape);
+          escape=DestroyString(escape);
           (void) WriteBlobString(image,buffer);
           labels[i]=DestroyString(labels[i]);
         }
@@ -724,7 +812,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
          (IdentifyImageCoderGray(image,exception) != MagickFalse)))
       {
         (void) FormatLocaleString(buffer,MagickPathExtent,
-          "%.20g %.20g\n1\n%d\n",(double) image->columns,(double) image->rows,
+          "%.17g %.17g\n1\n%d\n",(double) image->columns,(double) image->rows,
           (int) (image->colorspace == CMYKColorspace));
         (void) WriteBlobString(image,buffer);
         (void) FormatLocaleString(buffer,MagickPathExtent,"%d\n",(int)
@@ -742,11 +830,14 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
           case Group4Compression:
           {
             if (LocaleCompare(CCITTParam,"0") == 0)
+              status=HuffmanEncodeImage(image_info,image,image,exception);
+            else
+              status=Huffman2DEncodeImage(image_info,image,image,exception);
+            if (status == MagickFalse)
               {
-                (void) HuffmanEncodeImage(image_info,image,image,exception);
-                break;
+                (void) CloseBlob(image);
+                return(MagickFalse);
               }
-            (void) Huffman2DEncodeImage(image_info,image,image,exception);
             break;
           }
           case JPEGCompression:
@@ -759,7 +850,6 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
               }
             break;
           }
-          case RLECompression:
           default:
           {
             MemoryInfo
@@ -788,7 +878,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
               for (x=0; x < (ssize_t) image->columns; x++)
               {
                 *q++=ScaleQuantumToChar(ClampToQuantum(GetPixelLuma(image,p)));
-                p+=GetPixelChannels(image);
+                p+=(ptrdiff_t) GetPixelChannels(image);
               }
               progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
                 image->rows);
@@ -796,7 +886,9 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
                 break;
             }
             length=(size_t) (q-pixels);
-            if (compression == LZWCompression)
+            if (compression == NoCompression)
+              status=Ascii85EncodeImage(image,length,pixels,exception);
+            else if (compression == LZWCompression)
               status=LZWEncodeImage(image,length,pixels,exception);
             else
               status=PackbitsEncodeImage(image,length,pixels,exception);
@@ -808,31 +900,6 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
               }
             break;
           }
-          case NoCompression:
-          {
-            /*
-              Dump uncompressed PseudoColor packets.
-            */
-            Ascii85Initialize(image);
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-              if (p == (const Quantum *) NULL)
-                break;
-              for (x=0; x < (ssize_t) image->columns; x++)
-              {
-                Ascii85Encode(image,ScaleQuantumToChar(ClampToQuantum(
-                  GetPixelLuma(image,p))));
-                p+=GetPixelChannels(image);
-              }
-              progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
-                y,image->rows);
-              if (progress == MagickFalse)
-                break;
-            }
-            Ascii85Flush(image);
-            break;
-          }
         }
       }
     else
@@ -840,7 +907,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
           (compression == JPEGCompression) || (image->alpha_trait != UndefinedPixelTrait))
         {
           (void) FormatLocaleString(buffer,MagickPathExtent,
-            "%.20g %.20g\n0\n%d\n",(double) image->columns,(double) image->rows,
+            "%.17g %.17g\n0\n%d\n",(double) image->columns,(double) image->rows,
             (int) (image->colorspace == CMYKColorspace));
           (void) WriteBlobString(image,buffer);
           (void) FormatLocaleString(buffer,MagickPathExtent,"%d\n",
@@ -858,7 +925,6 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
                 }
               break;
             }
-            case RLECompression:
             default:
             {
               MemoryInfo
@@ -908,7 +974,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
                         *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
                         *q++=ScaleQuantumToChar(GetPixelBlack(image,p));
                       }
-                  p+=GetPixelChannels(image);
+                  p+=(ptrdiff_t) GetPixelChannels(image);
                 }
                 progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
                   y,image->rows);
@@ -916,174 +982,92 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
                   break;
               }
               length=(size_t) (q-pixels);
-              if (compression == LZWCompression)
+              if (compression == NoCompression)
+                status=Ascii85EncodeImage(image,length,pixels,exception);
+              else if (compression == LZWCompression)
                 status=LZWEncodeImage(image,length,pixels,exception);
               else
                 status=PackbitsEncodeImage(image,length,pixels,exception);
+              pixel_info=RelinquishVirtualMemory(pixel_info);
               if (status == MagickFalse)
                 {
                   (void) CloseBlob(image);
                   return(MagickFalse);
                 }
-              pixel_info=RelinquishVirtualMemory(pixel_info);
-              break;
-            }
-            case NoCompression:
-            {
-              /*
-                Dump uncompressed DirectColor packets.
-              */
-              Ascii85Initialize(image);
-              for (y=0; y < (ssize_t) image->rows; y++)
-              {
-                p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-                if (p == (const Quantum *) NULL)
-                  break;
-                for (x=0; x < (ssize_t) image->columns; x++)
-                {
-                  if ((image->alpha_trait != UndefinedPixelTrait) &&
-                      (GetPixelAlpha(image,p) == (Quantum) TransparentAlpha))
-                    {
-                      Ascii85Encode(image,ScaleQuantumToChar((Quantum)
-                        QuantumRange));
-                      Ascii85Encode(image,ScaleQuantumToChar((Quantum)
-                        QuantumRange));
-                      Ascii85Encode(image,ScaleQuantumToChar((Quantum)
-                        QuantumRange));
-                    }
-                  else
-                    if (image->colorspace != CMYKColorspace)
-                      {
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelRed(image,p)));
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelGreen(image,p)));
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelBlue(image,p)));
-                      }
-                    else
-                      {
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelRed(image,p)));
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelGreen(image,p)));
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelBlue(image,p)));
-                        Ascii85Encode(image,ScaleQuantumToChar(
-                          GetPixelBlack(image,p)));
-                      }
-                  p+=GetPixelChannels(image);
-                }
-                progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
-                  y,image->rows);
-                if (progress == MagickFalse)
-                  break;
-              }
-              Ascii85Flush(image);
               break;
             }
           }
         }
       else
         {
+          MemoryInfo
+            *pixel_info;
+
+          unsigned char
+            *q;
+
           /*
             Dump number of colors and colormap.
           */
           (void) FormatLocaleString(buffer,MagickPathExtent,
-            "%.20g %.20g\n1\n%d\n",(double) image->columns,(double) image->rows,
+            "%.17g %.17g\n1\n%d\n",(double) image->columns,(double) image->rows,
             (int) (image->colorspace == CMYKColorspace));
           (void) WriteBlobString(image,buffer);
           (void) FormatLocaleString(buffer,MagickPathExtent,"%d\n",
             (int) (compression == NoCompression));
           (void) WriteBlobString(image,buffer);
-          (void) FormatLocaleString(buffer,MagickPathExtent,"%.20g\n",(double)
+          (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g\n",(double)
             image->colors);
           (void) WriteBlobString(image,buffer);
           for (i=0; i < (ssize_t) image->colors; i++)
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,"%02X%02X%02X\n",
-              ScaleQuantumToChar(image->colormap[i].red),
-              ScaleQuantumToChar(image->colormap[i].green),
-              ScaleQuantumToChar(image->colormap[i].blue));
+              ScaleQuantumToChar((Quantum) image->colormap[i].red),
+              ScaleQuantumToChar((Quantum) image->colormap[i].green),
+              ScaleQuantumToChar((Quantum) image->colormap[i].blue));
             (void) WriteBlobString(image,buffer);
           }
-          switch (compression)
+          /*
+            Allocate pixel array.
+          */
+          length=(size_t) number_pixels;
+          pixel_info=AcquireVirtualMemory(length,sizeof(*pixels));
+          if (pixel_info == (MemoryInfo *) NULL)
+            ThrowWriterException(ResourceLimitError,
+              "MemoryAllocationFailed");
+          pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
+          /*
+            Dump runlength encoded pixels.
+          */
+          q=pixels;
+          for (y=0; y < (ssize_t) image->rows; y++)
           {
-            case RLECompression:
-            default:
-            {
-              MemoryInfo
-                *pixel_info;
-
-              unsigned char
-                *q;
-
-              /*
-                Allocate pixel array.
-              */
-              length=(size_t) number_pixels;
-              pixel_info=AcquireVirtualMemory(length,sizeof(*pixels));
-              if (pixel_info == (MemoryInfo *) NULL)
-                ThrowWriterException(ResourceLimitError,
-                  "MemoryAllocationFailed");
-              pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
-              /*
-                Dump runlength encoded pixels.
-              */
-              q=pixels;
-              for (y=0; y < (ssize_t) image->rows; y++)
-              {
-                p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-                if (p == (const Quantum *) NULL)
-                  break;
-                for (x=0; x < (ssize_t) image->columns; x++)
-                {
-                  *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
-                  p+=GetPixelChannels(image);
-                }
-                progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
-                  y,image->rows);
-                if (progress == MagickFalse)
-                  break;
-              }
-              length=(size_t) (q-pixels);
-              if (compression == LZWCompression)
-                status=LZWEncodeImage(image,length,pixels,exception);
-              else
-                status=PackbitsEncodeImage(image,length,pixels,exception);
-              pixel_info=RelinquishVirtualMemory(pixel_info);
-              if (status == MagickFalse)
-                {
-                  (void) CloseBlob(image);
-                  return(MagickFalse);
-                }
+            p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+            if (p == (const Quantum *) NULL)
               break;
-            }
-            case NoCompression:
+            for (x=0; x < (ssize_t) image->columns; x++)
             {
-              /*
-                Dump uncompressed PseudoColor packets.
-              */
-              Ascii85Initialize(image);
-              for (y=0; y < (ssize_t) image->rows; y++)
-              {
-                p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-                if (p == (const Quantum *) NULL)
-                  break;
-                for (x=0; x < (ssize_t) image->columns; x++)
-                {
-                  Ascii85Encode(image,(unsigned char) ((ssize_t) GetPixelIndex(image,p)));
-                  p+=GetPixelChannels(image);
-                }
-                progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
-                  y,image->rows);
-                if (progress == MagickFalse)
-                  break;
-              }
-              Ascii85Flush(image);
-              break;
+              *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
+              p+=(ptrdiff_t) GetPixelChannels(image);
             }
+            progress=SetImageProgress(image,SaveImageTag,(MagickOffsetType)
+              y,image->rows);
+            if (progress == MagickFalse)
+              break;
           }
+          length=(size_t) (q-pixels);
+          if (compression == NoCompression)
+            status=Ascii85EncodeImage(image,length,pixels,exception);
+          else if (compression == LZWCompression)
+            status=LZWEncodeImage(image,length,pixels,exception);
+          else
+            status=PackbitsEncodeImage(image,length,pixels,exception);
+          pixel_info=RelinquishVirtualMemory(pixel_info);
+          if (status == MagickFalse)
+            {
+              (void) CloseBlob(image);
+              return(MagickFalse);
+            }
         }
     (void) WriteBlobByte(image,'\n');
     length=(size_t) (TellBlob(image)-stop);
@@ -1096,6 +1080,8 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
       compression == NoCompression ? "ASCII" : "Binary");
     (void) WriteBlobString(image,buffer);
     offset=SeekBlob(image,stop,SEEK_SET);
+    if (offset < 0)
+      ThrowWriterException(CorruptImageError,"ImproperImageHeader");
     (void) WriteBlobString(image,"%%EndData\n");
     if (LocaleCompare(image_info->magick,"PS2") != 0)
       (void) WriteBlobString(image,"end\n");
@@ -1111,7 +1097,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
   if (page > 1)
     {
       (void) FormatLocaleString(buffer,MagickPathExtent,
-        "%%%%BoundingBox: %.20g %.20g %.20g %.20g\n",ceil(bounds.x1-0.5),
+        "%%%%BoundingBox: %.17g %.17g %.17g %.17g\n",ceil(bounds.x1-0.5),
         ceil(bounds.y1-0.5),floor(bounds.x2+0.5),floor(bounds.y2+0.5));
       (void) WriteBlobString(image,buffer);
       (void) FormatLocaleString(buffer,MagickPathExtent,

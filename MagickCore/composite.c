@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -74,6 +74,7 @@
 #include "MagickCore/resample.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/thread-private.h"
 #include "MagickCore/threshold.h"
 #include "MagickCore/token.h"
@@ -281,9 +282,9 @@ static Image *BlendMagnitudeImage(const Image *dx_image,const Image *dy_image,
         r[i]=ClampToQuantum(hypot((double) p[i],(double)
           GetPixelChannel(dy_image,channel,q)));
       }
-      p+=GetPixelChannels(dx_image);
-      q+=GetPixelChannels(dy_image);
-      r+=GetPixelChannels(magnitude_image);
+      p+=(ptrdiff_t) GetPixelChannels(dx_image);
+      q+=(ptrdiff_t) GetPixelChannels(dy_image);
+      r+=(ptrdiff_t) GetPixelChannels(magnitude_image);
     }
     if (SyncCacheViewAuthenticPixels(magnitude_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -380,11 +381,11 @@ static Image *BlendMaxMagnitudeImage(const Image *alpha_image,
         else
           t[i]=GetPixelChannel(dy_image,channel,s);
       }
-      p+=GetPixelChannels(alpha_image);
-      q+=GetPixelChannels(beta_image);
-      r+=GetPixelChannels(dx_image);
-      s+=GetPixelChannels(dy_image);
-      t+=GetPixelChannels(magnitude_image);
+      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
+      q+=(ptrdiff_t) GetPixelChannels(beta_image);
+      r+=(ptrdiff_t) GetPixelChannels(dx_image);
+      s+=(ptrdiff_t) GetPixelChannels(dy_image);
+      t+=(ptrdiff_t) GetPixelChannels(magnitude_image);
     }
     if (SyncCacheViewAuthenticPixels(magnitude_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -471,9 +472,9 @@ static Image *BlendSumImage(const Image *alpha_image,const Image *beta_image,
         r[i]=ClampToQuantum(attenuate*((double) p[i]+sign*
           (double) GetPixelChannel(beta_image,channel,q)));
       }
-      p+=GetPixelChannels(alpha_image);
-      q+=GetPixelChannels(beta_image);
-      r+=GetPixelChannels(sum_image);
+      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
+      q+=(ptrdiff_t) GetPixelChannels(beta_image);
+      r+=(ptrdiff_t) GetPixelChannels(sum_image);
     }
     if (SyncCacheViewAuthenticPixels(sum_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -634,7 +635,7 @@ static MagickBooleanType BlendMaskAlphaChannel(Image *image,
   mask_view=AcquireVirtualCacheView(mask_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads(image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -666,8 +667,8 @@ static MagickBooleanType BlendMaskAlphaChannel(Image *image,
 
       if (fabs((double) alpha) >= MagickEpsilon)
         q[i]=(Quantum) 0;
-      p+=GetPixelChannels(mask_image);
-      q+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(mask_image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -728,7 +729,7 @@ static Image *BlendMeanImage(Image *image,const Image *mask_image,
           continue;
         mean[i]+=QuantumScale*(double) p[i];
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   alpha_view=DestroyCacheView(alpha_view);
@@ -747,7 +748,7 @@ static Image *BlendMeanImage(Image *image,const Image *mask_image,
   mean_view=AcquireAuthenticCacheView(mean_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(mask_image,mean_image,mean_image->rows,1)
+    magick_number_threads(mask_image,mean_image,mean_image->rows,4)
 #endif
   for (y=0; y < (ssize_t) mean_image->rows; y++)
   {
@@ -791,8 +792,8 @@ static Image *BlendMeanImage(Image *image,const Image *mask_image,
           if (fabs((double) alpha) >= MagickEpsilon)
             q[i]=ClampToQuantum(mean[i]);
       }
-      p+=GetPixelChannels(mask_image);
-      q+=GetPixelChannels(mean_image);
+      p+=(ptrdiff_t) GetPixelChannels(mask_image);
+      q+=(ptrdiff_t) GetPixelChannels(mean_image);
     }
     if (SyncCacheViewAuthenticPixels(mean_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -812,7 +813,8 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
     *beta_view;
 
   double
-    area = 0.0;
+    area = 0.0,
+    channel_residual = 0.0;
 
   MagickBooleanType
     status = MagickTrue;
@@ -824,11 +826,11 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
   ssize_t
     y;
 
-  *residual=0.0;
   alpha_view=AcquireVirtualCacheView(alpha_image,exception);
   beta_view=AcquireVirtualCacheView(beta_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
+    reduction(+:area) reduction(+:channel_residual) \
     magick_number_threads(alpha_image,alpha_image,rows,1)
 #endif
   for (y=0; y < (ssize_t) rows; y++)
@@ -836,12 +838,6 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
     const Quantum
       *magick_restrict p,
       *magick_restrict q;
-
-    double
-      channel_residual;
-
-    size_t
-      local_area = 0;
 
     ssize_t
       x;
@@ -855,7 +851,6 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
         status=MagickFalse;
         continue;
       }
-    channel_residual=0.0;
     for (x=0; x < (ssize_t) columns; x++)
     {
       double
@@ -868,8 +863,8 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
       if ((GetPixelReadMask(alpha_image,p) <= (QuantumRange/2)) ||
           (GetPixelReadMask(beta_image,q) <= (QuantumRange/2)))
         {
-          p+=GetPixelChannels(alpha_image);
-          q+=GetPixelChannels(beta_image);
+          p+=(ptrdiff_t) GetPixelChannels(alpha_image);
+          q+=(ptrdiff_t) GetPixelChannels(beta_image);
           continue;
         }
       Sa=QuantumScale*(double) GetPixelAlpha(alpha_image,p);
@@ -894,63 +889,16 @@ static MagickBooleanType BlendRMSEResidual(const Image *alpha_image,
             beta_image,channel,q));
         channel_residual+=distance*distance;
       }
-      local_area++;
-      p+=GetPixelChannels(alpha_image);
-      q+=GetPixelChannels(beta_image);
-    }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-    #pragma omp critical (MagickCore_BlendRMSEResidual)
-#endif
-    {
-      area+=local_area;
-      *residual+=channel_residual;
+      area++;
+      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
+      q+=(ptrdiff_t) GetPixelChannels(beta_image);
     }
   }
-  area=PerceptibleReciprocal(area);
   beta_view=DestroyCacheView(beta_view);
   alpha_view=DestroyCacheView(alpha_view);
-  *residual=sqrt(*residual*area/(double) GetImageChannels(alpha_image));
+  area=MagickSafeReciprocal(area);
+  *residual=sqrt(area*channel_residual/(double) GetImageChannels(alpha_image));
   return(status);
-}
-
-static void CompositeHCL(const MagickRealType red,const MagickRealType green,
-  const MagickRealType blue,MagickRealType *hue,MagickRealType *chroma,
-  MagickRealType *luma)
-{
-  MagickRealType
-    b,
-    c,
-    g,
-    h,
-    max,
-    r;
-
-  /*
-    Convert RGB to HCL colorspace.
-  */
-  assert(hue != (MagickRealType *) NULL);
-  assert(chroma != (MagickRealType *) NULL);
-  assert(luma != (MagickRealType *) NULL);
-  r=red;
-  g=green;
-  b=blue;
-  max=MagickMax(r,MagickMax(g,b));
-  c=max-(MagickRealType) MagickMin(r,MagickMin(g,b));
-  h=0.0;
-  if (c == 0)
-    h=0.0;
-  else
-    if (red == max)
-      h=fmod((g-b)/c+6.0,6.0);
-    else
-      if (green == max)
-        h=((b-r)/c)+2.0;
-      else
-        if (blue == max)
-          h=((r-g)/c)+4.0;
-  *hue=(h/6.0);
-  *chroma=QuantumScale*c;
-  *luma=QuantumScale*(0.298839*r+0.586811*g+0.114350*b);
 }
 
 static MagickBooleanType CompositeOverImage(Image *image,
@@ -1017,7 +965,7 @@ static MagickBooleanType CompositeOverImage(Image *image,
       {
         if (y < y_offset)
           continue;
-        if ((y-(double) y_offset) >= (double) source_image->rows)
+        if ((y-y_offset) >= (ssize_t) source_image->rows)
           continue;
       }
     /*
@@ -1026,11 +974,10 @@ static MagickBooleanType CompositeOverImage(Image *image,
     pixels=(Quantum *) NULL;
     p=(Quantum *) NULL;
     if ((y >= y_offset) &&
-        ((y-(double) y_offset) < (double) source_image->rows))
+        ((y-y_offset) < (ssize_t) source_image->rows))
       {
-        p=GetCacheViewVirtualPixels(source_view,0,
-          CastDoubleToLong(y-(double) y_offset),source_image->columns,1,
-          exception);
+        p=GetCacheViewVirtualPixels(source_view,0,CastDoubleToSsizeT((double) y-
+          y_offset),source_image->columns,1,exception);
         if (p == (const Quantum *) NULL)
           {
             status=MagickFalse;
@@ -1038,7 +985,8 @@ static MagickBooleanType CompositeOverImage(Image *image,
           }
         pixels=p;
         if (x_offset < 0)
-          p-=CastDoubleToLong((double) x_offset*GetPixelChannels(source_image));
+          p-=(ptrdiff_t) CastDoubleToSsizeT((double) x_offset*
+            GetPixelChannels(source_image));
       }
     q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
@@ -1072,26 +1020,19 @@ static MagickBooleanType CompositeOverImage(Image *image,
         {
           if (x < x_offset)
             {
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
               continue;
             }
-          if ((x-(double) x_offset) >= (double) source_image->columns)
+          if ((x-x_offset) >= (ssize_t) source_image->columns)
             break;
         }
       if ((pixels == (Quantum *) NULL) || (x < x_offset) ||
-          ((x-(double) x_offset) >= (double) source_image->columns))
+          ((x-x_offset) >= (ssize_t) source_image->columns))
         {
-          Quantum
-            source[MaxPixelChannels];
-
           /*
-            Virtual composite:
-              Sc: source color.
-              Dc: canvas color.
+            Virtual composite: outside the overlay the source is fully
+            transparent, so the canvas is left untouched (alpha included).
           */
-          (void) GetOneVirtualPixel(source_image,
-            CastDoubleToLong(x-(double) x_offset),
-            CastDoubleToLong(y-(double) y_offset),source,exception);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             MagickRealType
@@ -1104,14 +1045,11 @@ static MagickBooleanType CompositeOverImage(Image *image,
             if ((traits == UndefinedPixelTrait) ||
                 (source_traits == UndefinedPixelTrait))
               continue;
-            if (channel == AlphaPixelChannel)
-              pixel=(MagickRealType) TransparentAlpha;
-            else
-              pixel=(MagickRealType) q[i];
+            pixel=(MagickRealType) q[i];
             q[i]=clamp != MagickFalse ? ClampPixel(pixel) :
               ClampToQuantum(pixel);
           }
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
           continue;
         }
       /*
@@ -1140,6 +1078,8 @@ static MagickBooleanType CompositeOverImage(Image *image,
             /*
               Set alpha channel.
             */
+            if ((traits & UpdatePixelTrait) == 0)
+              continue;
             pixel=(double) QuantumRange*alpha;
             q[i]=clamp != MagickFalse ? ClampPixel(pixel) :
               ClampToQuantum(pixel);
@@ -1156,7 +1096,7 @@ static MagickBooleanType CompositeOverImage(Image *image,
             /*
               Copy channel.
             */
-            q[i]=ClampToQuantum(Sc);
+            q[i]=ClampToQuantum(Dc);
             continue;
           }
         /*
@@ -1166,15 +1106,15 @@ static MagickBooleanType CompositeOverImage(Image *image,
         */
         Sca=QuantumScale*Sa*Sc;
         Dca=QuantumScale*Da*Dc;
-        gamma=PerceptibleReciprocal(alpha);
+        gamma=MagickSafeReciprocal(alpha);
         pixel=(double) QuantumRange*gamma*(Sca+Dca*(1.0-Sa));
         q[i]=clamp != MagickFalse ? ClampPixel(pixel) : ClampToQuantum(pixel);
       }
-      p+=GetPixelChannels(source_image);
+      p+=(ptrdiff_t) GetPixelChannels(source_image);
       channels=GetPixelChannels(source_image);
       if (p >= (pixels+channels*source_image->columns))
         p=pixels;
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1195,72 +1135,6 @@ static MagickBooleanType CompositeOverImage(Image *image,
   source_view=DestroyCacheView(source_view);
   image_view=DestroyCacheView(image_view);
   return(status);
-}
-
-static void HCLComposite(const MagickRealType hue,const MagickRealType chroma,
-  const MagickRealType luma,MagickRealType *red,MagickRealType *green,
-  MagickRealType *blue)
-{
-  MagickRealType
-    b,
-    c,
-    g,
-    h,
-    m,
-    r,
-    x;
-
-  /*
-    Convert HCL to RGB colorspace.
-  */
-  assert(red != (MagickRealType *) NULL);
-  assert(green != (MagickRealType *) NULL);
-  assert(blue != (MagickRealType *) NULL);
-  h=6.0*hue;
-  c=chroma;
-  x=c*(1.0-fabs(fmod(h,2.0)-1.0));
-  r=0.0;
-  g=0.0;
-  b=0.0;
-  if ((0.0 <= h) && (h < 1.0))
-    {
-      r=c;
-      g=x;
-    }
-  else
-    if ((1.0 <= h) && (h < 2.0))
-      {
-        r=x;
-        g=c;
-      }
-    else
-      if ((2.0 <= h) && (h < 3.0))
-        {
-          g=c;
-          b=x;
-        }
-      else
-        if ((3.0 <= h) && (h < 4.0))
-          {
-            g=x;
-            b=c;
-          }
-        else
-          if ((4.0 <= h) && (h < 5.0))
-            {
-              r=x;
-              b=c;
-            }
-          else
-            if ((5.0 <= h) && (h < 6.0))
-              {
-                r=c;
-                b=x;
-              }
-  m=luma-(0.298839*r+0.586811*g+0.114350*b);
-  *red=(double) QuantumRange*(r+m);
-  *green=(double) QuantumRange*(g+m);
-  *blue=(double) QuantumRange*(b+m);
 }
 
 static MagickBooleanType SaliencyBlendImage(Image *image,
@@ -1289,7 +1163,7 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
       y_offset
     };
 
-  size_t
+  ssize_t
     i;
 
   /*
@@ -1318,12 +1192,14 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
     {
       crop_image=DestroyImage(crop_image);
       divergent_image=DestroyImage(divergent_image);
+      relax_image=DestroyImage(relax_image);
       return(MagickFalse);
     }
   residual_image=CloneImage(relax_image,0,0,MagickTrue,exception);
   if (residual_image == (Image *) NULL)
     {
       crop_image=DestroyImage(crop_image);
+      divergent_image=DestroyImage(divergent_image);
       relax_image=DestroyImage(relax_image);
       return(MagickFalse);
     }
@@ -1334,6 +1210,7 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
   if (kernel_info == (KernelInfo *) NULL)
     {
       crop_image=DestroyImage(crop_image);
+      divergent_image=DestroyImage(divergent_image);
       residual_image=DestroyImage(residual_image);
       relax_image=DestroyImage(relax_image);
       return(MagickFalse);
@@ -1341,7 +1218,7 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
   if (verbose != MagickFalse)
     (void) FormatLocaleFile(stderr,"saliency blending:\n");
-  for (i=0; i < iterations; i++)
+  for (i=0; i < (ssize_t) iterations; i++)
   {
     double
       residual = 1.0;
@@ -1352,12 +1229,18 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
 
     convolve_image=ConvolveImage(relax_image,kernel_info,exception);
     if (convolve_image == (Image *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     relax_image=DestroyImage(relax_image);
     relax_image=convolve_image;
     sum_image=BlendSumImage(relax_image,divergent_image,1.0,-1.0,exception);
     if (sum_image == (Image *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     relax_image=DestroyImage(relax_image);
     relax_image=sum_image;
     status=CompositeOverImage(relax_image,crop_image,MagickTrue,0,0,exception);
@@ -1378,12 +1261,21 @@ static MagickBooleanType SaliencyBlendImage(Image *image,
     residual_image=DestroyImage(residual_image);
     residual_image=CloneImage(relax_image,0,0,MagickTrue,exception);
     if (residual_image == (Image *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
   kernel_info=DestroyKernelInfo(kernel_info);
   crop_image=DestroyImage(crop_image);
   divergent_image=DestroyImage(divergent_image);
-  residual_image=DestroyImage(residual_image);
+  if (residual_image != (Image *) NULL)
+    residual_image=DestroyImage(residual_image);
+  if (status == MagickFalse)
+    {
+      relax_image=DestroyImage(relax_image);
+      return(MagickFalse);
+    }
   /*
     Composite relaxed over the background image.
   */
@@ -1421,7 +1313,7 @@ static MagickBooleanType SeamlessBlendImage(Image *image,
       y_offset
     };
 
-  size_t
+  ssize_t
     i;
 
   /*
@@ -1474,7 +1366,7 @@ static MagickBooleanType SeamlessBlendImage(Image *image,
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
   if (verbose != MagickFalse)
     (void) FormatLocaleFile(stderr,"seamless blending:\n");
-  for (i=0; i < iterations; i++)
+  for (i=0; i < (ssize_t) iterations; i++)
   {
     double
       residual = 1.0;
@@ -1484,7 +1376,10 @@ static MagickBooleanType SeamlessBlendImage(Image *image,
 
     convolve_image=ConvolveImage(relax_image,kernel_info,exception);
     if (convolve_image == (Image *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     relax_image=DestroyImage(relax_image);
     relax_image=convolve_image;
     status=CompositeOverImage(relax_image,mean_image,MagickTrue,0,0,exception);
@@ -1506,11 +1401,20 @@ static MagickBooleanType SeamlessBlendImage(Image *image,
       residual_image=DestroyImage(residual_image);
     residual_image=CloneImage(relax_image,0,0,MagickTrue,exception);
     if (residual_image == (Image *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
   kernel_info=DestroyKernelInfo(kernel_info);
   mean_image=DestroyImage(mean_image);
-  residual_image=DestroyImage(residual_image);
+  if (residual_image != (Image *) NULL)
+    residual_image=DestroyImage(residual_image);
+  if (status == MagickFalse)
+    {
+      relax_image=DestroyImage(relax_image);
+      return(MagickFalse);
+    }
   /*
     Composite the foreground image over the background image.
   */
@@ -1531,17 +1435,29 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   const MagickBooleanType clip_to_self,const ssize_t x_offset,
   const ssize_t y_offset,ExceptionInfo *exception)
 {
+#define ClampCompositeOffset(offset,min_bound,max_bound) \
+  ((offset) < (min_bound) ? (min_bound) : \
+   ((offset) > (max_bound) ? (max_bound) : (offset)))
 #define CompositeImageTag  "Composite/Image"
 
   CacheView
     *source_view,
     *image_view;
 
+  ColorspaceType
+    colorspace = HCLColorspace;
+
   const char
-    *value;
+    *artifact;
+
+  double
+    white_luminance = 10000.0;
 
   GeometryInfo
     geometry_info;
+
+  IlluminantType
+    illuminant = D65Illuminant;
 
   Image
     *canvas_image,
@@ -1568,12 +1484,22 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     flags;
 
   ssize_t
+    cx_offset,
+    cy_offset,
     y;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(composite != (Image *) NULL);
   assert(composite->signature == MagickCoreSignature);
+  /*
+    An overlay that lies entirely outside the canvas composites exactly like
+    one that lies just outside it: clamp the offsets so the row and column
+    arithmetic below (x-cx_offset, y-cy_offset, row pointer shifts) cannot
+    overflow for offsets near SSIZE_MIN/SSIZE_MAX.
+  */
+  cx_offset=ClampCompositeOffset(x_offset,-((ssize_t) composite->columns),(ssize_t) image->columns);
+  cy_offset=ClampCompositeOffset(y_offset,-((ssize_t) composite->rows),(ssize_t) image->rows);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
@@ -1584,22 +1510,51 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   (void) SetImageColorspace(source_image,image->colorspace,exception);
   if ((compose == OverCompositeOp) || (compose == SrcOverCompositeOp))
     {
-      status=CompositeOverImage(image,source_image,clip_to_self,x_offset,
-        y_offset,exception);
+      status=CompositeOverImage(image,source_image,clip_to_self,cx_offset,cy_offset,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
   amount=0.5;
   canvas_image=(Image *) NULL;
   canvas_dissolve=1.0;
+  white_luminance=10000.0;
+  artifact=GetImageArtifact(image,"compose:white-luminance");
+  if (artifact != (const char *) NULL)
+    white_luminance=StringToDouble(artifact,(char **) NULL);
+  artifact=GetImageArtifact(image,"compose:illuminant");
+  if (artifact != (const char *) NULL)
+    {
+      ssize_t
+        illuminant_type;
+
+      illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,
+        artifact);
+      if (illuminant_type < 0)
+        illuminant=UndefinedIlluminant;
+      else
+        illuminant=(IlluminantType) illuminant_type;
+    }
+  artifact=GetImageArtifact(image,"compose:colorspace");
+  if (artifact != (const char *) NULL)
+    {
+      ssize_t
+        colorspace_type;
+
+      colorspace_type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,
+        artifact);
+      if (colorspace_type < 0)
+        colorspace=UndefinedColorspace;
+      else
+        colorspace=(ColorspaceType) colorspace_type;
+    }
   clamp=MagickTrue;
-  value=GetImageArtifact(image,"compose:clamp");
-  if (value != (const char *) NULL)
-    clamp=IsStringTrue(value);
+  artifact=GetImageArtifact(image,"compose:clamp");
+  if (artifact != (const char *) NULL)
+    clamp=IsStringTrue(artifact);
   compose_sync=MagickTrue;
-  value=GetImageArtifact(image,"compose:sync");
-  if (value != (const char *) NULL)
-    compose_sync=IsStringTrue(value);
+  artifact=GetImageArtifact(image,"compose:sync");
+  if (artifact != (const char *) NULL)
+    compose_sync=IsStringTrue(artifact);
   SetGeometryInfo(&geometry_info);
   percent_luma=100.0;
   percent_chroma=100.0;
@@ -1609,11 +1564,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   {
     case CopyCompositeOp:
     {
-      if ((x_offset < 0) || (y_offset < 0))
+      if ((cx_offset < 0) || (cy_offset < 0))
         break;
-      if ((x_offset+(ssize_t) source_image->columns) > (ssize_t) image->columns)
+      if ((source_image->columns > image->columns) ||
+          (cx_offset > (ssize_t) (image->columns-source_image->columns)))
         break;
-      if ((y_offset+(ssize_t) source_image->rows) > (ssize_t) image->rows)
+      if ((source_image->rows > image->rows) ||
+          (cy_offset > (ssize_t) (image->rows-source_image->rows)))
         break;
       if ((source_image->alpha_trait == UndefinedPixelTrait) &&
           (image->alpha_trait != UndefinedPixelTrait))
@@ -1623,7 +1580,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        magick_number_threads(source_image,image,source_image->rows,1)
+        magick_number_threads(source_image,image,source_image->rows,4)
 #endif
       for (y=0; y < (ssize_t) source_image->rows; y++)
       {
@@ -1641,10 +1598,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
         if (status == MagickFalse)
           continue;
-        p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
+        p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,exception);
+        q=GetCacheViewAuthenticPixels(image_view,cx_offset,y+cy_offset,source_image->columns,1,
           exception);
-        q=GetCacheViewAuthenticPixels(image_view,x_offset,y+y_offset,
-          source_image->columns,1,exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
@@ -1657,8 +1613,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
           if (GetPixelReadMask(source_image,p) <= (QuantumRange/2))
             {
-              p+=GetPixelChannels(source_image);
-              q+=GetPixelChannels(image);
+              p+=(ptrdiff_t) GetPixelChannels(source_image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
               continue;
             }
           for (i=0; i < (ssize_t) GetPixelChannels(source_image); i++)
@@ -1668,12 +1624,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               channel);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
             if ((source_traits == UndefinedPixelTrait) ||
-                (traits == UndefinedPixelTrait))
+                (traits == UndefinedPixelTrait) ||
+                ((traits & UpdatePixelTrait) == 0))
               continue;
             SetPixelChannel(image,channel,p[i],q);
           }
-          p+=GetPixelChannels(source_image);
-          q+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(source_image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         sync=SyncCacheViewAuthenticPixels(image_view,exception);
         if (sync == MagickFalse)
@@ -1696,18 +1653,20 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     }
     case IntensityCompositeOp:
     {
-      if ((x_offset < 0) || (y_offset < 0))
+      if ((cx_offset < 0) || (cy_offset < 0))
         break;
-      if ((x_offset+(ssize_t) source_image->columns) > (ssize_t) image->columns)
+      if ((source_image->columns > image->columns) ||
+          (cx_offset > (ssize_t) (image->columns-source_image->columns)))
         break;
-      if ((y_offset+(ssize_t) source_image->rows) > (ssize_t) image->rows)
+      if ((source_image->rows > image->rows) ||
+          (cy_offset > (ssize_t) (image->rows-source_image->rows)))
         break;
       status=MagickTrue;
       source_view=AcquireVirtualCacheView(source_image,exception);
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        magick_number_threads(source_image,image,source_image->rows,1)
+        magick_number_threads(source_image,image,source_image->rows,4)
 #endif
       for (y=0; y < (ssize_t) source_image->rows; y++)
       {
@@ -1725,10 +1684,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
         if (status == MagickFalse)
           continue;
-        p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
+        p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,exception);
+        q=GetCacheViewAuthenticPixels(image_view,cx_offset,y+cy_offset,source_image->columns,1,
           exception);
-        q=GetCacheViewAuthenticPixels(image_view,x_offset,y+y_offset,
-          source_image->columns,1,exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
@@ -1738,15 +1696,15 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         {
           if (GetPixelReadMask(source_image,p) <= (QuantumRange/2))
             {
-              p+=GetPixelChannels(source_image);
-              q+=GetPixelChannels(image);
+              p+=(ptrdiff_t) GetPixelChannels(source_image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
               continue;
             }
           SetPixelAlpha(image,clamp != MagickFalse ?
             ClampPixel(GetPixelIntensity(source_image,p)) :
             ClampToQuantum(GetPixelIntensity(source_image,p)),q);
-          p+=GetPixelChannels(source_image);
-          q+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(source_image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         sync=SyncCacheViewAuthenticPixels(image_view,exception);
         if (sync == MagickFalse)
@@ -1803,9 +1761,16 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           X = red_channel; Y = green_channel; compose:args =
           x_scale[,y_scale[,angle]].
       */
-      canvas_image=CloneImage(image,0,0,MagickTrue,exception);
+      canvas_image=CloneImage(image,source_image->columns,source_image->rows,
+        MagickTrue,exception);
       if (canvas_image == (Image *) NULL)
         {
+          source_image=DestroyImage(source_image);
+          return(MagickFalse);
+        }
+      if (SetImageStorageClass(canvas_image,DirectClass,exception) == MagickFalse)
+        {
+          canvas_image=DestroyImage(canvas_image);
           source_image=DestroyImage(source_image);
           return(MagickFalse);
         }
@@ -1813,13 +1778,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         Gather the maximum blur sigma values from user.
       */
       flags=NoValue;
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (const char *) NULL)
-        flags=ParseGeometry(value,&geometry_info);
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (const char *) NULL)
+        flags=ParseGeometry(artifact,&geometry_info);
       if ((flags & WidthValue) == 0)
         {
           (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
-            "InvalidSetting","'%s' '%s'","compose:args",value);
+            "InvalidSetting","'%s' '%s'","compose:args",
+            artifact != (const char *) NULL ? artifact : "");
           source_image=DestroyImage(source_image);
           canvas_image=DestroyImage(canvas_image);
           return(MagickFalse);
@@ -1878,6 +1844,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       /*
         Perform the variable blurring of each pixel in image.
       */
+      status=MagickTrue;
       GetPixelInfo(image,&pixel);
       source_view=AcquireVirtualCacheView(source_image,exception);
       canvas_view=AcquireAuthenticCacheView(canvas_image,exception);
@@ -1895,19 +1862,23 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         ssize_t
           x;
 
-        if (((y+y_offset) < 0) || ((y+y_offset) >= (ssize_t) image->rows))
+        if ((cy_offset < -y) || (cy_offset >= ((ssize_t) image->rows-y)))
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
-        q=QueueCacheViewAuthenticPixels(canvas_view,0,y,canvas_image->columns,1,
+        q=GetCacheViewAuthenticPixels(canvas_view,0,y,canvas_image->columns,1,
           exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         for (x=0; x < (ssize_t) source_image->columns; x++)
         {
-          if (((x_offset+x) < 0) || ((x_offset+x) >= (ssize_t) image->columns))
+          if ((cx_offset < -x) || (cx_offset >= ((ssize_t) image->columns-x)))
             {
-              p+=GetPixelChannels(source_image);
+              p+=(ptrdiff_t) GetPixelChannels(source_image);
+              q+=(ptrdiff_t) GetPixelChannels(canvas_image);
               continue;
             }
           if (fabs(angle_range) > MagickEpsilon)
@@ -1927,19 +1898,28 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             blur.y1*QuantumScale*(double) GetPixelGreen(source_image,p),
             blur.x2*QuantumScale*(double) GetPixelRed(source_image,p),
             blur.y2*QuantumScale*(double) GetPixelGreen(source_image,p) );
-          (void) ResamplePixelColor(resample_filter,(double) x_offset+x,
-            (double) y_offset+y,&pixel,exception);
+          (void) ResamplePixelColor(resample_filter,(double) cx_offset+x,
+            (double) cy_offset+y,&pixel,exception);
           SetPixelViaPixelInfo(canvas_image,&pixel,q);
-          p+=GetPixelChannels(source_image);
-          q+=GetPixelChannels(canvas_image);
+          p+=(ptrdiff_t) GetPixelChannels(source_image);
+          q+=(ptrdiff_t) GetPixelChannels(canvas_image);
         }
         sync=SyncCacheViewAuthenticPixels(canvas_view,exception);
         if (sync == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
       }
       resample_filter=DestroyResampleFilter(resample_filter);
       source_view=DestroyCacheView(source_view);
       canvas_view=DestroyCacheView(canvas_view);
+      if (status == MagickFalse)
+        {
+          source_image=DestroyImage(source_image);
+          canvas_image=DestroyImage(canvas_image);
+          return(MagickFalse);
+        }
       source_image=DestroyImage(source_image);
       source_image=canvas_image;
       break;
@@ -1966,17 +1946,24 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           X = red_channel;  Y = green_channel;
           compose:args = x_scale[,y_scale[,center.x,center.y]]
       */
-      canvas_image=CloneImage(image,0,0,MagickTrue,exception);
+      canvas_image=CloneImage(image,source_image->columns,source_image->rows,
+        MagickTrue,exception);
       if (canvas_image == (Image *) NULL)
         {
           source_image=DestroyImage(source_image);
           return(MagickFalse);
         }
+      if (SetImageStorageClass(canvas_image,DirectClass,exception) == MagickFalse)
+        {
+          canvas_image=DestroyImage(canvas_image);
+          source_image=DestroyImage(source_image);
+          return(MagickFalse);
+        }
       SetGeometryInfo(&geometry_info);
       flags=NoValue;
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
-        flags=ParseGeometry(value,&geometry_info);
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
+        flags=ParseGeometry(artifact,&geometry_info);
       if ((flags & (WidthValue | HeightValue)) == 0 )
         {
           if ((flags & AspectValue) == 0)
@@ -2018,36 +2005,38 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
            default = center of overlay image
            arg flag '!' = locations/percentage relative to background image
       */
-      center.x=(MagickRealType) x_offset;
-      center.y=(MagickRealType) y_offset;
+      center.x=(MagickRealType) cx_offset;
+      center.y=(MagickRealType) cy_offset;
       if (compose == DistortCompositeOp)
         {
           if ((flags & XValue) == 0)
             if ((flags & AspectValue) != 0)
               center.x=(MagickRealType) ((image->columns-1)/2.0);
             else
-              center.x=(MagickRealType) (x_offset+(source_image->columns-1)/
-                2.0);
+              center.x=(MagickRealType) (cx_offset+
+                (source_image->columns-1)/2.0);
           else
             if ((flags & AspectValue) != 0)
               center.x=geometry_info.xi;
             else
-              center.x=(MagickRealType) (x_offset+geometry_info.xi);
+              center.x=(MagickRealType) (cx_offset+geometry_info.xi);
           if ((flags & YValue) == 0)
             if ((flags & AspectValue) != 0)
               center.y=(MagickRealType) ((image->rows-1)/2.0);
             else
-              center.y=(MagickRealType) (y_offset+(source_image->rows-1)/2.0);
+              center.y=(MagickRealType) (cy_offset+
+                (source_image->rows-1)/2.0);
           else
             if ((flags & AspectValue) != 0)
               center.y=geometry_info.psi;
             else
-              center.y=(MagickRealType) (y_offset+geometry_info.psi);
+              center.y=(MagickRealType) (cy_offset+geometry_info.psi);
         }
       /*
         Shift the pixel offset point as defined by the provided,
         displacement/distortion map.  -- Like a lens...
       */
+      status=MagickTrue;
       GetPixelInfo(image,&pixel);
       image_view=AcquireVirtualCacheView(image,exception);
       source_view=AcquireVirtualCacheView(source_image,exception);
@@ -2066,19 +2055,23 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         ssize_t
           x;
 
-        if (((y+y_offset) < 0) || ((y+y_offset) >= (ssize_t) image->rows))
+        if ((cy_offset < -y) || (cy_offset >= ((ssize_t) image->rows-y)))
           continue;
         p=GetCacheViewVirtualPixels(source_view,0,y,source_image->columns,1,
           exception);
-        q=QueueCacheViewAuthenticPixels(canvas_view,0,y,canvas_image->columns,1,
+        q=GetCacheViewAuthenticPixels(canvas_view,0,y,canvas_image->columns,1,
           exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         for (x=0; x < (ssize_t) source_image->columns; x++)
         {
-          if (((x_offset+x) < 0) || ((x_offset+x) >= (ssize_t) image->columns))
+          if ((cx_offset < -x) || (cx_offset >= ((ssize_t) image->columns-x)))
             {
-              p+=GetPixelChannels(source_image);
+              p+=(ptrdiff_t) GetPixelChannels(source_image);
+              q+=(ptrdiff_t) GetPixelChannels(canvas_image);
               continue;
             }
           /*
@@ -2103,18 +2096,27 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           pixel.alpha=(MagickRealType) QuantumRange*(QuantumScale*pixel.alpha)*
             (QuantumScale*(double) GetPixelAlpha(source_image,p));
           SetPixelViaPixelInfo(canvas_image,&pixel,q);
-          p+=GetPixelChannels(source_image);
-          q+=GetPixelChannels(canvas_image);
+          p+=(ptrdiff_t) GetPixelChannels(source_image);
+          q+=(ptrdiff_t) GetPixelChannels(canvas_image);
         }
         if (x < (ssize_t) source_image->columns)
           break;
         sync=SyncCacheViewAuthenticPixels(canvas_view,exception);
         if (sync == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
       }
       canvas_view=DestroyCacheView(canvas_view);
       source_view=DestroyCacheView(source_view);
       image_view=DestroyCacheView(image_view);
+      if (status == MagickFalse)
+        {
+          source_image=DestroyImage(source_image);
+          canvas_image=DestroyImage(canvas_image);
+          return(MagickFalse);
+        }
       source_image=DestroyImage(source_image);
       source_image=canvas_image;
       break;
@@ -2124,10 +2126,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       /*
         Geometry arguments to dissolve factors.
       */
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           source_dissolve=geometry_info.rho/100.0;
           canvas_dissolve=1.0;
           if ((source_dissolve-MagickEpsilon) < 0.0)
@@ -2148,10 +2150,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     }
     case BlendCompositeOp:
     {
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           source_dissolve=geometry_info.rho/100.0;
           canvas_dissolve=1.0-source_dissolve;
           if ((flags & SigmaValue) != 0)
@@ -2165,21 +2167,21 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         residual_threshold = 0.0002,
         iterations = 400.0;
 
-     size_t
+      size_t
         tick = 100;
 
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           iterations=geometry_info.rho;
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            tick=CastDoubleToSizeT(geometry_info.xi);
         }
-      status=SaliencyBlendImage(image,composite,x_offset,y_offset,iterations,
-        residual_threshold,tick,exception);
+      status=SaliencyBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
+        tick,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
@@ -2189,21 +2191,21 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         residual_threshold = 0.0002,
         iterations = 400.0;
 
-     size_t
+      size_t
         tick = 100;
 
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           iterations=geometry_info.rho;
           if ((flags & SigmaValue) != 0)
             residual_threshold=geometry_info.sigma;
           if ((flags & XiValue) != 0)
-            tick=(size_t) geometry_info.xi;
+            tick=CastDoubleToSizeT(geometry_info.xi);
         }
-      status=SeamlessBlendImage(image,composite,x_offset,y_offset,iterations,
-        residual_threshold,tick,exception);
+      status=SeamlessBlendImage(image,composite,cx_offset,cy_offset,iterations,residual_threshold,
+        tick,exception);
       source_image=DestroyImage(source_image);
       return(status);
     }
@@ -2218,13 +2220,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         number of values)
       */
       SetGeometryInfo(&geometry_info);
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           if (flags == NoValue)
             (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-              "InvalidGeometry","`%s'",value);
+              "InvalidGeometry","`%s'",artifact);
         }
       break;
     }
@@ -2233,10 +2235,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       /*
         Determine the luma and chroma scale.
       */
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           percent_luma=geometry_info.rho;
           if ((flags & SigmaValue) != 0)
             percent_chroma=geometry_info.sigma;
@@ -2248,10 +2250,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       /*
         Determine the amount and threshold.
       */
-      value=GetImageArtifact(image,"compose:args");
-      if (value != (char *) NULL)
+      artifact=GetImageArtifact(image,"compose:args");
+      if (artifact != (char *) NULL)
         {
-          flags=ParseGeometry(value,&geometry_info);
+          flags=ParseGeometry(artifact,&geometry_info);
           amount=geometry_info.rho;
           threshold=geometry_info.sigma;
           if ((flags & SigmaValue) == 0)
@@ -2278,6 +2280,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum
+      *magick_restrict p,
       *pixels;
 
     MagickRealType
@@ -2292,9 +2295,6 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       canvas_pixel,
       source_pixel;
 
-    const Quantum
-      *magick_restrict p;
-
     Quantum
       *magick_restrict q;
 
@@ -2305,9 +2305,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       continue;
     if (clip_to_self != MagickFalse)
       {
-        if (y < y_offset)
+        if (y < cy_offset)
           continue;
-        if ((y-(double) y_offset) >= (double) source_image->rows)
+        if ((y-cy_offset) >= (ssize_t) source_image->rows)
           continue;
       }
     /*
@@ -2315,20 +2315,20 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
     */
     pixels=(Quantum *) NULL;
     p=(Quantum *) NULL;
-    if ((y >= y_offset) &&
-        ((y-(double) y_offset) < (double) source_image->rows))
+    if ((y >= cy_offset) &&
+        ((y-cy_offset) < (ssize_t) source_image->rows))
       {
         p=GetCacheViewVirtualPixels(source_view,0,
-          CastDoubleToLong(y-(double) y_offset),source_image->columns,1,
-          exception);
+          CastDoubleToSsizeT((double) y-cy_offset),
+          source_image->columns,1,exception);
         if (p == (const Quantum *) NULL)
           {
             status=MagickFalse;
             continue;
           }
         pixels=p;
-        if (x_offset < 0)
-          p-=CastDoubleToLong((double) x_offset*GetPixelChannels(source_image));
+        if (cx_offset < 0)
+          p-=(ptrdiff_t) CastDoubleToSsizeT((double) cx_offset*GetPixelChannels(source_image));
       }
     q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
@@ -2345,13 +2345,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
       MagickRealType
         alpha = 0.0,
+        blend = 0.0,
+        D = 0.0,
         Da = 0.0,
         Dc = 0.0,
         Dca = 0.0,
-        DcaDa = 0.0,
         Di = 0.0,
+        S = 0.0,
         Sa = 0.0,
-        SaSca = 0.0,
         Sc = 0.0,
         Sca = 0.0,
         Si = 0.0;
@@ -2364,16 +2365,16 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
       if (clip_to_self != MagickFalse)
         {
-          if (x < x_offset)
+          if (x < cx_offset)
             {
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
               continue;
             }
-          if ((x-(double) x_offset) >= (double) source_image->columns)
+          if ((x-cx_offset) >= (ssize_t) source_image->columns)
             break;
         }
-      if ((pixels == (Quantum *) NULL) || (x < x_offset) ||
-          ((x-(double) x_offset) >= (double) source_image->columns))
+      if ((pixels == (Quantum *) NULL) || (x < cx_offset) ||
+          ((x-cx_offset) >= (ssize_t) source_image->columns))
         {
           Quantum
             source[MaxPixelChannels];
@@ -2383,9 +2384,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               Sc: source color.
               Dc: canvas color.
           */
-          (void) GetOneVirtualPixel(source_image,
-            CastDoubleToLong(x-(double) x_offset),
-            CastDoubleToLong(y-(double) y_offset),source,exception);
+          (void) GetOneVirtualPixel(source_image,CastDoubleToSsizeT((double) x-cx_offset),
+            CastDoubleToSsizeT((double) y-cy_offset),source,exception);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             MagickRealType
@@ -2419,7 +2419,6 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case ClearCompositeOp:
               case CopyCompositeOp:
               case ReplaceCompositeOp:
-              case SrcCompositeOp:
               {
                 if (channel == AlphaPixelChannel)
                   pixel=(MagickRealType) TransparentAlpha;
@@ -2434,19 +2433,21 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                   pixel=canvas_dissolve*(double) GetPixelAlpha(source_image,
                     source);
                 else
-                  pixel=(MagickRealType) source[channel];
+                  pixel=(MagickRealType) GetPixelChannel(source_image,channel,
+                    source);
                 break;
               }
               default:
               {
-                pixel=(MagickRealType) source[channel];
+                pixel=(MagickRealType) GetPixelChannel(source_image,channel,
+                    source);
                 break;
               }
             }
             q[i]=clamp != MagickFalse ? ClampPixel(pixel) :
               ClampToQuantum(pixel);
           }
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
           continue;
         }
       /*
@@ -2463,6 +2464,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         case ColorDodgeCompositeOp:
         case DarkenCompositeOp:
         case DifferenceCompositeOp:
+        case DivideCompositeOp:
         case DivideDstCompositeOp:
         case DivideSrcCompositeOp:
         case ExclusionCompositeOp:
@@ -2692,10 +2694,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               {
                 if (compose_sync == MagickFalse)
                   {
-                    pixel=Si < Di? Sa : Da;
+                    pixel=(double) QuantumRange*(Si < Di ? Sa : Da);
                     break;
                   }
-                pixel=Sa*Si < Da*Di ? Sa : Da;
+                pixel=(double) QuantumRange*(Sa*Si < Da*Di ? Sa : Da);
                 break;
               }
               case DifferenceCompositeOp:
@@ -2706,7 +2708,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case FreezeCompositeOp:
               {
                 pixel=(double) QuantumRange*(1.0-(1.0-Sa)*(1.0-Sa)*
-                  PerceptibleReciprocal(Da));
+                  MagickSafeReciprocal(Da));
                 if (pixel < 0.0)
                   pixel=0.0;
                 break;
@@ -2721,10 +2723,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               {
                 if (compose_sync == MagickFalse)
                   {
-                    pixel=Si > Di ? Sa : Da;
+                    pixel=(double) QuantumRange*(Si > Di ? Sa : Da);
                     break;
                   }
-                pixel=Sa*Si > Da*Di ? Sa : Da;
+                pixel=(double) QuantumRange*(Sa*Si > Da*Di ? Sa : Da);
                 break;
               }
               case ModulateCompositeOp:
@@ -2750,7 +2752,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case ReflectCompositeOp:
               {
                 pixel=(double) QuantumRange*(Sa*Sa*
-                  PerceptibleReciprocal(1.0-Da));
+                  MagickSafeReciprocal(1.0-Da));
                 if (pixel > (double) QuantumRange)
                   pixel=(double) QuantumRange;
                 break;
@@ -2798,23 +2800,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         */
         Sca=QuantumScale*Sa*Sc;
         Dca=QuantumScale*Da*Dc;
-        SaSca=Sa*PerceptibleReciprocal(Sca);
-        DcaDa=Dca*PerceptibleReciprocal(Da);
-        switch (compose)
-        {
-          case DarkenCompositeOp:
-          case LightenCompositeOp:
-          case ModulusSubtractCompositeOp:
-          {
-            gamma=PerceptibleReciprocal(1.0-alpha);
-            break;
-          }
-          default:
-          {
-            gamma=PerceptibleReciprocal(alpha);
-            break;
-          }
-        }
+        gamma=MagickSafeReciprocal(alpha);
         pixel=Dc;
         switch (compose)
         {
@@ -2836,7 +2822,6 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case CopyCompositeOp:
           case ReplaceCompositeOp:
-          case SrcCompositeOp:
           {
             pixel=(double) QuantumRange*Sca;
             break;
@@ -2844,6 +2829,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           case BlurCompositeOp:
           case DisplaceCompositeOp:
           case DistortCompositeOp:
+          case SrcCompositeOp:
           {
             pixel=Sc;
             break;
@@ -2855,7 +2841,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Dc;
                 break;
               }
-            pixel=(double) QuantumScale*Si*Dc;
+            pixel=(QuantumScale*Si)*Dc;
             break;
           }
           case ChangeMaskCompositeOp:
@@ -2870,28 +2856,40 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case ColorBurnCompositeOp:
           {
-            if ((Sca == 0.0) && (Dca == Da))
-              {
-                pixel=(double) QuantumRange*gamma*(Sa*Da+Dca*(1.0-Sa));
-                break;
-              }
-            if (Sca == 0.0)
-              {
-                pixel=(double) QuantumRange*gamma*(Dca*(1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Sa*Da-Sa*Da*MagickMin(1.0,
-              (1.0-DcaDa)*SaSca)+Sca*(1.0-Da)+Dca*(1.0-Sa));
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            if (fabs(S) < MagickEpsilon)
+              blend=0.0;
+            else
+              blend=MagickMin(1.0,MagickMax(0.0,1.0-(1.0-D)/S));
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sa*
+              (1.0-Da)*S+Da*(1.0-Sa)*D);
             break;
           }
           case ColorDodgeCompositeOp:
           {
-            if ((Sca*Da+Dca*Sa) >= Sa*Da)
-              pixel=(double) QuantumRange*gamma*(Sa*Da+Sca*(1.0-Da)+Dca*
-                (1.0-Sa));
+            if (Sa > 0.0)
+              S=RoundToUnity(Sca/Sa);
             else
-              pixel=(double) QuantumRange*gamma*(Dca*Sa*Sa*
-                PerceptibleReciprocal(Sa-Sca)+Sca*(1.0-Da)+Dca*(1.0-Sa));
+              S=0.0;
+            if (Da > 0.0)
+              D=RoundToUnity(Dca/Da);
+            else
+              D=0.0;
+            if (S >= 1.0)
+              blend=1.0;
+            else
+              if (D <= 0.0)
+                blend=0.0;
+              else
+                {
+                  if ((1.0-S) <= 0.0)
+                    blend=1.0;
+                  else
+                    blend=MagickMin(1.0,D/(1.0-S));
+                }
+            pixel=(double) QuantumRange*gamma*(Sa*Da*blend+Sca*(1.0-Da)+Dca*
+              (1.0-Sa));
             break;
           }
           case ColorizeCompositeOp:
@@ -2906,11 +2904,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Sc;
                 break;
               }
-            CompositeHCL(canvas_pixel.red,canvas_pixel.green,canvas_pixel.blue,
-              &sans,&sans,&luma);
-            CompositeHCL(source_pixel.red,source_pixel.green,source_pixel.blue,
-              &hue,&chroma,&sans);
-            HCLComposite(hue,chroma,luma,&red,&green,&blue);
+            ConvertRGBToGeneric(colorspace,(double) canvas_pixel.red,
+              (double) canvas_pixel.green,(double) canvas_pixel.blue,
+              white_luminance,illuminant,&sans,&sans,&luma);
+            ConvertRGBToGeneric(colorspace,(double) source_pixel.red,
+              (double) source_pixel.green,(double) source_pixel.blue,
+              white_luminance,illuminant,&hue,&chroma,&sans);
+            ConvertGenericToRGB(colorspace,hue,chroma,luma,
+              white_luminance,illuminant,&red,&green,&blue);
             switch (channel)
             {
               case RedPixelChannel: pixel=red; break;
@@ -2921,6 +2922,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             break;
           }
           case CopyAlphaCompositeOp:
+          case DstCompositeOp:
           {
             pixel=Dc;
             break;
@@ -2954,11 +2956,6 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case DarkenCompositeOp:
           {
-            /*
-              Darken is equivalent to a 'Minimum' method
-                OR a greyscale version of a binary 'Or'
-                OR the 'Intersection' of pixel sets.
-            */
             if (compose_sync == MagickFalse)
               {
                 pixel=MagickMin(Sc,Dc);
@@ -2966,10 +2963,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               }
             if ((Sca*Da) < (Dca*Sa))
               {
-                pixel=(double) QuantumRange*(Sca+Dca*(1.0-Sa));
+                pixel=(double) QuantumRange*gamma*(Sca+Dca*(1.0-Sa));
                 break;
               }
-            pixel=(double) QuantumRange*(Dca+Sca*(1.0-Da));
+            pixel=(double) QuantumRange*gamma*(Dca+Sca*(1.0-Da));
             break;
           }
           case DarkenIntensityCompositeOp:
@@ -2986,11 +2983,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=fabs((double) Sc-Dc);
+                pixel=fabs((double) Sc-(double) Dc);
                 break;
               }
-            pixel=(double) QuantumRange*gamma*(Sca+Dca-2.0*MagickMin(Sca*Da,
-              Dca*Sa));
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=fabs(S-D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case DissolveCompositeOp:
@@ -2999,61 +2999,53 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               canvas_dissolve*Da*Dc+canvas_dissolve*Da*Dc);
             break;
           }
+          case DivideCompositeOp:
+          {
+            D=(Da > 0.0) ? (Dca/Da) : 0.0;
+            S=(Sa > 0.0) ? (Sca/Sa) : 0.0;
+            if (fabs(S) < MagickEpsilon)
+              blend=1.0;
+            else
+              blend=RoundToUnity(D/S);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sca*(1.0-Da)+Dca*(1.0-Sa)+
+              Sa*Da*blend);
+            break;
+          }
           case DivideDstCompositeOp:
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(double) QuantumRange*(Sc/PerceptibleReciprocal(Dc));
+                if (fabs(Dc) < MagickEpsilon)
+                  pixel=(double) QuantumRange;
+                else
+                  pixel=(double) QuantumRange*(Sc/Dc);
                 break;
               }
-            if ((fabs((double) Sca) < MagickEpsilon) &&
-                (fabs((double) Dca) < MagickEpsilon))
-              {
-                pixel=(double) QuantumRange*gamma*(Sca*(1.0-Da)+Dca*(1.0-Sa));
-                break;
-              }
-            if (fabs((double) Dca) < MagickEpsilon)
-              {
-                pixel=(double) QuantumRange*gamma*(Sa*Da+Sca*(1.0-Da)+Dca*
-                  (1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Sca*Da*Da/Dca+Sca*(1.0-Da)+Dca*
-              (1.0-Sa));
+            if (fabs(Dca) < MagickEpsilon)
+              pixel=(double) QuantumRange*gamma*(Sca+(1.0-Sa));
+            else
+              pixel=(double) QuantumRange*gamma*(Sca/Dca+Sca*(1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case DivideSrcCompositeOp:
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(double) QuantumRange*(Dc/PerceptibleReciprocal(Sc));
+                if (fabs(Sc) < MagickEpsilon)
+                  pixel=(double) QuantumRange;
+                else
+                  pixel=(double) QuantumRange*(Dc/Sc);
                 break;
               }
-            if ((fabs((double) Dca) < MagickEpsilon) &&
-                (fabs((double) Sca) < MagickEpsilon))
-              {
-                pixel=(double) QuantumRange*gamma*(Dca*(1.0-Sa)+Sca*(1.0-Da));
-                break;
-              }
-            if (fabs((double) Sca) < MagickEpsilon)
-              {
-                pixel=(double) QuantumRange*gamma*(Da*Sa+Dca*(1.0-Sa)+Sca*
-                  (1.0-Da));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Dca*Sa*SaSca+Dca*(1.0-Sa)+Sca*
-              (1.0-Da));
+            if (fabs(Sca) < MagickEpsilon)
+              pixel=(double) QuantumRange*gamma*(Dca+(1.0-Da));
+            else
+              pixel=(double) QuantumRange*gamma*(Dca/Sca+Dca*(1.0-Sa)+Sca*(1.0-Da));
             break;
           }
           case DstAtopCompositeOp:
           {
             pixel=(double) QuantumRange*(Dca*Sa+Sca*(1.0-Da));
-            break;
-          }
-          case DstCompositeOp:
-          case NoCompositeOp:
-          {
-            pixel=(double) QuantumRange*Dca;
             break;
           }
           case DstInCompositeOp:
@@ -3073,33 +3065,59 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case ExclusionCompositeOp:
           {
-            pixel=(double) QuantumRange*gamma*(Sca*Da+Dca*Sa-2.0*Sca*Dca+Sca*
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=RoundToUnity(S+D-2.0*S*D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
               (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case FreezeCompositeOp:
-          {
-            pixel=(double) QuantumRange*gamma*(1.0-(1.0-Sca)*(1.0-Sca)*
-              PerceptibleReciprocal(Dca));
-            if (pixel < 0.0)
-              pixel=0.0;
+          {          
+            if (Dca != 0.0)
+              blend=1.0-(1.0-Sca)*(1.0-Sca)/Dca;
+            else
+              blend=0.0;
+            pixel=(double) QuantumRange*gamma*RoundToUnity(blend);
             break;
           }
           case HardLightCompositeOp:
           {
-            if ((2.0*Sca) < Sa)
-              {
-                pixel=(double) QuantumRange*gamma*(2.0*Sca*Dca+Sca*(1.0-Da)+Dca*
-                  (1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Sa*Da-2.0*(Da-Dca)*(Sa-Sca)+Sca*
-              (1.0-Da)+Dca*(1.0-Sa));
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            if (S <= 0.5)
+              blend=2.0*S*D;
+            else
+              blend=1.0-2.0*(1.0-S)*(1.0-D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity((1.0-Da)*Sca+
+              (1.0-Sa)*Dca+blend*Sa*Da);
             break;
           }
           case HardMixCompositeOp:
           {
-            pixel=gamma*(((Sca+Dca) < 1.0) ? 0.0 : (double) QuantumRange);
+            double
+              hardmix,
+              vivid;
+
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            if (S <= 0.5)
+              {
+                if (S <= MagickEpsilon)
+                  vivid=0.0;
+                else
+                  vivid=1.0-(1.0-D)/(2.0*S);
+              }
+            else
+              {
+                if ((1.0-(2.0*S-1.0)) <= MagickEpsilon)
+                  vivid=1.0;
+                else
+                  vivid=D/(1.0-(2.0*S-1.0));
+              }
+            hardmix=(vivid < 0.5) ? 0.0 : 1.0;
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*hardmix+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case HueCompositeOp:
@@ -3114,11 +3132,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Sc;
                 break;
               }
-            CompositeHCL(canvas_pixel.red,canvas_pixel.green,canvas_pixel.blue,
-              &hue,&chroma,&luma);
-            CompositeHCL(source_pixel.red,source_pixel.green,source_pixel.blue,
-              &hue,&sans,&sans);
-            HCLComposite(hue,chroma,luma,&red,&green,&blue);
+            ConvertRGBToGeneric(colorspace,(double) canvas_pixel.red,
+              (double) canvas_pixel.green,(double) canvas_pixel.blue,
+              white_luminance,illuminant,&hue,&chroma,&luma);
+            ConvertRGBToGeneric(colorspace,(double) source_pixel.red,
+              (double) source_pixel.green,(double) source_pixel.blue,
+              white_luminance,illuminant,&hue,&sans,&sans);
+            ConvertGenericToRGB(colorspace,hue,chroma,luma,
+              white_luminance,illuminant,&red,&green,&blue);
             switch (channel)
             {
               case RedPixelChannel: pixel=red; break;
@@ -3131,7 +3152,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           case InCompositeOp:
           case SrcInCompositeOp:
           {
-            pixel=(double) QuantumRange*(Sca*Da);
+            pixel=(double) QuantumRange*gamma*(Sca*Da);
             break;
           }
           case InterpolateCompositeOp:
@@ -3148,23 +3169,34 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
 
                 f(Sc,Dc) = Sc + Dc - 1
             */
-            pixel=(double) QuantumRange*gamma*(Sca+Dca-Sa*Da);
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=RoundToUnity(S+D-1.0);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case LinearDodgeCompositeOp:
           {
-            pixel=gamma*(Sa*Sc+Da*Dc);
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=RoundToUnity(S+D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+
+              Sca*(1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case LinearLightCompositeOp:
           {
             /*
-              LinearLight: as defined by Abode Photoshop, according to
-              http://www.simplefilter.de/en/basics/mixmods.html is:
-
-                f(Sc,Dc) = Dc + 2*Sc - 1
+              Linear Light (Adobe standard):
+                f(Sc, Dc) = Dc + 2*Sc - 1
+              Applied in linear (HDRI) space with clamping.
             */
-            pixel=(double) QuantumRange*gamma*((Sca-Sa)*Da+Sca+Dca);
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=RoundToUnity(D+2.0*S-1.0);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case LightenCompositeOp:
@@ -3176,19 +3208,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               }
             if ((Sca*Da) > (Dca*Sa))
               {
-                pixel=(double) QuantumRange*(Sca+Dca*(1.0-Sa));
+                pixel=(double) QuantumRange*gamma*(Sca+Dca*(1.0-Sa));
                 break;
               }
-            pixel=(double) QuantumRange*(Dca+Sca*(1.0-Da));
+            pixel=(double) QuantumRange*gamma*(Dca+Sca*(1.0-Da));
             break;
           }
           case LightenIntensityCompositeOp:
           {
-            /*
-              Lighten is equivalent to a 'Maximum' method
-                OR a greyscale version of a binary 'And'
-                OR the 'Union' of pixel sets.
-            */
             if (compose_sync == MagickFalse)
               {
                 pixel=Si > Di ? Sc : Dc;
@@ -3209,11 +3236,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Sc;
                 break;
               }
-            CompositeHCL(canvas_pixel.red,canvas_pixel.green,canvas_pixel.blue,
-              &hue,&chroma,&luma);
-            CompositeHCL(source_pixel.red,source_pixel.green,source_pixel.blue,
-              &sans,&sans,&luma);
-            HCLComposite(hue,chroma,luma,&red,&green,&blue);
+            ConvertRGBToGeneric(colorspace,(double) canvas_pixel.red,
+              (double) canvas_pixel.green,(double) canvas_pixel.blue,
+              white_luminance,illuminant,&hue,&chroma,&luma);
+            ConvertRGBToGeneric(colorspace,(double) source_pixel.red,
+              (double) source_pixel.green,(double) source_pixel.blue,
+              white_luminance,illuminant,&sans,&sans,&luma);
+            ConvertGenericToRGB(colorspace,hue,chroma,luma,
+              white_luminance,illuminant,&red,&green,&blue);
             switch (channel)
             {
               case RedPixelChannel: pixel=red; break;
@@ -3246,8 +3276,10 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             */
             if (compose_sync == MagickFalse)
               {
-                pixel=geometry_info.rho*Sc*Dc+geometry_info.sigma*Sc+
-                  geometry_info.xi*Dc+geometry_info.psi;
+                S=QuantumScale*Sc;
+                D=QuantumScale*Dc;
+                pixel=(double) QuantumRange*(geometry_info.rho*S*D+
+                  geometry_info.sigma*S+geometry_info.xi*D+geometry_info.psi);
                 break;
               }
             pixel=(double) QuantumRange*gamma*(geometry_info.rho*Sca*Dca+
@@ -3257,7 +3289,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case MinusDstCompositeOp:
           {
-            if (compose_sync == MagickFalse)
+           if (compose_sync == MagickFalse)
               {
                 pixel=Dc-Sc;
                 break;
@@ -3267,11 +3299,6 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case MinusSrcCompositeOp:
           {
-            /*
-              Minus source from canvas.
-
-                f(Sc,Dc) = Sc - Dc
-            */
             if (compose_sync == MagickFalse)
               {
                 pixel=Sc-Dc;
@@ -3296,11 +3323,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Dc;
                 break;
               }
-            CompositeHCL(canvas_pixel.red,canvas_pixel.green,canvas_pixel.blue,
-              &hue,&chroma,&luma);
+            ConvertRGBToGeneric(colorspace,(double) canvas_pixel.red,
+              (double) canvas_pixel.green,(double) canvas_pixel.blue,
+              white_luminance,illuminant,&hue,&chroma,&luma);
             luma+=(0.01*percent_luma*offset)/midpoint;
             chroma*=0.01*percent_chroma;
-            HCLComposite(hue,chroma,luma,&red,&green,&blue);
+            ConvertGenericToRGB(colorspace,hue,chroma,luma,
+              white_luminance,illuminant,&red,&green,&blue);
             switch (channel)
             {
               case RedPixelChannel: pixel=red; break;
@@ -3314,58 +3343,62 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(Sc+Dc);
+                pixel=Sc+Dc;
+                if (pixel > (double) QuantumRange)
+                  pixel-=(double) QuantumRange;
                 break;
               }
-            if ((Sca+Dca) <= 1.0)
-              {
-                pixel=(double) QuantumRange*(Sca+Dca);
-                break;
-              }
-            pixel=(double) QuantumRange*((Sca+Dca)-1.0);
+            pixel=(double) QuantumRange*((Sca+Dca)-floor(Sca+Dca));
             break;
           }
           case ModulusSubtractCompositeOp:
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(Sc-Dc);
+                pixel=Sc-Dc;
+                if (pixel < 0.0)
+                  pixel+=(double) QuantumRange;
                 break;
               }
-            if ((Sca-Dca) >= 0.0)
-              {
-                pixel=(double) QuantumRange*(Sca-Dca);
-                break;
-              }
-            pixel=(double) QuantumRange*((Sca-Dca)+1.0);
+            pixel=(double) QuantumRange*((Sca-Dca)-floor(Sca-Dca));
             break;
           }
           case MultiplyCompositeOp:
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(double) QuantumScale*Dc*Sc;
+                pixel=QuantumScale*Sc*Dc;
                 break;
               }
-            pixel=(double) QuantumRange*gamma*(Sca*Dca+Sca*(1.0-Da)+Dca*
-              (1.0-Sa));
+            pixel=(double) QuantumRange*gamma*(Sca*Dca+Sca*(1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case NegateCompositeOp:
           {
-            pixel=(double) QuantumRange*(1.0-fabs(1.0-Sca-Dca));
+            D=(Da > 0.0) ? Dca/Da : 0.0;
+            S=(Sa > 0.0) ? Sca/Sa : 0.0;
+            pixel=(double) QuantumRange*((1.0-fabs(1.0-S-D))*Da);
+            break;
+          }
+          case NoCompositeOp:
+          {
+            pixel=(double) QuantumRange*Dca;
             break;
           }
           case OutCompositeOp:
           case SrcOutCompositeOp:
           {
-            pixel=(double) QuantumRange*(Sca*(1.0-Da));
+            pixel=(double) QuantumRange*gamma*(Sca*(1.0-Da));
             break;
           }
           case OverCompositeOp:
           case SrcOverCompositeOp:
           {
-            pixel=(double) QuantumRange*gamma*(Sca+Dca*(1.0-Sa));
+            if ((Sa+Da*(1.0-Sa)) <= MagickEpsilon)
+              pixel=0.0;
+            else
+              pixel=(double) QuantumRange*gamma*((Sca+Dca*(1.0-Sa))/
+                (Sa+Da*(1.0-Sa)));
             break;
           }
           case OverlayCompositeOp:
@@ -3382,50 +3415,53 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case PegtopLightCompositeOp:
           {
-            /*
-              PegTop: A Soft-Light alternative: A continuous version of the
-              Softlight function, producing very similar results.
-
-                f(Sc,Dc) = Dc^2*(1-2*Sc) + 2*Sc*Dc
-
-              http://www.pegtop.net/delphi/articles/blendmodes/softlight.htm.
-            */
             if (fabs((double) Da) < MagickEpsilon)
               {
                 pixel=(double) QuantumRange*gamma*Sca;
                 break;
               }
-            pixel=(double) QuantumRange*gamma*(Dca*Dca*(Sa-2.0*Sca)/Da+Sca*
-              (2.0*Dca+1.0-Da)+Dca*(1.0-Sa));
+            if (RoundToUnity(Sca) <= 0.5)
+              blend=RoundToUnity(Dca/Da)-(1.0-2.0*RoundToUnity(Sca))*
+                RoundToUnity(Dca/Da)*(1.0-RoundToUnity(Dca/Da));
+            else
+              {
+                if (RoundToUnity(Dca/Da) <= 0.25)
+                  blend=((16.0*RoundToUnity(Dca/Da)-12.0)*RoundToUnity(Dca/Da)+
+                    4.0)*RoundToUnity(Dca/Da);
+                else
+                  blend=sqrt(RoundToUnity(Dca/Da));
+                blend=RoundToUnity(Dca/Da)+(2.0*RoundToUnity(Sca)-1.0)*
+                  (blend-RoundToUnity(Dca/Da));
+              }
+            pixel=(double) QuantumRange*gamma*(RoundToUnity(blend)*Da*Sa+Dca*
+              (1.0-Sa));
             break;
           }
           case PinLightCompositeOp:
           {
             /*
-              PinLight: A Photoshop 7 composition method
-              http://www.simplefilter.de/en/basics/mixmods.html
+              Adobe Pin Light (colors in [0,1]):
 
-                f(Sc,Dc) = Dc<2*Sc-1 ? 2*Sc-1 : Dc>2*Sc   ? 2*Sc : Dc
+                if (Cs <= 0.5)
+                  f = min(Cd, 2*Cs);
+                else
+                  f = max(Cd, 2*Cs - 1);
             */
-            if ((Dca*Sa) < (Da*(2.0*Sca-Sa)))
-              {
-                pixel=(double) QuantumRange*gamma*(Sca*(Da+1.0)-Sa*Da+Dca*
-                  (1.0-Sa));
-                break;
-              }
-            if ((Dca*Sa) > (2.0*Sca*Da))
-              {
-                pixel=(double) QuantumRange*gamma*(Sca*Da+Sca+Dca*(1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Sca*(1.0-Da)+Dca);
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            if (S <= 0.5)
+              blend=MagickMin(D,2.0*S);
+            else
+              blend=MagickMax(D,2.0*S-1.0);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case PlusCompositeOp:
           {
             if (compose_sync == MagickFalse)
               {
-                pixel=(Dc+Sc);
+                pixel=Sc+Dc;
                 break;
               }
             pixel=(double) QuantumRange*(Sca+Dca);
@@ -3433,10 +3469,30 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case ReflectCompositeOp:
           {
-            pixel=(double) QuantumRange*gamma*(Sca*Sca*
-              PerceptibleReciprocal(1.0-Dca));
-            if (pixel > (double) QuantumRange)
-              pixel=(double) QuantumRange;
+            if (compose_sync == MagickFalse)
+              {
+                S=QuantumScale*Sc;
+                D=QuantumScale*Dc;
+                if (D < 1.0)
+                  blend=(S*S)/(1.0-D);
+                else
+                  blend=1.0;
+                pixel=(double) QuantumRange*RoundToUnity(blend);
+                break;
+              }
+            if (Sa > 0.0)
+              S=Sca/Sa;
+            else
+              S=0.0;
+            if (Da > 0.0)
+              D=Dca/Da;
+            else
+              D=0.0;
+            if (D < 1.0)
+              blend=(S*S)/(1.0-D);
+            else
+              blend=1.0;
+            pixel=(double) QuantumRange*RoundToUnity((Sa+Da-Sa*Da)*blend);
             break;
           }
           case RMSECompositeOp:
@@ -3455,12 +3511,12 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 break;
               }
             gray=sqrt(
-              (canvas_pixel.red-source_pixel.red)*
-              (canvas_pixel.red-source_pixel.red)+
-              (canvas_pixel.green-source_pixel.green)*
-              (canvas_pixel.green-source_pixel.green)+
-              (canvas_pixel.blue-source_pixel.blue)*
-              (canvas_pixel.blue-source_pixel.blue)/3.0);
+              ((canvas_pixel.red-source_pixel.red)*
+               (canvas_pixel.red-source_pixel.red)+
+               (canvas_pixel.green-source_pixel.green)*
+               (canvas_pixel.green-source_pixel.green)+
+               (canvas_pixel.blue-source_pixel.blue)*
+               (canvas_pixel.blue-source_pixel.blue))/3.0);
             switch (channel)
             {
               case RedPixelChannel: pixel=gray; break;
@@ -3482,11 +3538,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=Sc;
                 break;
               }
-            CompositeHCL(canvas_pixel.red,canvas_pixel.green,canvas_pixel.blue,
-              &hue,&chroma,&luma);
-            CompositeHCL(source_pixel.red,source_pixel.green,source_pixel.blue,
-              &sans,&chroma,&sans);
-            HCLComposite(hue,chroma,luma,&red,&green,&blue);
+            ConvertRGBToGeneric(colorspace,(double) canvas_pixel.red,
+              (double) canvas_pixel.green,(double) canvas_pixel.blue,
+              white_luminance,illuminant,&hue,&chroma,&luma);
+            ConvertRGBToGeneric(colorspace,(double) source_pixel.red,
+              (double) source_pixel.green,(double) source_pixel.blue,
+              white_luminance,illuminant,&sans,&chroma,&sans);
+            ConvertGenericToRGB(colorspace,hue,chroma,luma,
+              white_luminance,illuminant,&red,&green,&blue);
             switch (channel)
             {
               case RedPixelChannel: pixel=red; break;
@@ -3498,61 +3557,69 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case ScreenCompositeOp:
           {
-            /*
-              Screen:  a negated multiply:
-
-                f(Sc,Dc) = 1.0-(1.0-Sc)*(1.0-Dc)
-            */
             if (compose_sync == MagickFalse)
               {
-                pixel=Sc+Dc-Sc*Dc;
+                S=QuantumScale*Sc;
+                D=QuantumScale*Dc;
+                pixel=(double) QuantumRange*RoundToUnity(S+D-S*D);
                 break;
               }
-            pixel=(double) QuantumRange*gamma*(Sca+Dca-Sca*Dca);
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=RoundToUnity(S+D-S*D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case SoftBurnCompositeOp:
           {
-            if ((Sca+Dca) < 1.0)
-              pixel=(double) QuantumRange*gamma*(0.5*Dca*
-                PerceptibleReciprocal(1.0-Sca));
+            if (RoundToUnity(Dca) <= 0.0)
+              blend = 0.0;
             else
-              pixel=(double) QuantumRange*gamma*(1.0-0.5*(1.0-Sca)*
-                PerceptibleReciprocal(Dca));
+              if (RoundToUnity(Sca) >= 1.0)
+                blend = 1.0;
+              else
+                blend=1.0-MagickMin(1.0,(1.0-RoundToUnity(Dca))/
+                  RoundToUnity(Sca));
+            pixel=(double) QuantumRange*gamma*RoundToUnity(blend);
             break;
           }
           case SoftDodgeCompositeOp:
           {
-            if ((Sca+Dca) < 1.0)
-              pixel=(double) QuantumRange*gamma*(0.5*Sca*
-                PerceptibleReciprocal(1.0-Dca));
+            if (RoundToUnity(Sca) <= 0.0)
+              blend=RoundToUnity(Dca);
             else
-              pixel=(double) QuantumRange*gamma*(1.0-0.5*(1.0-Dca)*
-                PerceptibleReciprocal(Sca));
+              if (RoundToUnity(Dca) >= 1.0)
+                blend=1.0;
+              else
+                blend=MagickMin(1.0,RoundToUnity(Dca)/(1.0-RoundToUnity(Sca)));
+            pixel=(double) QuantumRange*gamma*RoundToUnity(blend);
             break;
           }
           case SoftLightCompositeOp:
           {
-            if ((2.0*Sca) < Sa)
+            if (RoundToUnity(Sca) <= 0.5)
               {
-                pixel=(double) QuantumRange*gamma*(Dca*(Sa+(2.0*Sca-Sa)*
-                  (1.0-DcaDa))+Sca*(1.0-Da)+Dca*(1.0-Sa));
+                pixel=(double) QuantumRange*gamma*(RoundToUnity(Dca)*Sa+Da*
+                 (RoundToUnity(Dca)-(1.0-2.0*RoundToUnity(Sca))*
+                 RoundToUnity(Dca)*(1.0-RoundToUnity(Dca)))+RoundToUnity(Sca)*
+                 (1.0-Da)+RoundToUnity(Dca)*(1.0-Sa));
                 break;
               }
-            if (((2.0*Sca) > Sa) && ((4.0*Dca) <= Da))
-              {
-                pixel=(double) QuantumRange*gamma*(Dca*Sa+Da*(2.0*Sca-Sa)*
-                  (4.0*DcaDa*(4.0*DcaDa+1.0)*(DcaDa-1.0)+7.0*DcaDa)+Sca*
-                  (1.0-Da)+Dca*(1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Dca*Sa+Da*(2.0*Sca-Sa)*
-              (pow(DcaDa,0.5)-DcaDa)+Sca*(1.0-Da)+Dca*(1.0-Sa));
+            if (RoundToUnity(Dca) > 0.25)
+              blend=sqrt(RoundToUnity(Dca));
+            else
+              blend=((16.0*RoundToUnity(Dca)-12.0)*RoundToUnity(Dca)+4.0)*
+                RoundToUnity(Dca);
+            pixel=(double) QuantumRange*gamma*(RoundToUnity(Dca)*Sa+Da*
+              (RoundToUnity(Dca)+(2.0*RoundToUnity(Sca)-1.0)*
+              (RoundToUnity(blend)-RoundToUnity(Dca)))+RoundToUnity(Sca)*
+              (1.0-Da)+RoundToUnity(Dca)*(1.0-Sa));
             break;
           }
           case StampCompositeOp:
           {
-            pixel=(double) QuantumRange*(Sca+Dca*Dca-1.0);
+            pixel=(double) QuantumRange*RoundToUnity(Sca+Dca-1.0);
             break;
           }
           case StereoCompositeOp:
@@ -3563,46 +3630,42 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case ThresholdCompositeOp:
           {
-            MagickRealType
-              delta;
-
-            delta=Sc-Dc;
-            if ((MagickRealType) fabs((double) (2.0*delta)) < threshold)
-              {
-                pixel=gamma*Dc;
-                break;
-              }
-            pixel=gamma*(Dc+delta*amount);
+            S=(Sa > 0.0) ? (Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? (Dca/Da) : 0.0;
+            if (fabs(2.0*(S-D)) < threshold)
+              blend=D;
+            else
+              blend=D+(S-D)*amount;
+            pixel=(double) QuantumRange*(Sa*Da*RoundToUnity(blend)+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case VividLightCompositeOp:
           {
-            /*
-              VividLight: A Photoshop 7 composition method.  See
-              http://www.simplefilter.de/en/basics/mixmods.html.
-
-                f(Sc,Dc) = (2*Sc < 1) ? 1-(1-Dc)/(2*Sc) : Dc/(2*(1-Sc))
-            */
             if ((fabs((double) Sa) < MagickEpsilon) ||
-                (fabs((double) (Sca-Sa)) < MagickEpsilon))
+                (fabs((double) Da) < MagickEpsilon))
               {
                 pixel=(double) QuantumRange*gamma*(Sa*Da+Sca*(1.0-Da)+Dca*
                   (1.0-Sa));
                 break;
               }
-            if ((2.0*Sca) <= Sa)
-              {
-                pixel=(double) QuantumRange*gamma*(Sa*(Da+Sa*(Dca-Da)*
-                  PerceptibleReciprocal(2.0*Sca))+Sca*(1.0-Da)+Dca*(1.0-Sa));
-                break;
-              }
-            pixel=(double) QuantumRange*gamma*(Dca*Sa*Sa*
-              PerceptibleReciprocal(2.0*(Sa-Sca))+Sca*(1.0-Da)+Dca*(1.0-Sa));
+            if (RoundToUnity(Sca/Sa) <= 0.0)
+              blend=0.0;
+            else
+              if (RoundToUnity(Sca/Sa) < 0.5)
+                blend=1.0-(1.0-RoundToUnity(Dca/Da))/(2.0*RoundToUnity(Sca/Sa));
+            else
+              if (RoundToUnity(Sca/Sa) < 1.0)
+                blend=RoundToUnity(Dca/Da)/(2.0*(1.0-RoundToUnity(Sca/Sa)));
+              else
+                blend=1.0;
+            pixel=(double) QuantumRange*gamma*(Sa*Da*RoundToUnity(blend)+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case XorCompositeOp:
           {
-            pixel=(double) QuantumRange*(Sca*(1.0-Da)+Dca*(1.0-Sa));
+            pixel=(double) QuantumRange*gamma*(Sca*(1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           default:
@@ -3613,11 +3676,11 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         }
         q[i]=clamp != MagickFalse ? ClampPixel(pixel) : ClampToQuantum(pixel);
       }
-      p+=GetPixelChannels(source_image);
+      p+=(ptrdiff_t) GetPixelChannels(source_image);
       channels=GetPixelChannels(source_image);
       if (p >= (pixels+channels*source_image->columns))
         p=pixels;
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -3756,7 +3819,7 @@ MagickExport MagickBooleanType TextureImage(Image *image,const Image *texture,
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(texture_image,image,image->rows,1)
+    magick_number_threads(texture_image,image,image->rows,2)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -3812,8 +3875,8 @@ MagickExport MagickBooleanType TextureImage(Image *image,const Image *texture,
             continue;
           SetPixelChannel(image,channel,p[i],q);
         }
-        p+=GetPixelChannels(texture_image);
-        q+=GetPixelChannels(image);
+        p+=(ptrdiff_t) GetPixelChannels(texture_image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
     }
     sync=SyncCacheViewAuthenticPixels(image_view,exception);

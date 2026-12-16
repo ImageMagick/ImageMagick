@@ -18,13 +18,13 @@
 %                                March 2000                                   %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2000 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -44,32 +44,29 @@
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
+#include "MagickCore/delegate.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/list.h"
+#include "MagickCore/log.h"
 #include "MagickCore/magick.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/module.h"
+#include "MagickCore/nt-base-private.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/utility.h"
-#if defined(MAGICKCORE_XML_DELEGATE)
-#  include <libxml/parser.h>
-#  include <libxml/xmlmemory.h>
-#if defined(LIBXML_FTP_ENABLED)
-#  include <libxml/nanoftp.h>
-#endif
-#if defined(LIBXML_HTTP_ENABLED)
-#  include <libxml/nanohttp.h>
-#endif
-#endif
+#include "MagickCore/utility-private.h"
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
 #  include <urlmon.h>
-#  pragma comment(lib, "urlmon.lib")
+#  if !defined(__MINGW32__)
+#    pragma comment(lib, "urlmon.lib")
+#  endif
 #endif
 
 /*
@@ -99,79 +96,78 @@
 %
 */
 
-#if defined(__cplusplus) || defined(c_plusplus)
-extern "C" {
-#endif
-
-#if defined(MAGICKCORE_XML_DELEGATE) && defined(LIBXML_FTP_ENABLED)
-static void GetFTPData(void *userdata,const char *data,int size)
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT)
+static Image *InvokeURLDelegate(ImageInfo *read_info,Image *image,
+  const char *delegate,ExceptionInfo *exception)
 {
-  FILE
-    *file;
+  Image
+    *images,
+    *next;
 
-  size_t
-    length;
+  MagickBooleanType
+    status;
 
-  file=(FILE *) userdata;
-  if (file == (FILE *) NULL)
-    return;
-  if (size <= 0)
-    return;
-  length=fwrite(data,(size_t) size,1,file);
-  (void) length;
-}
-#endif
-
-#if defined(__cplusplus) || defined(c_plusplus)
+  images=(Image *) NULL;
+  status=InvokeDelegate(read_info,image,delegate,(char *) NULL,
+    exception);
+  if (status != MagickFalse)
+    {
+      (void) FormatLocaleString(read_info->filename,MagickPathExtent,
+        "%s.dat",read_info->unique);
+      *read_info->magick='\0';
+      images=ReadImageWithoutPostProcessing(read_info,exception);
+      (void) RelinquishUniqueFileResource(read_info->filename);
+      if (images != (Image *) NULL)
+        for (next=images; next != (Image *) NULL; next=next->next)
+          (void) CopyMagickString(next->filename,image->filename,
+            MagickPathExtent);
+    }
+  return(images);
 }
 #endif
 
 static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
-  char
-    filename[MagickPathExtent];
-
-  FILE
-    *file;
-
   Image
     *image,
-    *images,
-    *next;
+    *images;
 
   ImageInfo
     *read_info;
 
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
+  char
+    filename[MagickPathExtent];
+
+  Image
+    *next;
+
   int
     unique_file;
+#endif
 
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
+      image_info->filename);
   images=(Image *) NULL;
   image=AcquireImage(image_info,exception);
   read_info=CloneImageInfo(image_info);
   SetImageInfoBlob(read_info,(void *) NULL,0);
 #if !defined(MAGICKCORE_WINDOWS_SUPPORT)
+  if (LocaleCompare(read_info->magick,"http") == 0)
+    {
+      images=InvokeURLDelegate(read_info,image,"http:decode",exception);
+      read_info=DestroyImageInfo(read_info);
+      image=DestroyImage(image);
+      return(images);
+    }
   if (LocaleCompare(read_info->magick,"https") == 0)
     {
-      MagickBooleanType
-        status;
-
-      /*
-        Leverage delegate to read HTTPS link.
-      */
-      status=InvokeDelegate(read_info,image,"https:decode",(char *) NULL,
-        exception);
-      if (status != MagickFalse)
-        {
-          (void) FormatLocaleString(read_info->filename,MagickPathExtent,
-            "%s.dat",read_info->unique);
-          *read_info->magick='\0';
-          images=ReadImage(read_info,exception);
-          (void) RelinquishUniqueFileResource(read_info->filename);
-          if (images != (Image *) NULL)
-            for (next=images; next != (Image *) NULL; next=next->next)
-              (void) CopyMagickString(next->filename,image->filename,
-                MagickPathExtent);
-        }
+      images=InvokeURLDelegate(read_info,image,"https:decode",exception);
       read_info=DestroyImageInfo(read_info);
       image=DestroyImage(image);
       return(images);
@@ -179,19 +175,26 @@ static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
 #endif
   if (LocaleCompare(read_info->magick,"file") == 0)
     {
-      (void) CopyMagickString(read_info->filename,image_info->filename+2,
-        MagickPathExtent);
+      const char
+        *path;
+
+      /*
+        Strip the "//" authority marker only when it is actually present
+        (file://path); "file:path" and "file:/path" are left intact.
+      */
+      path=image_info->filename;
+      if (strncmp(path,"//",2) == 0)
+        path+=2;
+      (void) CopyMagickString(read_info->filename,path,MagickPathExtent);
       *read_info->magick='\0';
-      images=ReadImage(read_info,exception);
+      images=ReadImageWithoutPostProcessing(read_info,exception);
       read_info=DestroyImageInfo(read_info);
       image=DestroyImage(image);
       return(GetFirstImageInList(images));
     }
-  file=(FILE *) NULL;
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
   unique_file=AcquireUniqueFileResource(read_info->filename);
-  if (unique_file != -1)
-    file=fdopen(unique_file,"wb");
-  if ((unique_file == -1) || (file == (FILE *) NULL))
+  if (unique_file == -1)
     {
       ThrowFileException(exception,FileOpenError,"UnableToCreateTemporaryFile",
         read_info->filename);
@@ -199,13 +202,12 @@ static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImage(image);
       return((Image *) NULL);
     }
+  (void) close_utf8(unique_file);
   (void) CopyMagickString(filename,image_info->magick,MagickPathExtent);
   (void) ConcatenateMagickString(filename,":",MagickPathExtent);
   LocaleLower(filename);
   (void) ConcatenateMagickString(filename,image_info->filename,
     MagickPathExtent);
-#if defined(MAGICKCORE_WINDOWS_SUPPORT)
-  (void) fclose(file);
   if (URLDownloadToFile(NULL,filename,read_info->filename,0,NULL) != S_OK)
     {
       ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
@@ -215,58 +217,8 @@ static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImage(image);
       return((Image *) NULL);
     }
-#else
-#if defined(MAGICKCORE_XML_DELEGATE) && defined(LIBXML_FTP_ENABLED)
-  if (LocaleCompare(read_info->magick,"ftp") == 0)
-    {
-      void
-        *context;
-
-      xmlNanoFTPInit();
-      context=xmlNanoFTPNewCtxt(filename);
-      if (context != (void *) NULL)
-        {
-          if (xmlNanoFTPConnect(context) >= 0)
-            (void) xmlNanoFTPGet(context,GetFTPData,(void *) file,
-              (char *) NULL);
-          (void) xmlNanoFTPClose(context);
-        }
-    }
-#endif
-#if defined(MAGICKCORE_XML_DELEGATE) && defined(LIBXML_HTTP_ENABLED)
-  if (LocaleCompare(read_info->magick,"http") == 0)
-    {
-      char
-        buffer[8192],
-        *type;
-
-      int
-        bytes;
-
-      void
-        *context;
-
-      type=(char *) NULL;
-      context=xmlNanoHTTPMethod(filename,(const char *) NULL,
-        (const char *) NULL,&type,(const char *) NULL,0);
-      if (context != (void *) NULL)
-        {
-          ssize_t
-            count;
-
-          while ((bytes=xmlNanoHTTPRead(context,buffer,sizeof(buffer))) > 0)
-            count=(ssize_t) fwrite(buffer,(size_t) bytes,1,file);
-          (void) count;
-          xmlNanoHTTPClose(context);
-          xmlFree(type);
-          xmlNanoHTTPCleanup();
-        }
-    }
-#endif
-  (void) fclose(file);
-#endif
   *read_info->magick='\0';
-  images=ReadImage(read_info,exception);
+  images=ReadImageWithoutPostProcessing(read_info,exception);
   (void) RelinquishUniqueFileResource(read_info->filename);
   if (images != (Image *) NULL)
     for (next=images; next != (Image *) NULL; next=next->next)
@@ -282,7 +234,19 @@ static Image *ReadURLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       return((Image *) NULL);
     }
   return(GetFirstImageInList(images));
+#else
+  /*
+    Only http, https, and file are handled natively on this platform; there is
+    nothing sensible to download any other scheme with.
+  */
+  read_info=DestroyImageInfo(read_info);
+  image=DestroyImage(image);
+  (void) ThrowMagickException(exception,GetMagickModule(),MissingDelegateError,
+    "NoDecodeDelegateForThisImageFormat","`%s'",image_info->magick);
+  return((Image *) NULL);
+#endif
 }
+
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -313,10 +277,7 @@ ModuleExport size_t RegisterURLImage(void)
     *entry;
 
   entry=AcquireMagickInfo("URL","HTTP","Uniform Resource Locator (http://)");
-#if defined(MAGICKCORE_WINDOWS_SUPPORT) || \
-    (defined(MAGICKCORE_XML_DELEGATE) && defined(LIBXML_HTTP_ENABLED))
   entry->decoder=(DecodeImageHandler *) ReadURLImage;
-#endif
   entry->format_type=ImplicitFormatType;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("URL","HTTPS","Uniform Resource Locator (https://)");
@@ -324,8 +285,7 @@ ModuleExport size_t RegisterURLImage(void)
   entry->format_type=ImplicitFormatType;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("URL","FTP","Uniform Resource Locator (ftp://)");
-#if defined(MAGICKCORE_WINDOWS_SUPPORT) || \
-    (defined(MAGICKCORE_XML_DELEGATE) && defined(LIBXML_FTP_ENABLED))
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
   entry->decoder=(DecodeImageHandler *) ReadURLImage;
 #endif
   entry->format_type=ImplicitFormatType;
@@ -359,6 +319,7 @@ ModuleExport size_t RegisterURLImage(void)
 ModuleExport void UnregisterURLImage(void)
 {
   (void) UnregisterMagickInfo("HTTP");
+  (void) UnregisterMagickInfo("HTTPS");
   (void) UnregisterMagickInfo("FTP");
   (void) UnregisterMagickInfo("FILE");
 }

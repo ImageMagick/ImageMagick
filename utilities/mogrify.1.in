@@ -182,6 +182,8 @@ Image Operators:
                        reduce image noise and reduce detail levels
   \-geometry geometry   preferred size or location of the image
   \-grayscale method    convert image to grayscale
+  \-guided-filter geometry
+                       edge-preserving guided image filter
   \-help                print program options
   \-hough-lines geometry
                        identify lines in the image
@@ -333,4 +335,4 @@ ImageMagick(1)
 
 .SH COPYRIGHT
 
-\fBCopyright (C) 1999 ImageMagick Studio LLC. Additional copyrights and licenses apply to this software, see file://@DOCUMENTATION_PATH@/www/license.html or https://imagemagick.org/script/license.php\fP
+\fBCopyright (C) 1999 ImageMagick Studio LLC. Additional copyrights and licenses apply to this software, see file://@DOCUMENTATION_PATH@/www/license.html or https://imagemagick.org/license/\fP

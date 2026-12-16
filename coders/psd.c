@@ -26,7 +26,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -71,7 +71,7 @@
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/pixel-private.h"
 #include "MagickCore/policy.h"
-#include "MagickCore/profile.h"
+#include "MagickCore/profile-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/registry.h"
 #include "MagickCore/quantum-private.h"
@@ -363,7 +363,7 @@ static MagickBooleanType CorrectPSDAlphaBlend(const ImageInfo *image_info,
                 QuantumRange))/gamma);
           }
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       status=MagickFalse;
@@ -398,7 +398,7 @@ static MagickBooleanType ApplyPSDLayerOpacity(Image *image,
 
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-      "  applying layer opacity %.20g", (double) opacity);
+      "  applying layer opacity %.17g", (double) opacity);
   if (opacity == OpaqueAlpha)
     return(MagickTrue);
   if (image->alpha_trait != BlendPixelTrait)
@@ -432,7 +432,7 @@ static MagickBooleanType ApplyPSDLayerOpacity(Image *image,
       else if (opacity > 0)
         SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*(double)
           GetPixelAlpha(image,q)/(double) opacity),q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       status=MagickFalse;
@@ -515,8 +515,8 @@ static MagickBooleanType ApplyPSDOpacityMask(Image *image,const Image *mask,
         if (intensity > 0)
           SetPixelAlpha(image,ClampToQuantum((alpha/intensity)*(double)
             QuantumRange),q);
-      q+=GetPixelChannels(image);
-      p+=GetPixelChannels(complete_mask);
+      q+=(ptrdiff_t) GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(complete_mask);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       status=MagickFalse;
@@ -529,10 +529,16 @@ static void PreservePSDOpacityMask(Image *image,LayerInfo *layer_info,
   ExceptionInfo *exception)
 {
   char
-    *key;
+    key[10];
+
+  const unsigned char
+    *random_bytes;
 
   RandomInfo
     *random_info;
+
+  ssize_t
+    i;
 
   StringInfo
     *key_info;
@@ -540,9 +546,16 @@ static void PreservePSDOpacityMask(Image *image,LayerInfo *layer_info,
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
       "  preserving opacity mask");
+  /*
+    The registry key is 8 printable characters, optionally followed by the mask
+    background byte (a 9 character key means a non-zero background; see
+    WritePSDLayersInternal).
+  */
   random_info=AcquireRandomInfo();
-  key_info=GetRandomKey(random_info,2+1);
-  key=(char *) GetStringInfoDatum(key_info);
+  key_info=GetRandomKey(random_info,8);
+  random_bytes=GetStringInfoDatum(key_info);
+  for (i=0; i < 8; i++)
+    key[i]=(char) ('a'+(random_bytes[i] % 26));
   key[8]=(char) layer_info->mask.background;
   key[9]='\0';
   layer_info->mask.image->page.x+=layer_info->page.x;
@@ -765,7 +778,7 @@ static MagickBooleanType NegateCMYK(Image *image,ExceptionInfo *exception)
 }
 
 static StringInfo *ParseImageResourceBlocks(PSDInfo *psd_info,Image *image,
-  const unsigned char *blocks,size_t length)
+  const unsigned char *blocks,size_t length,ExceptionInfo *exception)
 {
   const unsigned char
     *p;
@@ -795,22 +808,32 @@ static StringInfo *ParseImageResourceBlocks(PSDInfo *psd_info,Image *image,
   {
     if (LocaleNCompare((const char *) p,"8BIM",4) != 0)
       break;
-    p+=4;
+    p+=(ptrdiff_t) 4;
     p=PushShortPixel(MSBEndian,p,&id);
     p=PushCharPixel(p,&name_length);
     if ((name_length % 2) == 0)
       name_length++;
-    p+=name_length;
+    p+=(ptrdiff_t) name_length;
     if (p > (blocks+length-4))
       break;
     p=PushLongPixel(MSBEndian,p,&count);
     offset=(ssize_t) count;
-    if (((p+offset) < blocks) || ((p+offset) > (blocks+length)))
-      break;
+    if ((offset < 0) || ((p+offset) > (blocks+length)) ||
+        (((size_t) (p-blocks)+(size_t) offset) > (size_t) length))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          CorruptImageError,"Invalid PSD resource block offset","`%s'",
+          image->filename);
+        profile=DestroyStringInfo(profile);
+        break;
+      }
     switch (id)
     {
       case 0x03ed:
       {
+        const unsigned char
+          *resource;
+
         unsigned short
           resolution;
 
@@ -818,7 +841,11 @@ static StringInfo *ParseImageResourceBlocks(PSDInfo *psd_info,Image *image,
           Resolution info.
         */
         if (offset < 16)
-          break;
+          {
+            p+=(ptrdiff_t) offset;
+            break;
+          }
+        resource=p;
         p=PushShortPixel(MSBEndian,p,&resolution);
         image->resolution.x=(double) resolution;
         (void) FormatImageProperty(image,"tiff:XResolution","%*g",
@@ -834,18 +861,19 @@ static StringInfo *ParseImageResourceBlocks(PSDInfo *psd_info,Image *image,
         p=PushShortPixel(MSBEndian,p,&short_sans);
         p=PushShortPixel(MSBEndian,p,&short_sans);
         image->units=PixelsPerInchResolution;
+        p=resource+offset;
         break;
       }
       case 0x0421:
       {
         if ((offset > 4) && (*(p+4) == 0))
           psd_info->has_merged_image=MagickFalse;
-        p+=offset;
+        p+=(ptrdiff_t) offset;
         break;
       }
       default:
       {
-        p+=offset;
+        p+=(ptrdiff_t) offset;
         break;
       }
     }
@@ -1012,7 +1040,7 @@ static MagickBooleanType ReadPSDChannelPixels(Image *image,const ssize_t row,
     if (image->depth > 1)
       {
         SetPSDPixel(image,channel,packet_size,pixel,q,exception);
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
     else
       {
@@ -1027,8 +1055,8 @@ static MagickBooleanType ReadPSDChannelPixels(Image *image,const ssize_t row,
         {
           SetPSDPixel(image,channel,packet_size,(((unsigned char)
             ((ssize_t) pixel)) & (0x01 << (7-bit))) != 0 ? 0 :
-            (double) QuantumRange,q,exception);
-          q+=GetPixelChannels(image);
+            QuantumRange,q,exception);
+          q+=(ptrdiff_t) GetPixelChannels(image);
           x++;
         }
         if (x != (ssize_t) image->columns)
@@ -1141,7 +1169,7 @@ static MagickBooleanType ReadPSDChannelRLE(Image *image,
     if ((MagickOffsetType) length < sizes[y])
       length=(size_t) sizes[y];
 
-  if (length > (row_size+2048)) /* arbitrary number */
+  if (length > (2*row_size+1))
     {
       pixels=(unsigned char *) RelinquishMagickMemory(pixels);
       ThrowBinaryException(ResourceLimitError,"InvalidLength",image->filename);
@@ -1226,9 +1254,9 @@ static void Unpredict16Bit(const Image *image,unsigned char *pixels,
     {
       p[2]+=p[0]+((p[1]+p[3]) >> 8);
       p[3]+=p[1];
-      p+=2;
+      p+=(ptrdiff_t) 2;
     }
-    p+=2;
+    p+=(ptrdiff_t) 2;
     remaining-=row_size;
   }
 }
@@ -1314,16 +1342,25 @@ static MagickBooleanType ReadPSDChannelZip(Image *image,
   if ((MagickSizeType) compact_size > GetBlobSize(image))
     ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
       image->filename);
+  packet_size=GetPSDPacketSize(image);
+  if (HeapOverflowSanityCheckGetSize(image->columns,packet_size,&row_size) != MagickFalse)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  if (HeapOverflowSanityCheckGetSize(image->rows,row_size,&count) != MagickFalse)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
   compact_pixels=(unsigned char *) AcquireQuantumMemory(compact_size,
     sizeof(*compact_pixels));
   if (compact_pixels == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
-
-  packet_size=GetPSDPacketSize(image);
-  row_size=image->columns*packet_size;
-  count=image->rows*row_size;
-
+  if (((MagickSizeType) count > (MagickSizeType) 0xffffffffU) ||
+      ((MagickSizeType) compact_size > (MagickSizeType) 0xffffffffU))
+    {
+      compact_pixels=(unsigned char *) RelinquishMagickMemory(compact_pixels);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    }
   pixels=(unsigned char *) AcquireQuantumMemory(count,sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
     {
@@ -1331,6 +1368,7 @@ static MagickBooleanType ReadPSDChannelZip(Image *image,
       ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
         image->filename);
     }
+  memset(pixels,0,count*sizeof(*pixels));
   if (ReadBlob(image,compact_size,compact_pixels) != (ssize_t) compact_size)
     {
       pixels=(unsigned char *) RelinquishMagickMemory(pixels);
@@ -1366,6 +1404,12 @@ static MagickBooleanType ReadPSDChannelZip(Image *image,
           break;
       }
       (void) inflateEnd(&stream);
+    }
+  else
+    {
+      compact_pixels=(unsigned char *) RelinquishMagickMemory(compact_pixels);
+      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      return(MagickFalse);
     }
 
   if (compression == ZipWithPrediction)
@@ -1403,7 +1447,7 @@ static MagickBooleanType ReadPSDChannelZip(Image *image,
     if (status == MagickFalse)
       break;
 
-    p+=row_size;
+    p+=(ptrdiff_t) row_size;
   }
 
   compact_pixels=(unsigned char *) RelinquishMagickMemory(compact_pixels);
@@ -1467,6 +1511,11 @@ static MagickBooleanType ReadPSDChannel(Image *image,
           channel_image=mask;
           channel=GrayPixelChannel;
         }
+      else
+        {
+          (void) SeekBlob(image,end_offset,SEEK_CUR);
+          return(MagickTrue);
+        }
     }
 
   offset=TellBlob(image);
@@ -1502,7 +1551,7 @@ static MagickBooleanType ReadPSDChannel(Image *image,
       break;
     default:
       (void) ThrowMagickException(exception,GetMagickModule(),TypeWarning,
-        "CompressionNotSupported","'%.20g'",(double) compression);
+        "CompressionNotSupported","'%.17g'",(double) compression);
       break;
   }
 
@@ -1523,7 +1572,7 @@ static MagickBooleanType ReadPSDChannel(Image *image,
   return(status);
 }
 
-static MagickBooleanType GetPixelChannelFromPsdIndex(const PSDInfo *psd_info,
+static MagickBooleanType GetPixelChannelFromPSDIndex(const PSDInfo *psd_info,
   ssize_t index,PixelChannel *channel)
 {
   *channel=RedPixelChannel;
@@ -1532,6 +1581,7 @@ static MagickBooleanType GetPixelChannelFromPsdIndex(const PSDInfo *psd_info,
     case BitmapMode:
     case IndexedMode:
     case GrayscaleMode:
+    case DuotoneMode:
     {
       if (index == 1)
         index=-1;
@@ -1569,17 +1619,20 @@ static MagickBooleanType GetPixelChannelFromPsdIndex(const PSDInfo *psd_info,
   return(MagickTrue);
 }
 
-static void SetPsdMetaChannels(Image *image,const PSDInfo *psd_info,
+static MagickBooleanType SetPSDMetaChannels(Image *image,const PSDInfo *psd_info,
   const unsigned short channels,ExceptionInfo *exception)
 {
   ssize_t
     number_meta_channels;
 
+  if (image->storage_class == PseudoClass)
+    return(MagickTrue);
   number_meta_channels=(ssize_t) channels-psd_info->min_channels;
   if ((image->alpha_trait & BlendPixelTrait) != 0)
     number_meta_channels--;
   if (number_meta_channels > 0)
-    (void) SetPixelMetaChannels(image,(size_t) number_meta_channels,exception);
+    return(SetPixelMetaChannels(image,(size_t) number_meta_channels,exception));
+  return(MagickTrue);
 }
 
 static MagickBooleanType ReadPSDLayer(Image *image,const ImageInfo *image_info,
@@ -1609,35 +1662,41 @@ static MagickBooleanType ReadPSDLayer(Image *image,const ImageInfo *image_info,
   /*
     Set up some hidden attributes for folks that need them.
   */
-  (void) FormatLocaleString(message,MagickPathExtent,"%.20g",
+  (void) FormatLocaleString(message,MagickPathExtent,"%.17g",
     (double) layer_info->page.x);
   (void) SetImageArtifact(layer_info->image,"psd:layer.x",message);
-  (void) FormatLocaleString(message,MagickPathExtent,"%.20g",
+  (void) FormatLocaleString(message,MagickPathExtent,"%.17g",
     (double) layer_info->page.y);
   (void) SetImageArtifact(layer_info->image,"psd:layer.y",message);
-  (void) FormatLocaleString(message,MagickPathExtent,"%.20g",(double)
+  (void) FormatLocaleString(message,MagickPathExtent,"%.17g",(double)
     layer_info->opacity);
   (void) SetImageArtifact(layer_info->image,"psd:layer.opacity",message);
+  (void) FormatLocaleString(message,MagickPathExtent,"%.17g",(double)
+    layer_info->visible);
+  (void) SetImageArtifact(layer_info->image,"psd:layer.visible",message);
   (void) SetImageProperty(layer_info->image,"label",(char *) layer_info->name,
     exception);
 
-  SetPsdMetaChannels(layer_info->image,psd_info,layer_info->channels,exception);
-  status=MagickTrue;
-  for (j=0; j < (ssize_t) layer_info->channels; j++)
-  {
-    if (image->debug != MagickFalse)
-      (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "    reading data for channel %.20g",(double) j);
+  status=SetPSDMetaChannels(layer_info->image,psd_info,layer_info->channels,
+    exception);
+  if (status != MagickFalse)
+    {
+      for (j=0; j < (ssize_t) layer_info->channels; j++)
+      {
+        if (image->debug != MagickFalse)
+          (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+            "    reading data for channel %.17g",(double) j);
 
-    compression=(PSDCompressionType) ReadBlobShort(layer_info->image);
-    layer_info->image->compression=ConvertPSDCompression(compression);
+        compression=(PSDCompressionType) ReadBlobShort(layer_info->image);
+        layer_info->image->compression=ConvertPSDCompression(compression);
 
-    status=ReadPSDChannel(layer_info->image,image_info,psd_info,layer_info,
-      (size_t) j,compression,exception);
+        status=ReadPSDChannel(layer_info->image,image_info,psd_info,layer_info,
+          (size_t) j,compression,exception);
 
-    if (status == MagickFalse)
-      break;
-  }
+        if (status == MagickFalse)
+          break;
+      }
+    }
 
   if (status != MagickFalse)
     status=ApplyPSDLayerOpacity(layer_info->image,layer_info->opacity,
@@ -1670,6 +1729,13 @@ static MagickBooleanType ReadPSDLayer(Image *image,const ImageInfo *image_info,
   return(status);
 }
 
+static MagickBooleanType IsEmptyPSDLayer(LayerInfo *layer_info)
+{
+  if ((layer_info->page.width == 0) || (layer_info->page.height == 0))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
 static MagickBooleanType CheckPSDChannels(const Image *image,
   const PSDInfo *psd_info,LayerInfo *layer_info)
 {
@@ -1682,6 +1748,8 @@ static MagickBooleanType CheckPSDChannels(const Image *image,
   ssize_t
     i;
 
+  if (IsEmptyPSDLayer(layer_info) != MagickFalse)
+    return(MagickTrue);
   if (layer_info->channels < psd_info->min_channels)
     return(MagickFalse);
   channel_type=RedChannel;
@@ -1689,20 +1757,26 @@ static MagickBooleanType CheckPSDChannels(const Image *image,
     channel_type|=(GreenChannel | BlueChannel);
   if (psd_info->min_channels >= 4)
     channel_type|=BlackChannel;
+  if (psd_info->mode == IndexedMode)
+    channel_type|=IndexChannel;
   blob_size=(size_t) GetBlobSize(image);
   for (i=0; i < (ssize_t) layer_info->channels; i++)
   {
     PixelChannel
       channel;
 
-    if (layer_info->channel_info[i].size >= blob_size)
+    if ((layer_info->channel_info[i].size < 2) ||
+        (layer_info->channel_info[i].size >= blob_size))
       return(MagickFalse);
     if (layer_info->channel_info[i].supported == MagickFalse)
       continue;
     channel=layer_info->channel_info[i].channel;
-    if ((i == 0) && (psd_info->mode == IndexedMode) &&
-        (channel != RedPixelChannel))
-      return(MagickFalse);
+    if ((i == 0) && (psd_info->mode == IndexedMode))
+      {
+        if (channel != RedPixelChannel)
+          return(MagickFalse);
+        channel_type&=~IndexChannel;
+      }
     if (channel == AlphaPixelChannel)
       {
         channel_type|=AlphaChannel;
@@ -1807,7 +1881,7 @@ static void ParseAdditionalInfo(LayerInfo *layer_info)
   while (remaining_length >= 12)
   {
     /* skip over signature */
-    p+=4;
+    p+=(ptrdiff_t) 4;
     key[0]=(char) (*p++);
     key[1]=(char) (*p++);
     key[2]=(char) (*p++);
@@ -1824,20 +1898,23 @@ static void ParseAdditionalInfo(LayerInfo *layer_info)
     if (LocaleNCompare(key,"luni",sizeof(key)) == 0)
       {
         unsigned char
+          decoded[sizeof(layer_info->name)],
           *name;
 
         unsigned int
           length;
 
+        if (size < 4)
+          break;
         length=(unsigned int) (*p++) << 24;
         length|=(unsigned int) (*p++) << 16;
         length|=(unsigned int) (*p++) << 8;
         length|=(unsigned int) (*p++);
-        if (length * 2 > size - 4)
+        if (length > (size - 4) / 2)
           break;
         if (sizeof(layer_info->name) <= length)
           break;
-        name=layer_info->name;
+        name=decoded;
         while (length > 0)
         {
           /* Only ASCII strings are supported */
@@ -1847,11 +1924,15 @@ static void ParseAdditionalInfo(LayerInfo *layer_info)
           length--;
         }
         if (length == 0)
-          *name='\0';
+          {
+            /* Only replace the Pascal name when the whole name decoded. */
+            *name='\0';
+            (void) memcpy(layer_info->name,decoded,(size_t) (name-decoded)+1);
+          }
         break;
       }
     else
-      p+=size;
+      p+=(ptrdiff_t) size;
     remaining_length-=(size_t) size;
   }
 }
@@ -1940,6 +2021,10 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
       image->alpha_trait=BlendPixelTrait;
     }
 
+  if (AcquireMagickResource(ListLengthResource,number_layers) == MagickFalse)
+    ThrowBinaryException(ResourceLimitError,"ListLengthExceedsLimit",
+      image->filename);
+
   /*
     We only need to know if the image has an alpha channel
   */
@@ -1948,7 +2033,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
 
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-      "  image contains %.20g layers",(double) number_layers);
+      "  image contains %.17g layers",(double) number_layers);
 
   if (number_layers == 0)
     ThrowBinaryException(CorruptImageError,"InvalidNumberOfLayers",
@@ -1976,7 +2061,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
 
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "  reading layer #%.20g",(double) i+1);
+        "  reading layer #%.17g",(double) i+1);
     top=(ssize_t) ReadBlobSignedLong(image);
     left=(ssize_t) ReadBlobSignedLong(image);
     bottom=(ssize_t) ReadBlobSignedLong(image);
@@ -1991,8 +2076,15 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
     layer_info[i].page.x=left;
     layer_info[i].page.width=(size_t) (right-left);
     layer_info[i].page.height=(size_t) (bottom-top);
+    if ((layer_info[i].page.width > 300000) ||
+        (layer_info[i].page.height > 300000))
+      {
+        layer_info=DestroyLayerInfo(layer_info,number_layers);
+        ThrowBinaryException(ImageError,"WidthOrHeightExceedsLimit",
+          image->filename);
+      }
     layer_info[i].channels=ReadBlobShort(image);
-    if (layer_info[i].channels > MaxPSDChannels)
+    if (layer_info[i].channels > (unsigned short) MaxPSDChannels)
       {
         layer_info=DestroyLayerInfo(layer_info,number_layers);
         ThrowBinaryException(CorruptImageError,"MaximumChannelsExceeded",
@@ -2000,23 +2092,29 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
       }
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "    offset(%.20g,%.20g), size(%.20g,%.20g), channels=%.20g",
+        "    offset(%.17g,%.17g), size(%.17g,%.17g), channels=%.17g",
         (double) layer_info[i].page.x,(double) layer_info[i].page.y,
         (double) layer_info[i].page.height,(double)
         layer_info[i].page.width,(double) layer_info[i].channels);
     for (j=0; j < (ssize_t) layer_info[i].channels; j++)
     {
-      layer_info[i].channel_info[j].supported=GetPixelChannelFromPsdIndex(
+      layer_info[i].channel_info[j].supported=GetPixelChannelFromPSDIndex(
         psd_info,(ssize_t) ReadBlobSignedShort(image),
         &layer_info[i].channel_info[j].channel);
       layer_info[i].channel_info[j].size=(size_t) GetPSDSize(psd_info,
         image);
       if (image->debug != MagickFalse)
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "    channel[%.20g]: type=%.20g, size=%.20g",(double) j,
+          "    channel[%.17g]: type=%.17g, size=%.17g",(double) j,
           (double) layer_info[i].channel_info[j].channel,
           (double) layer_info[i].channel_info[j].size);
     }
+    if (EOFBlob(image) != MagickFalse)
+      {
+        layer_info=DestroyLayerInfo(layer_info,number_layers);
+        ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+          image->filename);
+      }
     if (CheckPSDChannels(image,psd_info,&layer_info[i]) == MagickFalse)
       {
         layer_info=DestroyLayerInfo(layer_info,number_layers);
@@ -2047,7 +2145,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
     layer_info[i].visible=!(layer_info[i].flags & 0x02);
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "   blend=%.4s, opacity=%.20g, clipping=%s, flags=%d, visible=%s",
+        "   blend=%.4s, opacity=%.17g, clipping=%s, flags=%d, visible=%s",
         layer_info[i].blendkey,(double) layer_info[i].opacity,
         layer_info[i].clipping ? "true" : "false",layer_info[i].flags,
         layer_info[i].visible ? "true" : "false");
@@ -2060,6 +2158,10 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
           combined_length,
           length;
 
+        ssize_t
+          mask_bottom,
+          mask_right;
+
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "    layer contains additional info");
@@ -2070,12 +2172,22 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
             /*
               Layer mask info.
             */
+            if (length < 18)
+              {
+                layer_info=DestroyLayerInfo(layer_info,number_layers);
+                ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+                  image->filename);
+              }
             layer_info[i].mask.page.y=(ssize_t) ReadBlobSignedLong(image);
             layer_info[i].mask.page.x=(ssize_t) ReadBlobSignedLong(image);
-            layer_info[i].mask.page.height=(size_t)
-              (ReadBlobSignedLong(image)-layer_info[i].mask.page.y);
-            layer_info[i].mask.page.width=(size_t) (
-              ReadBlobSignedLong(image)-layer_info[i].mask.page.x);
+            mask_bottom=(ssize_t) ReadBlobSignedLong(image);
+            mask_right=(ssize_t) ReadBlobSignedLong(image);
+            layer_info[i].mask.page.height=(size_t) ((mask_bottom >
+              layer_info[i].mask.page.y) ? mask_bottom-
+              layer_info[i].mask.page.y : 0);
+            layer_info[i].mask.page.width=(size_t) ((mask_right >
+              layer_info[i].mask.page.x) ? mask_right-
+              layer_info[i].mask.page.x : 0);
             layer_info[i].mask.background=(unsigned char) ReadBlobByte(
               image);
             layer_info[i].mask.flags=(unsigned char) ReadBlobByte(image);
@@ -2088,7 +2200,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
               }
             if (image->debug != MagickFalse)
               (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                "      layer mask: offset(%.20g,%.20g), size(%.20g,%.20g), length=%.20g",
+                "      layer mask: offset(%.17g,%.17g), size(%.17g,%.17g), length=%.17g",
                 (double) layer_info[i].mask.page.x,(double)
                 layer_info[i].mask.page.y,(double)
                 layer_info[i].mask.page.width,(double)
@@ -2113,7 +2225,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
             */
             if (image->debug != MagickFalse)
               (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                "      layer blending ranges: length=%.20g",(double)
+                "      layer blending ranges: length=%.17g",(double)
                 ((MagickOffsetType) length));
             if (DiscardBlobBytes(image,length) == MagickFalse)
               {
@@ -2128,11 +2240,16 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
         length=(MagickSizeType) ((unsigned char) ReadBlobByte(image));
         combined_length+=length+1;
         if (length > 0)
-          (void) ReadBlob(image,(size_t) length++,layer_info[i].name);
+          (void) ReadBlob(image,(size_t) length,layer_info[i].name);
         layer_info[i].name[length]='\0';
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "      layer name: %s",layer_info[i].name);
+        /*
+          The Pascal string (length byte included) is padded to a multiple of
+          four bytes; this also applies to an empty name.
+        */
+        length++;
         if ((length % 4) != 0)
           {
             length=4-(length % 4);
@@ -2144,6 +2261,12 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
                 ThrowBinaryException(CorruptImageError,
                   "UnexpectedEndOfFile",image->filename);
               }
+          }
+        if (combined_length > (MagickSizeType) size)
+          {
+            layer_info=DestroyLayerInfo(layer_info,number_layers);
+            ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+              image->filename);
           }
         length=(MagickSizeType) size-combined_length;
         if (length > 0)
@@ -2157,17 +2280,23 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
                 ThrowBinaryException(CorruptImageError,
                   "InsufficientImageDataInFile",image->filename);
               }
-            layer_info[i].info=AcquireStringInfo((size_t) length);
-            info=GetStringInfoDatum(layer_info[i].info);
-            (void) ReadBlob(image,(size_t) length,info);
-            ParseAdditionalInfo(&layer_info[i]);
+            layer_info[i].info=AcquireProfileStringInfo("psd:additional-info",
+              (size_t) length,exception);
+            if (layer_info[i].info == (StringInfo*) NULL)
+              (void) SeekBlob(image,(MagickOffsetType)length,SEEK_CUR);
+            else
+              {
+                info=GetStringInfoDatum(layer_info[i].info);
+                (void) ReadBlob(image,(size_t) length,info);
+                ParseAdditionalInfo(&layer_info[i]);
+              }
           }
       }
   }
 
   for (i=0; i < number_layers; i++)
   {
-    if ((layer_info[i].page.width == 0) || (layer_info[i].page.height == 0))
+    if (IsEmptyPSDLayer(&layer_info[i]) != MagickFalse)
       {
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
@@ -2187,7 +2316,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
         layer_info=DestroyLayerInfo(layer_info,number_layers);
         if (image->debug != MagickFalse)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-            "  allocation of image for layer %.20g failed",(double) i);
+            "  allocation of image for layer %.17g failed",(double) i);
         ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
           image->filename);
       }
@@ -2201,9 +2330,9 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
     }
     if (layer_info[i].info != (StringInfo *) NULL)
       {
-        (void) SetImageProfile(layer_info[i].image,"psd:additional-info",
-          layer_info[i].info,exception);
-        layer_info[i].info=DestroyStringInfo(layer_info[i].info);
+        (void) SetImageProfilePrivate(layer_info[i].image,layer_info[i].info,
+          exception);
+        layer_info[i].info=(StringInfo *) NULL;
       }
   }
   if (image_info->ping != MagickFalse)
@@ -2233,7 +2362,7 @@ static MagickBooleanType ReadPSDLayersInternal(Image *image,
 
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "  reading data for layer %.20g",(double) i);
+        "  reading data for layer %.17g",(double) i);
 
     status=ReadPSDLayer(image,image_info,psd_info,&layer_info[i],
       exception);
@@ -2290,47 +2419,55 @@ static MagickBooleanType ReadPSDMergedImage(const ImageInfo *image_info,
   if (compression != Raw && compression != RLE)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),
-        TypeWarning,"CompressionNotSupported","'%.20g'",(double) compression);
+        TypeWarning,"CompressionNotSupported","'%.17g'",(double) compression);
       return(MagickFalse);
     }
 
   sizes=(MagickOffsetType *) NULL;
   if (compression == RLE)
     {
-      sizes=ReadPSDRLESizes(image,psd_info,image->rows*psd_info->channels);
+      size_t
+        extent;
+
+      if (HeapOverflowSanityCheckGetSize(image->rows,psd_info->channels,&extent) != MagickFalse)
+        ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+          image->filename);
+      sizes=ReadPSDRLESizes(image,psd_info,extent);
       if (sizes == (MagickOffsetType *) NULL)
         ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
           image->filename);
     }
 
-  SetPsdMetaChannels(image,psd_info,psd_info->channels,exception);
-  status=MagickTrue;
-  for (i=0; i < (ssize_t) psd_info->channels; i++)
-  {
-    PixelChannel
-      channel;
-
-    status=GetPixelChannelFromPsdIndex(psd_info,i,&channel);
-    if (status == MagickFalse)
+  status=SetPSDMetaChannels(image,psd_info,psd_info->channels,exception);
+  if (status != MagickFalse)
+    {
+      for (i=0; i < (ssize_t) psd_info->channels; i++)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          CorruptImageError,"MaximumChannelsExceeded","'%.20g'",(double) i);
-        break;
+        PixelChannel
+          channel;
+
+        status=GetPixelChannelFromPSDIndex(psd_info,i,&channel);
+        if (status == MagickFalse)
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CorruptImageError,"MaximumChannelsExceeded","'%.17g'",(double) i);
+            break;
+          }
+
+        if (compression == RLE)
+          status=ReadPSDChannelRLE(image,channel,sizes+(i*(ssize_t) image->rows),
+            exception);
+        else
+          status=ReadPSDChannelRaw(image,channel,exception);
+
+        if (status != MagickFalse)
+          status=SetImageProgress(image,LoadImagesTag,(MagickOffsetType) i,
+            psd_info->channels);
+
+        if (status == MagickFalse)
+          break;
       }
-
-    if (compression == RLE)
-      status=ReadPSDChannelRLE(image,channel,sizes+(i*(ssize_t) image->rows),
-        exception);
-    else
-      status=ReadPSDChannelRaw(image,channel,exception);
-
-    if (status != MagickFalse)
-      status=SetImageProgress(image,LoadImagesTag,(MagickOffsetType) i,
-        psd_info->channels);
-
-    if (status == MagickFalse)
-      break;
-  }
+    }
 
   if ((status != MagickFalse) && (image->colorspace == CMYKColorspace))
     status=NegateCMYK(image,exception);
@@ -2411,17 +2548,25 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
   psd_info.columns=ReadBlobMSBLong(image);
   if ((psd_info.version == 1) && ((psd_info.rows > 30000) ||
       (psd_info.columns > 30000)))
-    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    ThrowReaderException(ImageError,"WidthOrHeightExceedsLimit");
+  if ((psd_info.version == 2) && ((psd_info.rows > 300000) ||
+      (psd_info.columns > 300000)))
+    ThrowReaderException(ImageError,"WidthOrHeightExceedsLimit");
   psd_info.depth=ReadBlobMSBShort(image);
   if ((psd_info.depth != 1) && (psd_info.depth != 8) &&
       (psd_info.depth != 16) && (psd_info.depth != 32))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   psd_info.mode=ReadBlobMSBShort(image);
+  if ((psd_info.mode != BitmapMode) && (psd_info.mode != GrayscaleMode) &&
+      (psd_info.mode != IndexedMode) && (psd_info.mode != RGBMode) &&
+      (psd_info.mode != CMYKMode) && (psd_info.mode != MultichannelMode) &&
+      (psd_info.mode != DuotoneMode) && (psd_info.mode != LabMode))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if ((psd_info.mode == IndexedMode) && (psd_info.channels > 3))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-      "  Image is %.20g x %.20g with channels=%.20g, depth=%.20g, mode=%s",
+      "  Image is %.17g x %.17g with channels=%.17g, depth=%.17g, mode=%s",
       (double) psd_info.columns,(double) psd_info.rows,(double)
       psd_info.channels,(double) psd_info.depth,ModeToString((PSDImageType)
       psd_info.mode));
@@ -2509,15 +2654,25 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
         }
       else
         {
+          MagickOffsetType
+            colormap_offset;
+
           size_t
             number_colors;
 
           /*
             Read PSD raster colormap.
           */
+          colormap_offset=TellBlob(image);
           number_colors=(size_t) length/3;
           if (number_colors > 65536)
             ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+          if (number_colors == 0)
+            {
+              (void) SeekBlob(image,colormap_offset+(MagickOffsetType) length,
+                SEEK_SET);
+              goto colormap_done;
+            }
           if (AcquireImageColormap(image,number_colors,exception) == MagickFalse)
             ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
           for (i=0; i < (ssize_t) image->colors; i++)
@@ -2530,8 +2685,14 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
             image->colormap[i].blue=(MagickRealType) ScaleCharToQuantum(
               (unsigned char) ReadBlobByte(image));
           image->alpha_trait=UndefinedPixelTrait;
+          /*
+            Honor the declared block length when it is not a multiple of 3.
+          */
+          (void) SeekBlob(image,colormap_offset+(MagickOffsetType) length,
+            SEEK_SET);
         }
     }
+colormap_done:
   if ((image->depth == 1) && (image->storage_class != PseudoClass))
     ThrowReaderException(CorruptImageError, "ImproperImageHeader");
   psd_info.has_merged_image=MagickTrue;
@@ -2547,7 +2708,7 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       */
       if (image->debug != MagickFalse)
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "  reading image resource blocks - %.20g bytes",(double)
+          "  reading image resource blocks - %.17g bytes",(double)
           ((MagickOffsetType) length));
       if (length > GetBlobSize(image))
         ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
@@ -2562,7 +2723,7 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
           blocks=(unsigned char *) RelinquishMagickMemory(blocks);
           ThrowReaderException(CorruptImageError,"ImproperImageHeader");
         }
-      profile=ParseImageResourceBlocks(&psd_info,image,blocks,(size_t) length);
+      profile=ParseImageResourceBlocks(&psd_info,image,blocks,(size_t) length,exception);
       blocks=(unsigned char *) RelinquishMagickMemory(blocks);
     }
   /*
@@ -2606,19 +2767,23 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       */
       (void) SeekBlob(image,offset+(MagickOffsetType) length,SEEK_SET);
     }
-  /*
-    If we are only "pinging" the image, then we're done - so return.
-  */
   if (EOFBlob(image) != MagickFalse)
     {
       if (profile != (StringInfo *) NULL)
         profile=DestroyStringInfo(profile);
       ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
     }
+  /*
+    If we are only "pinging" the image, then we're done - so return.
+  */
   if (image_info->ping != MagickFalse)
     {
       if (profile != (StringInfo *) NULL)
-        profile=DestroyStringInfo(profile);
+        {
+          (void) SetImageProfile(image,GetStringInfoName(profile),profile,
+            exception);
+          profile=DestroyStringInfo(profile);
+        }
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
@@ -2700,6 +2865,26 @@ static Image *ReadPSDImage(const ImageInfo *image_info,ExceptionInfo *exception)
         next=next->next;
       }
       profile=DestroyStringInfo(profile);
+      /*
+        Always replicate the color profile to all images.
+      */
+      if ((replicate_profile == MagickFalse) &&
+          (image->next != (Image *) NULL))
+        {
+          const StringInfo
+            *icc_profile;
+
+          icc_profile=GetImageProfile(image,"icc");
+          if (icc_profile != (const StringInfo *) NULL)
+            {
+              next=image->next;
+              while (next != (Image *) NULL)
+              {          
+                (void) SetImageProfile(next,"icc",icc_profile,exception);
+                next=next->next;
+              }
+            }
+        }
     }
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
@@ -2869,10 +3054,8 @@ static size_t PSDPackbitsEncodeImage(Image *image,const size_t length,
     j;
 
   unsigned char
+    packbits[128],
     *q;
-
-  unsigned char
-    *packbits;
 
   /*
     Compress pixels with Packbits encoding.
@@ -2883,10 +3066,7 @@ static size_t PSDPackbitsEncodeImage(Image *image,const size_t length,
   assert(compact_pixels != (unsigned char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  packbits=(unsigned char *) AcquireQuantumMemory(128UL,sizeof(*packbits));
-  if (packbits == (unsigned char *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+  (void) exception;
   q=compact_pixels;
   for (i=(ssize_t) length; i != 0; )
   {
@@ -2964,13 +3144,11 @@ static size_t PSDPackbitsEncodeImage(Image *image,const size_t length,
     }
   }
   *q++=(unsigned char) 128;  /* EOD marker */
-  packbits=(unsigned char *) RelinquishMagickMemory(packbits);
   return((size_t) (q-compact_pixels));
 }
 
 static size_t WriteCompressionStart(const PSDInfo *psd_info,Image *image,
-  const Image *next_image,const CompressionType compression,
-  const ssize_t channels)
+  const Image *layer,const CompressionType compression,const ssize_t channels)
 {
   size_t
     length;
@@ -2983,7 +3161,7 @@ static size_t WriteCompressionStart(const PSDInfo *psd_info,Image *image,
     {
       length=(size_t) WriteBlobShort(image,RLE);
       for (i=0; i < channels; i++)
-        for (y=0; y < (ssize_t) next_image->rows; y++)
+        for (y=0; y < (ssize_t) layer->rows; y++)
           length=(size_t) ((ssize_t) length+SetPSDOffset(psd_info,image,0));
     }
 #ifdef MAGICKCORE_ZLIB_DELEGATE
@@ -2996,16 +3174,18 @@ static size_t WriteCompressionStart(const PSDInfo *psd_info,Image *image,
 }
 
 static size_t WritePSDChannel(const PSDInfo *psd_info,
-  const ImageInfo *image_info,Image *image,Image *next_image,
-  const QuantumType quantum_type, unsigned char *compact_pixels,
-  MagickOffsetType size_offset,const MagickBooleanType separate,
-  const CompressionType compression,ExceptionInfo *exception)
+  const ImageInfo *image_info,Image *image,Image *layer,
+  const QuantumType quantum_type,const ssize_t meta_channel,
+  unsigned char *compact_pixels,MagickOffsetType size_offset,
+  const MagickBooleanType separate,const CompressionType compression,
+  ExceptionInfo *exception)
 {
   const Quantum
     *p;
 
   MagickBooleanType
-    monochrome;
+    monochrome,
+    status;
 
   QuantumInfo
     *quantum_info;
@@ -3016,6 +3196,7 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
   ssize_t
     count,
     i,
+    written,
     y;
 
   unsigned char
@@ -3037,19 +3218,22 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
   flush=Z_NO_FLUSH;
 #endif
   count=0;
+  status=MagickTrue;
   if (separate != MagickFalse)
     {
       size_offset=TellBlob(image)+2;
-      count+=(ssize_t) WriteCompressionStart(psd_info,image,next_image,
+      count+=(ssize_t) WriteCompressionStart(psd_info,image,layer,
         compression,1);
     }
-  if (next_image->depth > 8)
-    next_image->depth=16;
+  if (layer->depth > 8)
+    layer->depth=16;
   monochrome=IsImageMonochrome(image) && (image->depth == 1) ?
     MagickTrue : MagickFalse;
-  quantum_info=AcquireQuantumInfo(image_info,next_image);
+  quantum_info=AcquireQuantumInfo(image_info,layer);
   if (quantum_info == (QuantumInfo *) NULL)
     return(0);
+  if (quantum_type == MultispectralQuantum)
+    (void) SetQuantumMetaChannel(layer,quantum_info,meta_channel);
   pixels=(unsigned char *) GetQuantumPixels(quantum_info);
 #ifdef MAGICKCORE_ZLIB_DELEGATE
   if (compression == ZipCompression)
@@ -3075,12 +3259,12 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
         }
     }
 #endif
-  for (y=0; y < (ssize_t) next_image->rows; y++)
+  for (y=0; y < (ssize_t) layer->rows; y++)
   {
-    p=GetVirtualPixels(next_image,0,y,next_image->columns,1,exception);
+    p=GetVirtualPixels(layer,0,y,layer->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
-    length=ExportQuantumPixels(next_image,(CacheView *) NULL,quantum_info,
+    length=ExportQuantumPixels(layer,(CacheView *) NULL,quantum_info,
       quantum_type,pixels,exception);
     if (monochrome != MagickFalse)
       for (i=0; i < (ssize_t) length; i++)
@@ -3089,7 +3273,18 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
       {
         length=PSDPackbitsEncodeImage(image,length,pixels,compact_pixels,
           exception);
-        count+=WriteBlob(image,length,compact_pixels);
+        if (length == 0)
+          {
+            status=MagickFalse;
+            break;
+          }
+        written=WriteBlob(image,length,compact_pixels);
+        if (written != (ssize_t) length)
+          {
+            status=MagickFalse;
+            break;
+          }
+        count+=written;
         size_offset+=WritePSDOffset(psd_info,image,length,size_offset);
       }
 #ifdef MAGICKCORE_ZLIB_DELEGATE
@@ -3097,21 +3292,42 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
       {
         stream.avail_in=(uInt) length;
         stream.next_in=(Bytef *) pixels;
-        if (y == (ssize_t) next_image->rows-1)
+        if (y == (ssize_t) layer->rows-1)
           flush=Z_FINISH;
         do {
             stream.avail_out=(uInt) MagickMinBufferExtent;
             stream.next_out=(Bytef *) compressed_pixels;
             if (deflate(&stream,flush) == Z_STREAM_ERROR)
-              break;
+              {
+                status=MagickFalse;
+                break;
+              }
             length=(size_t) MagickMinBufferExtent-stream.avail_out;
             if (length > 0)
-              count+=WriteBlob(image,length,compressed_pixels);
+              {
+                written=WriteBlob(image,length,compressed_pixels);
+                if (written != (ssize_t) length)
+                  {
+                    status=MagickFalse;
+                    break;
+                  }
+                count+=written;
+              }
         } while (stream.avail_out == 0);
+        if (status == MagickFalse)
+          break;
       }
 #endif
     else
-      count+=WriteBlob(image,length,pixels);
+      {
+        written=WriteBlob(image,length,pixels);
+        if (written != (ssize_t) length)
+          {
+            status=MagickFalse;
+            break;
+          }
+        count+=written;
+      }
   }
 #ifdef MAGICKCORE_ZLIB_DELEGATE
   if (compression == ZipCompression)
@@ -3122,7 +3338,7 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
     }
 #endif
   quantum_info=DestroyQuantumInfo(quantum_info);
-  return((size_t) count);
+  return(status != MagickFalse ? (size_t) count : 0);
 }
 
 static unsigned char *AcquireCompactPixels(const Image *image,
@@ -3146,7 +3362,7 @@ static unsigned char *AcquireCompactPixels(const Image *image,
 }
 
 static size_t WritePSDChannels(const PSDInfo *psd_info,
-  const ImageInfo *image_info,Image *image,Image *next_image,
+  const ImageInfo *image_info,Image *image,Image *layer,
   MagickOffsetType size_offset,const MagickBooleanType separate,
   ExceptionInfo *exception)
 {
@@ -3161,134 +3377,154 @@ static size_t WritePSDChannels(const PSDInfo *psd_info,
 
   size_t
     channels,
-    count,
     length,
-    offset_length;
+    offset_length,
+    total_length;
 
   unsigned char
     *compact_pixels;
 
-  count=0;
+  total_length=0;
   offset_length=0;
   rows_offset=0;
   compact_pixels=(unsigned char *) NULL;
-  compression=next_image->compression;
+  compression=layer->compression;
   if (image_info->compression != UndefinedCompression)
     compression=image_info->compression;
+  if ((separate == MagickFalse) && (compression == ZipCompression))
+    compression=RLECompression;  /* composite data: Raw or RLE only */
   if (compression == RLECompression)
     {
-      compact_pixels=AcquireCompactPixels(next_image,exception);
+      compact_pixels=AcquireCompactPixels(layer,exception);
       if (compact_pixels == (unsigned char *) NULL)
         return(0);
     }
   channels=1;
   if (separate == MagickFalse)
     {
-      if ((next_image->storage_class != PseudoClass) ||
-          (IsImageGray(next_image) != MagickFalse))
+      if ((layer->storage_class != PseudoClass) ||
+          (IsImageGray(layer) != MagickFalse))
         {
-          if (IsImageGray(next_image) == MagickFalse)
-            channels=(size_t) (next_image->colorspace == CMYKColorspace ? 4 :
+          if (IsImageGray(layer) == MagickFalse)
+            channels=(size_t) (layer->colorspace == CMYKColorspace ? 4 :
               3);
-          if (next_image->alpha_trait != UndefinedPixelTrait)
-            channels++;
+          if (layer->alpha_trait != UndefinedPixelTrait)
+            {
+              channels++;
+              channels+=layer->number_meta_channels;
+            }
         }
       rows_offset=TellBlob(image)+2;
-      count+=WriteCompressionStart(psd_info,image,next_image,compression,
+      total_length+=WriteCompressionStart(psd_info,image,layer,compression,
         (ssize_t) channels);
-      offset_length=(next_image->rows*(psd_info->version == 1 ? 2 : 4));
+      offset_length=(layer->rows*(psd_info->version == 1 ? 2 : 4));
     }
   size_offset+=2;
-  if ((next_image->storage_class == PseudoClass) &&
-      (IsImageGray(next_image) == MagickFalse))
+  if ((layer->storage_class == PseudoClass) &&
+      (IsImageGray(layer) == MagickFalse))
     {
-      length=WritePSDChannel(psd_info,image_info,image,next_image,
-        IndexQuantum,compact_pixels,rows_offset,separate,compression,
+      length=WritePSDChannel(psd_info,image_info,image,layer,
+        IndexQuantum,-1,compact_pixels,rows_offset,separate,compression,
         exception);
       if (separate != MagickFalse)
         size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
       else
         rows_offset+=(MagickOffsetType) offset_length;
-      count+=length;
+      total_length+=length;
     }
   else
     {
-      if (IsImageGray(next_image) != MagickFalse)
+      if (IsImageGray(layer) != MagickFalse)
         {
-          length=WritePSDChannel(psd_info,image_info,image,next_image,
-            GrayQuantum,compact_pixels,rows_offset,separate,compression,
+          length=WritePSDChannel(psd_info,image_info,image,layer,
+            GrayQuantum,-1,compact_pixels,rows_offset,separate,compression,
             exception);
           if (separate != MagickFalse)
             size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
           else
             rows_offset+=(MagickOffsetType) offset_length;
-          count+=length;
+          total_length+=length;
         }
       else
         {
-          if (next_image->colorspace == CMYKColorspace)
-            (void) NegateCMYK(next_image,exception);
+          if (layer->colorspace == CMYKColorspace)
+            (void) NegateCMYK(layer,exception);
 
-          length=WritePSDChannel(psd_info,image_info,image,next_image,
-            RedQuantum,compact_pixels,rows_offset,separate,compression,
+          length=WritePSDChannel(psd_info,image_info,image,layer,
+            RedQuantum,-1,compact_pixels,rows_offset,separate,compression,
             exception);
           if (separate != MagickFalse)
             size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
           else
             rows_offset+=(MagickOffsetType) offset_length;
-          count+=length;
+          total_length+=length;
 
-          length=WritePSDChannel(psd_info,image_info,image,next_image,
-            GreenQuantum,compact_pixels,rows_offset,separate,compression,
+          length=WritePSDChannel(psd_info,image_info,image,layer,
+            GreenQuantum,-1,compact_pixels,rows_offset,separate,compression,
             exception);
           if (separate != MagickFalse)
             size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
           else
             rows_offset+=(MagickOffsetType) offset_length;
-          count+=length;
+          total_length+=length;
 
-          length=WritePSDChannel(psd_info,image_info,image,next_image,
-            BlueQuantum,compact_pixels,rows_offset,separate,compression,
+          length=WritePSDChannel(psd_info,image_info,image,layer,
+            BlueQuantum,-1,compact_pixels,rows_offset,separate,compression,
             exception);
           if (separate != MagickFalse)
             size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
           else
             rows_offset+=(MagickOffsetType) offset_length;
-          count+=length;
+          total_length+=length;
 
-          if (next_image->colorspace == CMYKColorspace)
+          if (layer->colorspace == CMYKColorspace)
             {
-              length=WritePSDChannel(psd_info,image_info,image,next_image,
-                BlackQuantum,compact_pixels,rows_offset,separate,compression,
-                exception);
+              length=WritePSDChannel(psd_info,image_info,image,layer,
+                BlackQuantum,-1,compact_pixels,rows_offset,separate,
+                compression,exception);
               if (separate != MagickFalse)
                 size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
               else
                 rows_offset+=(MagickOffsetType) offset_length;
-              count+=length;
+              total_length+=length;
             }
         }
-      if (next_image->alpha_trait != UndefinedPixelTrait)
+      if (layer->alpha_trait != UndefinedPixelTrait)
         {
-          length=WritePSDChannel(psd_info,image_info,image,next_image,
-            AlphaQuantum,compact_pixels,rows_offset,separate,compression,
+          ssize_t
+            i;
+
+          length=WritePSDChannel(psd_info,image_info,image,layer,
+            AlphaQuantum,-1,compact_pixels,rows_offset,separate,compression,
             exception);
           if (separate != MagickFalse)
             size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
           else
             rows_offset+=(MagickOffsetType) offset_length;
-          count+=length;
+          total_length+=length;
+
+          for (i=0; i < (ssize_t) layer->number_meta_channels; i++)
+          {
+            length=WritePSDChannel(psd_info,image_info,image,layer,
+              MultispectralQuantum,i,compact_pixels,rows_offset,separate,
+              compression,exception);
+            if (separate != MagickFalse)
+              size_offset+=WritePSDSize(psd_info,image,length,size_offset)+2;
+            else
+              rows_offset+=(MagickOffsetType) offset_length;
+            total_length+=length;
+          }
         }
     }
   compact_pixels=(unsigned char *) RelinquishMagickMemory(compact_pixels);
-  if (next_image->colorspace == CMYKColorspace)
-    (void) NegateCMYK(next_image,exception);
+  if (layer->colorspace == CMYKColorspace)
+    (void) NegateCMYK(layer,exception);
   if (separate != MagickFalse)
     {
       const char
         *property;
 
-      property=GetImageArtifact(next_image,"psd:opacity-mask");
+      property=GetImageArtifact(layer,"psd:opacity-mask");
       if (property != (const char *) NULL)
         {
           mask=(Image *) GetImageRegistry(ImageRegistryType,property,
@@ -3302,16 +3538,16 @@ static size_t WritePSDChannels(const PSDInfo *psd_info,
                     return(0);
                 }
               length=WritePSDChannel(psd_info,image_info,image,mask,
-                RedQuantum,compact_pixels,rows_offset,MagickTrue,compression,
-                exception);
+                RedQuantum,-1,compact_pixels,rows_offset,MagickTrue,
+                compression,exception);
               (void) WritePSDSize(psd_info,image,length,size_offset);
-              count+=length;
+              total_length+=length;
               compact_pixels=(unsigned char *) RelinquishMagickMemory(
                 compact_pixels);
             }
         }
     }
-  return(count);
+  return(total_length);
 }
 
 static size_t WritePascalString(Image *image,const char *value,size_t padding)
@@ -3320,8 +3556,7 @@ static size_t WritePascalString(Image *image,const char *value,size_t padding)
     length;
 
   ssize_t
-    count,
-    i;
+    count;
 
   /*
     Max length is 255.
@@ -3338,8 +3573,7 @@ static size_t WritePascalString(Image *image,const char *value,size_t padding)
   length++;
   if ((length % padding) == 0)
     return((size_t) count);
-  for (i=0; i < (ssize_t) (padding-(length % padding)); i++)
-    count+=WriteBlobByte(image,0);
+  count+=WriteBlobPadding(image,padding-(length % padding),'\0');
   return((size_t) count);
 }
 
@@ -3354,14 +3588,14 @@ static void WriteResolutionResourceBlock(Image *image)
 
   if (image->units == PixelsPerCentimeterResolution)
     {
-      x_resolution=2.54*65536.0*image->resolution.x+0.5;
-      y_resolution=2.54*65536.0*image->resolution.y+0.5;
+      x_resolution=2.54*65536.0*image->resolution.x;
+      y_resolution=2.54*65536.0*image->resolution.y;
       units=2;
     }
   else
     {
-      x_resolution=65536.0*image->resolution.x+0.5;
-      y_resolution=65536.0*image->resolution.y+0.5;
+      x_resolution=65536.0*image->resolution.x;
+      y_resolution=65536.0*image->resolution.y;
       units=1;
     }
   (void) WriteBlob(image,4,(const unsigned char *) "8BIM");
@@ -3387,116 +3621,81 @@ static inline size_t WriteChannelSize(const PSDInfo *psd_info,Image *image,
   return((size_t) count);
 }
 
-static void RemoveICCProfileFromResourceBlock(StringInfo *bim_profile)
+static void RemovePSDResourceBlock(StringInfo *bim_profile,
+  const unsigned short block_id)
 {
-  const unsigned char
-    *p;
-
   size_t
     length;
 
   unsigned char
-    *datum;
+    *datum,
+    *p;
 
-  unsigned int
-    count,
-    long_sans;
-
-  unsigned short
-    id,
-    short_sans;
-
-  length=GetStringInfoLength(bim_profile);
-  if (length < 16)
-    return;
+  /*
+    Remove the first image resource block with the given id.  Each block is:
+    '8BIM', id (2), Pascal name padded to even length, size (4), data padded
+    to even length.
+  */
   datum=GetStringInfoDatum(bim_profile);
-  for (p=datum; (p >= datum) && (p < (datum+length-16)); )
+  length=GetStringInfoLength(bim_profile);
+  p=datum;
+  while (((size_t) (p-datum)+12) <= length)
   {
+    size_t
+      data_length,
+      header_length,
+      remaining;
+
     unsigned char
       *q;
 
-    q=(unsigned char *) p;
+    unsigned int
+      count;
+
+    unsigned short
+      id;
+
     if (LocaleNCompare((const char *) p,"8BIM",4) != 0)
       break;
-    p=PushLongPixel(MSBEndian,p,&long_sans);
-    p=PushShortPixel(MSBEndian,p,&id);
-    p=PushShortPixel(MSBEndian,p,&short_sans);
-    p=PushLongPixel(MSBEndian,p,&count);
-    if (id == 0x0000040f)
+    q=p+4;
+    id=(unsigned short) (((unsigned int) q[0] << 8) | (unsigned int) q[1]);
+    q+=2;
+    q+=1+(size_t) q[0]+(((size_t) q[0] % 2) == 0 ? 1 : 0);
+    if (((size_t) (q-datum)+4) > length)
+      break;
+    count=((unsigned int) q[0] << 24) | ((unsigned int) q[1] << 16) |
+      ((unsigned int) q[2] << 8) | (unsigned int) q[3];
+    q+=4;
+    header_length=(size_t) (q-p);
+    remaining=length-(size_t) (q-datum);
+    if ((size_t) count > remaining)
+      break;
+    data_length=(size_t) count+(((count & 0x01) != 0) ? 1 : 0);
+    if (data_length > remaining)
+      data_length=remaining;
+    if (id == block_id)
       {
-        ssize_t
-          quantum;
+        size_t
+          block_length;
 
-        quantum=PSDQuantum(count)+12;
-        if ((quantum >= 12) && (quantum < (ssize_t) length))
-          {
-            if ((q+quantum < (datum+length-16)))
-              (void) memmove(q,q+quantum,(size_t) ((ssize_t) length-quantum-
-                (q-datum)));
-            SetStringInfoLength(bim_profile,(size_t) ((ssize_t) length-
-              quantum));
-          }
+        block_length=header_length+data_length;
+        (void) memmove(p,p+block_length,length-(size_t) (p-datum)-
+          block_length);
+        SetStringInfoLength(bim_profile,length-block_length);
         break;
       }
-    p+=count;
-    if ((count & 0x01) != 0)
-      p++;
+    p+=header_length+data_length;
   }
+}
+
+static void RemoveICCProfileFromResourceBlock(StringInfo *bim_profile)
+{
+  RemovePSDResourceBlock(bim_profile,0x040f);
 }
 
 static void RemoveResolutionFromResourceBlock(StringInfo *bim_profile)
 {
-  const unsigned char
-    *p;
-
-  size_t
-    length;
-
-  unsigned char
-    *datum;
-
-  unsigned int
-    count,
-    long_sans;
-
-  unsigned short
-    id,
-    short_sans;
-
-  length=GetStringInfoLength(bim_profile);
-  if (length < 16)
-    return;
-  datum=GetStringInfoDatum(bim_profile);
-  for (p=datum; (p >= datum) && (p < (datum+length-16)); )
-  {
-    unsigned char
-      *q;
-
-    ssize_t
-      cnt;
-
-    q=(unsigned char *) p;
-    if (LocaleNCompare((const char *) p,"8BIM",4) != 0)
-      return;
-    p=PushLongPixel(MSBEndian,p,&long_sans);
-    p=PushShortPixel(MSBEndian,p,&id);
-    p=PushShortPixel(MSBEndian,p,&short_sans);
-    p=PushLongPixel(MSBEndian,p,&count);
-    cnt=PSDQuantum(count);
-    if (cnt < 0)
-      return;
-    if ((id == 0x000003ed) && (cnt < (ssize_t) (length-12)) &&
-        ((ssize_t) length-(cnt+12)-(q-datum)) > 0)
-      {
-        (void) memmove(q,q+cnt+12,(size_t) ((ssize_t) length-(cnt+12)-
-          (q-datum)));
-        SetStringInfoLength(bim_profile,(size_t) ((ssize_t) length-(cnt+12)));
-        break;
-      }
-    p+=count;
-    if ((count & 0x01) != 0)
-      p++;
-  }
+  RemovePSDResourceBlock(bim_profile,0x03ed);
 }
 
 static const StringInfo *GetAdditionalInformation(const ImageInfo *image_info,
@@ -3558,7 +3757,7 @@ static const StringInfo *GetAdditionalInformation(const ImageInfo *image_info,
   while (remaining_length >= 12)
   {
     /* skip over signature */
-    p+=4;
+    p+=(ptrdiff_t) 4;
     key[0]=(char) (*p++);
     key[1]=(char) (*p++);
     key[2]=(char) (*p++);
@@ -3575,7 +3774,7 @@ static const StringInfo *GetAdditionalInformation(const ImageInfo *image_info,
     found=MagickFalse;
     for (i=0; i < PSDAllowedLength; i++)
     {
-      if (LocaleNCompare(key,allowed[i],PSDKeySize) != 0)
+      if (memcmp(key,allowed[i],PSDKeySize-1) != 0)
         continue;
 
       found=MagickTrue;
@@ -3589,14 +3788,18 @@ static const StringInfo *GetAdditionalInformation(const ImageInfo *image_info,
         continue;
       }
     length+=(size_t) size+12;
-    p+=size;
+    p+=(ptrdiff_t) size;
   }
   profile=RemoveImageProfile(image,"psd:additional-info");
   if (length == 0)
-    return(DestroyStringInfo(profile));
-  SetStringInfoLength(profile,(size_t) length);
-  (void) SetImageProfile(image,"psd:additional-info",info,exception);
-  return(profile);
+    {
+      profile=DestroyStringInfo(profile);
+      return((const StringInfo *) NULL);
+    }
+  SetStringInfoLength(profile,length);
+  (void) SetImageProfile(image,"psd:additional-info",profile,exception);
+  profile=DestroyStringInfo(profile);
+  return(GetImageProfile(image,"psd:additional-info"));
 }
 
 static MagickBooleanType WritePSDLayersInternal(Image *image,
@@ -3614,7 +3817,7 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
 
   Image
     *base_image,
-    *next_image;
+    *layer;
 
   MagickBooleanType
     status;
@@ -3631,7 +3834,6 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
     layer_index,
     length,
     name_length,
-    rounded_size,
     size;
 
   assert(image != (Image *) NULL);
@@ -3643,10 +3845,10 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
   size_offset=TellBlob(image);
   (void) SetPSDSize(psd_info,image,0);
   layer_count=0;
-  for (next_image=base_image; next_image != NULL; )
+  for (layer=base_image; layer != NULL; )
   {
     layer_count++;
-    next_image=GetNextImageInList(next_image);
+    layer=GetNextImageInList(layer);
   }
   if (image->alpha_trait != UndefinedPixelTrait)
     size+=(size_t) WriteBlobShort(image,-(unsigned short) layer_count);
@@ -3657,7 +3859,7 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
   if (layer_size_offsets == (MagickOffsetType *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   layer_index=0;
-  for (next_image=base_image; next_image != NULL; )
+  for (layer=base_image; layer != NULL; )
   {
     Image
       *mask;
@@ -3670,42 +3872,50 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
       total_channels;
 
     mask=(Image *) NULL;
-    property=GetImageArtifact(next_image,"psd:opacity-mask");
+    property=GetImageArtifact(layer,"psd:opacity-mask");
     default_color=0;
     if (property != (const char *) NULL)
       {
         mask=(Image *) GetImageRegistry(ImageRegistryType,property,exception);
         default_color=(unsigned char) (strlen(property) == 9 ? 255 : 0);
       }
-    size+=(size_t) WriteBlobSignedLong(image,(signed int) next_image->page.y);
-    size+=(size_t) WriteBlobSignedLong(image,(signed int) next_image->page.x);
+    size+=(size_t) WriteBlobSignedLong(image,(signed int) layer->page.y);
+    size+=(size_t) WriteBlobSignedLong(image,(signed int) layer->page.x);
     size+=(size_t) WriteBlobSignedLong(image,(signed int) ((ssize_t)
-      next_image->page.y+(ssize_t) next_image->rows));
+      layer->page.y+(ssize_t) layer->rows));
     size+=(size_t) WriteBlobSignedLong(image,(signed int) ((ssize_t)
-      next_image->page.x+(ssize_t) next_image->columns));
+      layer->page.x+(ssize_t) layer->columns));
     channels=1;
-    if ((next_image->storage_class != PseudoClass) &&
-        (IsImageGray(next_image) == MagickFalse))
-      channels=(unsigned short) (next_image->colorspace == CMYKColorspace ? 4 :
+    if ((layer->storage_class != PseudoClass) &&
+        (IsImageGray(layer) == MagickFalse))
+      channels=(unsigned short) (layer->colorspace == CMYKColorspace ? 4 :
         3);
     total_channels=channels;
-    if (next_image->alpha_trait != UndefinedPixelTrait)
-      total_channels++;
+    if (layer->alpha_trait != UndefinedPixelTrait)
+      {
+        total_channels++;
+        total_channels+=(unsigned short) layer->number_meta_channels;
+      }
     if (mask != (Image *) NULL)
       total_channels++;
     size+=(size_t) WriteBlobShort(image,total_channels);
     layer_size_offsets[layer_index++]=TellBlob(image);
     for (i=0; i < (ssize_t) channels; i++)
       size+=(size_t) WriteChannelSize(psd_info,image,(signed short) i);
-    if (next_image->alpha_trait != UndefinedPixelTrait)
-      size+=(size_t) WriteChannelSize(psd_info,image,-1);
+    if (layer->alpha_trait != UndefinedPixelTrait)
+      {
+        size+=(size_t) WriteChannelSize(psd_info,image,-1);
+        for (i=0; i < (ssize_t) layer->number_meta_channels; i++)
+          size+=(size_t) WriteChannelSize(psd_info,image,
+            (signed short) (channels+1+i));
+      }
     if (mask != (Image *) NULL)
       size+=(size_t) WriteChannelSize(psd_info,image,-2);
     size+=(size_t) WriteBlobString(image,image->endian == LSBEndian ? "MIB8" :
       "8BIM");
     size+=(size_t) WriteBlobString(image,
-      CompositeOperatorToPSDBlendMode(next_image));
-    property=GetImageArtifact(next_image,"psd:layer.opacity");
+      CompositeOperatorToPSDBlendMode(layer));
+    property=GetImageArtifact(layer,"psd:layer.opacity");
     if (property != (const char *) NULL)
       {
         Quantum
@@ -3713,23 +3923,23 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
 
         opacity=(Quantum) StringToInteger(property);
         size+=(size_t) WriteBlobByte(image,ScaleQuantumToChar(opacity));
-        (void) ApplyPSDLayerOpacity(next_image,opacity,MagickTrue,exception);
+        (void) ApplyPSDLayerOpacity(layer,opacity,MagickTrue,exception);
       }
     else
       size+=(size_t) WriteBlobByte(image,255);
     size+=(size_t) WriteBlobByte(image,0);
-    size+=(size_t) WriteBlobByte(image,(unsigned char) (next_image->compose ==
-      NoCompositeOp ? 1 << 0x02 : 1)); /* layer properties - visible, etc. */
+    size+=(size_t) WriteBlobByte(image,(unsigned char) (layer->compose ==
+      NoCompositeOp ? 0x02 : 0x00)); /* bit 1 set = layer is hidden */
     size+=(size_t) WriteBlobByte(image,0);
-    info=GetAdditionalInformation(image_info,next_image,exception);
-    property=(const char *) GetImageProperty(next_image,"label",exception);
+    info=GetAdditionalInformation(image_info,layer,exception);
+    property=(const char *) GetImageProperty(layer,"label",exception);
     if (property == (const char *) NULL)
       {
-        (void) FormatLocaleString(layer_name,MagickPathExtent,"L%.20g",
+        (void) FormatLocaleString(layer_name,MagickPathExtent,"L%.17g",
           (double) layer_index);
         property=layer_name;
       }
-    name_length=strlen(property)+1;
+    name_length=MagickMin(strlen(property),255UL)+1;  /* Pascal string */
     if ((name_length % 4) != 0)
       name_length+=(4-(name_length % 4));
     if (info != (const StringInfo *) NULL)
@@ -3743,7 +3953,7 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
     else
       {
         if (mask->compose != NoCompositeOp)
-          (void) ApplyPSDOpacityMask(next_image,mask,ScaleCharToQuantum(
+          (void) ApplyPSDOpacityMask(layer,mask,ScaleCharToQuantum(
             default_color),MagickTrue,exception);
         mask->page.y+=image->page.y;
         mask->page.x+=image->page.x;
@@ -3756,7 +3966,7 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
           mask->columns+mask->page.x));
         size+=(size_t) WriteBlobByte(image,default_color);
         size+=(size_t) WriteBlobByte(image,(unsigned char) (mask->compose ==
-          NoCompositeOp ? 2 : 0));
+          NoCompositeOp ? 0x02 : 0x00)); /* bit 1 = layer mask disabled */
         size+=(size_t) WriteBlobMSBShort(image,0);
       }
     size+=(size_t) WriteBlobLong(image,0);
@@ -3764,16 +3974,16 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
     if (info != (const StringInfo *) NULL)
       size+=(size_t) WriteBlob(image,GetStringInfoLength(info),
         GetStringInfoDatum(info));
-    next_image=GetNextImageInList(next_image);
+    layer=GetNextImageInList(layer);
   }
   /*
     Now the image data!
   */
-  next_image=base_image;
+  layer=base_image;
   layer_index=0;
-  while (next_image != NULL)
+  while (layer != NULL)
   {
-    length=WritePSDChannels(psd_info,image_info,image,next_image,
+    length=WritePSDChannels(psd_info,image_info,image,layer,
       layer_size_offsets[layer_index++],MagickTrue,exception);
     if (length == 0)
       {
@@ -3781,30 +3991,28 @@ static MagickBooleanType WritePSDLayersInternal(Image *image,
         break;
       }
     size+=length;
-    next_image=GetNextImageInList(next_image);
+    layer=GetNextImageInList(layer);
   }
   /*
-    Write the total size
+    Pad the layer info to an even length, then write the total size.
   */
+  if ((size % 2) != 0)
+    size+=(size_t) WriteBlobByte(image,0);
   if (layers_size != (size_t*) NULL)
     *layers_size=size;
-  if ((size/2) != ((size+1)/2))
-    rounded_size=size+1;
-  else
-    rounded_size=size;
-  (void) WritePSDSize(psd_info,image,rounded_size,size_offset);
+  (void) WritePSDSize(psd_info,image,size,size_offset);
   layer_size_offsets=(MagickOffsetType *) RelinquishMagickMemory(
     layer_size_offsets);
   /*
     Remove the opacity mask from the registry
   */
-  next_image=base_image;
-  while (next_image != (Image *) NULL)
+  layer=base_image;
+  while (layer != (Image *) NULL)
   {
-    property=GetImageArtifact(next_image,"psd:opacity-mask");
+    property=GetImageArtifact(layer,"psd:opacity-mask");
     if (property != (const char *) NULL)
       (void) DeleteImageRegistry(property);
-    next_image=GetNextImageInList(next_image);
+    layer=GetNextImageInList(layer);
   }
   return(status);
 }
@@ -3858,31 +4066,34 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  if ((image->columns > 300000) || (image->rows > 300000))
+    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   psd_info.version=1;
   if ((LocaleCompare(image_info->magick,"PSB") == 0) ||
       (image->columns > 30000) || (image->rows > 30000))
     psd_info.version=2;
   (void) WriteBlob(image,4,(const unsigned char *) "8BPS");
   (void) WriteBlobMSBShort(image,psd_info.version);  /* version */
-  for (i=1; i <= 6; i++)
-    (void) WriteBlobByte(image, 0);  /* 6 bytes of reserved */
+  (void) WriteBlobPadding(image,6,'\0');  /* 6 bytes of reserved */
   if ((GetImageProfile(image,"icc") == (StringInfo *) NULL) &&
       (SetImageGray(image,exception) != MagickFalse))
-    num_channels=(image->alpha_trait != UndefinedPixelTrait ? 2UL : 1UL);
+    num_channels=1;
   else
     if ((image_info->type != TrueColorType) &&
         (image_info->type != TrueColorAlphaType) &&
-        (image->storage_class == PseudoClass))
-      num_channels=(image->alpha_trait != UndefinedPixelTrait ? 2UL : 1UL);
+        (image->storage_class == PseudoClass) && (image->colors <= 256))
+      num_channels=1;
     else
       {
         if (image->storage_class == PseudoClass)
           (void) SetImageStorageClass(image,DirectClass,exception);
-        if (image->colorspace != CMYKColorspace)
-          num_channels=(image->alpha_trait != UndefinedPixelTrait ? 4UL : 3UL);
-        else
-          num_channels=(image->alpha_trait != UndefinedPixelTrait ? 5UL : 4UL);
+        num_channels=image->colorspace == CMYKColorspace ? 4 : 3;
       }
+  if (image->alpha_trait != UndefinedPixelTrait)
+    {
+      num_channels++;
+      num_channels+=image->number_meta_channels;
+    }
   (void) WriteBlobMSBShort(image,(unsigned short) num_channels);
   (void) WriteBlobMSBLong(image,(unsigned int) image->rows);
   (void) WriteBlobMSBLong(image,(unsigned int) image->columns);
@@ -3933,18 +4144,15 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
       for (i=0; i < (ssize_t) image->colors; i++)
         (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
           image->colormap[i].red)));
-      for ( ; i < 256; i++)
-        (void) WriteBlobByte(image,0);
+      (void) WriteBlobPadding(image,256-image->colors,'\0');
       for (i=0; i < (ssize_t) image->colors; i++)
         (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
           image->colormap[i].green)));
-      for ( ; i < 256; i++)
-        (void) WriteBlobByte(image,0);
+      (void) WriteBlobPadding(image,256-image->colors,'\0');
       for (i=0; i < (ssize_t) image->colors; i++)
         (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
           image->colormap[i].blue)));
-      for ( ; i < 256; i++)
-        (void) WriteBlobByte(image,0);
+      (void) WriteBlobPadding(image,256-image->colors,'\0');
     }
   /*
     Image resource block.
@@ -3957,7 +4165,8 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
       bim_profile=CloneStringInfo(bim_profile);
       if (icc_profile != (StringInfo *) NULL)
         RemoveICCProfileFromResourceBlock(bim_profile);
-      RemoveResolutionFromResourceBlock(bim_profile);
+      if ((image->resolution.x > 0.0) && (image->resolution.y > 0.0))
+        RemoveResolutionFromResourceBlock(bim_profile);
       length+=(size_t) PSDQuantum(GetStringInfoLength(bim_profile));
     }
   if (icc_profile != (const StringInfo *) NULL)
@@ -3971,6 +4180,8 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
     {
       (void) WriteBlob(image,GetStringInfoLength(bim_profile),
         GetStringInfoDatum(bim_profile));
+      if ((GetStringInfoLength(bim_profile) % 2) != 0)
+        (void) WriteBlobByte(image,0);  /* length was counted as even */
       bim_profile=DestroyStringInfo(bim_profile);
     }
   if (icc_profile != (StringInfo *) NULL)
@@ -4018,8 +4229,7 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
         image->compression=image_info->compression;
       if (image->compression == ZipCompression)
         image->compression=RLECompression;
-      if (WritePSDChannels(&psd_info,image_info,image,image,0,MagickFalse,
-          exception) == 0)
+      if (WritePSDChannels(&psd_info,image_info,image,image,0,MagickFalse,exception) == 0)
         status=MagickFalse;
       image->compression=compression;
     }

@@ -17,13 +17,13 @@
 %                                 July 1992                                   %
 %                                                                             %
 %                                                                             %
-  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -92,6 +92,19 @@ static MagickBooleanType
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static inline unsigned char ScaleHRZToChar(const unsigned char value)
+{
+  unsigned char
+    sample;
+
+  /*
+    HRZ samples are 6-bit (0..63); clamp malformed input and replicate the
+    high bits so that 63 maps to 255 rather than 252 (or wrapping past 255).
+  */
+  sample=(unsigned char) (value & 0x3f);
+  return((unsigned char) ((sample << 2) | (sample >> 4)));
+}
+
 static Image *ReadHRZImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   Image
@@ -100,23 +113,19 @@ static Image *ReadHRZImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
-  ssize_t
-    x;
-
   Quantum
     *q;
-
-  unsigned char
-    *p;
-
-  ssize_t
-    count,
-    y;
 
   size_t
     length;
 
+  ssize_t
+    count,
+    x,
+    y;
+
   unsigned char
+    *p,
     *pixels;
 
   /*
@@ -142,6 +151,11 @@ static Image *ReadHRZImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->columns=256;
   image->rows=240;
   image->depth=8;
+  if (image_info->ping != MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(GetFirstImageInList(image));
+    }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
@@ -161,17 +175,23 @@ static Image *ReadHRZImage(const ImageInfo *image_info,ExceptionInfo *exception)
     p=pixels;
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      SetPixelRed(image,ScaleCharToQuantum(4**p++),q);
-      SetPixelGreen(image,ScaleCharToQuantum(4**p++),q);
-      SetPixelBlue(image,ScaleCharToQuantum(4**p++),q);
+      SetPixelRed(image,ScaleCharToQuantum(ScaleHRZToChar(*p++)),q);
+      SetPixelGreen(image,ScaleCharToQuantum(ScaleHRZToChar(*p++)),q);
+      SetPixelBlue(image,ScaleCharToQuantum(ScaleHRZToChar(*p++)),q);
       SetPixelAlpha(image,OpaqueAlpha,q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     if (SetImageProgress(image,LoadImageTag,y,image->rows) == MagickFalse)
       break;
   }
@@ -275,27 +295,23 @@ ModuleExport void UnregisterHRZImage(void)
 static MagickBooleanType WriteHRZImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
+  const Quantum
+    *p;
+
   Image
     *hrz_image;
 
   MagickBooleanType
     status;
 
-  const Quantum
-    *p;
-
   ssize_t
+    count,
     x,
     y;
 
   unsigned char
+    *pixels,
     *q;
-
-  ssize_t
-    count;
-
-  unsigned char
-    *pixels;
 
   /*
     Open output image file.
@@ -313,7 +329,10 @@ static MagickBooleanType WriteHRZImage(const ImageInfo *image_info,Image *image,
     return(status);
   hrz_image=ResizeImage(image,256,240,image->filter,exception);
   if (hrz_image == (Image *) NULL)
-    return(MagickFalse);
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   (void) TransformImageColorspace(hrz_image,sRGBColorspace,exception);
   /*
     Allocate memory for pixels.
@@ -332,18 +351,24 @@ static MagickBooleanType WriteHRZImage(const ImageInfo *image_info,Image *image,
   {
     p=GetVirtualPixels(hrz_image,0,y,hrz_image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     q=pixels;
     for (x=0; x < (ssize_t) hrz_image->columns; x++)
     {
-      *q++=ScaleQuantumToChar(GetPixelRed(hrz_image,p)/4);
-      *q++=ScaleQuantumToChar(GetPixelGreen(hrz_image,p)/4);
-      *q++=ScaleQuantumToChar(GetPixelBlue(hrz_image,p)/4);
-      p+=GetPixelChannels(hrz_image);
+      *q++=ScaleQuantumToChar(GetPixelRed(hrz_image,p))/4;
+      *q++=ScaleQuantumToChar(GetPixelGreen(hrz_image,p))/4;
+      *q++=ScaleQuantumToChar(GetPixelBlue(hrz_image,p))/4;
+      p+=(ptrdiff_t) GetPixelChannels(hrz_image);
     }
     count=WriteBlob(image,(size_t) (q-pixels),pixels);
     if (count != (ssize_t) (q-pixels))
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,y,hrz_image->rows);
     if (status == MagickFalse)
       break;

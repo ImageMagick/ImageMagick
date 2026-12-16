@@ -18,13 +18,13 @@
 %                               November 2020                                 %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2020 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -181,6 +181,9 @@ static Image *ReadFARBFELDImage(const ImageInfo *image_info,
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   image->columns=(size_t) ReadBlobLong(image);
   image->rows=(size_t) ReadBlobLong(image);
+  if ((EOFBlob(image) != MagickFalse) || (image->columns == 0) ||
+      (image->rows == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   image->alpha_trait=BlendPixelTrait;
   if (image_info->ping != MagickFalse)
     {
@@ -193,7 +196,11 @@ static Image *ReadFARBFELDImage(const ImageInfo *image_info,
   quantum_info=AcquireQuantumInfo(image_info,image);
   if (quantum_info == (QuantumInfo *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  status=SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat);
+  if (SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat) == MagickFalse)
+    {
+      quantum_info=DestroyQuantumInfo(quantum_info);
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   extent=GetQuantumExtent(image,quantum_info,RGBAQuantum);
   pixels=GetQuantumPixels(quantum_info);
   for (y=0; y < (ssize_t) image->rows; y++)
@@ -298,6 +305,7 @@ ModuleExport size_t RegisterFARBFELDImage(void)
 ModuleExport void UnregisterFARBFELDImage(void)
 {
   (void) UnregisterMagickInfo("FARBFELD");
+  (void) UnregisterMagickInfo("FF");
 }
 
 /*
@@ -363,6 +371,11 @@ static MagickBooleanType WriteFARBFELDImage(const ImageInfo *image_info,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  if (((MagickSizeType) image->columns > 0xFFFFFFFFUL) ||
+      ((MagickSizeType) image->rows > 0xFFFFFFFFUL))
+    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   image->endian=MSBEndian;
   (void) WriteBlobLongLong(image,MagickULLConstant(7377303431559867492));
   (void) WriteBlobLong(image,(unsigned int) image->columns);
@@ -370,8 +383,12 @@ static MagickBooleanType WriteFARBFELDImage(const ImageInfo *image_info,
   image->depth=16;
   quantum_info=AcquireQuantumInfo(image_info,image);
   if (quantum_info == (QuantumInfo *) NULL)
-    ThrowWriterException(ImageError,"MemoryAllocationFailed");
-  status=SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat);
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  if (SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat) == MagickFalse)
+    {
+      quantum_info=DestroyQuantumInfo(quantum_info);
+      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   pixels=(unsigned char *) GetQuantumPixels(quantum_info);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -382,15 +399,16 @@ static MagickBooleanType WriteFARBFELDImage(const ImageInfo *image_info,
       RGBAQuantum,pixels,exception);
     count=WriteBlob(image,extent,pixels);
     if (count != (ssize_t) extent)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
   }
   quantum_info=DestroyQuantumInfo(quantum_info);
-  if (y < (ssize_t) image->rows)
-    ThrowWriterException(CorruptImageError,"UnableToWriteImageData");
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

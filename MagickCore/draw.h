@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -354,6 +354,15 @@ typedef struct _DrawInfo
 
   ImageInfo
     *image_info;
+
+  /*
+    Borrowed pointer to a shared render-expansion counter (use, mask,
+    clip-path and pattern renders).  CloneDrawInfo() shares it and
+    DestroyDrawInfo() never frees it; leave it NULL or point it at storage
+    that outlives every clone made during the draw.
+  */
+  size_t
+    *macro_expansion;
 } DrawInfo;
 
 typedef struct _PrimitiveInfo

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -62,6 +62,7 @@
 #include "MagickCore/module.h"
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
+#include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/property.h"
@@ -2810,13 +2811,19 @@ static unsigned short ReadDCMShort(DCMStreamInfo *stream_info,Image *image)
     shift;
 
   unsigned short
+    high,
+    low,
     value;
 
   if (image->compression != RLECompression)
     return(ReadBlobLSBShort(image));
   shift=image->depth < 16 ? 4 : 8;
-  value=(((unsigned short) ReadDCMByte(stream_info,image) << shift) |
-          (unsigned short) ReadDCMByte(stream_info,image));
+  /*
+    Operands of '|' are unsequenced in C: read the bytes in explicit order.
+  */
+  high=(unsigned short) ReadDCMByte(stream_info,image);
+  low=(unsigned short) ReadDCMByte(stream_info,image);
+  value=(unsigned short) ((high << shift) | low);
   return(value);
 }
 
@@ -2837,7 +2844,7 @@ static signed short ReadDCMSignedShort(DCMStreamInfo *stream_info,Image *image)
 
 static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
   DCMStreamInfo *stream_info,MagickBooleanType first_segment,
-  ExceptionInfo *exception)
+  EndianType endian,ExceptionInfo *exception)
 {
   int
     byte,
@@ -2868,7 +2875,10 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
   (void) memset(&pixel,0,sizeof(pixel));
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+    if (first_segment != MagickFalse)
+      q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+    else
+      q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       break;
     for (x=0; x < (ssize_t) image->columns; x++)
@@ -2919,7 +2929,7 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
 
               scaled_value=pixel_value*info->rescale_slope+
                 info->rescale_intercept;
-              index=(int) scaled_value;
+              index=CastDoubleToInt(scaled_value);
               if (info->window_width != 0)
                 {
                   double
@@ -2934,19 +2944,23 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
                     index=0;
                   else
                     if (scaled_value > window_max)
-                      index=(int) info->max_value;
+                      index=CastDoubleToInt((double) info->max_value);
                     else
-                      index=(int) (info->max_value*(((scaled_value-
-                        info->window_center-0.5)/(info->window_width-1))+0.5));
+                      index=CastDoubleToInt((double) info->max_value*(((
+                        scaled_value-info->window_center-0.5)*
+                        MagickSafeReciprocal(info->window_width-1.0))+0.5));
                 }
             }
           index&=(ssize_t) info->mask;
           index=(int) ConstrainColormapIndex(image,(ssize_t) index,exception);
           if (first_segment != MagickFalse)
             SetPixelIndex(image,(Quantum) index,q);
-          else
+          else if (endian == LSBEndian)
             SetPixelIndex(image,(Quantum) (((size_t) index) |
               (((size_t) GetPixelIndex(image,q)) << 8)),q);
+          else
+            SetPixelIndex(image,(Quantum) ((((size_t) index) << 8) |
+              (size_t) GetPixelIndex(image,q)),q);
           pixel.red=(unsigned int) image->colormap[index].red;
           pixel.green=(unsigned int) image->colormap[index].green;
           pixel.blue=(unsigned int) image->colormap[index].blue;
@@ -2964,6 +2978,20 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
               pixel.red=ReadDCMShort(stream_info,image);
               pixel.green=ReadDCMShort(stream_info,image);
               pixel.blue=ReadDCMShort(stream_info,image);
+            }
+          if (info->samples_per_pixel > 3)
+            {
+              size_t
+                sample;
+
+              /*
+                Skip extra samples so the stream stays aligned.
+              */
+              for (sample=3; sample < info->samples_per_pixel; sample++)
+                if (info->bytes_per_pixel == 1)
+                  (void) ReadDCMByte(stream_info,image);
+                else
+                  (void) ReadDCMShort(stream_info,image);
             }
           pixel.red&=info->mask;
           pixel.green&=info->mask;
@@ -2984,7 +3012,7 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
           SetPixelGreen(image,(Quantum) pixel.green,q);
           SetPixelBlue(image,(Quantum) pixel.blue,q);
         }
-      else
+      else if (endian == LSBEndian)
         {
           SetPixelRed(image,(Quantum) (((size_t) pixel.red) |
             (((size_t) GetPixelRed(image,q)) << 8)),q);
@@ -2993,7 +3021,16 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
           SetPixelBlue(image,(Quantum) (((size_t) pixel.blue) |
             (((size_t) GetPixelBlue(image,q)) << 8)),q);
         }
-      q+=GetPixelChannels(image);
+      else
+        {
+          SetPixelRed(image,(Quantum) ((((size_t) pixel.red) << 8) |
+            (size_t) GetPixelRed(image,q)),q);
+          SetPixelGreen(image,(Quantum) ((((size_t) pixel.green) << 8) |
+            (size_t) GetPixelGreen(image,q)),q);
+          SetPixelBlue(image,(Quantum) ((((size_t) pixel.blue) << 8) |
+            (size_t) GetPixelBlue(image,q)),q);
+        }
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3045,6 +3082,83 @@ static inline void RelinquishDCMMemory(DCMInfo *info,DCMMap *map,
     data=(unsigned char *) RelinquishMagickMemory(data);
 }
 
+static inline MagickBooleanType IsDCMLongVR(const char *vr)
+{
+  static const char
+    *long_vr[] =
+    {
+      "OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "UN", "UR",
+      "UT", "UV"
+    };
+
+  ssize_t
+    i;
+
+  /*
+    VRs encoded with 2 reserved bytes followed by a 32-bit length.
+  */
+  for (i=0; i < (ssize_t) (sizeof(long_vr)/sizeof(*long_vr)); i++)
+    if (strncmp(vr,long_vr[i],2) == 0)
+      return(MagickTrue);
+  return(MagickFalse);
+}
+
+static MagickBooleanType ReadDCMNextFragment(Image *image,
+  const MagickSizeType blob_size,const size_t extent,
+  const unsigned char *trailer,size_t *length)
+{
+  MagickOffsetType
+    offset;
+
+  size_t
+    fragment_length;
+
+  unsigned char
+    buffer[4];
+
+  unsigned int
+    tag;
+
+  /*
+    A compressed frame may span multiple fragments (DICOM PS3.5 A.4).  Return
+    MagickTrue, with the blob positioned at the fragment data, if the next
+    fragment continues the current frame.  Otherwise the blob position is
+    unchanged.  The trailer is the last 3 bytes of the frame read so far.
+  */
+  if (((trailer[1] == 0xff) && (trailer[2] == 0xd9)) ||
+      ((trailer[0] == 0xff) && (trailer[1] == 0xd9)))
+    return(MagickFalse);  /* EOI / EOC marker, with an optional pad byte */
+  offset=TellBlob(image);
+  tag=((unsigned int) ReadBlobLSBShort(image) << 16) |
+    ReadBlobLSBShort(image);
+  fragment_length=(size_t) ReadBlobLSBLong(image);
+  if ((EOFBlob(image) != MagickFalse) || (tag != 0xFFFEE000) ||
+      ((MagickSizeType) fragment_length > blob_size))
+    {
+      (void) SeekBlob(image,offset,SEEK_SET);
+      return(MagickFalse);
+    }
+  if ((extent != 0) && (fragment_length >= sizeof(buffer)))
+    {
+      /*
+        A start of image (JPEG) or start of codestream (JPEG 2000) marker
+        begins a new frame, even if the current frame has no end marker.
+      */
+      if ((ReadBlob(image,sizeof(buffer),buffer) == (ssize_t) sizeof(buffer)) &&
+          (buffer[0] == 0xff) && (buffer[2] == 0xff) &&
+          ((buffer[1] == 0xd8) ||
+           ((buffer[1] == 0x4f) && (buffer[3] == 0x51))))
+        {
+          (void) SeekBlob(image,offset,SEEK_SET);
+          return(MagickFalse);
+        }
+      if (SeekBlob(image,offset+8,SEEK_SET) != (offset+8))
+        return(MagickFalse);
+    }
+  *length=fragment_length;
+  return(MagickTrue);
+}
+
 static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
 #define ThrowDCMException(exception,message) \
@@ -3074,18 +3188,17 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
   Image
     *image;
 
-  int
-    datum;
-
   LinkedListInfo
     *stack;
 
   MagickBooleanType
     explicit_file,
     explicit_retry,
+    status,
     use_explicit;
 
   MagickOffsetType
+    header_offset,
     offset;
 
   MagickSizeType
@@ -3095,8 +3208,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     colors,
     length,
     number_scenes,
-    quantum,
-    status;
+    quantum;
 
   ssize_t
     count,
@@ -3107,6 +3219,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
   unsigned char
     *data,
     *p;
+
+  unsigned int
+    datum;
 
   unsigned short
     group,
@@ -3153,6 +3268,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       if (offset < 0)
         ThrowDCMException(CorruptImageError,"ImproperImageHeader")
     }
+  header_offset=TellBlob(image);
   /*
     Read DCM Medical image.
   */
@@ -3175,7 +3291,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
   blob_size=GetBlobSize(image);
   while (TellBlob(image) < ((MagickOffsetType) blob_size-10))
   {
-    for (group=0; (group != 0x7FE0) || (element != 0x0010) ; )
+    for (group=0; (group != 0x7fe0) || (element != 0x0010) ; )
     {
       /*
         Read a group.
@@ -3183,7 +3299,11 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->offset=(ssize_t) TellBlob(image);
       group=ReadBlobLSBShort(image);
       element=ReadBlobLSBShort(image);
-      if ((group == 0xfffc) && (element == 0xfffc))
+      /*
+        Check for end of data.
+      */
+      if (((group == 0xfffc) && (element == 0xfffc)) ||
+          ((group == 0x0000) && (element == 0x0000)))
         break;
       if ((group != 0x0002) && (image->endian == MSBEndian))
         {
@@ -3226,12 +3346,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             Assume explicit type.
           */
           quantum=2;
-          if ((strcmp(explicit_vr,"OB") == 0) ||
-              (strcmp(explicit_vr,"OW") == 0) ||
-              (strcmp(explicit_vr,"OF") == 0) ||
-              (strcmp(explicit_vr,"SQ") == 0) ||
-              (strcmp(explicit_vr,"UN") == 0) ||
-              (strcmp(explicit_vr,"UT") == 0))
+          if (IsDCMLongVR(explicit_vr) != MagickFalse)
             {
               (void) ReadBlobLSBShort(image);
               quantum=4;
@@ -3259,7 +3374,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           (void) memcpy(&info,info_copy,sizeof(info));
           info_copy=(DCMInfo *) RelinquishMagickMemory(info_copy);
         }
-      if ((info.scale != (Quantum *) NULL) && (strcmp(explicit_vr,"SQ") == 0))
+      if ((info.scale != (Quantum *) NULL) && (use_explicit != MagickFalse) &&
+          (strncmp(implicit_vr,"!!",2) != 0) &&
+          (strncmp(explicit_vr,"SQ",2) == 0))
         {
           /*
             If we're entering a sequence, push the current image parameters
@@ -3278,7 +3395,11 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             }
           (void) memcpy(clone_info->scale,info.scale,clone_info->scale_size*
             sizeof(*clone_info->scale));
-          AppendValueToLinkedList(stack,clone_info);
+          if (AppendValueToLinkedList(stack,clone_info) == MagickFalse)
+            {
+              clone_info=(DCMInfo *) RelinquishDCMInfo(clone_info);
+              ThrowDCMException(ResourceLimitError,"MemoryAllocationFailed")
+            }
           sequence_depth++;
         }
       datum=0;
@@ -3293,9 +3414,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         if (quantum == 2)
           {
             if (group == 0x0002)
-              datum=ReadBlobLSBSignedShort(image);
+              datum=ReadBlobLSBShort(image);
             else
-              datum=ReadBlobSignedShort(image);
+              datum=ReadBlobShort(image);
           }
       quantum=0;
       length=1;
@@ -3316,7 +3437,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 quantum=8;
               else
                 quantum=1;
-          if (datum != ~0)
+          if (datum != (unsigned int) ~0)
             length=(size_t) datum/quantum;
           else
             {
@@ -3362,10 +3483,20 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       else
         if ((length == 1) && (quantum == 2))
           {
-            if (group == 0x0002)
-              datum=ReadBlobLSBSignedShort(image);
+            if (strncmp(implicit_vr,"SS",2) == 0)
+              {
+                if (group == 0x0002)
+                  datum=(unsigned int) ReadBlobLSBSignedShort(image);
+                else
+                  datum=(unsigned int) ReadBlobSignedShort(image);
+              }
             else
-              datum=ReadBlobSignedShort(image);
+              {
+                if (group == 0x0002)
+                  datum=ReadBlobLSBShort(image);
+                else
+                  datum=ReadBlobShort(image);
+              }
           }
         else
           if ((length == 1) && (quantum == 4))
@@ -3378,7 +3509,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           else
             if ((quantum != 0) && (length != 0))
               {
-                if (length > (size_t) blob_size)
+                if (((MagickSizeType) length*quantum) > blob_size)
                   ThrowDCMException(CorruptImageError,
                     "InsufficientImageDataInFile")
                 if (~length >= 1)
@@ -3422,7 +3553,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               if ((datum == 0) && (explicit_retry == MagickFalse))
                 {
                   explicit_retry=MagickTrue;
-                  (void) SeekBlob(image,(MagickOffsetType) 0,SEEK_SET);
+                  (void) SeekBlob(image,header_offset,SEEK_SET);
                   group=0;
                   element=0;
                   if (image_info->verbose != MagickFalse)
@@ -3447,8 +3578,8 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   subtype=0;
                   if (strlen(transfer_syntax) > 17)
                     {
-                      count=(ssize_t) sscanf(transfer_syntax+17,".%d.%d",&type,
-                        &subtype);
+                      count=(ssize_t) MagickSscanf(transfer_syntax+17,".%d.%d",
+                        &type,&subtype);
                       if (count < 1)
                         ThrowDCMException(CorruptImageError,
                           "ImproperImageHeader")
@@ -3514,7 +3645,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               for (i=0; i < (ssize_t) MagickMin(length,MagickPathExtent-1); i++)
                 photometric[i]=(char) data[i];
               photometric[i]='\0';
-              info.polarity=LocaleCompare(photometric,"MONOCHROME1 ") == 0 ?
+              info.polarity=LocaleNCompare(photometric,"MONOCHROME1",11) == 0 ?
                 MagickTrue : MagickFalse;
               break;
             }
@@ -3534,7 +3665,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               */
               if (data == (unsigned char *) NULL)
                 break;
-              number_scenes=StringToUnsignedLong((char *) data);
+              number_scenes=(size_t) StringToUnsignedLong((char *) data);
+              if (number_scenes == 0)
+                number_scenes=1;
               break;
             }
             case 0x0010:
@@ -3565,7 +3698,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               info.depth=info.bits_allocated;
               if ((info.depth == 0) || (info.depth > 32))
                 ThrowDCMException(CorruptImageError,"ImproperImageHeader")
-              info.max_value=(1UL << info.bits_allocated)-1;
+              info.max_value=(size_t) (((MagickSizeType) 1 << info.bits_allocated)-1);
               image->depth=info.depth;
               break;
             }
@@ -3576,12 +3709,12 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               */
               info.significant_bits=(size_t) datum;
               info.bytes_per_pixel=1;
-              if (info.significant_bits > 8)
+              if ((info.significant_bits > 8) || (info.bits_allocated > 8))
                 info.bytes_per_pixel=2;
               info.depth=info.significant_bits;
               if ((info.depth == 0) || (info.depth > 16))
                 ThrowDCMException(CorruptImageError,"ImproperImageHeader")
-              info.max_value=(1UL << info.significant_bits)-1;
+              info.max_value=(size_t) (((MagickSizeType) 1 << info.significant_bits)-1);
               info.mask=(size_t) GetQuantumRange(info.significant_bits);
               image->depth=info.depth;
               break;
@@ -3684,7 +3817,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               (void) memset(map.red,0,MagickMax(colors,65536)*
                 sizeof(*map.red));
               p=data;
-              for (i=0; i < (ssize_t) colors; i++)
+              for (i=0; i < (ssize_t) MagickMin(colors,(length*quantum)/2); i++)
               {
                 if (image->endian == MSBEndian)
                   index=(unsigned short) ((*p << 8) | *(p+1));
@@ -3716,7 +3849,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               (void) memset(map.green,0,MagickMax(colors,65536)*
                 sizeof(*map.green));
               p=data;
-              for (i=0; i < (ssize_t) colors; i++)
+              for (i=0; i < (ssize_t) MagickMin(colors,(length*quantum)/2); i++)
               {
                 if (image->endian == MSBEndian)
                   index=(unsigned short) ((*p << 8) | *(p+1));
@@ -3748,7 +3881,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               (void) memset(map.blue,0,MagickMax(colors,65536)*
                 sizeof(*map.blue));
               p=data;
-              for (i=0; i < (ssize_t) colors; i++)
+              for (i=0; i < (ssize_t) MagickMin(colors,(length*quantum)/2); i++)
               {
                 if (image->endian == MSBEndian)
                   index=(unsigned short) ((*p << 8) | *(p+1));
@@ -3849,7 +3982,8 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           break;
         }
     }
-    if ((group == 0xfffc) && (element == 0xfffc))
+    if (((group == 0xfffc) && (element == 0xfffc)) ||
+        ((group == 0x0000) && (element == 0x0000)))
       {
         Image
           *last;
@@ -3902,7 +4036,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               stream_info->offsets[i]=(ssize_t) ReadBlobLSBSignedLong(image);
             offset=TellBlob(image);
             for (i=0; i < (ssize_t) stream_info->offset_count; i++)
-              stream_info->offsets[i]+=offset;
+              stream_info->offsets[i]+=(ssize_t) offset;
           }
         /*
           Handle non-native image formats.
@@ -3926,6 +4060,12 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
           int
             unique_file;
+
+          size_t
+            extent;
+
+          unsigned char
+            trailer[3];
 
           unsigned int
             tag;
@@ -3954,7 +4094,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           file=(FILE *) NULL;
           unique_file=AcquireUniqueFileResource(filename);
           if (unique_file != -1)
-            file=fdopen(unique_file,"wb");
+            file=fdopen(unique_file,"rb+");
           if (file == (FILE *) NULL)
             {
               (void) RelinquishUniqueFileResource(filename);
@@ -3962,27 +4102,57 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 "UnableToCreateTemporaryFile",filename);
               break;
             }
-          for (c=EOF; length != 0; length--)
+          /*
+            Gather the fragments of this frame.
+          */
+          c=EOF;
+          extent=0;
+          (void) memset(trailer,0,sizeof(trailer));
+          do
           {
-            c=ReadBlobByte(image);
-            if (c == EOF)
-              {
-                ThrowFileException(exception,CorruptImageError,
-                  "UnexpectedEndOfFile",image->filename);
+            for ( ; length != 0; length--)
+            {
+              c=ReadBlobByte(image);
+              if (c == EOF)
+                {
+                  ThrowFileException(exception,CorruptImageError,
+                    "UnexpectedEndOfFile",image->filename);
+                  break;
+                }
+              if (fputc(c,file) != c)
                 break;
-              }
-            if (fputc(c,file) != c)
+              trailer[0]=trailer[1];
+              trailer[1]=trailer[2];
+              trailer[2]=(unsigned char) c;
+              extent++;
+            }
+            if (length != 0)
               break;
-          }
-          (void) fclose(file);
+          } while (ReadDCMNextFragment(image,blob_size,extent,trailer,
+              &length) != MagickFalse);
           if (c == EOF)
-            break;
+            {
+              (void) fclose(file);
+              (void) RelinquishUniqueFileResource(filename);
+              break;
+            }
+          if (fseek(file,0,SEEK_SET) != 0)
+            {
+              (void) fclose(file);
+              (void) RelinquishUniqueFileResource(filename);
+              images=DestroyImageList(images);
+              read_info=DestroyImageInfo(read_info);
+              ThrowDCMException(FileOpenError,"UnableToCreateTemporaryFile")
+            }
           (void) FormatLocaleString(read_info->filename,MagickPathExtent,
             "jpeg:%s",filename);
           if (image->compression == JPEG2000Compression)
             (void) FormatLocaleString(read_info->filename,MagickPathExtent,
               "j2k:%s",filename);
+          read_info->file=file;
           jpeg_image=ReadImage(read_info,exception);
+          read_info->file=(FILE *) NULL;
+          (void) fclose(file);
           if (jpeg_image != (Image *) NULL)
             {
               ResetImagePropertyIterator(image);
@@ -4073,7 +4243,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             }
             offset=TellBlob(image);
             for (i=0; i < (ssize_t) stream_info->offset_count; i++)
-              stream_info->offsets[i]+=offset;
+              stream_info->offsets[i]+=(ssize_t) offset;
           }
       }
     for (scene=0; scene < (ssize_t) number_scenes; scene++)
@@ -4098,30 +4268,32 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           one=1;
           if (colors == 0)
             colors=one << info.depth;
+          if (colors > 65536)
+            ThrowDCMException(CorruptImageError,"ImproperImageHeader")
           if (AcquireImageColormap(image,colors,exception) == MagickFalse)
             ThrowDCMException(ResourceLimitError,"UnableToCreateColormap")
           if (map.red != (int *) NULL)
             for (i=0; i < (ssize_t) colors; i++)
             {
-              color=ScaleShortToQuantum(map.red[i]);
+              color=ScaleShortToQuantum((unsigned short) map.red[i]);
               image->colormap[i].red=(MagickRealType) color;
             }
           if (map.green != (int *) NULL)
             for (i=0; i < (ssize_t) colors; i++)
             {
-              color=ScaleShortToQuantum(map.green[i]);
+              color=ScaleShortToQuantum((unsigned short) map.green[i]);
               image->colormap[i].green=(MagickRealType) color;
             }
           if (map.blue != (int *) NULL)
             for (i=0; i < (ssize_t) colors; i++)
             {
-              color=ScaleShortToQuantum(map.blue[i]);
+              color=ScaleShortToQuantum((unsigned short) map.blue[i]);
               image->colormap[i].blue=(MagickRealType) color;
             }
           if (map.gray != (int *) NULL)
             for (i=0; i < (ssize_t) colors; i++)
             {
-              color=ScaleShortToQuantum(map.gray[i]);
+              color=ScaleShortToQuantum((unsigned short) map.gray[i]);
               image->colormap[i].red=(MagickRealType) color;
               image->colormap[i].green=(MagickRealType) color;
               image->colormap[i].blue=(MagickRealType) color;
@@ -4212,14 +4384,13 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   }
                   case 3:
                   {
-                    SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
-                      ReadDCMByte(stream_info,image)),q);
+                    (void) ReadDCMByte(stream_info,image);
                     break;
                   }
                   default:
                     break;
                 }
-                q+=GetPixelChannels(image);
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
                 break;
@@ -4237,6 +4408,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         {
           const char
             *option;
+
+          EndianType
+            endian;
 
           /*
             Convert DCM Medical image to pixel packets.
@@ -4264,18 +4438,23 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
               info.rescale=MagickTrue;
             }
           option=GetImageOption(image_info,"dcm:rescale");
-          if (option != (char *) NULL)
+          if (option != (const char *) NULL)
             info.rescale=IsStringTrue(option);
           if ((info.window_center != 0) && (info.window_width == 0))
             info.window_width=info.window_center;
-          status=ReadDCMPixels(image,&info,stream_info,MagickTrue,exception);
+          endian=LSBEndian;
+          option=GetImageOption(image_info,"dcm:fix-byte-order");
+          if (IsStringTrue(option) != MagickFalse)
+            endian=MSBEndian;
+          status=ReadDCMPixels(image,&info,stream_info,MagickTrue,endian,
+            exception);
           if ((status != MagickFalse) && (stream_info->segment_count > 1))
             {
               if (stream_info->offset_count > 0)
                 (void) SeekBlob(image,(MagickOffsetType)
                   stream_info->offsets[0]+stream_info->segments[1],SEEK_SET);
               (void) ReadDCMPixels(image,&info,stream_info,MagickFalse,
-                exception);
+                endian,exception);
             }
         }
       if (IdentifyImageCoderGray(image,exception) != MagickFalse)
@@ -4292,7 +4471,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       if (image_info->number_scenes != 0)
         if (image->scene >= (image_info->scene+image_info->number_scenes-1))
           break;
-      if (scene < (ssize_t) (number_scenes-1))
+      if (scene < ((ssize_t) number_scenes-1))
         {
           /*
             Allocate next image structure.
@@ -4336,6 +4515,8 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     return(image);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
+  if ((image->rows == 0) || (image->columns == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader")
   if (status == MagickFalse)
     return(DestroyImageList(image));
   return(GetFirstImageInList(image));

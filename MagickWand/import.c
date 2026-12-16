@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -108,7 +108,6 @@ static MagickBooleanType ImportUsage(void)
       "  -encipher filename   convert plain pixels to cipher pixels\n"
       "  -extent geometry     set the image size\n"
       "  -geometry geometry   preferred size or location of the image\n"
-      "  -help                print program options\n"
       "  -monochrome          transform image to black and white\n"
       "  -negate              replace every pixel with its complementary color \n"
       "  -quantize colorspace reduce colors in this colorspace\n"
@@ -218,8 +217,10 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
 }
 #define ThrowImportException(asperity,tag,option) \
 { \
-  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag,"`%s'", \
-     option); \
+  char *message = GetExceptionMessage(errno);     \
+  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
+    "`%s'",option == (char *) NULL ? message : option); \
+  message=DestroyString(message); \
   DestroyImport(); \
   return(MagickFalse); \
 }
@@ -250,7 +251,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   MagickBooleanType
     fire,
     pend,
-    respect_parenthesis;
+    respect_parentheses;
 
   MagickStatusType
     status;
@@ -301,7 +302,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   option=(char *) NULL;
   pend=MagickFalse;
   resource_database=(XrmDatabase) NULL;
-  respect_parenthesis=MagickFalse;
+  respect_parentheses=MagickFalse;
   (void) memset(&resource_info,0,sizeof(resource_info));
   server_name=(char *) NULL;
   status=MagickTrue;
@@ -314,7 +315,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   status=ExpandFilenames(&argc,&argv);
   if (status == MagickFalse)
     ThrowImportException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   for (i=1; i < (ssize_t) argc; i++)
   {
     /*
@@ -359,8 +360,12 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "delay","0");
   resource_info.delay=(unsigned int) StringToUnsignedLong(resource_value);
-  image_info->density=XGetResourceInstance(resource_database,GetClientName(),
+  resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "density",(char *) NULL);
+  if (image_info->density != (char *) NULL)
+    image_info->density=DestroyString(image_info->density);
+  if (resource_value != (char *) NULL)
+    image_info->density=ConstantString(resource_value);
   resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "descend","False");
   ximage_info.descend=IsStringTrue(resource_value);
@@ -379,10 +384,14 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   if (LocaleCompare("Partition",resource_value) == 0)
     image_info->interlace=PartitionInterlace;
   if (image_info->interlace == UndefinedInterlace)
-    ThrowImportException(OptionError,"Unrecognized interlace type",
+    ThrowImportException(OptionError,"UnrecognizedInterlaceType",
       resource_value);
-  image_info->page=XGetResourceInstance(resource_database,GetClientName(),
+  resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "pageGeometry",(char *) NULL);
+  if (image_info->page != (char *) NULL)
+    image_info->page=DestroyString(image_info->page);
+  if (resource_value != (char *) NULL)
+    image_info->page=ConstantString(resource_value);
   resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "pause","0");
   resource_info.pause=(unsigned int) StringToUnsignedLong(resource_value);
@@ -446,7 +455,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
             MagickPathExtent);
         for (scene=0; scene < (size_t) MagickMax(snapshots,1); scene++)
         {
-          MagickDelay(1000*resource_info.pause);
+          MagickDelay((MagickSizeType) 1000*resource_info.pause);
           images=XImportImage(image_info,&ximage_info,exception);
           status&=(MagickStatusType) (images != (Image *) NULL) &&
             (exception->severity < ErrorException);
@@ -475,9 +484,9 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
               ThrowImportException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowImportInvalidArgumentException(option,argv[i]);
+            i++;
             if (i == (ssize_t) argc)
               ThrowImportException(OptionError,"MissingArgument",option);
-            i++;
             break;
           }
         ThrowImportException(OptionError,"UnrecognizedOption",option);
@@ -1095,7 +1104,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
           }
         if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
           {
-            respect_parenthesis=(*option == '-') ? MagickTrue : MagickFalse;
+            respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
         if (LocaleCompare("rotate",option+1) == 0)
@@ -1253,11 +1262,17 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
       }
       case 'w':
       {
-        i++;
-        if (i == (ssize_t) argc)
-          ThrowImportException(OptionError,"MissingArgument",option);
-        (void) CloneString(&target_window,argv[i]);
-        break;
+        if (LocaleCompare("window",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowImportException(OptionError,"MissingArgument",option);
+            (void) CloneString(&target_window,argv[i]);
+            break;
+          }
+        ThrowImportException(OptionError,"UnrecognizedOption",option);
       }
       case 'v':
       {
@@ -1282,7 +1297,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
       FireImageStack(MagickFalse,MagickTrue,MagickTrue);
   }
   if (k != 0)
-    ThrowImportException(OptionError,"UnbalancedParenthesis",argv[i]);
+    ThrowImportException(OptionError,"UnbalancedParenthesis",argv[argc-1]);
   if (i-- != (ssize_t) argc)
     ThrowImportException(OptionError,"MissingAnImageFilename",argv[i]);
   if (image == (Image *) NULL)

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -64,6 +64,7 @@
 #include "MagickCore/option.h"
 #include "MagickCore/pixel.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/profile-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/quantize.h"
 #include "MagickCore/quantum-private.h"
@@ -339,7 +340,10 @@ static int ReadBlobLZWByte(LZWInfo *lzw_info)
       lzw_info->genesis=MagickFalse;
       do
       {
-        lzw_info->first_code=(size_t) GetNextLZWCode(lzw_info,lzw_info->bits);
+        code=GetNextLZWCode(lzw_info,lzw_info->bits);
+        if ((code < 0) || ((size_t) code == lzw_info->end_code))
+          return(-1);
+        lzw_info->first_code=(size_t) code;
         lzw_info->last_code=lzw_info->first_code;
       } while (lzw_info->first_code == lzw_info->clear_code);
       return((int) lzw_info->first_code);
@@ -367,7 +371,7 @@ static int ReadBlobLZWByte(LZWInfo *lzw_info)
     if ((size_t) count > MaximumLZWCode)
       return(-1);
     count++;
-    if ((size_t) value > MaximumLZWCode)
+    if ((size_t) value >= MaximumLZWCode)
       return(-1);
     PushLZWStack(lzw_info->stack,lzw_info->table[1][value]);
     value=lzw_info->table[0][value];
@@ -448,7 +452,7 @@ static MagickBooleanType DecodeImage(Image *image,const ssize_t opacity,
       SetPixelViaPixelInfo(image,image->colormap+index,q);
       SetPixelAlpha(image,index == opacity ? TransparentAlpha : OpaqueAlpha,q);
       x++;
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -482,22 +486,22 @@ static MagickBooleanType DecodeImage(Image *image,const ssize_t opacity,
             break;
           }
         }
-      if ((pass == 0) && (offset >= (ssize_t) image->rows))
-        {
-          pass++;
-          offset=4;
-        }
-      if ((pass == 1) && (offset >= (ssize_t) image->rows))
-        {
-          pass++;
-          offset=2;
-        }
-      if ((pass == 2) && (offset >= (ssize_t) image->rows))
-        {
-          pass++;
-          offset=1;
-        }
-    }
+        if ((pass == 0) && (offset >= (ssize_t) image->rows))
+          {
+            pass++;
+            offset=4;
+          }
+        if ((pass == 1) && (offset >= (ssize_t) image->rows))
+          {
+            pass++;
+            offset=2;
+          }
+        if ((pass == 2) && (offset >= (ssize_t) image->rows))
+          {
+            pass++;
+            offset=1;
+          }
+      }
   }
   lzw_info=RelinquishLZWInfo(lzw_info);
   if (y < (ssize_t) image->rows)
@@ -557,8 +561,12 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
     packet[length++]=(unsigned char) (datum & 0xff); \
     if (length == 255) \
       { \
-        (void) WriteBlobByte(image,(unsigned char) length); \
-        (void) WriteBlob(image,length,packet); \
+        if ((WriteBlobByte(image,(unsigned char) length) != 1) || \
+            (WriteBlob(image,length,packet) != (ssize_t) length)) \
+          { \
+            status=MagickFalse; \
+            break; \
+          } \
         length=0; \
       } \
     datum>>=8; \
@@ -573,6 +581,9 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
         max_code=MaxCode(number_bits); \
     } \
 }
+
+  MagickBooleanType
+    status;
 
   Quantum
     index;
@@ -627,6 +638,8 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
         hash_prefix=(short *) RelinquishMagickMemory(hash_prefix);
       if (hash_suffix != (unsigned char *) NULL)
         hash_suffix=(unsigned char *) RelinquishMagickMemory(hash_suffix);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return(MagickFalse);
     }
   /*
@@ -644,6 +657,7 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
   length=0;
   datum=0;
   bits=0;
+  status=MagickTrue;
   GIFOutputCode(clear_code);
   /*
     Encode pixels.
@@ -659,26 +673,30 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
     ssize_t
       x;
 
+    if (status == MagickFalse)
+      break;
     p=GetVirtualPixels(image,0,offset,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
     if (y == 0)
       {
-        waiting_code=(short) GetPixelIndex(image,p);
-        p+=GetPixelChannels(image);
+        waiting_code=(short) (((size_t) GetPixelIndex(image,p)) & 0xff);
+        p+=(ptrdiff_t) GetPixelChannels(image);
       }
     for (x=(ssize_t) (y == 0 ? 1 : 0); x < (ssize_t) image->columns; x++)
     {
+      if (status == MagickFalse)
+        break;
       /*
         Probe hash table.
       */
       next_pixel=MagickFalse;
       displacement=1;
       index=(Quantum) ((size_t) GetPixelIndex(image,p) & 0xff);
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
       k=(ssize_t) (((size_t) index << (MaxGIFBits-8))+(size_t) waiting_code);
-      if (k >= MaxHashTable)
-        k-=MaxHashTable;
+      if (k >= 0)
+        k%=MaxHashTable;
       if (k < 0)
         continue;
       if (hash_code[k] > 0)
@@ -710,6 +728,8 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
             continue;
         }
       GIFOutputCode(waiting_code);
+      if (status == MagickFalse)
+        break;
       if (free_code < MaxGIFTable)
         {
           hash_code[k]=(short) free_code++;
@@ -779,9 +799,11 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
   /*
     Flush out the buffered code.
   */
-  GIFOutputCode(waiting_code);
-  GIFOutputCode(end_of_information_code);
-  if (bits > 0)
+  if (status != MagickFalse)
+      GIFOutputCode(waiting_code);
+  if (status != MagickFalse)
+      GIFOutputCode(end_of_information_code);
+  if ((status != MagickFalse) && (bits > 0))
     {
       /*
         Add a character to current packet.  Maximum packet size is 255.
@@ -789,18 +811,20 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
       packet[length++]=(unsigned char) (datum & 0xff);
       if (length == 255)
         {
-          (void) WriteBlobByte(image,(unsigned char) length);
-          (void) WriteBlob(image,length,packet);
+          if ((WriteBlobByte(image,(unsigned char) length) != 1) ||
+              (WriteBlob(image,length,packet) != (ssize_t) length))
+            status=MagickFalse;
           length=0;
         }
     }
   /*
     Flush accumulated data.
   */
-  if (length > 0)
+  if ((status != MagickFalse) && (length > 0))
     {
-      (void) WriteBlobByte(image,(unsigned char) length);
-      (void) WriteBlob(image,length,packet);
+      if ((WriteBlobByte(image,(unsigned char) length) != 1) ||
+          (WriteBlob(image,length,packet) != (ssize_t) length))
+        status=MagickFalse;
     }
   /*
     Free encoder memory.
@@ -809,7 +833,7 @@ static MagickBooleanType EncodeImage(const ImageInfo *image_info,Image *image,
   hash_prefix=(short *) RelinquishMagickMemory(hash_prefix);
   hash_code=(short *) RelinquishMagickMemory(hash_code);
   packet=(unsigned char *) RelinquishMagickMemory(packet);
-  return(MagickTrue);
+  return(status);
 }
 
 /*
@@ -886,6 +910,8 @@ static ssize_t ReadBlobBlock(Image *image,unsigned char *data)
   assert(data != (unsigned char *) NULL);
   count=ReadBlob(image,1,&block_count);
   if (count != 1)
+    return(0);
+  if (block_count == 0)
     return(0);
   count=ReadBlob(image,(size_t) block_count,data);
   if (count != (ssize_t) block_count)
@@ -988,7 +1014,8 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     global_colors,
     image_count,
     local_colors,
-    one;
+    one,
+    remaining_profiles;
 
   ssize_t
     count,
@@ -1051,6 +1078,7 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   duration=0;
   opacity=(-1);
   image_count=0;
+  remaining_profiles=GetMaxProfileCount();
   for ( ; ; )
   {
     count=ReadBlob(image,1,&c);
@@ -1124,9 +1152,10 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
               Read Netscape Loop extension.
             */
             loop=MagickFalse;
-            if (ReadBlobBlock(image,buffer) != 0)
-              loop=LocaleNCompare((char *) buffer,"NETSCAPE2.0",11) == 0 ?
-                MagickTrue : MagickFalse;
+            if (ReadBlobBlock(image,buffer) == 0)
+              break;
+            loop=LocaleNCompare((char *) buffer,"NETSCAPE2.0",11) == 0 ?
+              MagickTrue : MagickFalse;
             if (loop != MagickFalse)
               while (ReadBlobBlock(image,buffer) != 0)
               {
@@ -1145,13 +1174,7 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   reserved_length;
 
                 MagickBooleanType
-                  i8bim,
-                  icc,
-                  iptc,
-                  magick;
-
-                StringInfo
-                  *profile;
+                  magick = MagickFalse;
 
                 unsigned char
                   *info;
@@ -1159,17 +1182,18 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 /*
                   Store GIF application extension as a generic profile.
                 */
-                icc=LocaleNCompare((char *) buffer,"ICCRGBG1012",11) == 0 ?
-                  MagickTrue : MagickFalse;
-                magick=LocaleNCompare((char *) buffer,"ImageMagick",11) == 0 ?
-                  MagickTrue : MagickFalse;
-                i8bim=LocaleNCompare((char *) buffer,"MGK8BIM0000",11) == 0 ?
-                  MagickTrue : MagickFalse;
-                iptc=LocaleNCompare((char *) buffer,"MGKIPTC0000",11) == 0 ?
-                  MagickTrue : MagickFalse;
-                (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                  "    Reading GIF application extension");
-                reserved_length=255;
+                if (LocaleNCompare((char *) buffer,"ImageMagick",11) == 0)
+                  magick=MagickTrue;
+                else if (LocaleNCompare((char *) buffer,"ICCRGBG1012",11) == 0)
+                  (void) CopyMagickString(name,"icc",sizeof(name));
+                else if (LocaleNCompare((char *) buffer,"MGK8BIM0000",11) == 0)
+                  (void) CopyMagickString(name,"8bim",sizeof(name));
+                else if (LocaleNCompare((char *) buffer,"MGKIPTC0000",11) == 0)
+                  (void) CopyMagickString(name,"iptc",sizeof(name));
+                else
+                  (void) FormatLocaleString(name,sizeof(name),"gif:%.11s",
+                    buffer);
+                reserved_length=256;
                 info=(unsigned char *) AcquireQuantumMemory((size_t)
                   reserved_length,sizeof(*info));
                 if (info == (unsigned char *) NULL)
@@ -1195,40 +1219,42 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
                         }
                     }
                 }
-                profile=BlobToStringInfo(info,(size_t) info_length);
-                if (profile == (StringInfo *) NULL)
+                if (info_length == 0)
                   {
-                    info=(unsigned char *) RelinquishMagickMemory(info);
-                    ThrowGIFException(ResourceLimitError,
-                      "MemoryAllocationFailed");
+                    info=(unsigned char*) RelinquishMagickMemory(info);
+                    break;
                   }
-                if (i8bim != MagickFalse)
-                  (void) CopyMagickString(name,"8bim",sizeof(name));
-                else if (icc != MagickFalse)
-                  (void) CopyMagickString(name,"icc",sizeof(name));
-                else if (iptc != MagickFalse)
-                  (void) CopyMagickString(name,"iptc",sizeof(name));
-                else if (magick != MagickFalse)
+                if (magick != MagickFalse)
                   {
-                    (void) CopyMagickString(name,"magick",sizeof(name));
+                    info[info_length]='\0';
                     meta_image->gamma=StringToDouble((char *) info+6,
                       (char **) NULL);
                   }
                 else
-                  (void) FormatLocaleString(name,sizeof(name),"gif:%.11s",
-                    buffer);
-                (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                  "      profile name=%s",name);
-                info=(unsigned char *) RelinquishMagickMemory(info);
-                if (magick != MagickFalse)
-                  profile=DestroyStringInfo(profile);
-                else
                   {
-                    if (profiles == (LinkedListInfo *) NULL)
-                      profiles=NewLinkedList(0);
-                    SetStringInfoName(profile,name);
-                    (void) AppendValueToLinkedList(profiles,profile);
+                    StringInfo
+                      *profile;
+
+                    (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+                      "      profile name=%s",name);
+                    profile=BlobToProfileStringInfo(name,info,(size_t)
+                      info_length,exception);
+                    if (profile != (StringInfo *) NULL)
+                      {
+                        if (remaining_profiles == 0)
+                          {
+                            profile=DestroyStringInfo(profile);
+                            info=(unsigned char *) RelinquishMagickMemory(info);
+                            ThrowGIFException(ResourceLimitError,
+                              "MaximumProfilesExceeded");
+                          }
+                        remaining_profiles--;
+                        if (profiles == (LinkedListInfo *) NULL)
+                          profiles=NewLinkedList(0);
+                        (void) AppendValueToLinkedList(profiles,profile);
+                      }
                   }
+                info=(unsigned char *) RelinquishMagickMemory(info);
               }
             break;
           }
@@ -1238,6 +1264,7 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
             break;
           }
         }
+        continue;
       }
     if (c != (unsigned char) ',')
       continue;
@@ -1303,8 +1330,9 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
               image->transparent_color=image->colormap[opacity];
             }
         }
-        image->background_color=image->colormap[MagickMin((ssize_t) background,
-          (ssize_t) image->colors-1)];
+        if (image->colors > 0)
+          image->background_color=image->colormap[MagickMin((ssize_t)
+            background,(ssize_t) image->colors-1)];
       }
     else
       {
@@ -1379,11 +1407,10 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
         profile=(StringInfo *) GetNextValueInLinkedList(profiles);
         while (profile != (StringInfo *) NULL)
         {
-          (void) SetImageProfile(image,GetStringInfoName(profile),profile,
-            exception);
+          (void) SetImageProfilePrivate(image,profile,exception);
           profile=(StringInfo *) GetNextValueInLinkedList(profiles);
         }
-        profiles=DestroyLinkedList(profiles,DestroyGIFProfile);
+        profiles=DestroyLinkedList(profiles,(void *(*)(void *)) NULL);
       }
     duration+=image->delay*image->iterations;
     if (image_info->number_scenes != 0)
@@ -1530,6 +1557,7 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
   size_t
     bits_per_pixel,
     delay,
+    global_bits_per_pixel,
     length,
     number_scenes,
     one;
@@ -1605,9 +1633,18 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
   */
   scene=0;
   one=1;
+  global_bits_per_pixel=0;
   number_scenes=GetImageListLength(image);
   do
   {
+    if ((image->columns > 65535UL) || (image->rows > 65535UL))
+      {
+        global_colormap=(unsigned char *) RelinquishMagickMemory(
+          global_colormap);
+        colormap=(unsigned char *) RelinquishMagickMemory(colormap);
+        write_info=DestroyImageInfo(write_info);
+        ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+      }
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
     opacity=(-1);
@@ -1668,7 +1705,13 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
           }
       }
     if ((image->storage_class == DirectClass) || (image->colors > 256))
-      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      {
+        global_colormap=(unsigned char *) RelinquishMagickMemory(
+          global_colormap);
+        colormap=(unsigned char *) RelinquishMagickMemory(colormap);
+        write_info=DestroyImageInfo(write_info);
+        ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      }
     for (bits_per_pixel=1; bits_per_pixel < 8; bits_per_pixel++)
       if ((one << bits_per_pixel) >= image->colors)
         break;
@@ -1705,6 +1748,7 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
         (void) WriteBlob(image,length,colormap);
         for (j=0; j < 768; j++)
           global_colormap[j]=colormap[j];
+        global_bits_per_pixel=bits_per_pixel;
       }
     if (LocaleCompare(write_info->magick,"GIF87") != 0)
       {
@@ -1742,6 +1786,8 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
         (void) WriteBlobByte(image,(unsigned char) c);
         delay=(size_t) (100*image->delay/MagickMax((size_t)
           image->ticks_per_second,1));
+        if (delay > 65535UL)
+          delay=65535UL;
         (void) WriteBlobLSBShort(image,(unsigned short) delay);
         (void) WriteBlobByte(image,(unsigned char) (opacity >= 0 ? opacity :
           0));
@@ -1907,7 +1953,8 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
     for (j=0; j < (ssize_t) (3*image->colors); j++)
       if (colormap[j] != global_colormap[j])
         break;
-    if (j == (ssize_t) (3*image->colors))
+    if ((j == (ssize_t) (3*image->colors)) &&
+        (bits_per_pixel <= global_bits_per_pixel))
       (void) WriteBlobByte(image,(unsigned char) c);
     else
       {
@@ -1930,7 +1977,8 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
           global_colormap);
         colormap=(unsigned char *) RelinquishMagickMemory(colormap);
         write_info=DestroyImageInfo(write_info);
-        ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+        (void) CloseBlob(image);
+        return(MagickFalse);
       }
     (void) WriteBlobByte(image,(unsigned char) 0x00);
     if (GetNextImageInList(image) == (Image *) NULL)

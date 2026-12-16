@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -113,6 +113,41 @@ static MagickBooleanType
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static void FPXRelinquishSummaryInfo(FPXSummaryInformation *summary_info)
+{
+  if (summary_info->title_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->title);
+  if (summary_info->subject_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->subject);
+  if (summary_info->author_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->author);
+  if (summary_info->keywords_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->keywords);
+  if (summary_info->comments_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->comments);
+  if (summary_info->OLEtemplate_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->OLEtemplate);
+  if (summary_info->last_author_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->last_author);
+  if (summary_info->rev_number_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->rev_number);
+  if (summary_info->appname_valid)
+    (void) FPX_DeleteFPXStr(&summary_info->appname);
+}
+
+#define ThrowFPXReaderException(severity,tag) \
+do \
+{ \
+  if (pixels != (unsigned char *) NULL) \
+    pixels=(unsigned char *) RelinquishMagickMemory(pixels); \
+  if (flashpix != (FPXImageHandle *) NULL) \
+    (void) FPX_CloseImage(flashpix); \
+  FPXRelinquishSummaryInfo(&summary_info); \
+  FPX_ClearSystem(); \
+  ThrowReaderException(severity,tag); \
+} while (0)
+
 static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   const char
@@ -131,7 +166,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     fpx_info;
 
   FPXImageHandle
-    *flashpix;
+    *flashpix = (FPXImageHandle *) NULL;
 
   FPXStatus
     fpx_status;
@@ -168,7 +203,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     y;
 
   unsigned char
-    *pixels;
+    *pixels = (unsigned char *) NULL;
 
   unsigned int
     height,
@@ -200,26 +235,23 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Initialize FPX toolkit.
   */
+  (void) memset(&summary_info,0,sizeof(summary_info));
   fpx_status=FPX_InitSystem();
   if (fpx_status != FPX_OK)
     ThrowReaderException(CoderError,"UnableToInitializeFPXLibrary");
   memory_limit=20000000;
   fpx_status=FPX_SetToolkitMemoryLimit(&memory_limit);
   if (fpx_status != FPX_OK)
-    {
-      FPX_ClearSystem();
-      ThrowReaderException(CoderError,"UnableToInitializeFPXLibrary");
-    }
+    ThrowFPXReaderException(CoderError,"UnableToInitializeFPXLibrary");
   tile_width=64;
   tile_height=64;
   flashpix=(FPXImageHandle *) NULL;
   fpx_status=FPX_OpenImageByFilename(image->filename,(char *) NULL,&width,
     &height,&tile_width,&tile_height,&colorspace,&flashpix);
+  if (fpx_status != FPX_OK)
+    flashpix=(FPXImageHandle *) NULL;
   if (fpx_status == FPX_LOW_MEMORY_ERROR)
-    {
-      FPX_ClearSystem();
-      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-    }
+    ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
   if (fpx_status != FPX_OK)
     {
       FPX_ClearSystem();
@@ -228,11 +260,9 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
-  if (colorspace.numberOfComponents == 0)
-    {
-      FPX_ClearSystem();
-      ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
-    }
+  if ((width == 0) || (height == 0) || (colorspace.numberOfComponents <= 0) ||
+      (colorspace.numberOfComponents > 4))
+    ThrowFPXReaderException(ImageError,"ImageTypeNotSupported");
   option=GetImageOption(image_info,"fpx:view");
   if (option == (const char *) NULL)
     {
@@ -245,16 +275,13 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       aspect_ratio=(float) width/height;
       fpx_status=FPX_GetImageResultAspectRatio(flashpix,&aspect_ratio);
       if (fpx_status != FPX_OK)
-        ThrowReaderException(DelegateError,"UnableToReadAspectRatio");
+        ThrowFPXReaderException(DelegateError,"UnableToReadAspectRatio");
       if (width != (size_t) floor((aspect_ratio*height)+0.5))
         Swap(width,height);
     }
   fpx_status=FPX_GetSummaryInformation(flashpix,&summary_info);
   if (fpx_status != FPX_OK)
-    {
-      FPX_ClearSystem();
-      ThrowReaderException(DelegateError,"UnableToReadSummaryInfo");
-    }
+    ThrowFPXReaderException(DelegateError,"UnableToReadSummaryInfo");
   if (summary_info.title_valid)
     if ((summary_info.title.length != 0) &&
         (summary_info.title.ptr != (unsigned char *) NULL))
@@ -270,10 +297,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
           label=(char *) AcquireQuantumMemory(summary_info.title.length+
             MagickPathExtent,sizeof(*label));
         if (label == (char *) NULL)
-          {
-            FPX_ClearSystem();
-            ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-          }
+          ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
         (void) CopyMagickString(label,(char *) summary_info.title.ptr,
           summary_info.title.length+1);
         (void) SetImageProperty(image,"label",label,exception);
@@ -294,10 +318,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
           comments=(char *) AcquireQuantumMemory(summary_info.comments.length+
             MagickPathExtent,sizeof(*comments));
         if (comments == (char *) NULL)
-          {
-            FPX_ClearSystem();
-            ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-          }
+          ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
         (void) CopyMagickString(comments,(char *) summary_info.comments.ptr,
           summary_info.comments.length+1);
         (void) SetImageProperty(image,"comment",comments,exception);
@@ -309,7 +330,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   for (i=1; ; i++)
     if (((width >> i) < tile_width) || ((height >> i) < tile_height))
       break;
-  scene=i;
+  scene=(size_t) i;
   if (image_info->number_scenes != 0)
     while (scene > image_info->scene)
     {
@@ -322,7 +343,8 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     {
       width>>=1;
       height>>=1;
-      scene--;
+      if (scene != 0)
+        scene--;
     }
   image->depth=8;
   image->columns=width;
@@ -335,43 +357,42 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         Create linear colormap.
       */
       if (AcquireImageColormap(image,MaxColormapSize,exception) == MagickFalse)
-        {
-          FPX_ClearSystem();
-          ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        }
+        ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   if (image_info->ping != MagickFalse)
     {
       (void) FPX_CloseImage(flashpix);
+      FPXRelinquishSummaryInfo(&summary_info);
       FPX_ClearSystem();
       return(GetFirstImageInList(image));
     }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
-    return(DestroyImageList(image));
+    {
+      (void) FPX_CloseImage(flashpix);
+      FPXRelinquishSummaryInfo(&summary_info);
+      FPX_ClearSystem();
+      return(DestroyImageList(image));
+    }
   /*
     Allocate memory for the image and pixel buffer.
   */
-  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,(tile_height+
-    1UL)*colorspace.numberOfComponents*sizeof(*pixels));
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,(tile_height+1)*
+    (size_t) colorspace.numberOfComponents*sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
-    {
-      FPX_ClearSystem();
-      (void) FPX_CloseImage(flashpix);
-      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-    }
+    ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
   /*
     Initialize FlashPix image description.
   */
-  fpx_info.numberOfComponents=colorspace.numberOfComponents;
+  fpx_info.numberOfComponents=(unsigned int) colorspace.numberOfComponents;
   for (i=0; i < 4; i++)
   {
     fpx_info.components[i].myColorType.myDataType=DATA_TYPE_UNSIGNED_BYTE;
     fpx_info.components[i].horzSubSampFactor=1;
     fpx_info.components[i].vertSubSampFactor=1;
-    fpx_info.components[i].columnStride=fpx_info.numberOfComponents;
-    fpx_info.components[i].lineStride=image->columns*
-      fpx_info.components[i].columnStride;
+    fpx_info.components[i].columnStride=(int) fpx_info.numberOfComponents;
+    fpx_info.components[i].lineStride=(image->columns*
+      (size_t) fpx_info.components[i].columnStride);
     fpx_info.components[i].theData=pixels+i;
   }
   fpx_info.components[0].myColorType.myColor=fpx_info.numberOfComponents > 2 ?
@@ -404,14 +425,19 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         else
           fpx_status=FPX_ReadImageTransformRectangle(flashpix,0.0F,
             (float) y/image->rows,(float) image->columns/image->rows,
-            (float) (y+tile_height-1)/image->rows,(ssize_t) image->columns,
-            (ssize_t) tile_height,&fpx_info);
+            (float) (y+tile_height-1)/image->rows,(int) image->columns,
+            (int) tile_height,&fpx_info);
         if (fpx_status == FPX_LOW_MEMORY_ERROR)
+          ThrowFPXReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        if (fpx_status != FPX_OK)
           {
-            pixels=(unsigned char *) RelinquishMagickMemory(pixels);
-            (void) FPX_CloseImage(flashpix);
-            FPX_ClearSystem();
-            ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+            /*
+              Do not silently emit stale tile data for a failed read.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CorruptImageWarning,"UnableToReadImageData","`%s'",
+              image->filename);
+            break;
           }
       }
     /*
@@ -440,8 +466,8 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       SetPixelAlpha(image,OpaqueAlpha,q);
       if (image->alpha_trait != UndefinedPixelTrait)
         SetPixelAlpha(image,ScaleCharToQuantum(*a),q);
-      q+=GetPixelChannels(image);
-      r+=red_component->columnStride;
+      q+=(ptrdiff_t) GetPixelChannels(image);
+      r+=(ptrdiff_t) red_component->columnStride;
       g+=green_component->columnStride;
       b+=blue_component->columnStride;
       a+=alpha_component->columnStride;
@@ -455,6 +481,7 @@ static Image *ReadFPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   }
   pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   (void) FPX_CloseImage(flashpix);
+  FPXRelinquishSummaryInfo(&summary_info);
   FPX_ClearSystem();
   return(GetFirstImageInList(image));
 }
@@ -493,8 +520,14 @@ ModuleExport size_t RegisterFPXImage(void)
   entry->decoder=(DecodeImageHandler *) ReadFPXImage;
   entry->encoder=(EncodeImageHandler *) WriteFPXImage;
 #endif
-  entry->flags^=CoderAdjoinFlag;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderAdjoinFlag;
+  entry->flags&=~CoderBlobSupportFlag;
+  /*
+    The FlashPix toolkit keeps global state (FPX_InitSystem/FPX_ClearSystem),
+    so do not let the coder run concurrently.
+  */
+  entry->flags&=~CoderDecoderThreadSupportFlag;
+  entry->flags&=~CoderEncoderThreadSupportFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -734,9 +767,39 @@ static void SetSaturation(double saturation,FPXColorTwistMatrix *color_twist)
   *color_twist=result;
 }
 
+static void FPXRelinquishWriteSummaryInfo(FPXSummaryInformation *summary_info)
+{
+  /*
+    Strings stored by the writer are allocated with ImageMagick's allocator, so
+    they must not be released with FPX_DeleteFPXStr().
+  */
+  if (summary_info->title.ptr != (unsigned char *) NULL)
+    summary_info->title.ptr=(unsigned char *) RelinquishMagickMemory(
+      summary_info->title.ptr);
+  summary_info->title.length=0;
+  summary_info->title_valid=MagickFalse;
+  if (summary_info->comments.ptr != (unsigned char *) NULL)
+    summary_info->comments.ptr=(unsigned char *) RelinquishMagickMemory(
+      summary_info->comments.ptr);
+  summary_info->comments.length=0;
+  summary_info->comments_valid=MagickFalse;
+}
+
 static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
+#define ThrowFPXException(severity,tag) \
+do \
+{ \
+  if (quantum_info != (QuantumInfo *) NULL) \
+    quantum_info=DestroyQuantumInfo(quantum_info); \
+  if (flashpix != (FPXImageHandle *) NULL) \
+    (void) FPX_CloseImage(flashpix); \
+  FPXRelinquishWriteSummaryInfo(&summary_info); \
+  FPX_ClearSystem(); \
+  ThrowWriterException(severity,tag); \
+} while (0)
+
   FPXBackground
     background_color;
 
@@ -767,19 +830,19 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
     fpx_info;
 
   FPXImageHandle
-    *flashpix;
+    *flashpix = (FPXImageHandle *) NULL;
 
   FPXStatus
     fpx_status;
 
   FPXSummaryInformation
-    summary_info;
+    summary_info = { 0 };
 
   MagickBooleanType
     status;
 
   QuantumInfo
-    *quantum_info;
+    *quantum_info = (QuantumInfo *) NULL;
 
   QuantumType
     quantum_type;
@@ -822,10 +885,13 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
     Initialize FPX toolkit.
   */
   image->depth=8;
+  fpx_status=FPX_InitSystem();
+  if (fpx_status != FPX_OK)
+    ThrowWriterException(DelegateError,"UnableToInitializeFPXLibrary");
   memory_limit=20000000;
   fpx_status=FPX_SetToolkitMemoryLimit(&memory_limit);
   if (fpx_status != FPX_OK)
-    ThrowWriterException(DelegateError,"UnableToInitializeFPXLibrary");
+    ThrowFPXException(DelegateError,"UnableToInitializeFPXLibrary");
   tile_width=64;
   tile_height=64;
   colorspace.numberOfComponents=3;
@@ -850,55 +916,38 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
     image->rows,tile_width,tile_height,colorspace,background_color,compression,
     &flashpix);
   if (fpx_status != FPX_OK)
-    return(status);
+    {
+      flashpix=(FPXImageHandle *) NULL;
+      ThrowFPXException(DelegateError,"UnableToCreateImageFile");
+    }
   if (compression == JPEG_UNSPECIFIED)
     {
       /*
         Initialize the compression by quality for the entire image.
       */
       fpx_status=FPX_SetJPEGCompression(flashpix,(unsigned short)
-        image->quality == UndefinedCompressionQuality ? 75 : image->quality);
+        (image->quality == UndefinedCompressionQuality ? 75 : image->quality));
       if (fpx_status != FPX_OK)
-        ThrowWriterException(DelegateError,"UnableToSetJPEGLevel");
+        ThrowFPXException(DelegateError,"UnableToSetJPEGLevel");
     }
   /*
     Set image summary info.
   */
-  summary_info.title_valid=MagickFalse;
-  summary_info.subject_valid=MagickFalse;
-  summary_info.author_valid=MagickFalse;
-  summary_info.comments_valid=MagickFalse;
-  summary_info.keywords_valid=MagickFalse;
-  summary_info.OLEtemplate_valid=MagickFalse;
-  summary_info.last_author_valid=MagickFalse;
-  summary_info.rev_number_valid=MagickFalse;
-  summary_info.edit_time_valid=MagickFalse;
-  summary_info.last_printed_valid=MagickFalse;
-  summary_info.create_dtm_valid=MagickFalse;
-  summary_info.last_save_dtm_valid=MagickFalse;
-  summary_info.page_count_valid=MagickFalse;
-  summary_info.word_count_valid=MagickFalse;
-  summary_info.char_count_valid=MagickFalse;
-  summary_info.thumbnail_valid=MagickFalse;
-  summary_info.appname_valid=MagickFalse;
-  summary_info.security_valid=MagickFalse;
-  summary_info.title.ptr=(unsigned char *) NULL;
+  (void) memset(&summary_info,0,sizeof(summary_info));
   label=GetImageProperty(image,"label",exception);
   if (label != (const char *) NULL)
     {
       /*
         Note image label.
       */
-      summary_info.title_valid=MagickTrue;
       length=strlen(label);
-      summary_info.title.length=length;
-      if (~length >= (MagickPathExtent-1))
-        summary_info.title.ptr=(unsigned char *) AcquireQuantumMemory(
-          length+MagickPathExtent,sizeof(*summary_info.title.ptr));
+      summary_info.title.ptr=(unsigned char *) AcquireQuantumMemory(length+1,
+        sizeof(*summary_info.title.ptr));
       if (summary_info.title.ptr == (unsigned char *) NULL)
-        ThrowWriterException(DelegateError,"UnableToSetImageTitle");
-      (void) CopyMagickString((char *) summary_info.title.ptr,label,
-        MagickPathExtent);
+        ThrowFPXException(DelegateError,"UnableToSetImageTitle");
+      (void) CopyMagickString((char *) summary_info.title.ptr,label,length+1);
+      summary_info.title.length=length;
+      summary_info.title_valid=MagickTrue;
     }
   comment=GetImageProperty(image,"comment",exception);
   if (comment != (const char *) NULL)
@@ -906,29 +955,29 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
       /*
         Note image comment.
       */
-      summary_info.comments_valid=MagickTrue;
       summary_info.comments.ptr=(unsigned char *) AcquireString(comment);
       summary_info.comments.length=strlen(comment);
+      summary_info.comments_valid=MagickTrue;
     }
   fpx_status=FPX_SetSummaryInformation(flashpix,&summary_info);
   if (fpx_status != FPX_OK)
-    ThrowWriterException(DelegateError,"UnableToSetSummaryInfo");
+    ThrowFPXException(DelegateError,"UnableToSetSummaryInfo");
   /*
     Initialize FlashPix image description.
   */
   quantum_info=AcquireQuantumInfo(image_info,image);
   if (quantum_info == (QuantumInfo *) NULL)
-    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+    ThrowFPXException(ResourceLimitError,"MemoryAllocationFailed");
   pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-  fpx_info.numberOfComponents=colorspace.numberOfComponents;
+  fpx_info.numberOfComponents=(unsigned int) colorspace.numberOfComponents;
   for (i=0; i < (ssize_t) fpx_info.numberOfComponents; i++)
   {
     fpx_info.components[i].myColorType.myDataType=DATA_TYPE_UNSIGNED_BYTE;
     fpx_info.components[i].horzSubSampFactor=1;
     fpx_info.components[i].vertSubSampFactor=1;
-    fpx_info.components[i].columnStride=fpx_info.numberOfComponents;
-    fpx_info.components[i].lineStride=
-      image->columns*fpx_info.components[i].columnStride;
+    fpx_info.components[i].columnStride=(int) fpx_info.numberOfComponents;
+    fpx_info.components[i].lineStride=image->columns*
+      (size_t) fpx_info.components[i].columnStride;
     fpx_info.components[i].theData=pixels+i;
   }
   fpx_info.components[0].myColorType.myColor=fpx_info.numberOfComponents != 1 ?
@@ -951,15 +1000,27 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
       break;
     length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
       quantum_type,pixels,exception);
+    if (length == 0)
+      ThrowFPXException(CoderError,"UnableToExportPixels");
     fpx_status=FPX_WriteImageLine(flashpix,&fpx_info);
     if (fpx_status != FPX_OK)
-      break;
+      ThrowFPXException(DelegateError,"UnableToWriteImageData");
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
   }
   quantum_info=DestroyQuantumInfo(quantum_info);
+  if (status == MagickFalse)
+    {
+      /*
+        Pixel access failed or the operation was cancelled.
+      */
+      (void) FPX_CloseImage(flashpix);
+      FPXRelinquishWriteSummaryInfo(&summary_info);
+      FPX_ClearSystem();
+      return(MagickFalse);
+    }
   option=GetImageOption(image_info,"fpx:view");
   if (option != (const char *) NULL)
     {
@@ -1051,41 +1112,44 @@ static MagickBooleanType WriteFPXImage(const ImageInfo *image_info,Image *image,
         {
           fpx_status=FPX_SetImageAffineMatrix(flashpix,&affine);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetAffineMatrix");
+            ThrowFPXException(DelegateError,"UnableToSetAffineMatrix");
         }
       if (aspect_ratio_valid != MagickFalse)
         {
           fpx_status=FPX_SetImageResultAspectRatio(flashpix,&aspect_ratio);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetAspectRatio");
+            ThrowFPXException(DelegateError,"UnableToSetAspectRatio");
         }
       if (color_twist_valid != MagickFalse)
         {
           fpx_status=FPX_SetImageColorTwistMatrix(flashpix,&color_twist);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetColorTwist");
+            ThrowFPXException(DelegateError,"UnableToSetColorTwist");
         }
       if (contrast_valid != MagickFalse)
         {
           fpx_status=FPX_SetImageContrastAdjustment(flashpix,&contrast);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetContrast");
+            ThrowFPXException(DelegateError,"UnableToSetContrast");
         }
       if (sharpen_valid != MagickFalse)
         {
           fpx_status=FPX_SetImageFilteringValue(flashpix,&sharpen);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetFilteringValue");
+            ThrowFPXException(DelegateError,"UnableToSetFilteringValue");
         }
       if (view_rect_valid != MagickFalse)
         {
           fpx_status=FPX_SetImageROI(flashpix,&view_rect);
           if (fpx_status != FPX_OK)
-            ThrowWriterException(DelegateError,"UnableToSetRegionOfInterest");
+            ThrowFPXException(DelegateError,"UnableToSetRegionOfInterest");
         }
     }
-  (void) FPX_CloseImage(flashpix);
+  fpx_status=FPX_CloseImage(flashpix);
+  FPXRelinquishWriteSummaryInfo(&summary_info);
   FPX_ClearSystem();
+  if (fpx_status != FPX_OK)
+    ThrowWriterException(DelegateError,"UnableToWriteImageData");
   return(MagickTrue);
 }
 #endif

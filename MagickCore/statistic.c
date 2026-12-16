@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -44,6 +44,7 @@
 #include "MagickCore/accelerate-private.h"
 #include "MagickCore/animate.h"
 #include "MagickCore/artifact.h"
+#include "MagickCore/attribute.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/cache.h"
@@ -138,26 +139,20 @@ typedef struct _PixelChannels
     channel[MaxPixelChannels];
 } PixelChannels;
 
-static PixelChannels **DestroyPixelTLS(const Image *images,
-  PixelChannels **pixels)
+static PixelChannels **DestroyPixelTLS(const Image *magick_unused(images),PixelChannels **pixels)
 {
   ssize_t
     i;
 
-  size_t
-    rows;
-
+  magick_unreferenced(images);
   assert(pixels != (PixelChannels **) NULL);
-  rows=MagickMax(GetImageListLength(images),(size_t)
-    GetMagickResourceLimit(ThreadResource));
-  for (i=0; i < (ssize_t) rows; i++)
-    if (pixels[i] != (PixelChannels *) NULL)
-      pixels[i]=(PixelChannels *) RelinquishMagickMemory(pixels[i]);
+  for (i=0; pixels[i] != (PixelChannels *) NULL; i++)
+    pixels[i]=(PixelChannels *) RelinquishMagickMemory(pixels[i]);
   pixels=(PixelChannels **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
 
-static PixelChannels **AcquirePixelTLS(const Image *images)
+static PixelChannels **AcquirePixelTLS(const Image *images,size_t *number_slots)
 {
   const Image
     *next;
@@ -174,11 +169,15 @@ static PixelChannels **AcquirePixelTLS(const Image *images)
     rows;
 
   number_images=GetImageListLength(images);
-  rows=MagickMax(number_images,(size_t) GetMagickResourceLimit(ThreadResource));
-  pixels=(PixelChannels **) AcquireQuantumMemory(rows,sizeof(*pixels));
+  rows=GetMagickThreadSlotCount(sizeof(*pixels));
+  *number_slots=rows;
+  rows=MagickMax(number_images,rows);
+  if (rows > (size_t) (MAGICK_SSIZE_MAX/sizeof(*pixels)-1))
+    return((PixelChannels **) NULL);
+  pixels=(PixelChannels **) AcquireQuantumMemory(rows+1,sizeof(*pixels));
   if (pixels == (PixelChannels **) NULL)
     return((PixelChannels **) NULL);
-  (void) memset(pixels,0,rows*sizeof(*pixels));
+  (void) memset(pixels,0,(rows+1)*sizeof(*pixels));
   columns=MagickMax(number_images,MaxPixelChannels);
   for (next=images; next != (Image *) NULL; next=next->next)
     columns=MagickMax(next->columns,columns);
@@ -207,6 +206,18 @@ static inline double EvaluateMax(const double x,const double y)
   if (x > y)
     return(x);
   return(y);
+}
+
+static inline int EvaluateShiftCount(const double value)
+{
+  /*
+    Number of bit positions to shift.
+  */
+  if (!(value > 0.0))
+    return(0);
+  if (value >= 2200.0)
+    return(2200);
+  return((int) value);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -243,9 +254,6 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
   double
     result;
 
-  ssize_t
-    i;
-
   result=0.0;
   switch (op)
   {
@@ -264,25 +272,21 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     case AddModulusEvaluateOperator:
     {
       /*
-        This returns a 'floored modulus' of the addition which is a positive
-        result.  It differs from % or fmod() that returns a 'truncated modulus'
-        result, where floor() is replaced by trunc() and could return a
-        negative result (which is clipped).
+        This returns a 'floored modulus' of the addition which is a positive result.
       */
       result=(double) pixel+value;
-      result-=((double) QuantumRange+1.0)*floor(result/((double)
-        QuantumRange+1.0));
+      result-=((double) QuantumRange+1.0)*floor(result/((double) QuantumRange+1.0));
       break;
     }
     case AndEvaluateOperator:
     {
-      result=(double) ((ssize_t) pixel & (ssize_t) (value+0.5));
+      result=(double) ((ssize_t) pixel & CastDoubleToSsizeT(value+0.5));
       break;
     }
     case CosineEvaluateOperator:
     {
-      result=(double) QuantumRange*(0.5*cos((double) (2.0*MagickPI*
-        QuantumScale*(double) pixel*value))+0.5);
+      result=(double) QuantumRange*(0.5*cos((double) (2.0*MagickPI*QuantumScale*(double)
+        pixel*value))+0.5);
       break;
     }
     case DivideEvaluateOperator:
@@ -297,40 +301,35 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case GaussianNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,GaussianNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,GaussianNoise,value);
       break;
     }
     case ImpulseNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,ImpulseNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,ImpulseNoise,value);
       break;
     }
     case InverseLogEvaluateOperator:
     {
-      result=(double) QuantumRange*pow((value+1.0),QuantumScale*(double)
-        pixel-1.0)*PerceptibleReciprocal(value);
+      result=(double) QuantumRange*pow((value+1.0),QuantumScale*(double) pixel-1.0)*
+        MagickSafeReciprocal(value);
       break;
     }
     case LaplacianNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,
-        LaplacianNoise,value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,LaplacianNoise,value);
       break;
     }
     case LeftShiftEvaluateOperator:
     {
-      result=(double) pixel;
-      for (i=0; i < (ssize_t) value; i++)
-        result*=2.0;
+      result=ldexp((double) pixel,EvaluateShiftCount(value));
       break;
     }
     case LogEvaluateOperator:
     {
       if ((QuantumScale*(double) pixel) >= MagickEpsilon)
-        result=(double) QuantumRange*log(QuantumScale*value*
-          (double) pixel+1.0)/log((double) (value+1.0));
+        result=(double) QuantumRange*log(QuantumScale*value*(double) pixel+1.0)/
+          log((double) (value+1.0));
       break;
     }
     case MaxEvaluateOperator:
@@ -355,8 +354,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case MultiplicativeNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,
-        MultiplicativeGaussianNoise,value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,MultiplicativeGaussianNoise,
+        value);
       break;
     }
     case MultiplyEvaluateOperator:
@@ -366,30 +365,27 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case OrEvaluateOperator:
     {
-      result=(double) ((ssize_t) pixel | (ssize_t) (value+0.5));
+      result=(double) ((ssize_t) pixel | CastDoubleToSsizeT(value+0.5));
       break;
     }
     case PoissonNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,PoissonNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,PoissonNoise,value);
       break;
     }
     case PowEvaluateOperator:
     {
-      if (((double) pixel < 0) && ((value-floor(value)) > MagickEpsilon))
-        result=(double) -((double) QuantumRange*pow(-(QuantumScale*(double)
-          pixel),(double) value));
+      if (fabs(value) <= MagickEpsilon)
+        break;
+      if (((double) pixel < 0.0) && ((value-floor(value)) > MagickEpsilon))
+        result=(double) -((double) QuantumRange*pow(-(QuantumScale*(double) pixel),value));
       else
-        result=(double) QuantumRange*pow(QuantumScale*(double) pixel,
-          (double) value);
+        result=(double) QuantumRange*pow(QuantumScale*(double) pixel,value);
       break;
     }
     case RightShiftEvaluateOperator:
     {
-      result=(double) pixel;
-      for (i=0; i < (ssize_t) value; i++)
-        result/=2.0;
+      result=ldexp((double) pixel,-EvaluateShiftCount(value));
       break;
     }
     case RootMeanSquareEvaluateOperator:
@@ -404,8 +400,8 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case SineEvaluateOperator:
     {
-      result=(double) QuantumRange*(0.5*sin((double) (2.0*MagickPI*
-        QuantumScale*(double) pixel*value))+0.5);
+      result=(double) QuantumRange*(0.5*sin((double) (2.0*MagickPI*QuantumScale*(double)
+        pixel*value))+0.5);
       break;
     }
     case SubtractEvaluateOperator:
@@ -435,13 +431,12 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case UniformNoiseEvaluateOperator:
     {
-      result=(double) GenerateDifferentialNoise(random_info,pixel,UniformNoise,
-        value);
+      result=(double) GenerateDifferentialNoise(random_info,pixel,UniformNoise,value);
       break;
     }
     case XorEvaluateOperator:
     {
-      result=(double) ((ssize_t) pixel ^ (ssize_t) (value+0.5));
+      result=(double) ((ssize_t) pixel ^ CastDoubleToSsizeT(value+0.5));
       break;
     }
   }
@@ -501,7 +496,8 @@ MagickExport Image *EvaluateImages(const Image *images,
     **magick_restrict random_info;
 
   size_t
-    number_images;
+    number_images,
+    number_slots;
 
   ssize_t
     n,
@@ -527,7 +523,7 @@ MagickExport Image *EvaluateImages(const Image *images,
       return((Image *) NULL);
     }
   number_images=GetImageListLength(images);
-  evaluate_pixels=AcquirePixelTLS(images);
+  evaluate_pixels=AcquirePixelTLS(images,&number_slots);
   if (evaluate_pixels == (PixelChannels **) NULL)
     {
       image=DestroyImage(image);
@@ -563,7 +559,8 @@ MagickExport Image *EvaluateImages(const Image *images,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       key=GetRandomSecretKey(random_info[0]);
       #pragma omp parallel for schedule(static) shared(progress,status) \
-        magick_number_threads(image,images,image->rows,key == ~0UL)
+        magick_number_threads_capped(image,images,image->rows,key == ~0UL, \
+          MagickMin(number_slots,GetRandomInfoTLSCount(random_info)))
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -591,22 +588,20 @@ MagickExport Image *EvaluateImages(const Image *images,
         if (p == (const Quantum **) NULL)
           {
             status=MagickFalse;
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'",
-              images->filename);
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'",images->filename);
             continue;
           }
         for (j=0; j < (ssize_t) number_images; j++)
         {
-          p[j]=GetCacheViewVirtualPixels(image_view[j],0,y,image->columns,1,
-            exception);
+          p[j]=GetCacheViewVirtualPixels(image_view[j],0,y,image->columns,1,exception);
           if (p[j] == (const Quantum *) NULL)
             break;
         }
-        q=QueueCacheViewAuthenticPixels(evaluate_view,0,y,image->columns,1,
-          exception);
+        q=QueueCacheViewAuthenticPixels(evaluate_view,0,y,image->columns,1,exception);
         if ((j < (ssize_t) number_images) || (q == (Quantum *) NULL))
           {
+            p=(const Quantum **) RelinquishMagickMemory((void *) p);
             status=MagickFalse;
             continue;
           }
@@ -629,29 +624,25 @@ MagickExport Image *EvaluateImages(const Image *images,
               PixelChannel channel = GetPixelChannelChannel(image,i);
               PixelTrait traits = GetPixelChannelTraits(next,channel);
               PixelTrait evaluate_traits = GetPixelChannelTraits(image,channel);
-              if ((traits == UndefinedPixelTrait) ||
-                  (evaluate_traits == UndefinedPixelTrait) ||
-                  ((traits & UpdatePixelTrait) == 0))
+              if (((traits & UpdatePixelTrait) == 0) ||
+                  ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
-              evaluate_pixel[j].channel[i]=ApplyEvaluateOperator(
-                random_info[id],GetPixelChannel(next,channel,p[j]),op,
-                evaluate_pixel[j].channel[i]);
+              evaluate_pixel[j].channel[i]=ApplyEvaluateOperator(random_info[id],
+                GetPixelChannel(next,channel,p[j]),op,evaluate_pixel[j].channel[i]);
             }
-            p[j]+=GetPixelChannels(next);
+            p[j]+=(ptrdiff_t) GetPixelChannels(next);
             next=GetNextImageInList(next);
           }
-          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),
-            IntensityCompare);
+          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),IntensityCompare);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                ((traits & UpdatePixelTrait) == 0))
+            if ((traits & UpdatePixelTrait) == 0)
               continue;
             q[i]=ClampToQuantum(evaluate_pixel[number_images/2].channel[i]);
           }
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         p=(const Quantum **) RelinquishMagickMemory((void *) p);
         if (SyncCacheViewAuthenticPixels(evaluate_view,exception) == MagickFalse)
@@ -677,7 +668,8 @@ MagickExport Image *EvaluateImages(const Image *images,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       key=GetRandomSecretKey(random_info[0]);
       #pragma omp parallel for schedule(static) shared(progress,status) \
-        magick_number_threads(image,images,image->rows,key == ~0UL)
+        magick_number_threads_capped(image,images,image->rows,key == ~0UL, \
+          MagickMin(number_slots,GetRandomInfoTLSCount(random_info)))
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -725,6 +717,7 @@ MagickExport Image *EvaluateImages(const Image *images,
           exception);
         if ((j < (ssize_t) number_images) || (q == (Quantum *) NULL))
           {
+            p=(const Quantum **) RelinquishMagickMemory((void *) p);
             status=MagickFalse;
             continue;
           }
@@ -742,16 +735,14 @@ MagickExport Image *EvaluateImages(const Image *images,
               PixelChannel channel = GetPixelChannelChannel(image,i);
               PixelTrait traits = GetPixelChannelTraits(next,channel);
               PixelTrait evaluate_traits = GetPixelChannelTraits(image,channel);
-              if ((traits == UndefinedPixelTrait) ||
-                  (evaluate_traits == UndefinedPixelTrait))
+              if (((traits & UpdatePixelTrait) == 0) ||
+                  ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
-              if ((traits & UpdatePixelTrait) == 0)
-                continue;
-              evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(
-                random_info[id],GetPixelChannel(next,channel,p[j]),j == 0 ?
-                AddEvaluateOperator : op,evaluate_pixel[x].channel[i]);
+              evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(random_info[id],
+                GetPixelChannel(next,channel,p[j]),j == 0 ? AddEvaluateOperator : op,
+                evaluate_pixel[x].channel[i]);
             }
-            p[j]+=GetPixelChannels(next);
+            p[j]+=(ptrdiff_t) GetPixelChannels(next);
           }
           next=GetNextImageInList(next);
         }
@@ -769,7 +760,7 @@ MagickExport Image *EvaluateImages(const Image *images,
             {
               for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
               {
-                for (j=0; j < (ssize_t) (number_images-1); j++)
+                for (j=0; j < ((ssize_t) number_images-1); j++)
                   evaluate_pixel[x].channel[i]*=QuantumScale;
               }
               break;
@@ -791,12 +782,11 @@ MagickExport Image *EvaluateImages(const Image *images,
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                ((traits & UpdatePixelTrait) == 0))
+            if ((traits & UpdatePixelTrait) == 0)
               continue;
             q[i]=ClampToQuantum(evaluate_pixel[x].channel[i]);
           }
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         p=(const Quantum **) RelinquishMagickMemory((void *) p);
         if (SyncCacheViewAuthenticPixels(evaluate_view,exception) == MagickFalse)
@@ -874,7 +864,8 @@ MagickExport MagickBooleanType EvaluateImage(Image *image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,key == ~0UL)
+    magick_number_threads_capped(image,image,image->rows,key == ~0UL, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -907,10 +898,6 @@ MagickExport MagickBooleanType EvaluateImage(Image *image,
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
-        if ((traits & CopyPixelTrait) != 0)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
         result=ApplyEvaluateOperator(random_info[id],q[i],op,value);
@@ -918,7 +905,7 @@ MagickExport MagickBooleanType EvaluateImage(Image *image,
           result/=2.0;
         q[i]=clamp != MagickFalse ? ClampPixel(result) : ClampToQuantum(result);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1036,7 +1023,7 @@ static Quantum ApplyFunction(Quantum pixel,const MagickFunction function,
       center=(number_parameters >= 2) ? parameters[1] : 0.5;
       range=(number_parameters >= 3) ? parameters[2] : 1.0;
       bias=(number_parameters >= 4) ? parameters[3] : 0.5;
-      result=2.0*PerceptibleReciprocal(width)*(QuantumScale*(double) pixel-
+      result=2.0*MagickSafeReciprocal(width)*(QuantumScale*(double) pixel-
         center);
       if (result <= -1.0)
         result=bias-range/2.0;
@@ -1136,14 +1123,12 @@ MagickExport MagickBooleanType FunctionImage(Image *image,
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
         q[i]=ApplyFunction(q[i],function,number_parameters,parameters,
           exception);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1204,7 +1189,10 @@ MagickExport MagickBooleanType GetImageEntropy(const Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   channel_statistics=GetImageStatistics(image,exception);
   if (channel_statistics == (ChannelStatistics *) NULL)
-    return(MagickFalse);
+    {
+      *entropy=NAN;
+      return(MagickFalse);
+    }
   *entropy=channel_statistics[CompositePixelChannel].entropy;
   channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
     channel_statistics);
@@ -1240,6 +1228,18 @@ MagickExport MagickBooleanType GetImageEntropy(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static inline size_t ExtremaToSize(const double value)
+{
+  const double
+    limit = (double) (~((size_t) 0));
+
+  if (!(value > 0.0))
+    return(0);
+  if (value >= limit)
+    return(~((size_t) 0));
+  return((size_t) value);
+}
+
 MagickExport MagickBooleanType GetImageExtrema(const Image *image,
   size_t *minima,size_t *maxima,ExceptionInfo *exception)
 {
@@ -1255,8 +1255,12 @@ MagickExport MagickBooleanType GetImageExtrema(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   status=GetImageRange(image,&min,&max,exception);
-  *minima=(size_t) ceil(min-0.5);
-  *maxima=(size_t) floor(max+0.5);
+  /*
+    HDRI images may hold negative (or no) values; converting a negative or
+    NaN double to an unsigned type is undefined, so clamp at zero first.
+  */
+  *minima=ExtremaToSize(ceil(min-0.5));
+  *maxima=ExtremaToSize(floor(max+0.5));
   return(status);
 }
 
@@ -1302,7 +1306,11 @@ MagickExport MagickBooleanType GetImageKurtosis(const Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   channel_statistics=GetImageStatistics(image,exception);
   if (channel_statistics == (ChannelStatistics *) NULL)
-    return(MagickFalse);
+    {
+      *kurtosis=NAN;
+      *skewness=NAN;
+      return(MagickFalse);
+    }
   *kurtosis=channel_statistics[CompositePixelChannel].kurtosis;
   *skewness=channel_statistics[CompositePixelChannel].skewness;
   channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
@@ -1352,7 +1360,11 @@ MagickExport MagickBooleanType GetImageMean(const Image *image,double *mean,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   channel_statistics=GetImageStatistics(image,exception);
   if (channel_statistics == (ChannelStatistics *) NULL)
-    return(MagickFalse);
+    {
+      *mean=NAN;
+      *standard_deviation=NAN;
+      return(MagickFalse);
+    }
   *mean=channel_statistics[CompositePixelChannel].mean;
   *standard_deviation=
     channel_statistics[CompositePixelChannel].standard_deviation;
@@ -1400,7 +1412,10 @@ MagickExport MagickBooleanType GetImageMedian(const Image *image,double *median,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   channel_statistics=GetImageStatistics(image,exception);
   if (channel_statistics == (ChannelStatistics *) NULL)
-    return(MagickFalse);
+    {
+      *median=NAN;
+      return(MagickFalse);
+    }
   *median=channel_statistics[CompositePixelChannel].median;
   channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
     channel_statistics);
@@ -1446,20 +1461,20 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
 
   double
     channels,
-    M00[2*MaxPixelChannels+1],
-    M01[2*MaxPixelChannels+1],
-    M02[2*MaxPixelChannels+1],
-    M03[2*MaxPixelChannels+1],
-    M10[2*MaxPixelChannels+1],
-    M11[2*MaxPixelChannels+1],
-    M12[2*MaxPixelChannels+1],
-    M20[2*MaxPixelChannels+1],
-    M21[2*MaxPixelChannels+1],
-    M22[2*MaxPixelChannels+1],
-    M30[2*MaxPixelChannels+1];
+    M00[2*MaxPixelChannels+1] = { 0.0 },
+    M01[2*MaxPixelChannels+1] = { 0.0 },
+    M02[2*MaxPixelChannels+1] = { 0.0 },
+    M03[2*MaxPixelChannels+1] = { 0.0 },
+    M10[2*MaxPixelChannels+1] = { 0.0 },
+    M11[2*MaxPixelChannels+1] = { 0.0 },
+    M12[2*MaxPixelChannels+1] = { 0.0 },
+    M20[2*MaxPixelChannels+1] = { 0.0 },
+    M21[2*MaxPixelChannels+1] = { 0.0 },
+    M22[2*MaxPixelChannels+1] = { 0.0 },
+    M30[2*MaxPixelChannels+1] = { 0.0 };
 
   PointInfo
-    centroid[2*MaxPixelChannels+1];
+    centroid[2*MaxPixelChannels+1] = {{ 0 }};
 
   ssize_t
     c,
@@ -1475,18 +1490,6 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
     return(channel_moments);
   (void) memset(channel_moments,0,(MaxPixelChannels+1)*
     sizeof(*channel_moments));
-  (void) memset(centroid,0,sizeof(centroid));
-  (void) memset(M00,0,sizeof(M00));
-  (void) memset(M01,0,sizeof(M01));
-  (void) memset(M02,0,sizeof(M02));
-  (void) memset(M03,0,sizeof(M03));
-  (void) memset(M10,0,sizeof(M10));
-  (void) memset(M11,0,sizeof(M11));
-  (void) memset(M12,0,sizeof(M12));
-  (void) memset(M20,0,sizeof(M20));
-  (void) memset(M21,0,sizeof(M21));
-  (void) memset(M22,0,sizeof(M22));
-  (void) memset(M30,0,sizeof(M30));
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1509,29 +1512,41 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
 
       for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
       {
+        double
+          pixel;
+
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        M00[channel]+=QuantumScale*(double) p[i];
-        M00[MaxPixelChannels]+=QuantumScale*(double) p[i];
-        M10[channel]+=x*QuantumScale*(double) p[i];
-        M10[MaxPixelChannels]+=x*QuantumScale*(double) p[i];
-        M01[channel]+=y*QuantumScale*(double) p[i];
-        M01[MaxPixelChannels]+=y*QuantumScale*(double) p[i];
+        pixel=QuantumScale*p[i];
+        M00[channel]+=pixel;
+        M00[CompositePixelChannel]+=pixel;
+        M10[channel]+=x*pixel;
+        M10[CompositePixelChannel]+=x*pixel;
+        M01[channel]+=y*pixel;
+        M01[CompositePixelChannel]+=y*pixel;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
+  if (y < (ssize_t) image->rows)
+    {
+      /*
+        A read failure here was masked when the second pass completed.
+      */
+      image_view=DestroyCacheView(image_view);
+      channel_moments=(ChannelMoments *) RelinquishMagickMemory(
+        channel_moments);
+      return(channel_moments);
+    }
   for (c=0; c <= MaxPixelChannels; c++)
   {
     /*
        Compute center of mass (centroid).
     */
-    centroid[c].x=M10[c]*PerceptibleReciprocal(M00[c]);
-    centroid[c].y=M01[c]*PerceptibleReciprocal(M00[c]);
+    centroid[c].x=M10[c]*MagickSafeReciprocal(M00[c]);
+    centroid[c].y=M01[c]*MagickSafeReciprocal(M00[c]);
   }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1556,99 +1571,88 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
         M11[channel]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
           QuantumScale*(double) p[i];
-        M11[MaxPixelChannels]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
-          QuantumScale*(double) p[i];
+        M11[CompositePixelChannel]+=(x-centroid[channel].x)*(y-
+          centroid[channel].y)*QuantumScale*(double) p[i];
         M20[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
           QuantumScale*(double) p[i];
-        M20[MaxPixelChannels]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          QuantumScale*(double) p[i];
+        M20[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
+          centroid[channel].x)*QuantumScale*(double) p[i];
         M02[channel]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
           QuantumScale*(double) p[i];
-        M02[MaxPixelChannels]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
-          QuantumScale*(double) p[i];
+        M02[CompositePixelChannel]+=(y-centroid[channel].y)*(y-
+          centroid[channel].y)*QuantumScale*(double) p[i];
         M21[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
           (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M21[MaxPixelChannels]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
+        M21[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
+          centroid[channel].x)*(y-centroid[channel].y)*QuantumScale*(double)
+          p[i];
         M12[channel]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
           (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M12[MaxPixelChannels]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
+        M12[CompositePixelChannel]+=(x-centroid[channel].x)*(y-
+          centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
+          p[i];
         M22[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
           (y-centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
           p[i];
-        M22[MaxPixelChannels]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (y-centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
-          p[i];
+        M22[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
+          centroid[channel].x)*(y-centroid[channel].y)*(y-centroid[channel].y)*
+          QuantumScale*(double) p[i];
         M30[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
           (x-centroid[channel].x)*QuantumScale*(double) p[i];
-        M30[MaxPixelChannels]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (x-centroid[channel].x)*QuantumScale*(double) p[i];
+        M30[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
+          centroid[channel].x)*(x-centroid[channel].x)*QuantumScale*(double)
+          p[i];
         M03[channel]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
           (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M03[MaxPixelChannels]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
+        M03[CompositePixelChannel]+=(y-centroid[channel].y)*(y-
+          centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
+          p[i];
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   channels=(double) GetImageChannels(image);
-  M00[MaxPixelChannels]/=channels;
-  M01[MaxPixelChannels]/=channels;
-  M02[MaxPixelChannels]/=channels;
-  M03[MaxPixelChannels]/=channels;
-  M10[MaxPixelChannels]/=channels;
-  M11[MaxPixelChannels]/=channels;
-  M12[MaxPixelChannels]/=channels;
-  M20[MaxPixelChannels]/=channels;
-  M21[MaxPixelChannels]/=channels;
-  M22[MaxPixelChannels]/=channels;
-  M30[MaxPixelChannels]/=channels;
+  M00[CompositePixelChannel]/=channels;
+  M01[CompositePixelChannel]/=channels;
+  M02[CompositePixelChannel]/=channels;
+  M03[CompositePixelChannel]/=channels;
+  M10[CompositePixelChannel]/=channels;
+  M11[CompositePixelChannel]/=channels;
+  M12[CompositePixelChannel]/=channels;
+  M20[CompositePixelChannel]/=channels;
+  M21[CompositePixelChannel]/=channels;
+  M22[CompositePixelChannel]/=channels;
+  M30[CompositePixelChannel]/=channels;
   for (c=0; c <= MaxPixelChannels; c++)
   {
     /*
       Compute elliptical angle, major and minor axes, eccentricity, & intensity.
     */
     channel_moments[c].centroid=centroid[c];
-    channel_moments[c].ellipse_axis.x=sqrt((2.0*PerceptibleReciprocal(M00[c]))*
-      ((M20[c]+M02[c])+sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*(M20[c]-M02[c]))));
-    channel_moments[c].ellipse_axis.y=sqrt((2.0*PerceptibleReciprocal(M00[c]))*
-      ((M20[c]+M02[c])-sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*(M20[c]-M02[c]))));
+    channel_moments[c].ellipse_axis.x=sqrt((2.0*MagickSafeReciprocal(M00[c]))*
+      ((M20[c]+M02[c])+sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*
+       (M20[c]-M02[c]))));
+    channel_moments[c].ellipse_axis.y=sqrt((2.0*MagickSafeReciprocal(M00[c]))*
+      ((M20[c]+M02[c])-sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*
+       (M20[c]-M02[c]))));
     channel_moments[c].ellipse_angle=RadiansToDegrees(1.0/2.0*atan(2.0*
-      M11[c]*PerceptibleReciprocal(M20[c]-M02[c])));
-    if (fabs(M11[c]) < 0.0)
-      {
-        if ((fabs(M20[c]-M02[c]) >= 0.0) &&
-            ((M20[c]-M02[c]) < 0.0))
-          channel_moments[c].ellipse_angle+=90.0;
-      }
+      M11[c]*MagickSafeReciprocal(M20[c]-M02[c])));
+    if ((M20[c]-M02[c]) < 0.0)
+      channel_moments[c].ellipse_angle+=90.0;
     else
-      if (M11[c] < 0.0)
-        {
-          if (fabs(M20[c]-M02[c]) >= 0.0)
-            {
-              if ((M20[c]-M02[c]) < 0.0)
-                channel_moments[c].ellipse_angle+=90.0;
-              else
-                channel_moments[c].ellipse_angle+=180.0;
-            }
-        }
-      else
-        if ((fabs(M20[c]-M02[c]) >= 0.0) && ((M20[c]-M02[c]) < 0.0))
-          channel_moments[c].ellipse_angle+=90.0;
+      if ((M11[c] < 0.0) && ((M20[c]-M02[c]) >= 0.0))
+        channel_moments[c].ellipse_angle+=180.0;
     channel_moments[c].ellipse_eccentricity=sqrt(1.0-(
       channel_moments[c].ellipse_axis.y*
-      channel_moments[c].ellipse_axis.y*PerceptibleReciprocal(
+      channel_moments[c].ellipse_axis.y*MagickSafeReciprocal(
       channel_moments[c].ellipse_axis.x*
       channel_moments[c].ellipse_axis.x)));
     channel_moments[c].ellipse_intensity=M00[c]*
-      PerceptibleReciprocal(MagickPI*channel_moments[c].ellipse_axis.x*
+      MagickSafeReciprocal(MagickPI*channel_moments[c].ellipse_axis.x*
       channel_moments[c].ellipse_axis.y+MagickEpsilon);
   }
   for (c=0; c <= MaxPixelChannels; c++)
@@ -1658,14 +1662,14 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
     */
     M10[c]=0.0;
     M01[c]=0.0;
-    M11[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(1.0+1.0)/2.0));
-    M20[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(2.0+0.0)/2.0));
-    M02[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(0.0+2.0)/2.0));
-    M21[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(2.0+1.0)/2.0));
-    M12[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(1.0+2.0)/2.0));
-    M22[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(2.0+2.0)/2.0));
-    M30[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(3.0+0.0)/2.0));
-    M03[c]*=PerceptibleReciprocal(pow(M00[c],1.0+(0.0+3.0)/2.0));
+    M11[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(1.0+1.0)/2.0));
+    M20[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(2.0+0.0)/2.0));
+    M02[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(0.0+2.0)/2.0));
+    M21[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(2.0+1.0)/2.0));
+    M12[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(1.0+2.0)/2.0));
+    M22[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(2.0+2.0)/2.0));
+    M30[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(3.0+0.0)/2.0));
+    M03[c]*=MagickSafeReciprocal(pow(M00[c],1.0+(0.0+3.0)/2.0));
     M00[c]=1.0;
   }
   image_view=DestroyCacheView(image_view);
@@ -1679,15 +1683,15 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
       M11[c];
     channel_moments[c].invariant[2]=(M30[c]-3.0*M12[c])*(M30[c]-3.0*M12[c])+
       (3.0*M21[c]-M03[c])*(3.0*M21[c]-M03[c]);
-    channel_moments[c].invariant[3]=(M30[c]+M12[c])*(M30[c]+M12[c])+
-      (M21[c]+M03[c])*(M21[c]+M03[c]);
+    channel_moments[c].invariant[3]=(M30[c]+M12[c])*(M30[c]+M12[c])+(M21[c]+
+      M03[c])*(M21[c]+M03[c]);
     channel_moments[c].invariant[4]=(M30[c]-3.0*M12[c])*(M30[c]+M12[c])*
       ((M30[c]+M12[c])*(M30[c]+M12[c])-3.0*(M21[c]+M03[c])*(M21[c]+M03[c]))+
       (3.0*M21[c]-M03[c])*(M21[c]+M03[c])*(3.0*(M30[c]+M12[c])*(M30[c]+M12[c])-
       (M21[c]+M03[c])*(M21[c]+M03[c]));
-    channel_moments[c].invariant[5]=(M20[c]-M02[c])*((M30[c]+M12[c])*
-      (M30[c]+M12[c])-(M21[c]+M03[c])*(M21[c]+M03[c]))+4.0*M11[c]*
-      (M30[c]+M12[c])*(M21[c]+M03[c]);
+    channel_moments[c].invariant[5]=(M20[c]-M02[c])*((M30[c]+M12[c])*(M30[c]+
+      M12[c])-(M21[c]+M03[c])*(M21[c]+M03[c]))+4.0*M11[c]*(M30[c]+M12[c])*
+      (M21[c]+M03[c]);
     channel_moments[c].invariant[6]=(3.0*M21[c]-M03[c])*(M30[c]+M12[c])*
       ((M30[c]+M12[c])*(M30[c]+M12[c])-3.0*(M21[c]+M03[c])*(M21[c]+M03[c]))-
       (M30[c]-3*M12[c])*(M21[c]+M03[c])*(3.0*(M30[c]+M12[c])*(M30[c]+M12[c])-
@@ -1751,8 +1755,10 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
     MaxPixelChannels+1UL,sizeof(*perceptual_hash));
   if (perceptual_hash == (ChannelPerceptualHash *) NULL)
     return((ChannelPerceptualHash *) NULL);
+  (void) memset(perceptual_hash,0,(MaxPixelChannels+1UL)*
+    sizeof(*perceptual_hash));
   artifact=GetImageArtifact(image,"phash:colorspaces");
-  if (artifact != NULL)
+  if (artifact != (const char *) NULL)
     colorspaces=AcquireString(artifact);
   else
     colorspaces=AcquireString("xyY,HSB");
@@ -1783,21 +1789,26 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
     hash_image=BlurImage(image,0.0,1.0,exception);
     if (hash_image == (Image *) NULL)
       break;
-    hash_image->depth=8;
     status=TransformImageColorspace(hash_image,(ColorspaceType) colorspace,
       exception);
     if (status == MagickFalse)
-      break;
+      {
+        hash_image=DestroyImage(hash_image);
+        break;
+      }
     moments=GetImageMoments(hash_image,exception);
+    if (moments == (ChannelMoments *) NULL)
+      {
+        hash_image=DestroyImage(hash_image);
+        break;
+      }
     perceptual_hash[0].number_colorspaces++;
     perceptual_hash[0].number_channels+=GetImageChannels(hash_image);
-    hash_image=DestroyImage(hash_image);
-    if (moments == (ChannelMoments *) NULL)
-      break;
     for (channel=0; channel <= MaxPixelChannels; channel++)
-      for (j=0; j < MaximumNumberOfImageMoments; j++)
-        perceptual_hash[channel].phash[i][j]=
-          (-MagickLog10(moments[channel].invariant[j]));
+      for (j=0; j < MaximumNumberOfPerceptualHashes; j++)
+        perceptual_hash[channel].phash[i][j]=(-MagickSafeLog10(fabs(
+          moments[channel].invariant[j])));
+    hash_image=DestroyImage(hash_image);
     moments=(ChannelMoments *) RelinquishMagickMemory(moments);
   }
   colorspaces=DestroyString(colorspaces);
@@ -1836,12 +1847,21 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
 MagickExport MagickBooleanType GetImageRange(const Image *image,double *minima,
   double *maxima,ExceptionInfo *exception)
 {
+  typedef struct
+  {
+    double
+      maxima,
+      minima;
+  } RangeInfo;
+
   CacheView
     *image_view;
 
   MagickBooleanType
-    initialize,
     status;
+
+  RangeInfo
+    range_info = { -MagickMaximumValue, MagickMaximumValue };
 
   ssize_t
     y;
@@ -1851,25 +1871,18 @@ MagickExport MagickBooleanType GetImageRange(const Image *image,double *minima,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   status=MagickTrue;
-  initialize=MagickTrue;
-  *maxima=0.0;
-  *minima=0.0;
   image_view=AcquireVirtualCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(status,initialize) \
+  #pragma omp parallel for schedule(static) shared(range_info,status) \
     magick_number_threads(image,image,image->rows,1)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    double
-      row_maxima = 0.0,
-      row_minima = 0.0;
-
-    MagickBooleanType
-      row_initialize;
-
     const Quantum
       *magick_restrict p;
+
+    RangeInfo
+      channel_range;
 
     ssize_t
       x;
@@ -1882,7 +1895,8 @@ MagickExport MagickBooleanType GetImageRange(const Image *image,double *minima,
         status=MagickFalse;
         continue;
       }
-    row_initialize=MagickTrue;
+    channel_range.maxima=(-MagickMaximumValue);
+    channel_range.minima=MagickMaximumValue;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       ssize_t
@@ -1892,46 +1906,28 @@ MagickExport MagickBooleanType GetImageRange(const Image *image,double *minima,
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-				if (row_initialize != MagickFalse)
-          {
-            row_minima=(double) p[i];
-            row_maxima=(double) p[i];
-            row_initialize=MagickFalse;
-          }
-        else
-          {
-            if ((double) p[i] < row_minima)
-              row_minima=(double) p[i];
-            if ((double) p[i] > row_maxima)
-              row_maxima=(double) p[i];
-         }
+        if ((double) p[i] > channel_range.maxima)
+          channel_range.maxima=(double) p[i];
+        if ((double) p[i] < channel_range.minima)
+          channel_range.minima=(double) p[i];
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-#pragma omp critical (MagickCore_GetImageRange)
+    #pragma omp critical (MagickCore_GetImageRange)
 #endif
     {
-      if (initialize != MagickFalse)
-        {
-          *minima=row_minima;
-          *maxima=row_maxima;
-          initialize=MagickFalse;
-        }
-      else
-        {
-          if (row_minima < *minima)
-            *minima=row_minima;
-          if (row_maxima > *maxima)
-            *maxima=row_maxima;
-        }
+      if (channel_range.maxima > range_info.maxima)
+        range_info.maxima=channel_range.maxima;
+      if (channel_range.minima < range_info.minima)
+        range_info.minima=channel_range.minima;
     }
   }
   image_view=DestroyCacheView(image_view);
+  *maxima=range_info.maxima;
+  *minima=range_info.minima;
   return(status);
 }
 
@@ -2020,6 +2016,20 @@ static ssize_t GetMedianPixel(Quantum *pixels,const size_t n)
   }
 }
 
+static inline long double MagickSafeReciprocalLD(const long double x)
+{
+  long double
+    sign;
+
+  /*
+    Return 1/x where x is perceptible (not unlimited or infinitesimal).
+  */
+  sign=x < 0.0 ? -1.0 : 1.0;
+  if ((sign*x) >= MagickEpsilon)
+    return(1.0/x);
+  return(sign/MagickEpsilon);
+}
+
 MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
   ExceptionInfo *exception)
 {
@@ -2027,10 +2037,11 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
     *channel_statistics;
 
   double
-    area,
     channels,
-    *histogram,
-    standard_deviation;
+    *histogram;
+
+  long double
+    area;
 
   MagickStatusType
     status;
@@ -2055,8 +2066,8 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,GetPixelChannels(image)*
-    sizeof(*histogram));
+  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,
+    MagickMax(GetPixelChannels(image),1)*sizeof(*histogram));
   channel_statistics=(ChannelStatistics *) AcquireQuantumMemory(
     MaxPixelChannels+1,sizeof(*channel_statistics));
   if ((channel_statistics == (ChannelStatistics *) NULL) ||
@@ -2067,15 +2078,27 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
       if (channel_statistics != (ChannelStatistics *) NULL)
         channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
           channel_statistics);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return(channel_statistics);
     }
   (void) memset(channel_statistics,0,(MaxPixelChannels+1)*
     sizeof(*channel_statistics));
   for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
   {
-    channel_statistics[i].depth=1;
-    channel_statistics[i].maxima=(-MagickMaximumValue);
-    channel_statistics[i].minima=MagickMaximumValue;
+    ChannelStatistics *cs = channel_statistics+i;
+    cs->area=0.0;
+    cs->depth=1;
+    cs->maxima=(-MagickMaximumValue);
+    cs->minima=MagickMaximumValue;
+    cs->sum=0.0;
+    cs->sumLD=0.0;
+    cs->mean=0.0;
+    cs->standard_deviation=0.0;
+    cs->variance=0.0;
+    cs->skewness=0.0;
+    cs->kurtosis=0.0;
+    cs->entropy=0.0;
   }
   (void) memset(histogram,0,(MaxMap+1)*GetPixelChannels(image)*
     sizeof(*histogram));
@@ -2097,200 +2120,284 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
     {
       if (GetPixelReadMask(image,p) <= (QuantumRange/2))
         {
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
           continue;
         }
       for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
       {
+        ChannelStatistics
+          *cs;
+
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        if (channel_statistics[channel].depth != MAGICKCORE_QUANTUM_DEPTH)
+        cs=channel_statistics+channel;
+        if (cs->depth != MAGICKCORE_QUANTUM_DEPTH)
           {
-            depth=channel_statistics[channel].depth;
+            depth=cs->depth;
             range=GetQuantumRange(depth);
             status=p[i] != ScaleAnyToQuantum(ScaleQuantumToAny(p[i],range),
               range) ? MagickTrue : MagickFalse;
             if (status != MagickFalse)
               {
-                channel_statistics[channel].depth++;
-                if (channel_statistics[channel].depth >
-                    channel_statistics[CompositePixelChannel].depth)
-                  channel_statistics[CompositePixelChannel].depth=
-                    channel_statistics[channel].depth;
+                cs->depth++;
+                if (cs->depth > channel_statistics[CompositePixelChannel].depth)
+                  channel_statistics[CompositePixelChannel].depth=cs->depth;
                 i--;
                 continue;
               }
           }
-        if ((double) p[i] < channel_statistics[channel].minima)
-          channel_statistics[channel].minima=(double) p[i];
-        if ((double) p[i] > channel_statistics[channel].maxima)
-          channel_statistics[channel].maxima=(double) p[i];
-        channel_statistics[channel].sum+=(double) p[i];
-        channel_statistics[channel].sum_squared+=(double) p[i]*(double) p[i];
-        channel_statistics[channel].sum_cubed+=(double) p[i]*(double) p[i]*
-          (double) p[i];
-        channel_statistics[channel].sum_fourth_power+=(double) p[i]*(double)
-          p[i]*(double) p[i]*(double) p[i];
-        channel_statistics[channel].area++;
-        if ((double) p[i] < channel_statistics[CompositePixelChannel].minima)
-          channel_statistics[CompositePixelChannel].minima=(double) p[i];
-        if ((double) p[i] > channel_statistics[CompositePixelChannel].maxima)
-          channel_statistics[CompositePixelChannel].maxima=(double) p[i];
+        cs->area++;
+        if ((double) p[i] < cs->minima)
+          cs->minima=(double) p[i];
+        if ((double) p[i] > cs->maxima)
+          cs->maxima=(double) p[i];
         histogram[(ssize_t) GetPixelChannels(image)*ScaleQuantumToMap(
           ClampToQuantum((double) p[i]))+i]++;
-        channel_statistics[CompositePixelChannel].sum+=(double) p[i];
-        channel_statistics[CompositePixelChannel].sum_squared+=(double)
-          p[i]*(double) p[i];
-        channel_statistics[CompositePixelChannel].sum_cubed+=(double)
-          p[i]*(double) p[i]*(double) p[i];
-        channel_statistics[CompositePixelChannel].sum_fourth_power+=(double)
-          p[i]*(double) p[i]*(double) p[i]*(double) p[i];
-        channel_statistics[CompositePixelChannel].area++;
+        cs->sumLD+=(long double) p[i];
+        /*
+          sum_squared, sum_cubed and sum_fourth_power are not used in
+          MagickCore or MagickWand, but are made available in
+          Magick++/lib/Statistic.cpp, so we need to calculate these.
+        */
+        cs->sum_squared+=(double) p[i]*(double) p[i];
+        cs->sum_cubed+=(double) p[i]*(double) p[i]*(double) p[i];
+        cs->sum_fourth_power+=(double) p[i]*(double) p[i]*(double) p[i]*
+          (double) p[i];
+        {
+          /* Calculate running totals for Welford's method.
+          */
+          double
+            n = cs->area,
+            n1 = cs->area-1;
+
+          long double
+            delta,
+            delta_n,
+            delta_n2,
+            term1;
+
+          delta=(double) p[i]-cs->M1;
+          delta_n=delta/n;
+          delta_n2=delta_n*delta_n;
+          term1=delta*delta_n*n1;
+          cs->M4+=term1*delta_n2*(n*n-3.0*n+3.0)+6.0*delta_n2*cs->M2-4.0*
+            delta_n*cs->M3;
+          cs->M3+=term1*delta_n*(n-2.0)-3.0*delta_n*cs->M2;
+          cs->M2+=term1;
+          cs->M1+=delta_n;
+        }
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
-  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
+  if (y < (ssize_t) image->rows)
+    {
+      /*
+        A read failure here was masked when the median pass completed.
+      */
+      histogram=(double *) RelinquishMagickMemory(histogram);
+      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
+        channel_statistics);
+      return(channel_statistics);
+    }
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
-    /*
-      Normalize pixel statistics.
-    */
-    area=PerceptibleReciprocal(channel_statistics[i].area);
-    channel_statistics[i].sum*=area;
-    channel_statistics[i].sum_squared*=area;
-    channel_statistics[i].sum_cubed*=area;
-    channel_statistics[i].sum_fourth_power*=area;
-    channel_statistics[i].mean=channel_statistics[i].sum;
-    channel_statistics[i].variance=channel_statistics[i].sum_squared;
-    standard_deviation=sqrt(channel_statistics[i].variance-
-      (channel_statistics[i].mean*channel_statistics[i].mean));
-    standard_deviation=sqrt(PerceptibleReciprocal(channel_statistics[i].area-
-      1.0)*channel_statistics[i].area*standard_deviation*standard_deviation);
-    channel_statistics[i].standard_deviation=standard_deviation;
+    ChannelStatistics
+      *cs;
+
+    double
+      adj_area = 1.0;
+
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if ((traits & UpdatePixelTrait) == 0)
+      continue;
+    cs=channel_statistics+(ssize_t) channel;
+    cs->mean=0.0;
+    if (cs->area > 0)
+      {
+        cs->mean=(double) (cs->sumLD/(long double) cs->area);
+        if (cs->area > 1.0)
+          adj_area=cs->area/(cs->area-1.0);
+      }
+    cs->sum=(double) cs->sumLD;
+    if (cs->M2 == 0.0)
+      {
+        cs->standard_deviation=0.0;
+        cs->variance=0.0;
+        cs->skewness=0.0;
+        cs->kurtosis=0.0;
+      }
+    else
+      {
+        if (cs->area > 1.0)
+          cs->standard_deviation=(double) sqrtl(cs->M2/((long double)
+            cs->area-1.0));
+        else
+          cs->standard_deviation=(double) sqrtl(cs->M2/((long double)
+            cs->area));
+        cs->variance=cs->standard_deviation*cs->standard_deviation;
+        cs->skewness=(double) (sqrtl(cs->area)*cs->M3/powl(cs->M2*adj_area,
+          1.5));
+        cs->kurtosis=(double) (cs->area*cs->M4/(cs->M2*cs->M2*adj_area*
+          adj_area)-3.0);
+      }
   }
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
+    ChannelStatistics
+      *cs;
+
     double
       number_bins;
 
     ssize_t
       j;
 
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if ((traits & UpdatePixelTrait) == 0)
+      continue;
+    cs=channel_statistics+(ssize_t) channel;
+    if (cs->area > 0.0)
+      {
+        cs->sum/=cs->area;
+        cs->sum_squared/=cs->area;
+        cs->sum_cubed/=cs->area;
+        cs->sum_fourth_power/=cs->area;
+      }
     /*
       Compute pixel entropy.
     */
-    PixelChannel channel = GetPixelChannelChannel(image,i);
     number_bins=0.0;
     for (j=0; j <= (ssize_t) MaxMap; j++)
       if (histogram[(ssize_t) GetPixelChannels(image)*j+i] > 0.0)
         number_bins++;
-    area=PerceptibleReciprocal(channel_statistics[channel].area);
+    area=MagickSafeReciprocalLD(channel_statistics[channel].area);
+    number_bins=(double) MagickSafeReciprocalLD((long double) log2(number_bins));
     for (j=0; j <= (ssize_t) MaxMap; j++)
     {
       double
+        entropy,
         count;
 
-      count=area*histogram[(ssize_t) GetPixelChannels(image)*j+i];
-      channel_statistics[channel].entropy+=-count*MagickLog10(count)*
-        PerceptibleReciprocal(MagickLog10(number_bins));
-      channel_statistics[CompositePixelChannel].entropy+=-count*
-        MagickLog10(count)*PerceptibleReciprocal(MagickLog10(number_bins))/
-        GetPixelChannels(image);
+      count=(double) (area*histogram[(ssize_t) GetPixelChannels(image)*j+i]);
+      entropy=-count*log2(count)*number_bins;
+      if (IsNaN(entropy) != 0)
+        continue;
+      channel_statistics[channel].entropy+=(double) entropy;
+      channel_statistics[CompositePixelChannel].entropy+=((double) entropy/
+        GetPixelChannels(image));
     }
   }
   histogram=(double *) RelinquishMagickMemory(histogram);
-  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
-  {
-    /*
-      Compute kurtosis & skewness statistics.
-    */
-    standard_deviation=PerceptibleReciprocal(
-      channel_statistics[i].standard_deviation);
-    channel_statistics[i].skewness=(channel_statistics[i].sum_cubed-3.0*
-      channel_statistics[i].mean*channel_statistics[i].sum_squared+2.0*
-      channel_statistics[i].mean*channel_statistics[i].mean*
-      channel_statistics[i].mean)*(standard_deviation*standard_deviation*
-      standard_deviation);
-    channel_statistics[i].kurtosis=(channel_statistics[i].sum_fourth_power-4.0*
-      channel_statistics[i].mean*channel_statistics[i].sum_cubed+6.0*
-      channel_statistics[i].mean*channel_statistics[i].mean*
-      channel_statistics[i].sum_squared-3.0*channel_statistics[i].mean*
-      channel_statistics[i].mean*1.0*channel_statistics[i].mean*
-      channel_statistics[i].mean)*(standard_deviation*standard_deviation*
-      standard_deviation*standard_deviation)-3.0;
-  }
   median_info=AcquireVirtualMemory(image->columns,image->rows*sizeof(*median));
   if (median_info == (MemoryInfo *) NULL)
-    (void) ThrowMagickException(exception,GetMagickModule(),
-      ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
-  else
     {
-      median=(Quantum *) GetVirtualMemoryBlob(median_info);
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        size_t
-          n = 0;
-
-        /*
-          Compute median statistics for each channel.
-        */
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        for (y=0; y < (ssize_t) image->rows; y++)
-        {
-          const Quantum
-            *magick_restrict p;
-
-          ssize_t
-            x;
-
-          p=GetVirtualPixels(image,0,y,image->columns,1,exception);
-          if (p == (const Quantum *) NULL)
-            break;
-          for (x=0; x < (ssize_t) image->columns; x++)
-          {
-            if (GetPixelReadMask(image,p) <= (QuantumRange/2))
-              {
-                p+=GetPixelChannels(image);
-                continue;
-              }
-            median[n++]=p[i];
-            p+=GetPixelChannels(image);
-          }
-        }
-        channel_statistics[channel].median=(double) median[
-          GetMedianPixel(median,n)];
-      }
-      median_info=RelinquishVirtualMemory(median_info);
+      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
+        channel_statistics);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return((ChannelStatistics *) NULL);
     }
-  channel_statistics[CompositePixelChannel].mean=0.0;
-  channel_statistics[CompositePixelChannel].median=0.0;
-  channel_statistics[CompositePixelChannel].standard_deviation=0.0;
-  channel_statistics[CompositePixelChannel].entropy=0.0;
-  for (i=0; i < (ssize_t) MaxPixelChannels; i++)
+  median=(Quantum *) GetVirtualMemoryBlob(median_info);
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
-    channel_statistics[CompositePixelChannel].mean+=
-      channel_statistics[i].mean;
-    channel_statistics[CompositePixelChannel].median+=
-      channel_statistics[i].median;
-    channel_statistics[CompositePixelChannel].standard_deviation+=
-      channel_statistics[i].standard_deviation;
-    channel_statistics[CompositePixelChannel].entropy+=
-      channel_statistics[i].entropy;
+    size_t
+      n = 0;
+
+    /*
+      Compute median statistics for each channel.
+    */
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if ((traits & UpdatePixelTrait) == 0)
+      continue;
+    for (y=0; y < (ssize_t) image->rows; y++)
+    {
+      const Quantum
+        *magick_restrict p;
+
+      ssize_t
+        x;
+
+      p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+      if (p == (const Quantum *) NULL)
+        break;
+      for (x=0; x < (ssize_t) image->columns; x++)
+      {
+        if (GetPixelReadMask(image,p) <= (QuantumRange/2))
+          {
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            continue;
+          }
+        median[n++]=p[i];
+        p+=(ptrdiff_t) GetPixelChannels(image);
+      }
+    }
+    channel_statistics[channel].median=(n > 0) ? (double) median[
+      GetMedianPixel(median,n)] : 0.0;
   }
-  channels=(double) GetImageChannels(image);
-  channel_statistics[CompositePixelChannel].mean/=channels;
-  channel_statistics[CompositePixelChannel].median/=channels;
-  channel_statistics[CompositePixelChannel].standard_deviation/=channels;
-  channel_statistics[CompositePixelChannel].entropy/=channels;
+  median_info=RelinquishVirtualMemory(median_info);
+  {
+    ChannelStatistics *cs_comp = channel_statistics+CompositePixelChannel;
+    cs_comp->sum=0.0;
+    cs_comp->sum_squared=0.0;
+    cs_comp->sum_cubed=0.0;
+    cs_comp->sum_fourth_power=0.0;
+    cs_comp->maxima=(-MagickMaximumValue);
+    cs_comp->minima=MagickMaximumValue;
+    cs_comp->area=0.0;
+    cs_comp->mean=0.0;
+    cs_comp->median=0.0;
+    cs_comp->variance=0.0;
+    cs_comp->standard_deviation=0.0;
+    cs_comp->entropy=0.0;
+    cs_comp->skewness=0.0;
+    cs_comp->kurtosis=0.0;
+    for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+    {
+      ChannelStatistics
+        *cs;
+
+      PixelChannel channel = GetPixelChannelChannel(image,i);
+      PixelTrait traits = GetPixelChannelTraits(image,channel);
+      if ((traits & UpdatePixelTrait) == 0)
+        continue;
+      cs=channel_statistics+channel;
+      if (cs_comp->maxima < cs->maxima)
+        cs_comp->maxima=cs->maxima;
+      if (cs_comp->minima > cs->minima)
+        cs_comp->minima=cs->minima;
+      cs_comp->sum+=cs->sum;
+      cs_comp->sum_squared+=cs->sum_squared;
+      cs_comp->sum_cubed+=cs->sum_cubed;
+      cs_comp->sum_fourth_power+=cs->sum_fourth_power;
+      cs_comp->median+=cs->median;
+      cs_comp->area+=cs->area;
+      cs_comp->mean+=cs->mean;
+      cs_comp->variance+=cs->variance;
+      cs_comp->standard_deviation+=cs->standard_deviation;
+      cs_comp->skewness+=cs->skewness;
+      cs_comp->kurtosis+=cs->kurtosis;
+      cs_comp->entropy+=cs->entropy;
+    }
+    channels=(double) GetImageChannels(image);
+    cs_comp->sum/=channels;
+    cs_comp->sum_squared/=channels;
+    cs_comp->sum_cubed/=channels;
+    cs_comp->sum_fourth_power/=channels;
+    cs_comp->median/=channels;
+    cs_comp->area/=channels;
+    cs_comp->mean/=channels;
+    cs_comp->variance/=channels;
+    cs_comp->standard_deviation/=channels;
+    cs_comp->skewness/=channels;
+    cs_comp->kurtosis/=channels;
+    cs_comp->entropy/=channels;
+  }
   if (y < (ssize_t) image->rows)
     channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
       channel_statistics);
@@ -2351,7 +2458,8 @@ MagickExport Image *PolynomialImage(const Image *images,
     **magick_restrict polynomial_pixels;
 
   size_t
-    number_images;
+    number_images,
+    number_slots;
 
   ssize_t
     y;
@@ -2362,6 +2470,7 @@ MagickExport Image *PolynomialImage(const Image *images,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",images->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  assert((number_terms == 0) || (terms != (const double *) NULL));
   image=AcquireImageCanvas(images,exception);
   if (image == (Image *) NULL)
     return((Image *) NULL);
@@ -2371,7 +2480,7 @@ MagickExport Image *PolynomialImage(const Image *images,
       return((Image *) NULL);
     }
   number_images=GetImageListLength(images);
-  polynomial_pixels=AcquirePixelTLS(images);
+  polynomial_pixels=AcquirePixelTLS(images,&number_slots);
   if (polynomial_pixels == (PixelChannels **) NULL)
     {
       image=DestroyImage(image);
@@ -2387,7 +2496,7 @@ MagickExport Image *PolynomialImage(const Image *images,
   polynomial_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads_capped(image,image,image->rows,1,number_slots)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2425,13 +2534,11 @@ MagickExport Image *PolynomialImage(const Image *images,
       for (i=0; i < MaxPixelChannels; i++)
         polynomial_pixel[j].channel[i]=0.0;
     next=images;
-    for (j=0; j < (ssize_t) number_images; j++)
+    for (j=0; (j < (ssize_t) number_images) && (j < (ssize_t) number_terms); j++)
     {
       const Quantum
         *p;
 
-      if (j >= (ssize_t) number_terms)
-        continue;
       image_view=AcquireVirtualCacheView(next,exception);
       p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
@@ -2447,20 +2554,18 @@ MagickExport Image *PolynomialImage(const Image *images,
             coefficient,
             degree;
 
-          PixelChannel channel = GetPixelChannelChannel(image,i);
+          PixelChannel channel = GetPixelChannelChannel(next,i);
           PixelTrait traits = GetPixelChannelTraits(next,channel);
-          PixelTrait polynomial_traits=GetPixelChannelTraits(image,channel);
-          if ((traits == UndefinedPixelTrait) ||
-              (polynomial_traits == UndefinedPixelTrait))
-            continue;
-          if ((traits & UpdatePixelTrait) == 0)
+          PixelTrait polynomial_traits = GetPixelChannelTraits(image,channel);
+          if (((traits & UpdatePixelTrait) == 0) ||
+              ((polynomial_traits & UpdatePixelTrait) == 0))
             continue;
           coefficient=(MagickRealType) terms[2*j];
           degree=(MagickRealType) terms[(j << 1)+1];
           polynomial_pixel[x].channel[i]+=coefficient*
-            pow(QuantumScale*(double) GetPixelChannel(image,channel,p),degree);
+            pow(QuantumScale*(double) GetPixelChannel(next,channel,p),degree);
         }
-        p+=GetPixelChannels(next);
+        p+=(ptrdiff_t) GetPixelChannels(next);
       }
       image_view=DestroyCacheView(image_view);
       next=GetNextImageInList(next);
@@ -2471,14 +2576,12 @@ MagickExport Image *PolynomialImage(const Image *images,
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
         if ((traits & UpdatePixelTrait) == 0)
           continue;
         q[i]=ClampToQuantum((double) QuantumRange*
           polynomial_pixel[x].channel[i]);
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(polynomial_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2584,9 +2687,8 @@ static PixelList **DestroyPixelListTLS(PixelList **pixel_list)
     i;
 
   assert(pixel_list != (PixelList **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixel_list[i] != (PixelList *) NULL)
-      pixel_list[i]=DestroyPixelList(pixel_list[i]);
+  for (i=0; pixel_list[i] != (PixelList *) NULL; i++)
+    pixel_list[i]=DestroyPixelList(pixel_list[i]);
   pixel_list=(PixelList **) RelinquishMagickMemory(pixel_list);
   return(pixel_list);
 }
@@ -2612,7 +2714,7 @@ static PixelList *AcquirePixelList(const size_t width,const size_t height)
 }
 
 static PixelList **AcquirePixelListTLS(const size_t width,
-  const size_t height)
+  const size_t height,const size_t number_threads)
 {
   PixelList
     **pixel_list;
@@ -2620,15 +2722,11 @@ static PixelList **AcquirePixelListTLS(const size_t width,
   ssize_t
     i;
 
-  size_t
-    number_threads;
-
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixel_list=(PixelList **) AcquireQuantumMemory(number_threads,
+  pixel_list=(PixelList **) AcquireQuantumMemory(number_threads+1,
     sizeof(*pixel_list));
   if (pixel_list == (PixelList **) NULL)
     return((PixelList **) NULL);
-  (void) memset(pixel_list,0,number_threads*sizeof(*pixel_list));
+  (void) memset(pixel_list,0,(number_threads+1)*sizeof(*pixel_list));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     pixel_list[i]=AcquirePixelList(width,height);
@@ -2810,6 +2908,38 @@ static inline void InsertPixelList(const Quantum pixel,PixelList *pixel_list)
   AddNodePixelList(pixel_list,index);
 }
 
+static inline void RemovePixelList(const Quantum pixel,PixelList *pixel_list)
+{
+  SkipList
+    *p;
+
+  size_t
+    search;
+
+  ssize_t
+    level;
+
+  unsigned short
+    index;
+
+  /*
+    Remove one instance of the pixel, unlink its node when none remain.
+  */
+  index=ScaleQuantumToShort(pixel);
+  p=(&pixel_list->skip_list);
+  if (--p->nodes[index].count != 0)
+    return;
+  search=65536UL;
+  for (level=p->level; level >= 0; level--)
+  {
+    while (p->nodes[search].next[level] < index)
+      search=p->nodes[search].next[level];
+    if (p->nodes[search].next[level] == index)
+      p->nodes[search].next[level]=p->nodes[index].next[level];
+  }
+  p->nodes[index].signature=0;
+}
+
 static void ResetPixelList(PixelList *pixel_list)
 {
   int
@@ -2841,17 +2971,28 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     *image_view,
     *statistic_view;
 
+  double
+    *magick_restrict columns;
+
   Image
     *statistic_image;
 
   MagickBooleanType
-    status;
+    status,
+    use_pixel_list,
+    use_sums;
 
   MagickOffsetType
     progress;
 
   PixelList
     **magick_restrict pixel_list;
+
+  size_t
+    number_columns,
+    number_threads,
+    window_height,
+    window_width;
 
   ssize_t
     center,
@@ -2866,6 +3007,10 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  if (((double) GetPixelChannels(image)*((double) image->columns+(double)
+       MagickMax(width,1))*(double) MagickMax(height,1)) >=
+      (double) MAGICK_SSIZE_MAX)
+    ThrowImageException(OptionError,"InvalidArgument");
   statistic_image=CloneImage(image,0,0,MagickTrue,
     exception);
   if (statistic_image == (Image *) NULL)
@@ -2876,8 +3021,32 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
       statistic_image=DestroyImage(statistic_image);
       return((Image *) NULL);
     }
-  pixel_list=AcquirePixelListTLS(MagickMax(width,1),MagickMax(height,1));
-  if (pixel_list == (PixelList **) NULL)
+  /*
+    The neighborhood slides along each row: the median, mode, and nonpeak
+    statistics update a skip-list one column at a time, the others combine
+    the sums or extrema of each column of the neighborhood.
+  */
+  window_width=MagickMax(width,1);
+  window_height=MagickMax(height,1);
+  number_columns=image->columns+window_width;
+  number_threads=GetMagickThreadSlotCount(sizeof(PixelList *));
+  use_pixel_list=((type == MedianStatistic) || (type == ModeStatistic) ||
+    (type == NonpeakStatistic)) ? MagickTrue : MagickFalse;
+  use_sums=((use_pixel_list == MagickFalse) &&
+    (type != ContrastStatistic) && (type != GradientStatistic) &&
+    (type != MaximumStatistic) && (type != MinimumStatistic)) ? MagickTrue :
+    MagickFalse;
+  pixel_list=(PixelList **) NULL;
+  columns=(double *) NULL;
+  if (use_pixel_list != MagickFalse)
+    pixel_list=AcquirePixelListTLS(window_width,window_height,
+      number_threads);
+  else
+    if (number_threads <= ((size_t) MAGICK_SSIZE_MAX/(4*sizeof(*columns)))/
+        number_columns)
+      columns=(double *) AcquireQuantumMemory(number_threads*number_columns,
+        4*sizeof(*columns));
+  if ((pixel_list == (PixelList **) NULL) && (columns == (double *) NULL))
     {
       statistic_image=DestroyImage(statistic_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
@@ -2885,16 +3054,16 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   /*
     Make each pixel the min / max / median / mode / etc. of the neighborhood.
   */
-  center=(ssize_t) GetPixelChannels(image)*((ssize_t) image->columns+
-    MagickMax((ssize_t) width,1L))*(MagickMax((ssize_t) height,1)/2L)+(ssize_t)
-    GetPixelChannels(image)*(MagickMax((ssize_t) width,1L)/2L);
+  center=(ssize_t) GetPixelChannels(image)*((ssize_t) number_columns*
+    ((ssize_t) window_height/2L)+(ssize_t) window_width/2L);
   status=MagickTrue;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   statistic_view=AcquireAuthenticCacheView(statistic_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,statistic_image,statistic_image->rows,1)
+    magick_number_threads_capped(image,statistic_image,statistic_image->rows,1, \
+      number_threads)
 #endif
   for (y=0; y < (ssize_t) statistic_image->rows; y++)
   {
@@ -2904,30 +3073,123 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     const Quantum
       *magick_restrict p;
 
+    double
+      *magick_restrict maximums,
+      *magick_restrict minimums,
+      *magick_restrict squares,
+      *magick_restrict sums;
+
     Quantum
       *magick_restrict q;
 
     ssize_t
-      x;
+      i;
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) MagickMax(width,1)/2L),y-
-      (ssize_t) (MagickMax(height,1)/2L),image->columns+MagickMax(width,1),
-      MagickMax(height,1),exception);
-    q=QueueCacheViewAuthenticPixels(statistic_view,0,y,statistic_image->columns,      1,exception);
+    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) window_width/2L),y-
+      (ssize_t) (window_height/2L),number_columns,window_height,exception);
+    q=QueueCacheViewAuthenticPixels(statistic_view,0,y,statistic_image->columns,
+      1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) statistic_image->columns; x++)
+    sums=(double *) NULL;
+    squares=(double *) NULL;
+    minimums=(double *) NULL;
+    maximums=(double *) NULL;
+    if (columns != (double *) NULL)
+      {
+        sums=columns+4*(ssize_t) number_columns*id;
+        squares=sums+number_columns;
+        minimums=squares+number_columns;
+        maximums=minimums+number_columns;
+      }
+    for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
     {
       ssize_t
-        i;
+        u,
+        v,
+        x;
 
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      PixelChannel channel = GetPixelChannelChannel(image,i);
+      PixelTrait traits = GetPixelChannelTraits(image,channel);
+      PixelTrait statistic_traits=GetPixelChannelTraits(statistic_image,
+        channel);
+      /*
+        The row is queued, not read, so every defined channel must be written.
+      */
+      if ((traits == UndefinedPixelTrait) ||
+          (statistic_traits == UndefinedPixelTrait))
+        continue;
+      if (((traits & UpdatePixelTrait) == 0) ||
+          ((statistic_traits & UpdatePixelTrait) == 0))
+        {
+          for (x=0; x < (ssize_t) statistic_image->columns; x++)
+            SetPixelChannel(statistic_image,channel,p[center+(ssize_t)
+              GetPixelChannels(image)*x+i],q+(ssize_t)
+              GetPixelChannels(statistic_image)*x);
+          continue;
+        }
+      /*
+        Initialize the skip-list with the neighborhood of the first pixel, or
+        reduce each column of the neighborhoods of the row.
+      */
+      if (use_pixel_list != MagickFalse)
+        {
+          ResetPixelList(pixel_list[id]);
+          for (v=0; v < (ssize_t) window_height; v++)
+            for (u=0; u < (ssize_t) window_width; u++)
+              InsertPixelList(p[(ssize_t) GetPixelChannels(image)*(v*(ssize_t)
+                number_columns+u)+i],pixel_list[id]);
+        }
+      else
+        for (u=0; u < (ssize_t) number_columns; u++)
+        {
+          const Quantum
+            *magick_restrict pixels;
+
+          double
+            maximum,
+            minimum,
+            sum,
+            sum_squared;
+
+          pixels=p+(ssize_t) GetPixelChannels(image)*u+i;
+          if (use_sums != MagickFalse)
+            {
+              sum=0.0;
+              sum_squared=0.0;
+              for (v=0; v < (ssize_t) window_height; v++)
+              {
+                sum+=(double) pixels[0];
+                sum_squared+=(double) pixels[0]*(double) pixels[0];
+                pixels+=(ptrdiff_t) GetPixelChannels(image)*number_columns;
+              }
+              sums[u]=sum;
+              squares[u]=sum_squared;
+              continue;
+            }
+          minimum=(double) pixels[0];
+          maximum=(double) pixels[0];
+          for (v=0; v < (ssize_t) window_height; v++)
+          {
+            if ((double) pixels[0] < minimum)
+              minimum=(double) pixels[0];
+            if ((double) pixels[0] > maximum)
+              maximum=(double) pixels[0];
+            pixels+=(ptrdiff_t) GetPixelChannels(image)*number_columns;
+          }
+          minimums[u]=minimum;
+          maximums[u]=maximum;
+        }
+      for (x=0; x < (ssize_t) statistic_image->columns; x++)
       {
+        const Quantum
+          *magick_restrict pixels;
+
         double
           area,
           maximum,
@@ -2938,118 +3200,109 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
         Quantum
           pixel;
 
-        const Quantum
-          *magick_restrict pixels;
-
-        ssize_t
-          u;
-
-        ssize_t
-          v;
-
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait statistic_traits=GetPixelChannelTraits(statistic_image,
-          channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (statistic_traits == UndefinedPixelTrait))
-          continue;
-        if (((statistic_traits & CopyPixelTrait) != 0) ||
-            (GetPixelWriteMask(image,p) <= (QuantumRange/2)))
+        pixels=p+(ssize_t) GetPixelChannels(image)*x;
+        if (GetPixelWriteMask(image,pixels+center) <= (QuantumRange/2))
+          SetPixelChannel(statistic_image,channel,pixels[center+i],q+
+            (ssize_t) GetPixelChannels(statistic_image)*x);
+        else
           {
-            SetPixelChannel(statistic_image,channel,p[center+i],q);
-            continue;
-          }
-        if ((statistic_traits & UpdatePixelTrait) == 0)
-          continue;
-        pixels=p;
-        area=0.0;
-        minimum=pixels[i];
-        maximum=pixels[i];
-        sum=0.0;
-        sum_squared=0.0;
-        ResetPixelList(pixel_list[id]);
-        for (v=0; v < (ssize_t) MagickMax(height,1); v++)
-        {
-          for (u=0; u < (ssize_t) MagickMax(width,1); u++)
-          {
-            if ((type == MedianStatistic) || (type == ModeStatistic) ||
-                (type == NonpeakStatistic))
+            area=(double) window_width*window_height;
+            minimum=0.0;
+            maximum=0.0;
+            sum=0.0;
+            sum_squared=0.0;
+            if (use_sums != MagickFalse)
+              for (u=x; u < (x+(ssize_t) window_width); u++)
               {
-                InsertPixelList(pixels[i],pixel_list[id]);
-                pixels+=GetPixelChannels(image);
-                continue;
+                sum+=sums[u];
+                sum_squared+=squares[u];
               }
-            area++;
-            if ((double) pixels[i] < minimum)
-              minimum=(double) pixels[i];
-            if ((double) pixels[i] > maximum)
-              maximum=(double) pixels[i];
-            sum+=(double) pixels[i];
-            sum_squared+=(double) pixels[i]*(double) pixels[i];
-            pixels+=GetPixelChannels(image);
+            else
+              if (use_pixel_list == MagickFalse)
+                {
+                  minimum=minimums[x];
+                  maximum=maximums[x];
+                  for (u=x+1; u < (x+(ssize_t) window_width); u++)
+                  {
+                    if (minimums[u] < minimum)
+                      minimum=minimums[u];
+                    if (maximums[u] > maximum)
+                      maximum=maximums[u];
+                  }
+                }
+            switch (type)
+            {
+              case ContrastStatistic:
+              {
+                pixel=ClampToQuantum(QuantumRange*MagickAbsoluteValue((maximum-
+                  minimum)*MagickSafeReciprocal(maximum+minimum)));
+                break;
+              }
+              case GradientStatistic:
+              {
+                pixel=ClampToQuantum(MagickAbsoluteValue(maximum-minimum));
+                break;
+              }
+              case MaximumStatistic:
+              {
+                pixel=ClampToQuantum(maximum);
+                break;
+              }
+              case MeanStatistic:
+              default:
+              {
+                pixel=ClampToQuantum(sum/area);
+                break;
+              }
+              case MedianStatistic:
+              {
+                GetMedianPixelList(pixel_list[id],&pixel);
+                break;
+              }
+              case MinimumStatistic:
+              {
+                pixel=ClampToQuantum(minimum);
+                break;
+              }
+              case ModeStatistic:
+              {
+                GetModePixelList(pixel_list[id],&pixel);
+                break;
+              }
+              case NonpeakStatistic:
+              {
+                GetNonpeakPixelList(pixel_list[id],&pixel);
+                break;
+              }
+              case RootMeanSquareStatistic:
+              {
+                pixel=ClampToQuantum(sqrt(sum_squared/area));
+                break;
+              }
+              case StandardDeviationStatistic:
+              {
+                pixel=ClampToQuantum(sqrt(sum_squared/area-(sum/area*sum/
+                  area)));
+                break;
+              }
+            }
+            SetPixelChannel(statistic_image,channel,pixel,q+(ssize_t)
+              GetPixelChannels(statistic_image)*x);
           }
-          pixels+=GetPixelChannels(image)*image->columns;
-        }
-        switch (type)
+        if ((use_pixel_list == MagickFalse) ||
+            ((x+1) >= (ssize_t) statistic_image->columns))
+          continue;
+        /*
+          Slide the skip-list neighborhood one column to the right.
+        */
+        for (v=0; v < (ssize_t) window_height; v++)
         {
-          case ContrastStatistic:
-          {
-            pixel=ClampToQuantum(MagickAbsoluteValue((maximum-minimum)*
-              PerceptibleReciprocal(maximum+minimum)));
-            break;
-          }
-          case GradientStatistic:
-          {
-            pixel=ClampToQuantum(MagickAbsoluteValue(maximum-minimum));
-            break;
-          }
-          case MaximumStatistic:
-          {
-            pixel=ClampToQuantum(maximum);
-            break;
-          }
-          case MeanStatistic:
-          default:
-          {
-            pixel=ClampToQuantum(sum/area);
-            break;
-          }
-          case MedianStatistic:
-          {
-            GetMedianPixelList(pixel_list[id],&pixel);
-            break;
-          }
-          case MinimumStatistic:
-          {
-            pixel=ClampToQuantum(minimum);
-            break;
-          }
-          case ModeStatistic:
-          {
-            GetModePixelList(pixel_list[id],&pixel);
-            break;
-          }
-          case NonpeakStatistic:
-          {
-            GetNonpeakPixelList(pixel_list[id],&pixel);
-            break;
-          }
-          case RootMeanSquareStatistic:
-          {
-            pixel=ClampToQuantum(sqrt(sum_squared/area));
-            break;
-          }
-          case StandardDeviationStatistic:
-          {
-            pixel=ClampToQuantum(sqrt(sum_squared/area-(sum/area*sum/area)));
-            break;
-          }
+          InsertPixelList(pixels[(ssize_t) GetPixelChannels(image)*(v*
+            (ssize_t) number_columns+(ssize_t) window_width)+i],pixel_list[id]);
+          RemovePixelList(pixels[(ssize_t) GetPixelChannels(image)*v*
+            (ssize_t) number_columns+i],pixel_list[id]);
         }
-        SetPixelChannel(statistic_image,channel,pixel,q);
       }
-      p+=GetPixelChannels(image);
-      q+=GetPixelChannels(statistic_image);
     }
     if (SyncCacheViewAuthenticPixels(statistic_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -3069,7 +3322,10 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   }
   statistic_view=DestroyCacheView(statistic_view);
   image_view=DestroyCacheView(image_view);
-  pixel_list=DestroyPixelListTLS(pixel_list);
+  if (columns != (double *) NULL)
+    columns=(double *) RelinquishMagickMemory(columns);
+  if (pixel_list != (PixelList **) NULL)
+    pixel_list=DestroyPixelListTLS(pixel_list);
   if (status == MagickFalse)
     statistic_image=DestroyImage(statistic_image);
   return(statistic_image);

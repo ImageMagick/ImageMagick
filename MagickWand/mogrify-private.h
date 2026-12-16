@@ -1,11 +1,11 @@
 /*
-  Copyright @ 2000 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
 
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -71,17 +71,25 @@ RestoreMSCWarning \
   image_info=image_stack[0].image_info; \
   image=image_stack[0].image; \
 }
+/*
+  Slot image_stack[MaxImageStackDepth] is reserved for the caller's original
+  image_info (see NewImageStack), so the deepest usable level is
+  MaxImageStackDepth-1.  Never push into the reserved slot.
+*/
 #define PushImageStack() \
 { \
-  k++; \
-  image_stack[k].image_info=CloneImageInfo(image_stack[k-1].image_info); \
-  image_stack[k].image=NewImageList(); \
-  image_info=image_stack[k].image_info; \
-  image=image_stack[k].image; \
+  if (k < (MaxImageStackDepth-1)) \
+    { \
+      k++; \
+      image_stack[k].image_info=CloneImageInfo(image_stack[k-1].image_info); \
+      image_stack[k].image=NewImageList(); \
+      image_info=image_stack[k].image_info; \
+      image=image_stack[k].image; \
+    } \
 }
 #define PopImageStack() \
 { \
-  if (respect_parenthesis == MagickFalse) \
+  if (respect_parentheses == MagickFalse) \
     { \
       image_stack[k-1].image_info=DestroyImageInfo(image_stack[k-1].image_info); \
       image_stack[k-1].image_info=CloneImageInfo(image_stack[k].image_info); \
@@ -104,6 +112,7 @@ RestoreMSCWarning \
 { \
   if (image_stack[k].image != (Image *) NULL) \
     image_stack[k].image=DestroyImageList(image_stack[k].image); \
+  image=image_stack[k].image; \
 }
 #define SetImageStack(image) \
 { \

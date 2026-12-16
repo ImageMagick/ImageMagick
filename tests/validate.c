@@ -24,7 +24,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -86,514 +86,13 @@
 %
 %  A description of each parameter follows:
 %
-%    o fails: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
 
-static void ConvertHSIToRGB(const double hue,const double saturation,
-  const double intensity,double *red,double *green,double *blue)
-{
-  double
-    h;
-
-  h=360.0*hue;
-  h-=360.0*floor(h/360.0);
-  if (h < 120.0)
-    {
-      *blue=intensity*(1.0-saturation);
-      *red=intensity*(1.0+saturation*cos(h*(MagickPI/180.0))/cos((60.0-h)*
-        (MagickPI/180.0)));
-      *green=3.0*intensity-*red-*blue;
-    }
-  else
-    if (h < 240.0)
-      {
-        h-=120.0;
-        *red=intensity*(1.0-saturation);
-        *green=intensity*(1.0+saturation*cos(h*(MagickPI/180.0))/cos((60.0-h)*
-          (MagickPI/180.0)));
-        *blue=3.0*intensity-*red-*green;
-      }
-    else
-      {
-        h-=240.0;
-        *green=intensity*(1.0-saturation);
-        *blue=intensity*(1.0+saturation*cos(h*(MagickPI/180.0))/cos((60.0-h)*
-          (MagickPI/180.0)));
-        *red=3.0*intensity-*green-*blue;
-      }
-  *red*=(double) QuantumRange;
-  *green*=(double) QuantumRange;
-  *blue*=(double) QuantumRange;
-}
-
-static void ConvertRGBToHSI(const double red,const double green,
-  const double blue,double *hue,double *saturation,double *intensity)
-{
-  double
-    alpha,
-    beta;
-
-  *intensity=(QuantumScale*red+QuantumScale*green+QuantumScale*blue)/3.0;
-  if (*intensity <= 0.0)
-    {
-      *hue=0.0;
-      *saturation=0.0;
-      return;
-    }
-  *saturation=1.0-MagickMin(QuantumScale*red,MagickMin(QuantumScale*green,
-    QuantumScale*blue))/(*intensity);
-  alpha=0.5*(2.0*QuantumScale*red-QuantumScale*green-QuantumScale*blue);
-  beta=0.8660254037844385*(QuantumScale*green-QuantumScale*blue);
-  *hue=atan2(beta,alpha)*(180.0/MagickPI)/360.0;
-  if (*hue < 0.0)
-    *hue+=1.0;
-}
-
-static void ConvertHSVToRGB(const double hue,const double saturation,
-  const double value,double *red,double *green,double *blue)
-{
-  double
-    c,
-    h,
-    min,
-    x;
-
-  h=hue*360.0;
-  c=value*saturation;
-  min=value-c;
-  h-=360.0*floor(h/360.0);
-  h/=60.0;
-  x=c*(1.0-fabs(h-2.0*floor(h/2.0)-1.0));
-  switch ((int) floor(h))
-  {
-    case 0:
-    {
-      *red=(double) QuantumRange*(min+c);
-      *green=(double) QuantumRange*(min+x);
-      *blue=(double) QuantumRange*min;
-      break;
-    }
-    case 1:
-    {
-      *red=(double) QuantumRange*(min+x);
-      *green=(double) QuantumRange*(min+c);
-      *blue=(double) QuantumRange*min;
-      break;
-    }
-    case 2:
-    {
-      *red=(double) QuantumRange*min;
-      *green=(double) QuantumRange*(min+c);
-      *blue=(double) QuantumRange*(min+x);
-      break;
-    }
-    case 3:
-    {
-      *red=(double) QuantumRange*min;
-      *green=(double) QuantumRange*(min+x);
-      *blue=(double) QuantumRange*(min+c);
-      break;
-    }
-    case 4:
-    {
-      *red=(double) QuantumRange*(min+x);
-      *green=(double) QuantumRange*min;
-      *blue=(double) QuantumRange*(min+c);
-      break;
-    }
-    case 5:
-    {
-      *red=(double) QuantumRange*(min+c);
-      *green=(double) QuantumRange*min;
-      *blue=(double) QuantumRange*(min+x);
-      break;
-    }
-    default:
-    {
-      *red=0.0;
-      *green=0.0;
-      *blue=0.0;
-    }
-  }
-}
-
-static inline void ConvertRGBToXYZ(const double red,const double green,
-  const double blue,double *X,double *Y,double *Z)
-{
-  double
-    b,
-    g,
-    r;
-
-  r=QuantumScale*DecodePixelGamma(red);
-  g=QuantumScale*DecodePixelGamma(green);
-  b=QuantumScale*DecodePixelGamma(blue);
-  *X=0.41239558896741421610*r+0.35758343076371481710*g+0.18049264738170157350*b;
-  *Y=0.21258623078559555160*r+0.71517030370341084990*g+0.07220049864333622685*b;
-  *Z=0.01929721549174694484*r+0.11918386458084853180*g+0.95049712513157976600*b;
-}
-
-static inline void ConvertXYZToLab(const double X,const double Y,const double Z,
-  double *L,double *a,double *b)
-{
-  double
-    x,
-    y,
-    z;
-
-  if ((X/D65X) > CIEEpsilon)
-    x=pow(X/D65X,1.0/3.0);
-  else
-    x=(CIEK*X/D65X+16.0)/116.0;
-  if ((Y/D65Y) > CIEEpsilon)
-    y=pow(Y/D65Y,1.0/3.0);
-  else
-    y=(CIEK*Y/D65Y+16.0)/116.0;
-  if ((Z/D65Z) > CIEEpsilon)
-    z=pow(Z/D65Z,1.0/3.0);
-  else
-    z=(CIEK*Z/D65Z+16.0)/116.0;
-  *L=((116.0*y)-16.0)/100.0;
-  *a=(500.0*(x-y))/255.0+0.5;
-  *b=(200.0*(y-z))/255.0+0.5;
-}
-
-static void ConvertRGBToLab(const double red,const double green,
-  const double blue,double *L,double *a,double *b)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertRGBToXYZ(red,green,blue,&X,&Y,&Z);
-  ConvertXYZToLab(X,Y,Z,L,a,b);
-}
-
-static inline void ConvertLabToXYZ(const double L,const double a,const double b,
-  double *X,double *Y,double *Z)
-{
-  double
-    x,
-    y,
-    z;
-
-  y=(L+16.0)/116.0;
-  x=y+a/500.0;
-  z=y-b/200.0;
-  if ((x*x*x) > CIEEpsilon)
-    x=(x*x*x);
-  else
-    x=(116.0*x-16.0)/CIEK;
-  if ((y*y*y) > CIEEpsilon)
-    y=(y*y*y);
-  else
-    y=L/CIEK;
-  if ((z*z*z) > CIEEpsilon)
-    z=(z*z*z);
-  else
-    z=(116.0*z-16.0)/CIEK;
-  *X=D65X*x;
-  *Y=D65Y*y;
-  *Z=D65Z*z;
-}
-
-static inline void ConvertXYZToRGB(const double x,const double y,const double z,
-  double *red,double *green,double *blue)
-{
-  double
-    b,
-    g,
-    r;
-
-  r=3.2406*x-1.5372*y-0.4986*z;
-  g=(-0.9689*x+1.8758*y+0.0415*z);
-  b=0.0557*x-0.2040*y+1.0570*z;
-  *red=EncodePixelGamma((double) QuantumRange*r);
-  *green=EncodePixelGamma((double) QuantumRange*g);
-  *blue=EncodePixelGamma((double) QuantumRange*b);
-}
-
-static inline void ConvertLabToRGB(const double L,const double a,
-  const double b,double *red,double *green,double *blue)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertLabToXYZ(L*100.0,255.0*(a-0.5),255.0*(b-0.5),&X,&Y,&Z);
-  ConvertXYZToRGB(X,Y,Z,red,green,blue);
-}
-
-static void ConvertRGBToYPbPr(const double red,const double green,
-  const double blue,double *Y,double *Pb,double *Pr)
-{
-  *Y=QuantumScale*(0.298839*red+0.586811*green+0.114350*blue);
-  *Pb=QuantumScale*((-0.1687367)*red-0.331264*green+0.5*blue)+0.5;
-  *Pr=QuantumScale*(0.5*red-0.418688*green-0.081312*blue)+0.5;
-}
-
-static void ConvertRGBToYCbCr(const double red,const double green,
-  const double blue,double *Y,double *Cb,double *Cr)
-{
-  ConvertRGBToYPbPr(red,green,blue,Y,Cb,Cr);
-}
-
-static void ConvertYPbPrToRGB(const double Y,const double Pb,const double Pr,
-  double *red,double *green,double *blue)
-{
-  *red=(double) QuantumRange*(0.99999999999914679361*Y-1.2188941887145875e-06*(Pb-0.5)+
-    1.4019995886561440468*(Pr-0.5));
-  *green=(double) QuantumRange*(0.99999975910502514331*Y-0.34413567816504303521*(Pb-0.5)-
-    0.71413649331646789076*(Pr-0.5));
-  *blue=(double) QuantumRange*(1.00000124040004623180*Y+1.77200006607230409200*(Pb-0.5)+
-    2.1453384174593273e-06*(Pr-0.5));
-}
-
-static void ConvertYCbCrToRGB(const double Y,const double Cb,
-  const double Cr,double *red,double *green,double *blue)
-{
-  ConvertYPbPrToRGB(Y,Cb,Cr,red,green,blue);
-}
-
-static inline void ConvertLCHabToXYZ(const double luma,const double chroma,
-  const double hue,double *X,double *Y,double *Z)
-{
-  ConvertLabToXYZ(luma,chroma*cos(hue*MagickPI/180.0),chroma*
-    sin(hue*MagickPI/180.0),X,Y,Z);
-}
-
-static void ConvertLCHabToRGB(const double luma,const double chroma,
-  const double hue,double *red,double *green,double *blue)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertLCHabToXYZ(luma*100.0,255.0*(chroma-0.5),360.0*hue,&X,&Y,&Z);
-  ConvertXYZToRGB(X,Y,Z,red,green,blue);
-}
-
-static void ConvertRGBToHSV(const double red,const double green,
-  const double blue,double *hue,double *saturation,double *value)
-{
-  double
-    c,
-    max,
-    min;
-
-  max=MagickMax(QuantumScale*red,MagickMax(QuantumScale*green,
-    QuantumScale*blue));
-  min=MagickMin(QuantumScale*red,MagickMin(QuantumScale*green,
-    QuantumScale*blue));
-  c=max-min;
-  *value=max;
-  if (c <= 0.0)
-    {
-      *hue=0.0;
-      *saturation=0.0;
-      return;
-    }
-  if (max == (QuantumScale*red))
-    {
-      *hue=(QuantumScale*green-QuantumScale*blue)/c;
-      if ((QuantumScale*green) < (QuantumScale*blue))
-        *hue+=6.0;
-    }
-  else
-    if (max == (QuantumScale*green))
-      *hue=2.0+(QuantumScale*blue-QuantumScale*red)/c;
-    else
-      *hue=4.0+(QuantumScale*red-QuantumScale*green)/c;
-  *hue*=60.0/360.0;
-  *saturation=c/max;
-}
-
-static inline void ConvertXYZToLCHab(const double X,const double Y,
-  const double Z,double *luma,double *chroma,double *hue)
-{
-  double
-    a,
-    b;
-
-  ConvertXYZToLab(X,Y,Z,luma,&a,&b);
-  *chroma=hypot(255.0*(a-0.5),255.0*(b-0.5))/255.0+0.5;
-  *hue=180.0*atan2(255.0*(b-0.5),255.0*(a-0.5))/MagickPI/360.0;
-  if (*hue < 0.0)
-    *hue+=1.0;
-}
-
-static void ConvertRGBToLCHab(const double red,const double green,
-  const double blue,double *luma,double *chroma,double *hue)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertRGBToXYZ(red,green,blue,&X,&Y,&Z);
-  ConvertXYZToLCHab(X,Y,Z,luma,chroma,hue);
-}
-
-static inline void ConvertLMSToXYZ(const double L,const double M,const double S,
-  double *X,double *Y,double *Z)
-{
-  *X=1.096123820835514*L-0.278869000218287*M+0.182745179382773*S;
-  *Y=0.454369041975359*L+0.473533154307412*M+0.072097803717229*S;
-  *Z=(-0.009627608738429)*L-0.005698031216113*M+1.015325639954543*S;
-}
-
-static inline void ConvertLMSToRGB(const double L,const double M,
-  const double S,double *red,double *green,double *blue)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertLMSToXYZ(L,M,S,&X,&Y,&Z);
-  ConvertXYZToRGB(X,Y,Z,red,green,blue);
-}
-
-static inline void ConvertXYZToLMS(const double x,const double y,
-  const double z,double *L,double *M,double *S)
-{
-  *L=0.7328*x+0.4296*y-0.1624*z;
-  *M=(-0.7036*x+1.6975*y+0.0061*z);
-  *S=0.0030*x+0.0136*y+0.9834*z;
-}
-
-static void ConvertRGBToLMS(const double red,const double green,
-  const double blue,double *L,double *M,double *S)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertRGBToXYZ(red,green,blue,&X,&Y,&Z);
-  ConvertXYZToLMS(X,Y,Z,L,M,S);
-}
-
-static inline void ConvertXYZToLuv(const double X,const double Y,const double Z,
-  double *L,double *u,double *v)
-{
-  double
-    alpha;
-
-  if ((Y/D65Y) > CIEEpsilon)
-    *L=(double) (116.0*pow(Y/D65Y,1.0/3.0)-16.0);
-  else
-    *L=CIEK*(Y/D65Y);
-  alpha=PerceptibleReciprocal(X+15.0*Y+3.0*Z);
-  *u=13.0*(*L)*((4.0*alpha*X)-(4.0*D65X/(D65X+15.0*D65Y+3.0*D65Z)));
-  *v=13.0*(*L)*((9.0*alpha*Y)-(9.0*D65Y/(D65X+15.0*D65Y+3.0*D65Z)));
-  *L/=100.0;
-  *u=(*u+134.0)/354.0;
-  *v=(*v+140.0)/262.0;
-}
-
-static void ConvertRGBToLuv(const double red,const double green,
-  const double blue,double *L,double *u,double *v)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertRGBToXYZ(red,green,blue,&X,&Y,&Z);
-  ConvertXYZToLuv(X,Y,Z,L,u,v);
-}
-
-static inline void ConvertLuvToXYZ(const double L,const double u,const double v,
-  double *X,double *Y,double *Z)
-{
-  if (L > (CIEK*CIEEpsilon))
-    *Y=(double) pow((L+16.0)/116.0,3.0);
-  else
-    *Y=L/CIEK;
-  *X=((*Y*((39.0*L/(v+13.0*L*(9.0*D65Y/(D65X+15.0*D65Y+3.0*D65Z))))-5.0))+
-    5.0*(*Y))/((((52.0*L/(u+13.0*L*(4.0*D65X/(D65X+15.0*D65Y+3.0*D65Z))))-1.0)/
-    3.0)-(-1.0/3.0));
-  *Z=(*X*(((52.0*L/(u+13.0*L*(4.0*D65X/(D65X+15.0*D65Y+3.0*D65Z))))-1.0)/3.0))-
-    5.0*(*Y);
-}
-
-static inline void ConvertLuvToRGB(const double L,const double u,
-  const double v,double *red,double *green,double *blue)
-{
-  double
-    X,
-    Y,
-    Z;
-
-  ConvertLuvToXYZ(100.0*L,354.0*u-134.0,262.0*v-140.0,&X,&Y,&Z);
-  ConvertXYZToRGB(X,Y,Z,red,green,blue);
-}
-
-static void ConvertRGBToYDbDr(const double red,const double green,
-  const double blue,double *Y,double *Db,double *Dr)
-{
-  *Y=QuantumScale*(0.298839*red+0.586811*green+0.114350*blue);
-  *Db=QuantumScale*(-0.450*red-0.883*green+1.333*blue)+0.5;
-  *Dr=QuantumScale*(-1.333*red+1.116*green+0.217*blue)+0.5;
-}
-
-static void ConvertYDbDrToRGB(const double Y,const double Db,const double Dr,
-  double *red,double *green,double *blue)
-{
-  *red=(double) QuantumRange*(Y+9.2303716147657e-05*(Db-0.5)-0.52591263066186533*
-    (Dr-0.5));
-  *green=(double) QuantumRange*(Y-0.12913289889050927*(Db-0.5)+0.26789932820759876*
-    (Dr-0.5));
-  *blue=(double) QuantumRange*(Y+0.66467905997895482*(Db-0.5)-7.9202543533108e-05*
-    (Dr-0.5));
-}
-
-static void ConvertRGBToYIQ(const double red,const double green,
-  const double blue,double *Y,double *I,double *Q)
-{
-  *Y=QuantumScale*(0.298839*red+0.586811*green+0.114350*blue);
-  *I=QuantumScale*(0.595716*red-0.274453*green-0.321263*blue)+0.5;
-  *Q=QuantumScale*(0.211456*red-0.522591*green+0.311135*blue)+0.5;
-}
-
-static void ConvertYIQToRGB(const double Y,const double I,const double Q,
-  double *red,double *green,double *blue)
-{
-  *red=(double) QuantumRange*(Y+0.9562957197589482261*(I-0.5)+0.6210244164652610754*
-    (Q-0.5));
-  *green=(double) QuantumRange*(Y-0.2721220993185104464*(I-0.5)-0.6473805968256950427*
-    (Q-0.5));
-  *blue=(double) QuantumRange*(Y-1.1069890167364901945*(I-0.5)+1.7046149983646481374*
-    (Q-0.5));
-}
-
-static void ConvertRGBToYUV(const double red,const double green,
-  const double blue,double *Y,double *U,double *V)
-{
-  *Y=QuantumScale*(0.298839*red+0.586811*green+0.114350*blue);
-  *U=QuantumScale*((-0.147)*red-0.289*green+0.436*blue)+0.5;
-  *V=QuantumScale*(0.615*red-0.515*green-0.100*blue)+0.5;
-}
-
-static void ConvertYUVToRGB(const double Y,const double U,const double V,
-  double *red,double *green,double *blue)
-{
-  *red=(double) QuantumRange*(Y-3.945707070708279e-05*(U-0.5)+
-    1.1398279671717170825*(V-0.5));
-  *green=(double) QuantumRange*(Y-0.3946101641414141437*(U-0.5)-
-    0.5805003156565656797*(V-0.5));
-  *blue=(double) QuantumRange*(Y+2.0319996843434342537*(U-0.5)-
-    4.813762626262513e-04*(V-0.5));
-}
-
-static MagickBooleanType ValidateHSIToRGB()
+static MagickBooleanType ValidateHSIToRGB(void)
 {
   double
     r,
@@ -609,7 +108,7 @@ static MagickBooleanType ValidateHSIToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToHSI()
+static MagickBooleanType ValidateRGBToHSI(void)
 {
   double
     h,
@@ -626,7 +125,7 @@ static MagickBooleanType ValidateRGBToHSI()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateHSLToRGB()
+static MagickBooleanType ValidateHSLToRGB(void)
 {
   double
     r,
@@ -642,7 +141,7 @@ static MagickBooleanType ValidateHSLToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToHSL()
+static MagickBooleanType ValidateRGBToHSL(void)
 {
   double
     h,
@@ -659,7 +158,7 @@ static MagickBooleanType ValidateRGBToHSL()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateHSVToRGB()
+static MagickBooleanType ValidateHSVToRGB(void)
 {
   double
     r,
@@ -675,7 +174,7 @@ static MagickBooleanType ValidateHSVToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToHSV()
+static MagickBooleanType ValidateRGBToHSV(void)
 {
   double
     h,
@@ -692,7 +191,7 @@ static MagickBooleanType ValidateRGBToHSV()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToJPEGYCbCr()
+static MagickBooleanType ValidateRGBToJPEGYCbCr(void)
 {
   double
     Cb,
@@ -709,7 +208,7 @@ static MagickBooleanType ValidateRGBToJPEGYCbCr()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateJPEGYCbCrToRGB()
+static MagickBooleanType ValidateJPEGYCbCrToRGB(void)
 {
   double
     r,
@@ -725,7 +224,7 @@ static MagickBooleanType ValidateJPEGYCbCrToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateLabToRGB()
+static MagickBooleanType ValidateLabToRGB(void)
 {
   double
     r,
@@ -734,7 +233,7 @@ static MagickBooleanType ValidateLabToRGB()
 
   (void) FormatLocaleFile(stdout,"  LabToRGB");
   ConvertLabToRGB(88.456154/100.0,-54.671483/255+0.5,51.662818/255.0+0.5,
-    &r,&g,&b);
+    D65Illuminant,&r,&g,&b);
   if ((fabs((double) r-0.545877*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) g-0.966567*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) b-0.463759*(double) QuantumRange) >= ReferenceEpsilon))
@@ -742,7 +241,7 @@ static MagickBooleanType ValidateLabToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToLab()
+static MagickBooleanType ValidateRGBToLab(void)
 {
   double
     a,
@@ -751,7 +250,7 @@ static MagickBooleanType ValidateRGBToLab()
 
   (void) FormatLocaleFile(stdout,"  RGBToLab");
   ConvertRGBToLab(0.545877*(double) QuantumRange,0.966567*(double)
-    QuantumRange,0.463759*(double) QuantumRange,&L,&a,&b);
+    QuantumRange,0.463759*(double) QuantumRange,D65Illuminant,&L,&a,&b);
   if ((fabs(L-(88.456154/100.0)) >= ReferenceEpsilon) ||
       (fabs(a-(-54.671483/255.0+0.5)) >= ReferenceEpsilon) ||
       (fabs((double) b-(51.662818/255.0+0.5)) >= ReferenceEpsilon))
@@ -759,7 +258,7 @@ static MagickBooleanType ValidateRGBToLab()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateLchToRGB()
+static MagickBooleanType ValidateLchToRGB(void)
 {
   double
     b,
@@ -768,7 +267,7 @@ static MagickBooleanType ValidateLchToRGB()
 
   (void) FormatLocaleFile(stdout,"  LchToRGB");
   ConvertLCHabToRGB(88.456154/100.0,75.219797/255.0+0.5,136.620717/360.0,
-    &r,&g,&b);
+    D65Illuminant,&r,&g,&b);
   if ((fabs((double) r-0.545877*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) g-0.966567*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) b-0.463759*(double) QuantumRange) >= ReferenceEpsilon))
@@ -776,7 +275,7 @@ static MagickBooleanType ValidateLchToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToLch()
+static MagickBooleanType ValidateRGBToLch(void)
 {
   double
     c,
@@ -785,7 +284,7 @@ static MagickBooleanType ValidateRGBToLch()
 
   (void) FormatLocaleFile(stdout,"  RGBToLch");
   ConvertRGBToLCHab(0.545877*(double) QuantumRange,0.966567*(double)
-    QuantumRange,0.463759*(double) QuantumRange,&L,&c,&h);
+    QuantumRange,0.463759*(double) QuantumRange,D65Illuminant,&L,&c,&h);
   if ((fabs(L-88.456154/100.0) >= ReferenceEpsilon) ||
       (fabs(c-(75.219797/255.0+0.5)) >= ReferenceEpsilon) ||
       (fabs(h-(136.620717/255.0+0.5)) >= ReferenceEpsilon))
@@ -793,7 +292,7 @@ static MagickBooleanType ValidateRGBToLch()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToLMS()
+static MagickBooleanType ValidateRGBToLMS(void)
 {
   double
     L,
@@ -810,7 +309,7 @@ static MagickBooleanType ValidateRGBToLMS()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateLMSToRGB()
+static MagickBooleanType ValidateLMSToRGB(void)
 {
   double
     r,
@@ -826,7 +325,7 @@ static MagickBooleanType ValidateLMSToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToLuv()
+static MagickBooleanType ValidateRGBToLuv(void)
 {
   double
     l,
@@ -835,7 +334,7 @@ static MagickBooleanType ValidateRGBToLuv()
 
   (void) FormatLocaleFile(stdout,"  RGBToLuv");
   ConvertRGBToLuv(0.545877*(double) QuantumRange,0.966567*(double)
-    QuantumRange,0.463759*(double) QuantumRange,&l,&u,&v);
+    QuantumRange,0.463759*(double) QuantumRange,D65Illuminant,&l,&u,&v);
   if ((fabs(l-88.456154/262.0) >= ReferenceEpsilon) ||
       (fabs(u-(-51.330414+134.0)/354.0) >= ReferenceEpsilon) ||
       (fabs(v-(76.405526+140.0)/262.0) >= ReferenceEpsilon))
@@ -843,7 +342,7 @@ static MagickBooleanType ValidateRGBToLuv()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateLuvToRGB()
+static MagickBooleanType ValidateLuvToRGB(void)
 {
   double
     r,
@@ -852,7 +351,7 @@ static MagickBooleanType ValidateLuvToRGB()
 
   (void) FormatLocaleFile(stdout,"  LuvToRGB");
   ConvertLuvToRGB(88.456154/100.0,(-51.330414+134.0)/354.0,
-    (76.405526+140.0)/262.0,&r,&g,&b);
+    (76.405526+140.0)/262.0,D65Illuminant,&r,&g,&b);
   if ((fabs((double) r-0.545877*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) g-0.966567*(double) QuantumRange) >= ReferenceEpsilon) ||
       (fabs((double) b-0.463759*(double) QuantumRange) >= ReferenceEpsilon))
@@ -860,7 +359,7 @@ static MagickBooleanType ValidateLuvToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToXYZ()
+static MagickBooleanType ValidateRGBToXYZ(void)
 {
   double
     x,
@@ -877,7 +376,7 @@ static MagickBooleanType ValidateRGBToXYZ()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateXYZToRGB()
+static MagickBooleanType ValidateXYZToRGB(void)
 {
   double
     r,
@@ -893,7 +392,7 @@ static MagickBooleanType ValidateXYZToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateYDbDrToRGB()
+static MagickBooleanType ValidateYDbDrToRGB(void)
 {
   double
     r,
@@ -909,7 +408,7 @@ static MagickBooleanType ValidateYDbDrToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToYDbDr()
+static MagickBooleanType ValidateRGBToYDbDr(void)
 {
   double
     Db,
@@ -926,7 +425,7 @@ static MagickBooleanType ValidateRGBToYDbDr()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToYIQ()
+static MagickBooleanType ValidateRGBToYIQ(void)
 {
   double
     i,
@@ -943,7 +442,7 @@ static MagickBooleanType ValidateRGBToYIQ()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateYIQToRGB()
+static MagickBooleanType ValidateYIQToRGB(void)
 {
   double
     r,
@@ -959,7 +458,7 @@ static MagickBooleanType ValidateYIQToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToYPbPr()
+static MagickBooleanType ValidateRGBToYPbPr(void)
 {
   double
     Pb,
@@ -976,7 +475,7 @@ static MagickBooleanType ValidateRGBToYPbPr()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateYPbPrToRGB()
+static MagickBooleanType ValidateYPbPrToRGB(void)
 {
   double
     r,
@@ -992,7 +491,7 @@ static MagickBooleanType ValidateYPbPrToRGB()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateRGBToYUV()
+static MagickBooleanType ValidateRGBToYUV(void)
 {
   double
     U,
@@ -1009,7 +508,7 @@ static MagickBooleanType ValidateRGBToYUV()
   return(MagickTrue);
 }
 
-static MagickBooleanType ValidateYUVToRGB()
+static MagickBooleanType ValidateYUVToRGB(void)
 {
   double
     r,
@@ -1061,7 +560,7 @@ static size_t ValidateColorspaces(size_t *fails,ExceptionInfo *exception)
   for (test=0; test < 26; test++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: ",(double) test);
+    (void) FormatLocaleFile(stdout,"  test %.17g: ",(double) test);
     switch (test)
     {
       case  0: status=ValidateHSIToRGB(); break;
@@ -1102,7 +601,7 @@ static size_t ValidateColorspaces(size_t *fails,ExceptionInfo *exception)
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1136,7 +635,7 @@ static size_t ValidateColorspaces(size_t *fails,ExceptionInfo *exception)
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1169,7 +668,7 @@ static size_t ValidateCompareCommand(ImageInfo *image_info,
   for (i=0; compare_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) (test++),
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) (test++),
       compare_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s %s",
       compare_options[i],reference_filename,reference_filename,output_filename);
@@ -1178,8 +677,9 @@ static size_t ValidateCompareCommand(ImageInfo *image_info,
       {
         (void) FormatLocaleFile(stdout,"... fail @ %s/%s/%lu.\n",
           GetMagickModule());
-        (void) LogMagickEvent(ExceptionEvent,GetMagickModule(),"%s",
-          exception->reason);
+        if (exception->reason != (char *) NULL)
+          (void) LogMagickEvent(ExceptionEvent,GetMagickModule(),"%s",
+            exception->reason);
         fail++;
         continue;
       }
@@ -1192,15 +692,16 @@ static size_t ValidateCompareCommand(ImageInfo *image_info,
       {
         (void) FormatLocaleFile(stdout,"... fail @ %s/%s/%lu.\n",
           GetMagickModule());
-        (void) LogMagickEvent(ExceptionEvent,GetMagickModule(),"%s",
-          exception->reason);
+        if (exception->reason != (char *) NULL)
+          (void) LogMagickEvent(ExceptionEvent,GetMagickModule(),"%s",
+            exception->reason);
         fail++;
         continue;
       }
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1234,7 +735,7 @@ static size_t ValidateCompareCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1267,7 +768,7 @@ static size_t ValidateCompositeCommand(ImageInfo *image_info,
   for (i=0; composite_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) (test++),
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) (test++),
       composite_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s %s",
       reference_filename,composite_options[i],reference_filename,
@@ -1295,7 +796,7 @@ static size_t ValidateCompositeCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1329,7 +830,7 @@ static size_t ValidateCompositeCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1362,7 +863,7 @@ static size_t ValidateConvertCommand(ImageInfo *image_info,
   for (i=0; convert_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) test++,
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) test++,
       convert_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s %s",
       reference_filename,convert_options[i],reference_filename,output_filename);
@@ -1374,7 +875,7 @@ static size_t ValidateConvertCommand(ImageInfo *image_info,
         fail++;
         continue;
       }
-    status=ConvertImageCommand(image_info,number_arguments,arguments,
+    status=MagickImageCommand(image_info,number_arguments,arguments,
       (char **) NULL,exception);
     for (j=0; j < (ssize_t) number_arguments; j++)
       arguments[j]=DestroyString(arguments[j]);
@@ -1389,7 +890,7 @@ static size_t ValidateConvertCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1423,7 +924,7 @@ static size_t ValidateConvertCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1457,7 +958,7 @@ static size_t ValidateIdentifyCommand(ImageInfo *image_info,
   for (i=0; identify_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) test++,
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) test++,
       identify_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s",
       identify_options[i],reference_filename);
@@ -1484,7 +985,7 @@ static size_t ValidateIdentifyCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1518,7 +1019,7 @@ static size_t ValidateIdentifyCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1593,7 +1094,7 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
         Generate reference image.
       */
       CatchException(exception);
-      (void) FormatLocaleFile(stdout,"  test %.20g: %s/%s/%s/%.20g-bits",
+      (void) FormatLocaleFile(stdout,"  test %.17g: %s/%s/%s/%.17g-bits",
         (double) (test++),reference_formats[i].magick,CommandOptionToMnemonic(
         MagickCompressOptions,reference_formats[i].compression),
         CommandOptionToMnemonic(MagickTypeOptions,reference_types[j].type),
@@ -1610,12 +1111,14 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (reference_image != (Image *) NULL)
+            reference_image=DestroyImage(reference_image);
           continue;
         }
       /*
         Write reference image.
       */
-      (void) FormatLocaleString(size,MagickPathExtent,"%.20gx%.20g",
+      (void) FormatLocaleString(size,MagickPathExtent,"%.17gx%.17g",
         (double) reference_image->columns,(double) reference_image->rows);
       (void) CloneString(&image_info->size,size);
       image_info->depth=reference_types[j].depth;
@@ -1671,6 +1174,8 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (ping_image != (Image *) NULL)
+            ping_image=DestroyImage(ping_image);
           continue;
         }
       ping_image=DestroyImage(ping_image);
@@ -1687,6 +1192,8 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (reference_image != (Image *) NULL)
+            reference_image=DestroyImage(reference_image);
           continue;
         }
       /*
@@ -1710,6 +1217,7 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          blob=(unsigned char *) RelinquishMagickMemory(blob);
           reference_image=DestroyImage(reference_image);
           continue;
         }
@@ -1727,6 +1235,9 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
           CatchException(exception);
           fail++;
           blob=(unsigned char *) RelinquishMagickMemory(blob);
+          if (ping_image != (Image *) NULL)
+            ping_image=DestroyImage(ping_image);
+          reference_image=DestroyImage(reference_image);
           continue;
         }
       ping_image=DestroyImage(ping_image);
@@ -1746,6 +1257,8 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (reconstruct_image != (Image *) NULL)
+            reconstruct_image=DestroyImage(reconstruct_image);
           reference_image=DestroyImage(reference_image);
           continue;
         }
@@ -1759,7 +1272,7 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
         RootMeanSquaredErrorMetric,&distortion,exception);
       reconstruct_image=DestroyImage(reconstruct_image);
       reference_image=DestroyImage(reference_image);
-      if (difference_image == (Image *) NULL ||
+      if ((difference_image == (Image *) NULL) ||
           (exception->severity >= ErrorException))
         {
           (void) FormatLocaleFile(stdout,"... fail @ %s/%s/%lu.\n",
@@ -1768,10 +1281,12 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (difference_image != (Image *) NULL)
+            difference_image=DestroyImage(difference_image);
           continue;
         }
       difference_image=DestroyImage(difference_image);
-      if ((QuantumScale*distortion) > fuzz)
+      if (MagickSafeSignificantError(QuantumScale*distortion,fuzz) != MagickFalse)
         {
           (void) FormatLocaleFile(stdout,"... fail (with distortion %g).\n",
             QuantumScale*distortion);
@@ -1793,7 +1308,7 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
     }
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -1827,7 +1342,7 @@ static size_t ValidateImageFormatsInMemory(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1878,7 +1393,7 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
         Generate reference image.
       */
       CatchException(exception);
-      (void) FormatLocaleFile(stdout,"  test %.20g: %s/%s/%s/%.20g-bits",
+      (void) FormatLocaleFile(stdout,"  test %.17g: %s/%s/%s/%.17g-bits",
         (double) (test++),reference_formats[i].magick,CommandOptionToMnemonic(
         MagickCompressOptions,reference_formats[i].compression),
         CommandOptionToMnemonic(MagickTypeOptions,reference_types[j].type),
@@ -1895,12 +1410,14 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
             (void) FormatLocaleFile(stdout,"    reason:%s\n",exception->reason);
           CatchException(exception);
           fail++;
+          if (reference_image != (Image *) NULL)
+            reference_image=DestroyImage(reference_image);
           continue;
         }
       /*
         Write reference image.
       */
-      (void) FormatLocaleString(size,MagickPathExtent,"%.20gx%.20g",
+      (void) FormatLocaleString(size,MagickPathExtent,"%.17gx%.17g",
         (double) reference_image->columns,(double) reference_image->rows);
       (void) CloneString(&image_info->size,size);
       image_info->depth=reference_types[j].depth;
@@ -1954,6 +1471,8 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (reference_image != (Image *) NULL)
+            reference_image=DestroyImage(reference_image);
           continue;
         }
       /*
@@ -1986,6 +1505,8 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (reconstruct_image != (Image *) NULL)
+            reconstruct_image=DestroyImage(reconstruct_image);
           reference_image=DestroyImage(reference_image);
           continue;
         }
@@ -2006,10 +1527,12 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (difference_image != (Image *) NULL)
+            difference_image=DestroyImage(difference_image);
           continue;
         }
       difference_image=DestroyImage(difference_image);
-      if ((QuantumScale*distortion) > fuzz)
+      if (MagickSafeSignificantError(QuantumScale*distortion,fuzz) != MagickFalse)
         {
           (void) FormatLocaleFile(stdout,"... fail (with distortion %g).\n",
             QuantumScale*distortion);
@@ -2020,7 +1543,7 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
     }
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -2054,7 +1577,7 @@ static size_t ValidateImageFormatsOnDisk(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2101,7 +1624,7 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
         Generate reference image.
       */
       CatchException(exception);
-      (void) FormatLocaleFile(stdout,"  test %.20g: %s/%s",(double) (test++),
+      (void) FormatLocaleFile(stdout,"  test %.17g: %s/%s",(double) (test++),
         reference_map[i],CommandOptionToMnemonic(MagickStorageOptions,
         reference_storage[j].type));
       (void) CopyMagickString(image_info->filename,reference_filename,
@@ -2114,6 +1637,8 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (reference_image != (Image *) NULL)
+            reference_image=DestroyImage(reference_image);
           continue;
         }
       if (LocaleNCompare(reference_map[i],"cmy",3) == 0)
@@ -2163,6 +1688,16 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
         Read reconstruct image.
       */
       reconstruct_image=AcquireImage(image_info,exception);
+      if (reconstruct_image == (Image *) NULL)
+        {
+          (void) FormatLocaleFile(stdout,"... fail @ %s/%s/%lu.\n",
+            GetMagickModule());
+          CatchException(exception);
+          fail++;
+          pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+          reference_image=DestroyImage(reference_image);
+          continue;
+        }
       (void) SetImageExtent(reconstruct_image,reference_image->columns,
         reference_image->rows,exception);
       (void) SetImageColorspace(reconstruct_image,reference_image->colorspace,
@@ -2178,6 +1713,8 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (reconstruct_image != (Image *) NULL)
+            reconstruct_image=DestroyImage(reconstruct_image);
           reference_image=DestroyImage(reference_image);
           continue;
         }
@@ -2195,6 +1732,8 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
             GetMagickModule());
           CatchException(exception);
           fail++;
+          if (difference_image != (Image *) NULL)
+            difference_image=DestroyImage(difference_image);
           continue;
         }
       difference_image=DestroyImage(difference_image);
@@ -2209,7 +1748,7 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
     }
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -2243,7 +1782,7 @@ static size_t ValidateImportExportPixels(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2276,7 +1815,7 @@ static size_t ValidateMagickCommand(ImageInfo *image_info,
   for (i=0; convert_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) test++,
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) test++,
       convert_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s %s",
       reference_filename,convert_options[i],reference_filename,output_filename);
@@ -2303,7 +1842,7 @@ static size_t ValidateMagickCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -2337,7 +1876,7 @@ static size_t ValidateMagickCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2370,7 +1909,7 @@ static size_t ValidateMontageCommand(ImageInfo *image_info,
   for (i=0; montage_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) (test++),
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) (test++),
       montage_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s %s",
       reference_filename,montage_options[i],reference_filename,
@@ -2398,7 +1937,7 @@ static size_t ValidateMontageCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -2432,7 +1971,7 @@ static size_t ValidateMontageCommand(ImageInfo *image_info,
 %
 %    o output_filename: the output image filename.
 %
-%    o fail: return the number of validation tests that pass.
+%    o fails: return the number of validation tests that failed.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2465,7 +2004,7 @@ static size_t ValidateStreamCommand(ImageInfo *image_info,
   for (i=0; stream_options[i] != (char *) NULL; i++)
   {
     CatchException(exception);
-    (void) FormatLocaleFile(stdout,"  test %.20g: %s",(double) (test++),
+    (void) FormatLocaleFile(stdout,"  test %.17g: %s",(double) (test++),
       stream_options[i]);
     (void) FormatLocaleString(command,MagickPathExtent,"%s %s %s",
       stream_options[i],reference_filename,output_filename);
@@ -2492,7 +2031,7 @@ static size_t ValidateStreamCommand(ImageInfo *image_info,
     (void) FormatLocaleFile(stdout,"... pass.\n");
   }
   (void) FormatLocaleFile(stdout,
-    "  summary: %.20g subtests; %.20g passed; %.20g failed.\n",(double) test,
+    "  summary: %.17g subtests; %.17g passed; %.17g failed.\n",(double) test,
     (double) (test-fail),(double) fail);
   *fails+=fail;
   return(test);
@@ -2560,7 +2099,8 @@ int main(int argc,char **argv)
     option); \
   CatchException(exception); \
   DestroyValidate(); \
-  return(MagickFalse); \
+  MagickCoreTerminus(); \
+  return(1); \
 }
 
   char
@@ -2632,7 +2172,10 @@ int main(int argc,char **argv)
       {
         if (LocaleCompare("bench",option+1) == 0)
           {
-            iterations=StringToUnsignedLong(argv[++i]);
+            i++;
+            if (i >= (ssize_t) argc)
+              ThrowValidateException(OptionError,"MissingArgument",option);
+            iterations=StringToUnsignedLong(argv[i]);
             break;
           }
         ThrowValidateException(OptionError,"UnrecognizedOption",option)
@@ -2641,7 +2184,10 @@ int main(int argc,char **argv)
       {
         if (LocaleCompare("debug",option+1) == 0)
           {
-            (void) SetLogEventMask(argv[++i]);
+            i++;
+            if (i >= (ssize_t) argc)
+              ThrowValidateException(OptionError,"MissingArgument",option);
+            (void) SetLogEventMask(argv[i]);
             break;
           }
         ThrowValidateException(OptionError,"UnrecognizedOption",option)
@@ -2651,6 +2197,8 @@ int main(int argc,char **argv)
         if (LocaleCompare("help",option+1) == 0)
           {
             (void) ValidateUsage();
+            DestroyValidate();
+            MagickCoreTerminus();
             return(0);
           }
         ThrowValidateException(OptionError,"UnrecognizedOption",option)
@@ -2660,7 +2208,12 @@ int main(int argc,char **argv)
         if (LocaleCompare("log",option+1) == 0)
           {
             if (*option != '+')
-              (void) SetLogFormat(argv[i+1]);
+              {
+                i++;
+                if (i >= (ssize_t) argc)
+                  ThrowValidateException(OptionError,"MissingArgument",option);
+                (void) SetLogFormat(argv[i]);
+              }
             break;
           }
         ThrowValidateException(OptionError,"UnrecognizedOption",option)
@@ -2694,6 +2247,11 @@ int main(int argc,char **argv)
             type=(ValidateType) validate;
             break;
           }
+        if (LocaleCompare("verbose",option+1) == 0)
+          {
+            image_info->verbose=(*option == '-') ? MagickTrue : MagickFalse;
+            break;
+          }
         if ((LocaleCompare("version",option+1) == 0) ||
             (LocaleCompare("-version",option+1) == 0))
           {
@@ -2703,6 +2261,8 @@ int main(int argc,char **argv)
               GetMagickCopyright());
             (void) FormatLocaleFile(stdout,"Features: %s\n\n",
               GetMagickFeatures());
+            DestroyValidate();
+            MagickCoreTerminus();
             return(0);
           }
         ThrowValidateException(OptionError,"UnrecognizedOption",option)
@@ -2801,7 +2361,7 @@ int main(int argc,char **argv)
             tests+=ValidateStreamCommand(image_info,reference_filename,
               output_filename,&fail,exception);
           (void) FormatLocaleFile(stdout,
-            "validation suite: %.20g tests; %.20g passed; %.20g failed.\n",
+            "validation suite: %.17g tests; %.17g passed; %.17g failed.\n",
             (double) tests,(double) (tests-fail),(double) fail);
         }
       (void) RelinquishUniqueFileResource(output_filename);
@@ -2816,9 +2376,9 @@ int main(int argc,char **argv)
       elapsed_time=GetElapsedTime(timer);
       user_time=GetUserTime(timer);
       (void) FormatLocaleFile(stderr,
-        "Performance: %.20gi %.3fips %0.6fu %ld:%02ld.%03ld\n",(double)
+        "Performance: %.17gi %.3fips %0.6fu %ld:%02ld.%03ld\n",(double)
         iterations,1.0*iterations/elapsed_time,user_time,(long)
-        (elapsed_time/60.0),(long) ceil(fmod(elapsed_time,60.0)),
+        (elapsed_time/60.0),(long) floor(fmod(elapsed_time,60.0)),
         (long) (1000.0*(elapsed_time-floor(elapsed_time))));
       timer=DestroyTimerInfo(timer);
     }

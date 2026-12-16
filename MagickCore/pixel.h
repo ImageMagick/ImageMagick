@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -45,7 +45,7 @@ typedef enum
   MagentaChannel = 0x0002,
   aChannel = 0x0002,
   BlueChannel = 0x0004,
-  bChannel = 0x0002,
+  bChannel = 0x0004,                 /* Lab b* is the 3rd channel (was 0x0002) */
   YellowChannel = 0x0004,
   BlackChannel = 0x0008,
   AlphaChannel = 0x0010,
@@ -267,8 +267,7 @@ extern MagickExport MagickRealType
 
 extern MagickExport void
   ConformPixelInfo(Image *,const PixelInfo *,PixelInfo *,ExceptionInfo *),
-  GetPixelInfo(const Image *,PixelInfo *),
-  InitializePixelChannelMap(Image *);
+  GetPixelInfo(const Image *,PixelInfo *);
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

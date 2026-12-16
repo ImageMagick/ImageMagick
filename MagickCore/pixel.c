@@ -22,7 +22,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -139,7 +139,8 @@ MagickExport PixelChannelMap *ClonePixelChannelMap(PixelChannelMap *channel_map)
   clone_map=AcquirePixelChannelMap();
   if (clone_map == (PixelChannelMap *) NULL)
     return((PixelChannelMap *) NULL);
-  (void) memcpy(clone_map,channel_map,MaxPixelChannels*sizeof(*channel_map));
+  (void) memcpy(clone_map,channel_map,(MaxPixelChannels+1)*
+    sizeof(*channel_map));
   return(clone_map);
 }
 
@@ -174,6 +175,9 @@ MagickExport PixelInfo *ClonePixelInfo(const PixelInfo *pixel)
   pixel_info=(PixelInfo *) AcquireMagickMemory(sizeof(*pixel_info));
   if (pixel_info == (PixelInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  GetPixelInfo((const Image *) NULL,pixel_info);
+  if (pixel == (const PixelInfo *) NULL)
+    return(pixel_info);
   *pixel_info=(*pixel);
   return(pixel_info);
 }
@@ -213,8 +217,10 @@ MagickExport void ConformPixelInfo(Image *image,const PixelInfo *source,
 {
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(source != (const PixelInfo *) NULL);
   assert(destination != (const PixelInfo *) NULL);
   *destination=(*source);
+  ConformPixelInfoColorspace(image,destination,exception);
   if (image->colorspace == CMYKColorspace)
     {
       if (IssRGBCompatibleColorspace(destination->colorspace) != MagickFalse)
@@ -350,7 +356,6 @@ MagickExport PixelChannelMap *DestroyPixelChannelMap(
   PixelChannelMap *channel_map)
 {
   assert(channel_map != (PixelChannelMap *) NULL);
-  channel_map=(PixelChannelMap *) RelinquishMagickMemory(channel_map);
   return((PixelChannelMap *) RelinquishMagickMemory(channel_map));
 }
 
@@ -537,7 +542,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelRed(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -555,7 +560,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelRed(image,p));
           *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -573,7 +578,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelRed(image,p));
           *q++=ScaleQuantumToChar((Quantum) 0);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -588,7 +593,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=ScaleQuantumToChar(ClampToQuantum(GetPixelIntensity(image,p)));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -605,7 +610,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelRed(image,p));
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -623,7 +628,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
           *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -641,7 +646,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
           *q++=ScaleQuantumToChar((Quantum) 0);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -706,7 +711,7 @@ static MagickBooleanType ExportCharPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -744,7 +749,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelBlue(image,p);
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelRed(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -762,7 +767,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelRed(image,p);
           *q++=QuantumScale*(double) GetPixelAlpha(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -780,7 +785,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelRed(image,p);
           *q++=0.0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -795,7 +800,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=(double) (QuantumScale*(double) GetPixelIntensity(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -812,7 +817,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelRed(image,p);
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelBlue(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -830,7 +835,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelBlue(image,p);
           *q++=QuantumScale*(double) GetPixelAlpha(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -848,7 +853,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
           *q++=QuantumScale*(double) GetPixelGreen(image,p);
           *q++=QuantumScale*(double) GetPixelBlue(image,p);
           *q++=0.0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -913,7 +918,7 @@ static MagickBooleanType ExportDoublePixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -951,7 +956,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelBlue(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelRed(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -969,7 +974,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelRed(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -987,7 +992,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelRed(image,p));
           *q++=0.0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1002,7 +1007,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=(float) (QuantumScale*(double) GetPixelIntensity(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1019,7 +1024,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelRed(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelBlue(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1037,7 +1042,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelBlue(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1055,7 +1060,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
           *q++=(float) (QuantumScale*(double) GetPixelGreen(image,p));
           *q++=(float) (QuantumScale*(double) GetPixelBlue(image,p));
           *q++=0.0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1120,7 +1125,7 @@ static MagickBooleanType ExportFloatPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1158,7 +1163,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelBlue(image,p));
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelRed(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1176,7 +1181,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelRed(image,p));
           *q++=ScaleQuantumToLong(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1194,7 +1199,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelRed(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1209,7 +1214,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=ScaleQuantumToLong(ClampToQuantum(GetPixelIntensity(image,p)));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1226,7 +1231,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelRed(image,p));
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelBlue(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1244,7 +1249,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelBlue(image,p));
           *q++=ScaleQuantumToLong(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1262,7 +1267,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
           *q++=ScaleQuantumToLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLong(GetPixelBlue(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1327,7 +1332,7 @@ static MagickBooleanType ExportLongPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1365,7 +1370,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelBlue(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelRed(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1383,7 +1388,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelRed(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1401,7 +1406,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelRed(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1417,7 +1422,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
         {
           *q++=ScaleQuantumToLongLong(ClampToQuantum(
             GetPixelIntensity(image,p)));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1434,7 +1439,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelRed(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelBlue(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1452,7 +1457,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelBlue(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1470,7 +1475,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
           *q++=ScaleQuantumToLongLong(GetPixelGreen(image,p));
           *q++=ScaleQuantumToLongLong(GetPixelBlue(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1536,7 +1541,7 @@ static MagickBooleanType ExportLongLongPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1574,7 +1579,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelBlue(image,p);
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelRed(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1592,7 +1597,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelRed(image,p);
           *q++=(Quantum) (GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1610,7 +1615,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelRed(image,p);
           *q++=(Quantum) 0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1625,7 +1630,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=ClampToQuantum(GetPixelIntensity(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1642,7 +1647,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelRed(image,p);
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelBlue(image,p);
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1660,7 +1665,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelBlue(image,p);
           *q++=(Quantum) (GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1678,7 +1683,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
           *q++=GetPixelGreen(image,p);
           *q++=GetPixelBlue(image,p);
           *q++=(Quantum) 0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1746,7 +1751,7 @@ static MagickBooleanType ExportQuantumPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1784,7 +1789,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelBlue(image,p));
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelRed(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1802,7 +1807,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelRed(image,p));
           *q++=ScaleQuantumToShort(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1820,7 +1825,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelRed(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1835,7 +1840,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           *q++=ScaleQuantumToShort(ClampToQuantum(GetPixelIntensity(image,p)));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1852,7 +1857,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelRed(image,p));
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelBlue(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1870,7 +1875,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelBlue(image,p));
           *q++=ScaleQuantumToShort(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1888,7 +1893,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelBlue(image,p));
           *q++=0;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       }
       return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1953,7 +1958,7 @@ static MagickBooleanType ExportShortPixel(const Image *image,
         }
         q++;
       }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   return(y < (ssize_t) roi->height ? MagickFalse : MagickTrue);
@@ -1982,6 +1987,13 @@ MagickExport MagickBooleanType ExportImagePixels(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((map == (const char *) NULL) || (*map == '\0') ||
+      (pixels == (void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "UnrecognizedPixelMap","`%s'",map == (const char *) NULL ? "" : map);
+      return(MagickFalse);
+    }
   length=strlen(map);
   quantum_map=(QuantumType *) AcquireQuantumMemory(length,sizeof(*quantum_map));
   if (quantum_map == (QuantumType *) NULL)
@@ -2133,7 +2145,7 @@ MagickExport MagickBooleanType ExportImagePixels(const Image *image,
     default:
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "UnrecognizedPixelMap","`%s'",map);
+        "UnrecognizedStorageType","`%d'",type);
       status=MagickFalse;
     }
   }
@@ -2538,7 +2550,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelRed(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2558,7 +2570,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelRed(image,ScaleCharToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2578,7 +2590,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelRed(image,ScaleCharToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2598,7 +2610,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelRed(image,ScaleCharToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2615,7 +2627,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           SetPixelGray(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2634,7 +2646,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelRed(image,ScaleCharToQuantum(*p++),q);
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2654,7 +2666,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2674,7 +2686,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleCharToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2694,7 +2706,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleCharToQuantum(*p++),q);
           SetPixelBlue(image,ScaleCharToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2759,7 +2771,7 @@ static MagickBooleanType ImportCharPixel(Image *image,const RectangleInfo *roi,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -2802,7 +2814,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           p++;
           SetPixelRed(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2826,7 +2838,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           p++;
           SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2849,7 +2861,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           SetPixelRed(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2867,7 +2879,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
         {
           SetPixelGray(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2889,7 +2901,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           p++;
           SetPixelBlue(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2913,7 +2925,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           p++;
           SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -2935,7 +2947,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
           p++;
           SetPixelBlue(image,ClampToQuantum((double) QuantumRange*(*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3000,7 +3012,7 @@ static MagickBooleanType ImportDoublePixel(Image *image,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3046,7 +3058,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelRed(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3074,7 +3086,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3100,7 +3112,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
             (*p)),q);
           p++;
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3119,7 +3131,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelGray(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3144,7 +3156,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelBlue(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3172,7 +3184,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3197,7 +3209,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
           SetPixelBlue(image,ClampToQuantum((double) QuantumRange*(double)
             (*p)),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3269,7 +3281,7 @@ static MagickBooleanType ImportFloatPixel(Image *image,const RectangleInfo *roi,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3309,7 +3321,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelBlue(image,ScaleLongToQuantum(*p++),q);
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3329,7 +3341,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3349,7 +3361,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3366,7 +3378,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           SetPixelGray(image,ScaleLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3385,7 +3397,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelRed(image,ScaleLongToQuantum(*p++),q);
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3405,7 +3417,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3425,7 +3437,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3490,7 +3502,7 @@ static MagickBooleanType ImportLongPixel(Image *image,const RectangleInfo *roi,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3530,7 +3542,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelBlue(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3550,7 +3562,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleLongLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3570,7 +3582,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelRed(image,ScaleLongLongToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3587,7 +3599,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           SetPixelGray(image,ScaleLongLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3606,7 +3618,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelRed(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3626,7 +3638,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleLongLongToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3646,7 +3658,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
           SetPixelGreen(image,ScaleLongLongToQuantum(*p++),q);
           SetPixelBlue(image,ScaleLongLongToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3711,7 +3723,7 @@ static MagickBooleanType ImportLongLongPixel(Image *image,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3751,7 +3763,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelBlue(image,*p++,q);
           SetPixelGreen(image,*p++,q);
           SetPixelRed(image,*p++,q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3771,7 +3783,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelGreen(image,*p++,q);
           SetPixelRed(image,*p++,q);
           SetPixelAlpha(image,*p++,q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3791,7 +3803,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelGreen(image,*p++,q);
           SetPixelRed(image,*p++,q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3808,7 +3820,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           SetPixelGray(image,*p++,q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3827,7 +3839,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelRed(image,*p++,q);
           SetPixelGreen(image,*p++,q);
           SetPixelBlue(image,*p++,q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3847,7 +3859,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelGreen(image,*p++,q);
           SetPixelBlue(image,*p++,q);
           SetPixelAlpha(image,*p++,q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3867,7 +3879,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
           SetPixelGreen(image,*p++,q);
           SetPixelBlue(image,*p++,q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3932,7 +3944,7 @@ static MagickBooleanType ImportQuantumPixel(Image *image,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -3972,7 +3984,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelBlue(image,ScaleShortToQuantum(*p++),q);
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelRed(image,ScaleShortToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -3992,7 +4004,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelRed(image,ScaleShortToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleShortToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4012,7 +4024,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelRed(image,ScaleShortToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4029,7 +4041,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
         for (x=0; x < (ssize_t) roi->width; x++)
         {
           SetPixelGray(image,ScaleShortToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4048,7 +4060,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelRed(image,ScaleShortToQuantum(*p++),q);
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelBlue(image,ScaleShortToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4068,7 +4080,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelBlue(image,ScaleShortToQuantum(*p++),q);
           SetPixelAlpha(image,ScaleShortToQuantum(*p++),q);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4088,7 +4100,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
           SetPixelGreen(image,ScaleShortToQuantum(*p++),q);
           SetPixelBlue(image,ScaleShortToQuantum(*p++),q);
           p++;
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           break;
@@ -4153,7 +4165,7 @@ static MagickBooleanType ImportShortPixel(Image *image,const RectangleInfo *roi,
         }
         p++;
       }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -4187,6 +4199,13 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((map == (const char *) NULL) || (*map == '\0') ||
+      (pixels == (const void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "UnrecognizedPixelMap","`%s'",map == (const char *) NULL ? "" : map);
+      return(MagickFalse);
+    }
   length=strlen(map);
   quantum_map=(QuantumType *) AcquireQuantumMemory(length,sizeof(*quantum_map));
   if (quantum_map == (QuantumType *) NULL)
@@ -4279,7 +4298,10 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
     }
   }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
-    return(MagickFalse);
+    {
+      quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
+      return(MagickFalse);
+    }
   /*
     Transfer the pixels from the pixel data to the image.
   */
@@ -4333,92 +4355,6 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
   }
   quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
   return(status);
-}
-
-/*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-+   I n i t i a l i z e P i x e l C h a n n e l M a p                         %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%
-%  InitializePixelChannelMap() defines the standard pixel component map.
-%
-%  The format of the InitializePixelChannelMap() method is:
-%
-%      void InitializePixelChannelMap(Image *image)
-%
-%  A description of each parameter follows:
-%
-%    o image: the image.
-%
-*/
-MagickExport void InitializePixelChannelMap(Image *image)
-{
-  PixelTrait
-    trait;
-
-  ssize_t
-    n;
-
-  assert(image != (Image *) NULL);
-  assert(image->signature == MagickCoreSignature);
-  (void) memset(image->channel_map,0,MaxPixelChannels*
-    sizeof(*image->channel_map));
-  trait=UpdatePixelTrait;
-  if (image->alpha_trait != UndefinedPixelTrait)
-    trait=(PixelTrait) (trait | BlendPixelTrait);
-  n=0;
-  if ((image->colorspace == LinearGRAYColorspace) ||
-      (image->colorspace == GRAYColorspace))
-    {
-      SetPixelChannelAttributes(image,BluePixelChannel,trait,n);
-      SetPixelChannelAttributes(image,GreenPixelChannel,trait,n);
-      SetPixelChannelAttributes(image,RedPixelChannel,trait,n++);
-    }
-  else
-    {
-      SetPixelChannelAttributes(image,RedPixelChannel,trait,n++);
-      SetPixelChannelAttributes(image,GreenPixelChannel,trait,n++);
-      SetPixelChannelAttributes(image,BluePixelChannel,trait,n++);
-    }
-  if (image->colorspace == CMYKColorspace)
-    SetPixelChannelAttributes(image,BlackPixelChannel,trait,n++);
-  if (image->alpha_trait != UndefinedPixelTrait)
-    SetPixelChannelAttributes(image,AlphaPixelChannel,CopyPixelTrait,n++);
-  if (image->storage_class == PseudoClass)
-    SetPixelChannelAttributes(image,IndexPixelChannel,CopyPixelTrait,n++);
-  if ((image->channels & ReadMaskChannel) != 0)
-    SetPixelChannelAttributes(image,ReadMaskPixelChannel,CopyPixelTrait,n++);
-  if ((image->channels & WriteMaskChannel) != 0)
-    SetPixelChannelAttributes(image,WriteMaskPixelChannel,CopyPixelTrait,n++);
-  if ((image->channels & CompositeMaskChannel) != 0)
-    SetPixelChannelAttributes(image,CompositeMaskPixelChannel,CopyPixelTrait,
-      n++);
-  if (image->number_meta_channels != 0)
-    {
-      PixelChannel
-        meta_channel;
-
-      ssize_t
-        i;
-
-      meta_channel=MetaPixelChannels;
-      for (i=0; i < (ssize_t) image->number_meta_channels; i++)
-      {
-        assert(meta_channel < MaxPixelChannels);
-        SetPixelChannelAttributes(image,meta_channel,UpdatePixelTrait,n);
-        meta_channel=(PixelChannel) (meta_channel+1);
-        n++;
-      }
-    }
-  assert(n < MaxPixelChannels);
-  image->number_channels=(size_t) n;
-  (void) SetPixelChannelMask(image,image->channel_mask);
 }
 
 /*
@@ -4518,9 +4454,12 @@ static inline double MeshInterpolate(const PointInfo *delta,const double p,
 
 MagickExport MagickBooleanType InterpolatePixelChannel(
   const Image *magick_restrict image,const CacheView_ *image_view,
-  const PixelChannel channel,const PixelInterpolateMethod method,
-  const double x,const double y,double *pixel,ExceptionInfo *exception)
+  const PixelChannel channel,const PixelInterpolateMethod method,const double x,
+  const double y,double *pixel,ExceptionInfo *exception)
 {
+  const Quantum
+    *magick_restrict p;
+
   double
     alpha[16],
     gamma,
@@ -4535,13 +4474,8 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
   PixelTrait
     traits;
 
-  const Quantum
-    *magick_restrict p;
-
   ssize_t
-    i;
-
-  ssize_t
+    i,
     x_offset,
     y_offset;
 
@@ -4552,8 +4486,18 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
   if ((channel < 0) || (channel >= MaxPixelChannels))
     ThrowBinaryException(OptionError,"NoSuchImageChannel",image->filename);
   traits=GetPixelChannelTraits(image,channel);
-  x_offset=CastDoubleToLong(floor(x));
-  y_offset=CastDoubleToLong(floor(y));
+  if (traits == UndefinedPixelTrait)
+    {
+      /*
+        Channel absent: its map offset is 0, so reading it would return the
+        red/gray value; report the same defaults the pixel accessors use.
+      */
+      if (channel == AlphaPixelChannel)
+        *pixel=(double) OpaqueAlpha;
+      return(MagickTrue);
+    }
+  x_offset=CastDoubleToSsizeT(floor(x));
+  y_offset=CastDoubleToSsizeT(floor(y));
   interpolate=method;
   if (interpolate == UndefinedInterpolatePixel)
     interpolate=image->interpolate;
@@ -4571,8 +4515,8 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
       if (interpolate == Average9InterpolatePixel)
         {
           count=3;
-          x_offset=CastDoubleToLong(floor(x+0.5)-1.0);
-          y_offset=CastDoubleToLong(floor(y+0.5)-1.0);
+          x_offset=CastDoubleToSsizeT(floor(x+0.5)-1.0);
+          y_offset=CastDoubleToSsizeT(floor(y+0.5)-1.0);
         }
       else
         if (interpolate == Average16InterpolatePixel)
@@ -4606,7 +4550,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
         }
       for (i=0; i < (ssize_t) count; i++)
       {
-        gamma=PerceptibleReciprocal(alpha[i])/count;
+        gamma=MagickSafeReciprocal(alpha[i])/count;
         *pixel+=gamma*pixels[i];
       }
       break;
@@ -4645,7 +4589,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
       epsilon.y=1.0-delta.y;
       gamma=((epsilon.y*(epsilon.x*alpha[0]+delta.x*alpha[1])+delta.y*
         (epsilon.x*alpha[2]+delta.x*alpha[3])));
-      gamma=PerceptibleReciprocal(gamma);
+      gamma=MagickSafeReciprocal(gamma);
       *pixel=gamma*(epsilon.y*(epsilon.x*pixels[0]+delta.x*pixels[1])+delta.y*
         (epsilon.x*pixels[2]+delta.x*pixels[3]));
       break;
@@ -4701,9 +4645,9 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
             pixels[0]+=pixels[1];
           }
       if (channel != AlphaPixelChannel)
-        gamma=PerceptibleReciprocal(alpha[0]);  /* (color) 1/alpha_weights */
+        gamma=MagickSafeReciprocal(alpha[0]);  /* (color) 1/alpha_weights */
       else
-        gamma=PerceptibleReciprocal(gamma);  /* (alpha) 1/number_of_pixels */
+        gamma=MagickSafeReciprocal(gamma);  /* (alpha) 1/number_of_pixels */
       *pixel=gamma*pixels[0];
       break;
     }
@@ -4738,7 +4682,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
       CatromWeights((double) (x-x_offset),&cx);
       CatromWeights((double) (y-y_offset),&cy);
       gamma=(channel == AlphaPixelChannel ? (double) 1.0 :
-        PerceptibleReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
+        MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
         alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
         alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
         alpha[10]+cx[3]*alpha[11])+cy[3]*(cx[0]*alpha[12]+cx[1]*alpha[13]+
@@ -4763,8 +4707,8 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
     }
     case NearestInterpolatePixel:
     {
-      x_offset=CastDoubleToLong(floor(x+0.5));
-      y_offset=CastDoubleToLong(floor(y+0.5));
+      x_offset=CastDoubleToSsizeT(floor(x+0.5));
+      y_offset=CastDoubleToSsizeT(floor(y+0.5));
       p=GetCacheViewVirtualPixels(image_view,x_offset,y_offset,1,1,exception);
       if (p == (const Quantum *) NULL)
         {
@@ -4819,7 +4763,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
               */
               delta.y=1.0-delta.y;
               gamma=MeshInterpolate(&delta,alpha[2],alpha[3],alpha[0]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               *pixel=gamma*MeshInterpolate(&delta,pixels[2],pixels[3],
                 pixels[0]);
             }
@@ -4830,7 +4774,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
               */
               delta.x=1.0-delta.x;
               gamma=MeshInterpolate(&delta,alpha[1],alpha[0],alpha[3]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               *pixel=gamma*MeshInterpolate(&delta,pixels[1],pixels[0],
                 pixels[3]);
             }
@@ -4846,7 +4790,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
                 Top-left triangle (pixel: 0, diagonal: 1-2).
               */
               gamma=MeshInterpolate(&delta,alpha[0],alpha[1],alpha[2]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               *pixel=gamma*MeshInterpolate(&delta,pixels[0],pixels[1],
                 pixels[2]);
             }
@@ -4858,7 +4802,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
               delta.x=1.0-delta.x;
               delta.y=1.0-delta.y;
               gamma=MeshInterpolate(&delta,alpha[3],alpha[2],alpha[1]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               *pixel=gamma*MeshInterpolate(&delta,pixels[3],pixels[2],
                 pixels[1]);
             }
@@ -4896,7 +4840,7 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
       SplineWeights((double) (x-x_offset),&cx);
       SplineWeights((double) (y-y_offset),&cy);
       gamma=(channel == AlphaPixelChannel ? (double) 1.0 :
-        PerceptibleReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
+        MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
         alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
         alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
         alpha[10]+cx[3]*alpha[11])+cy[3]*(cx[0]*alpha[12]+cx[1]*alpha[13]+
@@ -4985,8 +4929,8 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
   assert(source->signature == MagickCoreSignature);
   assert(source_view != (CacheView *) NULL);
   status=MagickTrue;
-  x_offset=CastDoubleToLong(floor(x));
-  y_offset=CastDoubleToLong(floor(y));
+  x_offset=CastDoubleToSsizeT(floor(x));
+  y_offset=CastDoubleToSsizeT(floor(y));
   interpolate=method;
   if (interpolate == UndefinedInterpolatePixel)
     interpolate=source->interpolate;
@@ -5003,8 +4947,8 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
       if (interpolate == Average9InterpolatePixel)
         {
           count=3;
-          x_offset=CastDoubleToLong(floor(x+0.5)-1.0);
-          y_offset=CastDoubleToLong(floor(y+0.5)-1.0);
+          x_offset=CastDoubleToSsizeT(floor(x+0.5)-1.0);
+          y_offset=CastDoubleToSsizeT(floor(y+0.5)-1.0);
         }
       else
         if (interpolate == Average16InterpolatePixel)
@@ -5052,7 +4996,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
           alpha[j]=QuantumScale*(double) GetPixelAlpha(source,p+j*
             (ssize_t) GetPixelChannels(source));
           pixels[j]*=alpha[j];
-          gamma=PerceptibleReciprocal(alpha[j]);
+          gamma=MagickSafeReciprocal(alpha[j]);
           sum+=gamma*pixels[j];
         }
         sum/=count;
@@ -5093,7 +5037,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
         if ((traits & BlendPixelTrait) == 0)
           {
             gamma=((epsilon.y*(epsilon.x+delta.x)+delta.y*(epsilon.x+delta.x)));
-            gamma=PerceptibleReciprocal(gamma);
+            gamma=MagickSafeReciprocal(gamma);
             SetPixelChannel(destination,channel,ClampToQuantum(gamma*(epsilon.y*
               (epsilon.x*pixels[0]+delta.x*pixels[1])+delta.y*(epsilon.x*
               pixels[2]+delta.x*pixels[3]))),pixel);
@@ -5112,7 +5056,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
         pixels[3]*=alpha[3];
         gamma=((epsilon.y*(epsilon.x*alpha[0]+delta.x*alpha[1])+delta.y*
           (epsilon.x*alpha[2]+delta.x*alpha[3])));
-        gamma=PerceptibleReciprocal(gamma);
+        gamma=MagickSafeReciprocal(gamma);
         SetPixelChannel(destination,channel,ClampToQuantum(gamma*(epsilon.y*
           (epsilon.x*pixels[0]+delta.x*pixels[1])+delta.y*(epsilon.x*pixels[2]+
           delta.x*pixels[3]))),pixel);
@@ -5183,9 +5127,9 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
                pixels[0]+=pixels[1];
              }
         if (channel != AlphaPixelChannel)
-          gamma=PerceptibleReciprocal(alpha[0]);  /* (color) 1/alpha_weights */
+          gamma=MagickSafeReciprocal(alpha[0]);  /* (color) 1/alpha_weights */
         else
-          gamma=PerceptibleReciprocal(gamma);  /* (alpha) 1/number_of_pixels */
+          gamma=MagickSafeReciprocal(gamma);  /* (alpha) 1/number_of_pixels */
         SetPixelChannel(destination,channel,ClampToQuantum(gamma*pixels[0]),
           pixel);
       }
@@ -5232,8 +5176,8 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
           }
         CatromWeights((double) (x-x_offset),&cx);
         CatromWeights((double) (y-y_offset),&cy);
-        gamma=((traits & BlendPixelTrait) ? (double) (1.0) :
-          PerceptibleReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
+        gamma=((traits & BlendPixelTrait) == 0 ? (double) (1.0) :
+          MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
           alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
           alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
           alpha[10]+cx[3]*alpha[11])+cy[3]*(cx[0]*alpha[12]+cx[1]*alpha[13]+
@@ -5270,8 +5214,8 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
     }
     case NearestInterpolatePixel:
     {
-      x_offset=CastDoubleToLong(floor(x+0.5));
-      y_offset=CastDoubleToLong(floor(y+0.5));
+      x_offset=CastDoubleToSsizeT(floor(x+0.5));
+      y_offset=CastDoubleToSsizeT(floor(y+0.5));
       p=GetCacheViewVirtualPixels(source_view,x_offset,y_offset,1,1,exception);
       if (p == (const Quantum *) NULL)
         {
@@ -5352,7 +5296,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
                 */
                 delta.y=1.0-delta.y;
                 gamma=MeshInterpolate(&delta,alpha[2],alpha[3],alpha[0]);
-                gamma=PerceptibleReciprocal(gamma);
+                gamma=MagickSafeReciprocal(gamma);
                 SetPixelChannel(destination,channel,ClampToQuantum(gamma*
                   MeshInterpolate(&delta,pixels[2],pixels[3],pixels[0])),pixel);
               }
@@ -5363,7 +5307,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
                 */
                 delta.x=1.0-delta.x;
                 gamma=MeshInterpolate(&delta,alpha[1],alpha[0],alpha[3]);
-                gamma=PerceptibleReciprocal(gamma);
+                gamma=MagickSafeReciprocal(gamma);
                 SetPixelChannel(destination,channel,ClampToQuantum(gamma*
                   MeshInterpolate(&delta,pixels[1],pixels[0],pixels[3])),pixel);
               }
@@ -5379,7 +5323,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
                   Top-left triangle (pixel: 0, diagonal: 1-2).
                 */
                 gamma=MeshInterpolate(&delta,alpha[0],alpha[1],alpha[2]);
-                gamma=PerceptibleReciprocal(gamma);
+                gamma=MagickSafeReciprocal(gamma);
                 SetPixelChannel(destination,channel,ClampToQuantum(gamma*
                   MeshInterpolate(&delta,pixels[0],pixels[1],pixels[2])),pixel);
               }
@@ -5391,7 +5335,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
                 delta.x=1.0-delta.x;
                 delta.y=1.0-delta.y;
                 gamma=MeshInterpolate(&delta,alpha[3],alpha[2],alpha[1]);
-                gamma=PerceptibleReciprocal(gamma);
+                gamma=MagickSafeReciprocal(gamma);
                 SetPixelChannel(destination,channel,ClampToQuantum(gamma*
                   MeshInterpolate(&delta,pixels[3],pixels[2],pixels[1])),pixel);
               }
@@ -5440,8 +5384,8 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
           }
         SplineWeights((double) (x-x_offset),&cx);
         SplineWeights((double) (y-y_offset),&cy);
-        gamma=((traits & BlendPixelTrait) ? (double) (1.0) :
-          PerceptibleReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
+        gamma=((traits & BlendPixelTrait) == 0 ? (double) (1.0) :
+          MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
           alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
           alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
           alpha[10]+cx[3]*alpha[11])+cy[3]*(cx[0]*alpha[12]+cx[1]*alpha[13]+
@@ -5499,6 +5443,15 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
 %
 */
 
+static inline double BicubicSum(const double *cx,const double *cy,
+  const double *v)
+{
+  return(cy[0]*(cx[0]*v[0]+cx[1]*v[1]+cx[2]*v[2]+cx[3]*v[3])+
+    cy[1]*(cx[0]*v[4]+cx[1]*v[5]+cx[2]*v[6]+cx[3]*v[7])+
+    cy[2]*(cx[0]*v[8]+cx[1]*v[9]+cx[2]*v[10]+cx[3]*v[11])+
+    cy[3]*(cx[0]*v[12]+cx[1]*v[13]+cx[2]*v[14]+cx[3]*v[15]));
+}
+
 static inline void AlphaBlendPixelInfo(const Image *image,
   const Quantum *pixel,PixelInfo *pixel_info,double *alpha)
 {
@@ -5528,35 +5481,33 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
   const CacheView_ *image_view,const PixelInterpolateMethod method,
   const double x,const double y,PixelInfo *pixel,ExceptionInfo *exception)
 {
-  MagickBooleanType
-    status;
+  const Quantum
+    *p;
 
   double
     alpha[16],
     gamma;
 
+  MagickBooleanType
+    status;
+
   PixelInfo
     pixels[16];
 
-  const Quantum
-    *p;
-
-  ssize_t
-    i;
-
-  ssize_t
-    x_offset,
-    y_offset;
-
   PixelInterpolateMethod
     interpolate;
+
+  ssize_t
+    i,
+    x_offset,
+    y_offset;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(image_view != (CacheView *) NULL);
   status=MagickTrue;
-  x_offset=CastDoubleToLong(floor(x));
-  y_offset=CastDoubleToLong(floor(y));
+  x_offset=CastDoubleToSsizeT(floor(x));
+  y_offset=CastDoubleToSsizeT(floor(y));
   interpolate=method;
   if (interpolate == UndefinedInterpolatePixel)
     interpolate=image->interpolate;
@@ -5575,15 +5526,16 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
       if (interpolate == Average9InterpolatePixel)
         {
           count=3;
-          x_offset=CastDoubleToLong(floor(x+0.5)-1.0);
-          y_offset=CastDoubleToLong(floor(y+0.5)-1.0);
+          x_offset=CastDoubleToSsizeT(floor(x+0.5)-1.0);
+          y_offset=CastDoubleToSsizeT(floor(y+0.5)-1.0);
         }
-      else if (interpolate == Average16InterpolatePixel)
-        {
-          count=4;
-          x_offset--;
-          y_offset--;
-        }
+      else
+        if (interpolate == Average16InterpolatePixel)
+          {
+            count=4;
+            x_offset--;
+            y_offset--;
+          }
       p=GetCacheViewVirtualPixels(image_view,x_offset,y_offset,(size_t) count,
         (size_t) count,exception);
       if (p == (const Quantum *) NULL)
@@ -5591,17 +5543,22 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
           status=MagickFalse;
           break;
         }
+      pixel->red=0.0;
+      pixel->green=0.0;
+      pixel->blue=0.0;
+      pixel->black=0.0;
+      pixel->alpha=0.0;
       count*=count;  /* number of pixels - square of size */
       for (i=0; i < (ssize_t) count; i++)
       {
         AlphaBlendPixelInfo(image,p,pixels,alpha);
-        gamma=PerceptibleReciprocal(alpha[0]);
+        gamma=MagickSafeReciprocal(alpha[0]);
         pixel->red+=gamma*pixels[0].red;
         pixel->green+=gamma*pixels[0].green;
         pixel->blue+=gamma*pixels[0].blue;
         pixel->black+=gamma*pixels[0].black;
         pixel->alpha+=pixels[0].alpha;
-        p += GetPixelChannels(image);
+        p+=(ptrdiff_t) GetPixelChannels(image);
       }
       gamma=1.0/count;   /* average weighting of each pixel in area */
       pixel->red*=gamma;
@@ -5638,7 +5595,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
       epsilon.y=1.0-delta.y;
       gamma=((epsilon.y*(epsilon.x*alpha[0]+delta.x*alpha[1])+delta.y*
         (epsilon.x*alpha[2]+delta.x*alpha[3])));
-      gamma=PerceptibleReciprocal(gamma);
+      gamma=MagickSafeReciprocal(gamma);
       pixel->red=gamma*(epsilon.y*(epsilon.x*pixels[0].red+delta.x*
         pixels[1].red)+delta.y*(epsilon.x*pixels[2].red+delta.x*pixels[3].red));
       pixel->green=gamma*(epsilon.y*(epsilon.x*pixels[0].green+delta.x*
@@ -5652,7 +5609,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
           pixels[1].black)+delta.y*(epsilon.x*pixels[2].black+delta.x*
           pixels[3].black));
       gamma=((epsilon.y*(epsilon.x+delta.x)+delta.y*(epsilon.x+delta.x)));
-      gamma=PerceptibleReciprocal(gamma);
+      gamma=MagickSafeReciprocal(gamma);
       pixel->alpha=gamma*(epsilon.y*(epsilon.x*pixels[0].alpha+delta.x*
         pixels[1].alpha)+delta.y*(epsilon.x*pixels[2].alpha+delta.x*
         pixels[3].alpha));
@@ -5709,7 +5666,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
             pixels[0].alpha+=pixels[1].alpha;
           }
       gamma=1.0/gamma;
-      alpha[0]=PerceptibleReciprocal(alpha[0]);
+      alpha[0]=MagickSafeReciprocal(alpha[0]);
       pixel->red=alpha[0]*pixels[0].red;
       pixel->green=alpha[0]*pixels[0].green;  /* divide by sum of alpha */
       pixel->blue=alpha[0]*pixels[0].blue;
@@ -5768,6 +5725,12 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
         cy[2]*(cx[0]*pixels[8].alpha+cx[1]*pixels[9].alpha+cx[2]*
         pixels[10].alpha+cx[3]*pixels[11].alpha)+cy[3]*(cx[0]*pixels[12].alpha+
         cx[1]*pixels[13].alpha+cx[2]*pixels[14].alpha+cx[3]*pixels[15].alpha));
+      gamma=MagickSafeReciprocal(BicubicSum(cx,cy,alpha));
+      pixel->red*=gamma;
+      pixel->green*=gamma;
+      pixel->blue*=gamma;
+      if (image->colorspace == CMYKColorspace)
+        pixel->black*=gamma;
       break;
     }
     case IntegerInterpolatePixel:
@@ -5815,7 +5778,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
               */
               delta.y=1.0-delta.y;
               gamma=MeshInterpolate(&delta,alpha[2],alpha[3],alpha[0]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               pixel->red=gamma*MeshInterpolate(&delta,pixels[2].red,
                 pixels[3].red,pixels[0].red);
               pixel->green=gamma*MeshInterpolate(&delta,pixels[2].green,
@@ -5836,7 +5799,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
               */
               delta.x=1.0-delta.x;
               gamma=MeshInterpolate(&delta,alpha[1],alpha[0],alpha[3]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               pixel->red=gamma*MeshInterpolate(&delta,pixels[1].red,
                 pixels[0].red,pixels[3].red);
               pixel->green=gamma*MeshInterpolate(&delta,pixels[1].green,
@@ -5862,7 +5825,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
                 Top-left triangle (pixel: 0, diagonal: 1-2).
               */
               gamma=MeshInterpolate(&delta,alpha[0],alpha[1],alpha[2]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               pixel->red=gamma*MeshInterpolate(&delta,pixels[0].red,
                 pixels[1].red,pixels[2].red);
               pixel->green=gamma*MeshInterpolate(&delta,pixels[0].green,
@@ -5884,7 +5847,7 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
               delta.x=1.0-delta.x;
               delta.y=1.0-delta.y;
               gamma=MeshInterpolate(&delta,alpha[3],alpha[2],alpha[1]);
-              gamma=PerceptibleReciprocal(gamma);
+              gamma=MagickSafeReciprocal(gamma);
               pixel->red=gamma*MeshInterpolate(&delta,pixels[3].red,
                 pixels[2].red,pixels[1].red);
               pixel->green=gamma*MeshInterpolate(&delta,pixels[3].green,
@@ -5903,8 +5866,8 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
     }
     case NearestInterpolatePixel:
     {
-      x_offset=CastDoubleToLong(floor(x+0.5));
-      y_offset=CastDoubleToLong(floor(y+0.5));
+      x_offset=CastDoubleToSsizeT(floor(x+0.5));
+      y_offset=CastDoubleToSsizeT(floor(y+0.5));
       p=GetCacheViewVirtualPixels(image_view,x_offset,y_offset,1,1,exception);
       if (p == (const Quantum *) NULL)
         {
@@ -5964,6 +5927,12 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
         cy[2]*(cx[0]*pixels[8].alpha+cx[1]*pixels[9].alpha+cx[2]*
         pixels[10].alpha+cx[3]*pixels[11].alpha)+cy[3]*(cx[0]*pixels[12].alpha+
         cx[1]*pixels[13].alpha+cx[2]*pixels[14].alpha+cx[3]*pixels[15].alpha));
+      gamma=MagickSafeReciprocal(BicubicSum(cx,cy,alpha));
+      pixel->red*=gamma;
+      pixel->green*=gamma;
+      pixel->blue*=gamma;
+      if (image->colorspace == CMYKColorspace)
+        pixel->black*=gamma;
       break;
     }
   }
@@ -5987,81 +5956,53 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
 %
 %  The format of the IsFuzzyEquivalencePixel method is:
 %
-%      void IsFuzzyEquivalencePixel(const Image *source,const Quantum *p,
-%        const Image *destination,const Quantum *q)
+%      void IsFuzzyEquivalencePixel(const Image *image,const Quantum *p,
+%        const Image *target_image,const Quantum *q)
 %
 %  A description of each parameter follows:
 %
-%    o source: the source image.
+%    o image: the source image.
 %
 %    o p: Pixel p.
 %
-%    o destination: the destination image.
+%    o target: the target image.
 %
 %    o q: Pixel q.
 %
 */
-MagickExport MagickBooleanType IsFuzzyEquivalencePixel(const Image *source,
-  const Quantum *p,const Image *destination,const Quantum *q)
+MagickExport MagickBooleanType IsFuzzyEquivalencePixel(const Image *image,
+  const Quantum *p,const Image *target_image,const Quantum *q)
 {
   double
-    distance,
-    fuzz,
-    pixel,
-    scale;
+    alpha = QuantumScale*(double) GetPixelAlpha(image,p),
+    fuzz = GetFuzzyColorDistance(image,target_image),
+    target_alpha = QuantumScale*(double) GetPixelAlpha(target_image,q);
 
-  fuzz=GetFuzzyColorDistance(source,destination);
-  scale=1.0;
-  distance=0.0;
-  if ((source->alpha_trait != UndefinedPixelTrait) ||
-      (destination->alpha_trait != UndefinedPixelTrait))
-    {
-      /*
-        Transparencies are involved - set alpha distance.
-      */
-      pixel=(double) GetPixelAlpha(source,p)-(double)
-        GetPixelAlpha(destination,q);
-      distance=pixel*pixel;
-      if (distance > fuzz)
-        return(MagickFalse);
-      /*
-        Generate a alpha scaling factor to generate a 4D cone on colorspace.
-        Note that if one color is transparent, distance has no color component.
-      */
-      if (source->alpha_trait != UndefinedPixelTrait)
-        scale*=QuantumScale*(double) GetPixelAlpha(source,p);
-      if (destination->alpha_trait != UndefinedPixelTrait)
-        scale*=QuantumScale*(double) GetPixelAlpha(destination,q);
-      if (scale <= MagickEpsilon)
-        return(MagickTrue);
-    }
+  ssize_t
+    i;
+
   /*
-    RGB or CMY color cube.
+    MSE metric for comparing two pixels.
   */
-  distance*=3.0;  /* rescale appropriately */
-  fuzz*=3.0;
-  pixel=(double) GetPixelRed(source,p)-(double) GetPixelRed(destination,q);
-  if (IsHueCompatibleColorspace(source->colorspace) != MagickFalse)
-    {
-      /*
-        Compute an arc distance for hue.  It should be a vector angle of
-        'S'/'W' length with 'L'/'B' forming appropriate cones.
-      */
-      if (fabs((double) pixel) > ((double) QuantumRange/2.0))
-        pixel-=(double) QuantumRange;
-      pixel*=2.0;
-    }
-  distance+=scale*pixel*pixel;
-  if (distance > fuzz)
-    return(MagickFalse);
-  pixel=(double) GetPixelGreen(source,p)-(double) GetPixelGreen(destination,q);
-  distance+=scale*pixel*pixel;
-  if (distance > fuzz)
-    return(MagickFalse);
-  pixel=(double) GetPixelBlue(source,p)-(double) GetPixelBlue(destination,q);
-  distance+=scale*pixel*pixel;
-  if (distance > fuzz)
-    return(MagickFalse);
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    double
+      error;
+
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    PixelTrait target_traits = GetPixelChannelTraits(target_image,channel);
+    if (((traits & UpdatePixelTrait) == 0) ||
+        ((target_traits & UpdatePixelTrait) == 0))
+      continue;
+    if (channel == AlphaPixelChannel)
+      error=(double) p[i]-(double) GetPixelChannel(target_image,channel,q);
+    else
+      error=alpha*(double) p[i]-target_alpha*
+        GetPixelChannel(target_image,channel,q);
+    if (MagickSafeSignificantError(error*error,fuzz) != MagickFalse)
+      return(MagickFalse);
+  }
   return(MagickTrue);
 }
 
@@ -6118,9 +6059,7 @@ MagickExport MagickBooleanType IsFuzzyEquivalencePixelInfo(const PixelInfo *p,
     pixel,
     scale;
 
-  fuzz=(double) MagickMax(MagickMax(p->fuzz,q->fuzz),(MagickRealType)
-    MagickSQ1_2);
-  fuzz*=fuzz;
+  fuzz=p->fuzz*p->fuzz+q->fuzz*q->fuzz;
   scale=1.0;
   distance=0.0;
   if ((p->alpha_trait != UndefinedPixelTrait) ||
@@ -6133,7 +6072,7 @@ MagickExport MagickBooleanType IsFuzzyEquivalencePixelInfo(const PixelInfo *p,
         (double) OpaqueAlpha)-(q->alpha_trait != UndefinedPixelTrait ?
         q->alpha : (double) OpaqueAlpha);
       distance=pixel*pixel;
-      if (distance > fuzz)
+      if (MagickSafeSignificantError(distance,fuzz) != MagickFalse)
         return(MagickFalse);
       /*
         Generate a alpha scaling factor to generate a 4D cone on colorspace.
@@ -6153,7 +6092,7 @@ MagickExport MagickBooleanType IsFuzzyEquivalencePixelInfo(const PixelInfo *p,
     {
       pixel=p->black-q->black;
       distance+=pixel*pixel*scale;
-      if (distance > fuzz)
+      if (MagickSafeSignificantError(distance,fuzz) != MagickFalse)
         return(MagickFalse);
       scale*=QuantumScale*((double) QuantumRange-(double) p->black);
       scale*=QuantumScale*((double) QuantumRange-(double) q->black);
@@ -6176,16 +6115,112 @@ MagickExport MagickBooleanType IsFuzzyEquivalencePixelInfo(const PixelInfo *p,
       pixel*=2.0;
     }
   distance+=pixel*pixel*scale;
-  if (distance > fuzz)
+  if (MagickSafeSignificantError(distance,fuzz) != MagickFalse)
     return(MagickFalse);
   pixel=p->green-q->green;
   distance+=pixel*pixel*scale;
-  if (distance > fuzz)
+  if (MagickSafeSignificantError(distance,fuzz) != MagickFalse)
     return(MagickFalse);
   pixel=p->blue-q->blue;
   distance+=pixel*pixel*scale;
-  if (distance > fuzz)
+  if (MagickSafeSignificantError(distance,fuzz) != MagickFalse)
     return(MagickFalse);
+  return(MagickTrue);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   R e s e t P i x e l C h a n n e l M a p                                   %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  ResetPixelChannelMap() defines the standard pixel component map.
+%
+%  The format of the ResetPixelChannelMap() method is:
+%
+%      MagickBooleanType ResetPixelChannelMap(Image *image)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image.
+%
+%    o exception: return any errors or warnings in this structure.
+%
+*/
+MagickPrivate MagickBooleanType ResetPixelChannelMap(Image *image,
+  ExceptionInfo *exception)
+{
+  PixelTrait
+    trait;
+
+  ssize_t
+    n;
+
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  (void) memset(image->channel_map,0,MaxPixelChannels*
+    sizeof(*image->channel_map));
+  trait=UpdatePixelTrait;
+  if (image->alpha_trait != UndefinedPixelTrait)
+    trait=(PixelTrait) (trait | BlendPixelTrait);
+  n=0;
+  if ((image->colorspace == LinearGRAYColorspace) ||
+      (image->colorspace == GRAYColorspace))
+    {
+      SetPixelChannelAttributes(image,BluePixelChannel,trait,n);
+      SetPixelChannelAttributes(image,GreenPixelChannel,trait,n);
+      SetPixelChannelAttributes(image,RedPixelChannel,trait,n++);
+    }
+  else
+    {
+      SetPixelChannelAttributes(image,RedPixelChannel,trait,n++);
+      SetPixelChannelAttributes(image,GreenPixelChannel,trait,n++);
+      SetPixelChannelAttributes(image,BluePixelChannel,trait,n++);
+    }
+  if (image->colorspace == CMYKColorspace)
+    SetPixelChannelAttributes(image,BlackPixelChannel,trait,n++);
+  if (image->alpha_trait != UndefinedPixelTrait)
+    SetPixelChannelAttributes(image,AlphaPixelChannel,CopyPixelTrait,n++);
+  if (image->storage_class == PseudoClass)
+    SetPixelChannelAttributes(image,IndexPixelChannel,CopyPixelTrait,n++);
+  if ((image->channels & ReadMaskChannel) != 0)
+    SetPixelChannelAttributes(image,ReadMaskPixelChannel,CopyPixelTrait,n++);
+  if ((image->channels & WriteMaskChannel) != 0)
+    SetPixelChannelAttributes(image,WriteMaskPixelChannel,CopyPixelTrait,n++);
+  if ((image->channels & CompositeMaskChannel) != 0)
+    SetPixelChannelAttributes(image,CompositeMaskPixelChannel,CopyPixelTrait,
+      n++);
+  if (image->number_meta_channels != 0)
+    {
+      PixelChannel
+        meta_channel;
+
+      ssize_t
+        i;
+
+      if (image->number_meta_channels >= (size_t) (MaxPixelChannels-MetaPixelChannels))
+        {
+          image->number_channels=(size_t) n;
+          image->number_meta_channels=0;
+          (void) SetPixelChannelMask(image,image->channel_mask);
+          ThrowBinaryException(CorruptImageError,"MaximumChannelsExceeded",
+            image->filename);
+        }
+      meta_channel=MetaPixelChannels;
+      for (i=0; i < (ssize_t) image->number_meta_channels; i++)
+      {
+        SetPixelChannelAttributes(image,meta_channel,UpdatePixelTrait,n);
+        meta_channel=(PixelChannel) (meta_channel+1);
+        n++;
+      }
+    }
+  image->number_channels=(size_t) n;
+  (void) SetPixelChannelMask(image,image->channel_mask);
   return(MagickTrue);
 }
 
@@ -6304,7 +6339,7 @@ static void LogPixelChannels(const Image *image)
     }
     if (image->colorspace ==  UndefinedColorspace)
       {
-        (void) FormatLocaleString(channel_name,MagickPathExtent,"%.20g",
+        (void) FormatLocaleString(channel_name,MagickPathExtent,"%.17g",
           (double) channel);
         name=(const char *) channel_name;
       }
@@ -6318,7 +6353,7 @@ static void LogPixelChannels(const Image *image)
     if (*traits == '\0')
       (void) ConcatenateMagickString(traits,"undefined,",MagickPathExtent);
     traits[strlen(traits)-1]='\0';
-    (void) LogMagickEvent(PixelEvent,GetMagickModule(),"  %.20g: %s (%s)",
+    (void) LogMagickEvent(PixelEvent,GetMagickModule(),"  %.17g: %s (%s)",
       (double) i,name,traits);
   }
 }
@@ -6326,7 +6361,12 @@ static void LogPixelChannels(const Image *image)
 MagickExport ChannelType SetPixelChannelMask(Image *image,
   const ChannelType channel_mask)
 {
-#define GetChannelBit(mask,bit)  (((size_t) (mask) >> (size_t) (bit)) & 0x01)
+/*
+  Shift in 64 bits: channels run up to MaxPixelChannels-1 (63), and shifting a
+  32-bit size_t by 32 or more is undefined behavior.
+*/
+#define GetChannelBit(mask,bit)  \
+  (((MagickSizeType) (mask) >> (MagickSizeType) (bit)) & 0x01)
 
   ChannelType
     mask;
@@ -6410,9 +6450,16 @@ MagickExport ChannelType SetPixelChannelMask(Image *image,
 MagickExport MagickBooleanType SetPixelMetaChannels(Image *image,
   const size_t number_meta_channels,ExceptionInfo *exception)
 {
-  image->number_meta_channels=MagickMin(number_meta_channels,MaxPixelChannels
-    -(size_t) MetaPixelChannels);
-  InitializePixelChannelMap(image);
+  MagickBooleanType
+    status;
+
+  if (number_meta_channels >= (size_t) (MaxPixelChannels-MetaPixelChannels))
+   ThrowBinaryException(CorruptImageError,"MaximumChannelsExceeded",
+     image->filename);
+  image->number_meta_channels=number_meta_channels;
+  status=ResetPixelChannelMap(image,exception);
+  if (status == MagickFalse)
+    return(MagickFalse);
   return(SyncImagePixelCache(image,exception));
 }
 
@@ -6441,10 +6488,38 @@ MagickExport MagickBooleanType SetPixelMetaChannels(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+typedef struct _PixelSortInfo
+{
+  MagickRealType
+    intensity;
+
+  ssize_t
+    index;
+} PixelSortInfo;
+
+static int PixelSortCompare(const void *x,const void *y)
+{
+  const PixelSortInfo
+    *p = (const PixelSortInfo *) x,
+    *q = (const PixelSortInfo *) y;
+
+  if (p->intensity < q->intensity)
+    return(-1);
+  if (p->intensity > q->intensity)
+    return(1);
+  /*
+    Tie-break on the original column so the sort is stable, matching the
+    order the former in-place bubble sort produced.
+  */
+  if (p->index < q->index)
+    return(-1);
+  return(p->index > q->index ? 1 : 0);
+}
+
 MagickExport MagickBooleanType SortImagePixels(Image *image,
   ExceptionInfo *exception)
 {
-#define SolarizeImageTag  "Solarize/Image"
+#define SortImageTag  "Sort/Image"
 
   CacheView
     *image_view;
@@ -6474,8 +6549,15 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    PixelSortInfo
+      *sort_info;
+
     Quantum
-      *magick_restrict q;
+      *magick_restrict q,
+      *row;
+
+    size_t
+      channels;
 
     ssize_t
       x;
@@ -6488,40 +6570,42 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) image->columns-1; x++)
+    /*
+      Sort the row by intensity in O(n log n) (was an O(n^2) bubble sort).
+    */
+    channels=GetPixelChannels(image);
+    sort_info=(PixelSortInfo *) AcquireQuantumMemory(image->columns,
+      sizeof(*sort_info));
+    row=(Quantum *) AcquireQuantumMemory(image->columns,channels*sizeof(*row));
+    if ((sort_info == (PixelSortInfo *) NULL) || (row == (Quantum *) NULL))
+      {
+        if (row != (Quantum *) NULL)
+          row=(Quantum *) RelinquishMagickMemory(row);
+        if (sort_info != (PixelSortInfo *) NULL)
+          sort_info=(PixelSortInfo *) RelinquishMagickMemory(sort_info);
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        status=MagickFalse;
+        continue;
+      }
+    for (x=0; x < (ssize_t) image->columns; x++)
     {
       MagickRealType
-        current,
-        previous;
+        intensity;
 
-      ssize_t
-        j;
-
-      previous=GetPixelIntensity(image,q);
-      for (j=0; j < ((ssize_t) image->columns-x-1); j++)
-      {
-        current=GetPixelIntensity(image,q+(j+1)*(ssize_t)
-          GetPixelChannels(image));
-        if (previous > current)
-          {
-            Quantum
-              pixel[MaxPixelChannels];
-
-            /*
-              Swap adjacent pixels.
-            */
-            (void) memcpy(pixel,q+j*(ssize_t) GetPixelChannels(image),
-              GetPixelChannels(image)*sizeof(Quantum));
-            (void) memcpy(q+j*(ssize_t) GetPixelChannels(image),q+(j+1)*
-              (ssize_t) GetPixelChannels(image),GetPixelChannels(image)*
-              sizeof(Quantum));
-            (void) memcpy(q+(j+1)*(ssize_t) GetPixelChannels(image),pixel,
-              GetPixelChannels(image)*sizeof(Quantum));
-          }
-        else
-          previous=current;
-      }
+      intensity=GetPixelIntensity(image,q+x*(ssize_t) channels);
+      if (IsNaN(intensity) != 0)
+        intensity=(MagickRealType) -MagickMaximumValue;  /* total order */
+      sort_info[x].intensity=intensity;
+      sort_info[x].index=x;
     }
+    qsort(sort_info,image->columns,sizeof(*sort_info),PixelSortCompare);
+    (void) memcpy(row,q,image->columns*channels*sizeof(*row));
+    for (x=0; x < (ssize_t) image->columns; x++)
+      (void) memcpy(q+x*(ssize_t) channels,row+sort_info[x].index*
+        (ssize_t) channels,channels*sizeof(*row));
+    row=(Quantum *) RelinquishMagickMemory(row);
+    sort_info=(PixelSortInfo *) RelinquishMagickMemory(sort_info);
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -6533,7 +6617,7 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,SolarizeImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,SortImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }

@@ -9,11 +9,10 @@
 #define MAGICKCORE_IMPLEMENTATION  1
 #define MAGICK_PLUSPLUS_IMPLEMENTATION 1
 
-#include <string>
-#include <sstream>
-
 #include "Magick++/SecurityPolicy.h"
 #include "Magick++/Exception.h"
+#include <locale>
+#include <sstream>
 
 using namespace std;
 
@@ -45,6 +44,15 @@ bool Magick::SecurityPolicy::maxMemoryRequest(const MagickSizeType limit_)
   return(setValue(SystemPolicyDomain,"max-memory-request",value));
 }
 
+bool Magick::SecurityPolicy::maxProfileSize(const MagickSizeType limit_)
+{
+  string
+    value;
+
+  value=toString(limit_);
+  return(setValue(SystemPolicyDomain,"max-profile-size",value));
+}
+
 bool Magick::SecurityPolicy::shred(const int passes_)
 {
   string
@@ -59,7 +67,7 @@ Magick::SecurityPolicy::SecurityPolicy()
 }
 
 bool Magick::SecurityPolicy::setValue(const PolicyDomain domain_,
-  const std::string name_,const std::string value_)
+  const std::string &name_,const std::string &value_)
 {
   MagickBooleanType
     status;
@@ -75,6 +83,9 @@ template <typename T>
 std::string Magick::SecurityPolicy::toString(const T& value)
 {
   stringstream ss;
+  // Policy values must be plain digits; never let a global locale insert
+  // thousands separators (e.g. "1,048,576").
+  ss.imbue(std::locale::classic());
   ss << value;
   return ss.str();
 }

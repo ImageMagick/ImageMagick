@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -13,7 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  MagickCore private graphic gems methods.
+  MagickCore private statistical methods.
 */
 #ifndef MAGICKCORE_STATISTIC_PRIVATE_H
 #define MAGICKCORE_STATISTIC_PRIVATE_H
@@ -22,11 +22,47 @@
 extern "C" {
 #endif
 
-static inline double MagickLog10(const double x)
+static inline MagickBooleanType MagickSafeSignificantError(const double error,
+  const double fuzz)
 {
-  if (fabs(x) < MagickEpsilon)
-    return(log10(MagickEpsilon));
-  return(log10(fabs(x)));
+  double
+    threshold;
+
+  /*
+    A NaN error is never "insignificant": treat it as significant.
+  */
+  if (error != error)
+    return(MagickTrue);
+  threshold=(fuzz > 0.0 ? fuzz : MagickEpsilon)*(1.0+MagickEpsilon);
+  return(error > threshold ? MagickTrue : MagickFalse);
+}
+
+/*
+  log10() that never returns -inf or raises a domain/range error: values <= 0 (and NaN) are clamped
+  to the smallest positive double.
+*/
+static inline double MagickSafeLog10(const double x)
+{
+#ifndef DBL_TRUE_MIN
+#define DBL_TRUE_MIN  4.9406564584124654e-324
+#endif
+
+  return(log10(fmax(x,DBL_TRUE_MIN)));
+}
+
+static inline double MagickSafeReciprocal(const double x)
+{
+  double
+    sign;
+
+
+  /*
+    1/x with the magnitude bounded by 1/MagickEpsilon.  The sign of x is preserved.
+  */
+  sign=x < 0.0 ? -1.0 : 1.0;
+  if ((sign*x) < MagickEpsilon)
+    return(sign/MagickEpsilon);
+  return(1.0/x);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

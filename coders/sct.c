@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -137,11 +137,15 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  MagickSizeType
+    extent;
+
   Quantum
     pixel,
     *q;
 
   size_t
+    number_pixels,
     separations,
     separations_mask,
     units;
@@ -196,9 +200,11 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read parameter block.
   */
-  units=(size_t) ReadBlobByte(image);
+  units=(size_t) ReadBlobByte(image);  /* 0 = millimeters, 1 = inches */
   if (units == 0)
     image->units=PixelsPerCentimeterResolution;
+  else
+    image->units=PixelsPerInchResolution;
   separations=(size_t) ReadBlobByte(image);
   separations_mask=ReadBlobMSBShort(image);
   count=ReadBlob(image,14,buffer);
@@ -218,14 +224,39 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((image->columns < 1) || (image->rows < 1) ||
       (width < MagickEpsilon) || (height < MagickEpsilon))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  /*
+    Only 1 to 4 separations can be decoded, and CMYK needs all four.
+  */
+  if ((separations < 1) || (separations > 4))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if ((image->colorspace == CMYKColorspace) && (separations != 4))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (EOFBlob(image) != MagickFalse)
     ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   image->resolution.x=1.0*image->columns/width;
   image->resolution.y=1.0*image->rows/height;
+  if (units == 0)
+    {
+      /*
+        Dimensions are in millimeters; convert to pixels per centimeter.
+      */
+      image->resolution.x*=10.0;
+      image->resolution.y*=10.0;
+    }
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
+    }
+  if (HeapOverflowSanityCheckGetSize(image->columns,image->rows,
+      &number_pixels) != MagickFalse)
+    ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+  extent=(MagickSizeType) number_pixels*separations;
+  if (extent > GetBlobSize(image))
+    {
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+      return(DestroyImageList(image));
     }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
@@ -276,14 +307,15 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
             break;
           }
         }
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (x < (ssize_t) image->columns)
         break;
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
         break;
       if ((image->columns % 2) != 0)
-        (void) ReadBlobByte(image);  /* pad */
+        if (ReadBlobByte(image) == EOF)  /* pad */
+          break;
     }
     if (i < (ssize_t) separations)
       break;

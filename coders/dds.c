@@ -19,13 +19,13 @@
 %                              September 2013                                 %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2008 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -83,11 +83,13 @@
 #define DDSD_DEPTH        0x00800000
 
 #define DDPF_ALPHAPIXELS  0x00000001
+#define DDPF_ALPHA        0x00000002
 #define DDPF_FOURCC       0x00000004
 #define DDPF_RGB          0x00000040
 #define DDPF_LUMINANCE    0x00020000
 
 #define FOURCC_ATI2       0x32495441
+#define FOURCC_BC5U       0x55354342
 #define FOURCC_DXT1       0x31545844
 #define FOURCC_DXT3       0x33545844
 #define FOURCC_DXT5       0x35545844
@@ -227,12 +229,12 @@ typedef enum DXGI_FORMAT
   DXGI_FORMAT_P8,
   DXGI_FORMAT_A8P8,
   DXGI_FORMAT_B4G4R4A4_UNORM,
-  DXGI_FORMAT_P208,
+  DXGI_FORMAT_P208 = 130,
   DXGI_FORMAT_V208,
   DXGI_FORMAT_V408,
-  DXGI_FORMAT_SAMPLER_FEEDBACK_MIN_MIP_OPAQUE,
+  DXGI_FORMAT_SAMPLER_FEEDBACK_MIN_MIP_OPAQUE = 189,
   DXGI_FORMAT_SAMPLER_FEEDBACK_MIP_REGION_USED_OPAQUE,
-  DXGI_FORMAT_FORCE_UINT
+  DXGI_FORMAT_FORCE_UINT = 0xffffffff
 } DXGI_FORMAT;
 
 
@@ -1229,29 +1231,26 @@ static inline void VectorSubtract3(const DDSVector3 left,
 
 static inline void VectorTruncate(DDSVector4 *value)
 {
-  value->x = value->x > 0.0f ? floor(value->x) : ceil(value->x);
-  value->y = value->y > 0.0f ? floor(value->y) : ceil(value->y);
-  value->z = value->z > 0.0f ? floor(value->z) : ceil(value->z);
-  value->w = value->w > 0.0f ? floor(value->w) : ceil(value->w);
+  value->x = value->x > 0.0f ? floorf(value->x) : ceilf(value->x);
+  value->y = value->y > 0.0f ? floorf(value->y) : ceilf(value->y);
+  value->z = value->z > 0.0f ? floorf(value->z) : ceilf(value->z);
+  value->w = value->w > 0.0f ? floorf(value->w) : ceilf(value->w);
 }
 
 static inline void VectorTruncate3(DDSVector3 *value)
 {
-  value->x = value->x > 0.0f ? floor(value->x) : ceil(value->x);
-  value->y = value->y > 0.0f ? floor(value->y) : ceil(value->y);
-  value->z = value->z > 0.0f ? floor(value->z) : ceil(value->z);
+  value->x = value->x > 0.0f ? floorf(value->x) : ceilf(value->x);
+  value->y = value->y > 0.0f ? floorf(value->y) : ceilf(value->y);
+  value->z = value->z > 0.0f ? floorf(value->z) : ceilf(value->z);
 }
 
 static inline size_t ClampToLimit(const float value, const size_t limit)
 {
-  size_t
-    result = (size_t) (value + 0.5f);
-
-  if (result < 0.0f)
+  if (!(value > 0.0f))
     return(0);
-  if (result > limit)
+  if (value >= (float) limit)
     return(limit);
-  return result;
+  return((size_t) (value + 0.5f));
 }
 
 static inline size_t ColorTo565(const DDSVector3 point)
@@ -1373,6 +1372,8 @@ static MagickBooleanType ReadDDSInfo(Image *image, DDSInfo *dds_info)
       dds_info->extFlags2 = 0;
     }
 
+  if (EOFBlob(image) != MagickFalse)
+    return(MagickFalse);
   return(MagickTrue);
 }
 
@@ -1403,7 +1404,7 @@ static MagickBooleanType SetDXT1Pixels(Image *image,ssize_t x,ssize_t y,
           if ((colors.a[code] != 0) &&
               ((image->alpha_trait & BlendPixelTrait) == 0))
             return(MagickFalse);
-          q+=GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(image);
         }
     }
   }
@@ -1417,7 +1418,7 @@ static MagickBooleanType ReadMipmaps(const ImageInfo *image_info,Image *image,
     status;
 
   /*
-    Only skip mipmaps for textures and cube maps
+    Only read mipmaps for textures and cube maps
   */
   if (EOFBlob(image) != MagickFalse)
     {
@@ -1449,6 +1450,9 @@ static MagickBooleanType ReadMipmaps(const ImageInfo *image_info,Image *image,
         if (image->next == (Image *) NULL)
           return(MagickFalse);
         image->next->alpha_trait=image->alpha_trait;
+        image->next->compression=image->compression;
+        image->next->endian=LSBEndian;
+        image->next->depth=image->depth;
         image=SyncNextImageInList(image);
         status=SetImageExtent(image,w,h,exception);
         if (status == MagickFalse)
@@ -1567,7 +1571,7 @@ static MagickBooleanType ReadDXT1Pixels(Image *image,
 /*
   Skip the mipmap images for compressed (DXTn) dds files
 */
-static MagickBooleanType SkipDXTMipmaps(Image *image,const DDSInfo *dds_info,
+static MagickBooleanType SkipMipmaps(Image *image,const DDSInfo *dds_info,
   int texel_size,ExceptionInfo *exception)
 {
   /*
@@ -1605,10 +1609,10 @@ static MagickBooleanType SkipDXTMipmaps(Image *image,const DDSInfo *dds_info,
           texel_size);
         if (SeekBlob(image,offset,SEEK_CUR) < 0)
           break;
-        w=DIV2(w);
-        h=DIV2(h);
         if ((w == 1) && (h == 1))
           break;
+        w=DIV2(w);
+        h=DIV2(h);
       }
     }
   return(MagickTrue);
@@ -1624,7 +1628,7 @@ static MagickBooleanType ReadDXT1(const ImageInfo *image_info,Image *image,
   if (read_mipmaps != MagickFalse)
     return(ReadMipmaps(image_info,image,dds_info,ReadDXT1Pixels,exception));
   else
-    return(SkipDXTMipmaps(image,dds_info,8,exception));
+    return(SkipMipmaps(image,dds_info,8,exception));
 }
 
 static MagickBooleanType ReadDXT3Pixels(Image *image,
@@ -1703,7 +1707,7 @@ static MagickBooleanType ReadDXT3Pixels(Image *image,
               else
                 alpha = 17U * (unsigned char) ((a1 >> (4*(4*(j-2)+i))) & 0xf);
               SetPixelAlpha(image,ScaleCharToQuantum((unsigned char) alpha),q);
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
         }
       }
@@ -1726,7 +1730,7 @@ static MagickBooleanType ReadDXT3(const ImageInfo *image_info,Image *image,
   if (read_mipmaps != MagickFalse)
     return(ReadMipmaps(image_info,image,dds_info,ReadDXT3Pixels,exception));
   else
-    return(SkipDXTMipmaps(image,dds_info,16,exception));
+    return(SkipMipmaps(image,dds_info,16,exception));
 }
 
 static MagickBooleanType ReadDXT5Pixels(Image *image,
@@ -1818,7 +1822,7 @@ static MagickBooleanType ReadDXT5Pixels(Image *image,
               else
                 alpha = (((6-alpha_code) * a0 + (alpha_code-1) * a1) / 5);
               SetPixelAlpha(image,ScaleCharToQuantum((unsigned char) alpha),q);
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
         }
       }
@@ -1841,7 +1845,7 @@ static MagickBooleanType ReadDXT5(const ImageInfo *image_info,Image *image,
   if (read_mipmaps != MagickFalse)
     return(ReadMipmaps(image_info,image,dds_info,ReadDXT5Pixels,exception));
   else
-    return(SkipDXTMipmaps(image,dds_info,16,exception));
+    return(SkipMipmaps(image,dds_info,16,exception));
 }
 
 static unsigned char GetBit(const unsigned char *block,size_t *start_bit)
@@ -1878,8 +1882,8 @@ static unsigned char GetBits(const unsigned char *block,size_t *start_bit,
     {
       first_bits=8-base;
       next_bits=num_bits-first_bits;
-      ret=((block[index] >> base) | (((block[index + 1]) &
-        ((1u << next_bits) - 1)) << first_bits));
+      ret=(unsigned char) ((block[index] >> base) | (((index < 15 ?
+        block[index + 1] : 0) & ((1u << next_bits) - 1)) << first_bits));
     }
   else
     {
@@ -2061,15 +2065,17 @@ static MagickBooleanType ReadBC5Pixels(Image *image,
     for (x = 0; x < (ssize_t)image->columns; x += 4)
     {
       size_t
-        area;
+        columns,
+        rows;
 
       ssize_t
         count;
 
+      columns=(size_t) MagickMin(4,(ssize_t) image->columns-x);
+      rows=(size_t) MagickMin(4,(ssize_t) image->rows-y);
+
       /* Get 4x4 patch of pixels to write on */
-      q=QueueAuthenticPixels(image,x,y,(size_t)
-        MagickMin(4,(ssize_t) image->columns-x),(size_t)
-        MagickMin(4,(ssize_t) image->rows-y),exception);
+      q=QueueAuthenticPixels(image,x,y,columns,rows,exception);
 
       if (q == (Quantum *)NULL)
         return(MagickFalse);
@@ -2114,20 +2120,24 @@ static MagickBooleanType ReadBC5Pixels(Image *image,
         colors.g[7]=255;
       }
 
-      /* Write the pixels */
-      area=(size_t) (MagickMin(MagickMin(4,(ssize_t) image->columns-x)*
-        MagickMin(4,(ssize_t) image->rows-y),16));
+      /* Write the pixels (index layout is always 4x4) */
       start_bit_r=16;
       start_bit_g=80;
-      for (i = 0; i < (ssize_t) area; i++)
+      for (i = 0; i < 16; i++)
       {
-        SetPixelRed(image,ScaleCharToQuantum(colors.r[GetBits(block,
-          &start_bit_r,3)]),q);
-        SetPixelGreen(image,ScaleCharToQuantum(colors.g[GetBits(block,
-          &start_bit_g,3)]),q);
+        unsigned char
+          index_g,
+          index_r;
+
+        index_r=GetBits(block,&start_bit_r,3);
+        index_g=GetBits(block,&start_bit_g,3);
+        if (((i & 3) >= (ssize_t) columns) || ((i >> 2) >= (ssize_t) rows))
+          continue;
+        SetPixelRed(image,ScaleCharToQuantum(colors.r[index_r]),q);
+        SetPixelGreen(image,ScaleCharToQuantum(colors.g[index_g]),q);
         SetPixelBlue(image,(Quantum) 0,q);
 
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image, exception) == MagickFalse)
         return(MagickFalse);
@@ -2148,7 +2158,7 @@ static MagickBooleanType ReadBC5(const ImageInfo *image_info,Image *image,
   if (read_mipmaps != MagickFalse)
     return(ReadMipmaps(image_info,image,dds_info,ReadBC5Pixels,exception));
   else
-    return(SkipDXTMipmaps(image,dds_info,16,exception));
+    return(SkipMipmaps(image,dds_info,16,exception));
 }
 
 static MagickBooleanType ReadBC7Pixels(Image *image,
@@ -2202,12 +2212,14 @@ static MagickBooleanType ReadBC7Pixels(Image *image,
     for (x = 0; x < (ssize_t) image->columns; x += 4)
     {
       size_t
-        area;
+        columns,
+        rows;
+
+      columns=(size_t) MagickMin(4,(ssize_t) image->columns-x);
+      rows=(size_t) MagickMin(4,(ssize_t) image->rows-y);
 
       /* Get 4x4 patch of pixels to write on */
-      q=QueueAuthenticPixels(image,x,y,(size_t)
-        MagickMin(4,(ssize_t) image->columns-x),(size_t)
-        MagickMin(4,(ssize_t) image->rows-y),exception);
+      q=QueueAuthenticPixels(image,x,y,columns,rows,exception);
 
       if (q == (Quantum *) NULL)
         return(MagickFalse);
@@ -2221,13 +2233,32 @@ static MagickBooleanType ReadBC7Pixels(Image *image,
       if (EOFBlob(image) != MagickFalse)
         return(MagickFalse);
 
-      /* Get the mode of the block */
-      start_bit=0;
-      while (start_bit <= 8 && !GetBit(block, &start_bit)) {}
-      mode=start_bit-1;
-
+      /* Get the mode of the block (position of the first set bit) */
+      mode=0;
+      while ((mode < 8) && (((block[0] >> mode) & 1) == 0))
+        mode++;
       if (mode > 7)
-        return(MagickFalse);
+        {
+          /* Reserved mode: the specification says to return zeros */
+          ssize_t
+            j;
+
+          for (j=0; j < (ssize_t) rows; j++)
+          {
+            for (i=0; i < (ssize_t) columns; i++)
+            {
+              SetPixelRed(image,(Quantum) 0,q);
+              SetPixelGreen(image,(Quantum) 0,q);
+              SetPixelBlue(image,(Quantum) 0,q);
+              SetPixelAlpha(image,(Quantum) 0,q);
+              q+=(ptrdiff_t) GetPixelChannels(image);
+            }
+          }
+          if (SyncAuthenticPixels(image,exception) == MagickFalse)
+            return(MagickFalse);
+          continue;
+        }
+      start_bit=mode+1;
 
       num_subsets=BC7_mode_info[mode].num_subsets;
       partition_id=0;
@@ -2279,13 +2310,14 @@ static MagickBooleanType ReadBC7Pixels(Image *image,
             alpha_indices[i]=GetBits(block,&start_bit,index2_prec);
         }
 
-      /* Write the pixels */
-      area=(size_t) (MagickMin(MagickMin(4,(ssize_t) image->columns-x)*
-        MagickMin(4,(ssize_t) image->rows-y),16));
-      for (i=0; i < (ssize_t) area; i++)
+      /* Write the pixels (index layout is always 4x4) */
+      for (i=0; i < 16; i++)
       {
         unsigned char
           c2;
+
+        if (((i & 3) >= (ssize_t) columns) || ((i >> 2) >= (ssize_t) rows))
+          continue;
 
         c0=2 * subset_indices[i];
         c1=(2 * subset_indices[i]) + 1;
@@ -2344,7 +2376,7 @@ static MagickBooleanType ReadBC7Pixels(Image *image,
         SetPixelBlue(image,ScaleCharToQuantum((unsigned char)b),q);
         SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)a),q);
 
-        q+=GetPixelChannels(image);
+        q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
         return(MagickFalse);
@@ -2365,14 +2397,52 @@ static MagickBooleanType ReadBC7(const ImageInfo *image_info,Image *image,
   if (read_mipmaps != MagickFalse)
     return(ReadMipmaps(image_info,image,dds_info,ReadBC7Pixels,exception));
   else
-    return(SkipDXTMipmaps(image,dds_info,16,exception));
+    return(SkipMipmaps(image,dds_info,16,exception));
+}
+
+static inline void GetMaskShiftAndMaxval(const size_t mask, size_t *shift,
+  size_t *max_val)
+{
+  *shift=0;
+  *max_val=0;
+  if (mask == 0)
+    return;
+  while (((mask >> *shift) & 1) == 0)
+    (*shift)++;
+  *max_val=mask >> *shift;
+}
+
+static inline unsigned char ExtractChannelFromMask(unsigned short color,
+  size_t mask, size_t shift, size_t max_val)
+{
+  size_t
+    value;
+
+  if (max_val == 0)
+    return(0);
+  value=(((size_t) color & mask) >> shift) * 255U + max_val / 2U;
+  return((unsigned char) (value / max_val));
 }
 
 static MagickBooleanType ReadUncompressedRGBPixels(Image *image,
   const DDSInfo *dds_info,ExceptionInfo *exception)
 {
+  MagickBooleanType
+    is_rgb;
+
   Quantum
     *q;
+
+  size_t
+    b_mask,
+    b_max,
+    b_shift,
+    g_mask,
+    g_max,
+    g_shift,
+    r_mask,
+    r_max,
+    r_shift;
 
   ssize_t
     x,
@@ -2381,6 +2451,24 @@ static MagickBooleanType ReadUncompressedRGBPixels(Image *image,
   unsigned short
     color;
 
+  if ((dds_info->pixelformat.rgb_bitcount == 8) ||
+      (dds_info->extFormat == DXGI_FORMAT_R8_UNORM))
+    (void) SetImageType(image,GrayscaleType,exception);
+  r_mask=dds_info->pixelformat.r_bitmask;
+  g_mask=dds_info->pixelformat.g_bitmask;
+  b_mask=dds_info->pixelformat.b_bitmask;
+  if ((r_mask == 0) && (g_mask == 0) && (b_mask == 0))
+    {
+      r_mask=0xf800;
+      g_mask=0x07e0;
+      b_mask=0x001f;
+    }
+
+  GetMaskShiftAndMaxval(r_mask,&r_shift,&r_max);
+  GetMaskShiftAndMaxval(g_mask,&g_shift,&g_max);
+  GetMaskShiftAndMaxval(b_mask,&b_shift,&b_max);
+
+  is_rgb=IsBitMask(dds_info->pixelformat,0x000000ff,0x0000ff00,0x00ff0000,0x00000000) ? MagickTrue : MagickFalse;
   for (y = 0; y < (ssize_t) image->rows; y++)
   {
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
@@ -2390,33 +2478,77 @@ static MagickBooleanType ReadUncompressedRGBPixels(Image *image,
 
     for (x = 0; x < (ssize_t) image->columns; x++)
     {
-      if (dds_info->pixelformat.rgb_bitcount == 8 ||
-          dds_info->extFormat == DXGI_FORMAT_R8_UNORM)
-        SetPixelGray(image,ScaleCharToQuantum(ReadBlobByte(image)),q);
-      else if (dds_info->pixelformat.rgb_bitcount == 16 ||
-          dds_info->extFormat == DXGI_FORMAT_B5G6R5_UNORM)
+      if ((dds_info->pixelformat.rgb_bitcount == 8) ||
+          (dds_info->extFormat == DXGI_FORMAT_R8_UNORM))
+        SetPixelGray(image,ScaleCharToQuantum((unsigned char) ReadBlobByte(image)),q);
+      else if ((dds_info->pixelformat.rgb_bitcount == 16) ||
+               (dds_info->extFormat == DXGI_FORMAT_B5G6R5_UNORM))
         {
-           color=ReadBlobShort(image);
-           SetPixelRed(image,ScaleCharToQuantum((unsigned char)
-             (((color >> 11)/31.0)*255)),q);
-           SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
-             ((((unsigned short)(color << 5) >> 10)/63.0)*255)),q);
-           SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
-             ((((unsigned short)(color << 11) >> 11)/31.0)*255)),q);
+           color=ReadBlobLSBShort(image);
+           SetPixelRed(image,ScaleCharToQuantum(ExtractChannelFromMask(
+             color,r_mask,r_shift,r_max)),q);
+           SetPixelGreen(image,ScaleCharToQuantum(ExtractChannelFromMask(
+             color,g_mask,g_shift,g_max)),q);
+           SetPixelBlue(image,ScaleCharToQuantum(ExtractChannelFromMask(
+             color,b_mask,b_shift,b_max)),q);
         }
       else
         {
-          SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
-            ReadBlobByte(image)),q);
-          SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
-            ReadBlobByte(image)),q);
-          SetPixelRed(image,ScaleCharToQuantum((unsigned char)
-            ReadBlobByte(image)),q);
+          if (is_rgb != MagickFalse)
+            {
+              SetPixelRed(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+              SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+              SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+            }
+          else
+            {
+              SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+              SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+              SetPixelRed(image,ScaleCharToQuantum((unsigned char)
+                ReadBlobByte(image)),q);
+            }
           if (dds_info->pixelformat.rgb_bitcount == 32 || 
               dds_info->extFormat == DXGI_FORMAT_B8G8R8X8_UNORM)
             (void) ReadBlobByte(image);
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
+    if (SyncAuthenticPixels(image,exception) == MagickFalse)
+      return(MagickFalse);
+    if (EOFBlob(image) != MagickFalse)
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+static MagickBooleanType ReadUncompressedAlphaPixels(Image *image,
+  const DDSInfo *magick_unused(dds_info),ExceptionInfo *exception)
+{
+  Quantum
+    *q;
+
+  ssize_t
+    x,
+    y;
+
+  magick_unreferenced(dds_info);
+  for (y = 0; y < (ssize_t) image->rows; y++)
+  {
+    q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+
+    if (q == (Quantum *) NULL)
+      return(MagickFalse);
+
+    for (x = 0; x < (ssize_t) image->columns; x++)
+    {
+      SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
+        ReadBlobByte(image)),q);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       return(MagickFalse);
@@ -2466,13 +2598,35 @@ static MagickBooleanType SkipRGBMipmaps(Image *image,const DDSInfo *dds_info,
         offset=(MagickOffsetType) (w*h*(size_t) pixel_size);
         if (SeekBlob(image,offset,SEEK_CUR) < 0)
           break;
-        w=DIV2(w);
-        h=DIV2(h);
         if ((w == 1) && (h == 1))
           break;
+        w=DIV2(w);
+        h=DIV2(h);
       }
     }
   return(MagickTrue);
+}
+
+static inline int GetUncompressedRGBPixelSize(const DDSInfo *dds_info)
+{
+  if ((dds_info->pixelformat.rgb_bitcount == 8) ||
+      (dds_info->extFormat == DXGI_FORMAT_R8_UNORM))
+    return(1);
+  if ((dds_info->pixelformat.rgb_bitcount == 16) ||
+      (dds_info->extFormat == DXGI_FORMAT_B5G6R5_UNORM))
+    return(2);
+  if ((dds_info->pixelformat.rgb_bitcount == 32) ||
+      (dds_info->extFormat == DXGI_FORMAT_B8G8R8X8_UNORM))
+    return(4);
+  return(3);
+}
+
+static inline int GetUncompressedRGBAPixelSize(const DDSInfo *dds_info)
+{
+  if ((dds_info->pixelformat.rgb_bitcount == 16) ||
+      (dds_info->extFormat == DXGI_FORMAT_B5G5R5A1_UNORM))
+    return(2);
+  return(4);
 }
 
 static MagickBooleanType ReadUncompressedRGB(const ImageInfo *image_info,
@@ -2484,7 +2638,7 @@ static MagickBooleanType ReadUncompressedRGB(const ImageInfo *image_info,
     (void) SetImageType(image,GrayscaleType,exception);
   else if (dds_info->pixelformat.rgb_bitcount == 16 && !IsBitMask(
     dds_info->pixelformat,0xf800,0x07e0,0x001f,0x0000))
-    ThrowBinaryException(CorruptImageError,"ImageTypeNotSupported",
+    ThrowBinaryException(ImageError,"ImageTypeNotSupported",
       image->filename);
 
   if (ReadUncompressedRGBPixels(image,dds_info,exception) == MagickFalse)
@@ -2494,44 +2648,89 @@ static MagickBooleanType ReadUncompressedRGB(const ImageInfo *image_info,
     return(ReadMipmaps(image_info,image,dds_info,ReadUncompressedRGBPixels,
       exception));
   else
-    return(SkipRGBMipmaps(image,dds_info,3,exception));
+    return(SkipRGBMipmaps(image,dds_info,GetUncompressedRGBPixelSize(dds_info),
+      exception));
+}
+
+static MagickBooleanType ReadUncompressedAlpha(const ImageInfo *image_info,
+  Image *image,const DDSInfo *dds_info,const MagickBooleanType read_mipmaps,
+  ExceptionInfo *exception)
+{
+  if (dds_info->pixelformat.rgb_bitcount != 8)
+    ThrowBinaryException(ImageError,"ImageTypeNotSupported",
+      image->filename);
+
+  if (ReadUncompressedAlphaPixels(image,dds_info,exception) == MagickFalse)
+    return(MagickFalse);
+
+  if (read_mipmaps != MagickFalse)
+    return(ReadMipmaps(image_info,image,dds_info,ReadUncompressedAlphaPixels,
+      exception));
+  else
+    return(SkipRGBMipmaps(image,dds_info,1,exception));
 }
 
 static MagickBooleanType ReadUncompressedRGBAPixels(Image *image,
   const DDSInfo *dds_info,ExceptionInfo *exception)
 {
+  MagickBooleanType
+    is_grayscale,
+    is_rgba;
+
   Quantum
     *q;
 
+  size_t
+    a_mask,
+    a_max,
+    a_shift,
+    b_mask,
+    b_max,
+    b_shift,
+    g_mask,
+    g_max,
+    g_shift,
+    r_mask,
+    r_max,
+    r_shift;
+
   ssize_t
-    alphaBits,
     x,
     y;
 
   unsigned short
     color;
 
-  alphaBits=0;
-  if (dds_info->pixelformat.rgb_bitcount == 16)
+  a_mask=dds_info->pixelformat.alpha_bitmask;
+  b_mask=dds_info->pixelformat.b_bitmask;
+  g_mask=dds_info->pixelformat.g_bitmask;
+  r_mask=dds_info->pixelformat.r_bitmask;
+
+  is_grayscale=MagickFalse;
+  if ((dds_info->pixelformat.rgb_bitcount == 16) ||
+      (dds_info->extFormat == DXGI_FORMAT_B5G5R5A1_UNORM))
     {
-      if (IsBitMask(dds_info->pixelformat,0x7c00,0x03e0,0x001f,0x8000))
-        alphaBits=1;
-      else if ((IsBitMask(dds_info->pixelformat,0x00ff,0x00ff,0x00ff,0xff00)) ||
-               (IsBitMask(dds_info->pixelformat,0x00ff,0x0000,0x0000,0xff00)))
+      if ((r_mask == 0) && (g_mask == 0) && (b_mask == 0) && (a_mask == 0))
         {
-          alphaBits=2;
+          r_mask=0x7c00;
+          g_mask=0x03e0;
+          b_mask=0x001f;
+          a_mask=0x8000;
+        }
+      if ((r_mask == g_mask && g_mask == b_mask) || 
+          (g_mask == 0 && b_mask == 0))
+        {
+          is_grayscale=MagickTrue;
           (void) SetImageType(image,GrayscaleAlphaType,exception);
         }
-      else if (IsBitMask(dds_info->pixelformat,0x0f00,0x00f0,0x000f,0xf000))
-        alphaBits=4;
-      else
-        ThrowBinaryException(CorruptImageError,"ImageTypeNotSupported",
-          image->filename);
     }
 
-  if (dds_info->extFormat == DXGI_FORMAT_B5G5R5A1_UNORM)
-    alphaBits=1;
+  GetMaskShiftAndMaxval(a_mask,&a_shift,&a_max);
+  GetMaskShiftAndMaxval(r_mask,&r_shift,&r_max);
+  GetMaskShiftAndMaxval(g_mask,&g_shift,&g_max);
+  GetMaskShiftAndMaxval(b_mask,&b_shift,&b_max);
 
+  is_rgba=IsBitMask(dds_info->pixelformat,0x000000ff,0x0000ff00,0x00ff0000,0xff000000) ? MagickTrue : MagickFalse;
   for (y = 0; y < (ssize_t) image->rows; y++)
   {
     q = QueueAuthenticPixels(image, 0, y, image->columns, 1,exception);
@@ -2541,37 +2740,23 @@ static MagickBooleanType ReadUncompressedRGBAPixels(Image *image,
 
     for (x = 0; x < (ssize_t) image->columns; x++)
     {
-      if (dds_info->pixelformat.rgb_bitcount == 16 ||
-          dds_info->extFormat == DXGI_FORMAT_B5G5R5A1_UNORM)
+      if ((dds_info->pixelformat.rgb_bitcount == 16) ||
+          (dds_info->extFormat == DXGI_FORMAT_B5G5R5A1_UNORM))
         {
-           color=ReadBlobShort(image);
-           if (alphaBits == 1)
+           color=ReadBlobLSBShort(image);
+           SetPixelAlpha(image,ScaleCharToQuantum(ExtractChannelFromMask(
+             color,a_mask,a_shift,a_max)),q);
+           if (is_grayscale != MagickFalse)
+             SetPixelGray(image,ScaleCharToQuantum((unsigned char) color),q);
+           else
              {
-               SetPixelAlpha(image,(color & (1 << 15)) ? QuantumRange : 0,q);
-               SetPixelRed(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 1) >> 11)/31.0)*255)),q);
-               SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 6) >> 11)/31.0)*255)),q);
-               SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 11) >> 11)/31.0)*255)),q);
+               SetPixelRed(image,ScaleCharToQuantum(ExtractChannelFromMask(
+                 color,r_mask,r_shift,r_max)),q);
+               SetPixelGreen(image,ScaleCharToQuantum(ExtractChannelFromMask(
+                 color,g_mask,g_shift,g_max)),q);
+               SetPixelBlue(image,ScaleCharToQuantum(ExtractChannelFromMask(
+                 color,b_mask,b_shift,b_max)),q);
              }
-          else if (alphaBits == 2)
-            {
-               SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
-                 (color >> 8)),q);
-               SetPixelGray(image,ScaleCharToQuantum((unsigned char)color),q);
-            }
-          else
-            {
-               SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
-                 (((color >> 12)/15.0)*255)),q);
-               SetPixelRed(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 4) >> 12)/15.0)*255)),q);
-               SetPixelGreen(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 8) >> 12)/15.0)*255)),q);
-               SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
-                 ((((unsigned short)(color << 12) >> 12)/15.0)*255)),q);
-            }
         }
       else if (dds_info->extFormat == DXGI_FORMAT_R10G10B10A2_UNORM)
         {
@@ -2579,16 +2764,16 @@ static MagickBooleanType ReadUncompressedRGBAPixels(Image *image,
             pixel=ReadBlobLSBLong(image);
 
           SetPixelRed(image,ScaleShortToQuantum((unsigned short)
-            ((pixel & 0x3ff)/1023.0)*65535),q);
-          SetPixelBlue(image,ScaleShortToQuantum((unsigned short)
-            (((pixel >> 10) & 0x3ff)/1023.0)*65535),q);
+            ((((pixel & 0x3ff)/1023.0)*65535.0)+0.5)),q);
           SetPixelGreen(image,ScaleShortToQuantum((unsigned short)
-            (((pixel >> 20) & 0x3ff)/1023.0)*65535),q);
+            (((((pixel >> 10) & 0x3ff)/1023.0)*65535.0)+0.5)),q);
+          SetPixelBlue(image,ScaleShortToQuantum((unsigned short)
+            (((((pixel >> 20) & 0x3ff)/1023.0)*65535.0)+0.5)),q);
           SetPixelAlpha(image,ScaleShortToQuantum((unsigned short)
-            (((pixel >> 30) & 3)/3.0)*65535),q);
+            (((((pixel >> 30) & 3)/3.0)*65535.0)+0.5)),q);
         }
-      else if (dds_info->extFormat == DXGI_FORMAT_R8G8B8A8_UNORM ||
-          IsBitMask(dds_info->pixelformat,0x000000ff,0x0000ff00,0x00ff0000,0xff000000))
+      else if ((dds_info->extFormat == DXGI_FORMAT_R8G8B8A8_UNORM) ||
+               (is_rgba != MagickFalse))
         {
           SetPixelRed(image,ScaleCharToQuantum((unsigned char)
             ReadBlobByte(image)),q);
@@ -2610,7 +2795,7 @@ static MagickBooleanType ReadUncompressedRGBAPixels(Image *image,
           SetPixelAlpha(image,ScaleCharToQuantum((unsigned char)
             ReadBlobByte(image)),q);
         }
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       return(MagickFalse);
@@ -2631,7 +2816,8 @@ static MagickBooleanType ReadUncompressedRGBA(const ImageInfo *image_info,
     return(ReadMipmaps(image_info,image,dds_info,ReadUncompressedRGBAPixels,
       exception));
   else
-    return(SkipRGBMipmaps(image,dds_info,4,exception));
+    return(SkipRGBMipmaps(image,dds_info,GetUncompressedRGBAPixelSize(dds_info),
+      exception));
 }
 
 /*
@@ -2740,6 +2926,12 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
           decoder=ReadUncompressedRGB;
         }
     }
+  else if (dds_info.pixelformat.flags & DDPF_ALPHA)
+    {
+      compression=NoCompression;
+      alpha_trait=BlendPixelTrait;
+      decoder=ReadUncompressedAlpha;
+    }
   else if (dds_info.pixelformat.flags & DDPF_LUMINANCE)
    {
       compression=NoCompression;
@@ -2759,6 +2951,7 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       switch (dds_info.pixelformat.fourcc)
       {
         case FOURCC_ATI2:
+        case FOURCC_BC5U:
         {
           alpha_trait=UndefinedPixelTrait;
           compression=BC5Compression;
@@ -2790,8 +2983,33 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
         {
           if (dds_info.extDimension != DDSEXT_DIMENSION_TEX2D)
             {
-              ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
+              ThrowReaderException(ImageError,"ImageTypeNotSupported");
             }
+
+          /* sRGB variants decode identically to their UNORM counterparts */
+          switch (dds_info.extFormat)
+          {
+            case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_R8G8B8A8_UNORM;
+              break;
+            case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_B8G8R8A8_UNORM;
+              break;
+            case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_B8G8R8X8_UNORM;
+              break;
+            case DXGI_FORMAT_BC1_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_BC1_UNORM;
+              break;
+            case DXGI_FORMAT_BC2_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_BC2_UNORM;
+              break;
+            case DXGI_FORMAT_BC3_UNORM_SRGB:
+              dds_info.extFormat=DXGI_FORMAT_BC3_UNORM;
+              break;
+            default:
+              break;
+          }
 
           switch (dds_info.extFormat)
           {
@@ -2883,27 +3101,25 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
             default:
             {
               /* Unknown format */
-              ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
+              ThrowReaderException(ImageError,"ImageTypeNotSupported");
             }
           }
 
           if (dds_info.extFlags & DDSEXTFLAGS_CUBEMAP)
             cubemap=MagickTrue;
-
-          num_images=dds_info.extArraySize;
           break;
         }
         default:
         {
           /* Unknown FOURCC */
-          ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
+          ThrowReaderException(ImageError,"ImageTypeNotSupported");
         }
       }
     }
   else
     {
       /* Neither compressed nor uncompressed... thus unsupported */
-      ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
+      ThrowReaderException(ImageError,"ImageTypeNotSupported");
     }
   
   num_images = 1;
@@ -2922,7 +3138,17 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   
   if (volume)
-    num_images = dds_info.depth;
+    {
+      /*
+        Volume mipmaps store all (halved) slices per level, so they cannot be
+        handled per slice: only read the slices of the top level.
+      */
+      num_images = dds_info.depth;
+      dds_info.ddscaps1 &= ~((size_t) DDSCAPS_MIPMAP);
+    }
+
+  if ((dds_info.width == 0) || (dds_info.height == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
 
   if ((num_images == 0) || (num_images > GetBlobSize(image)))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -2941,9 +3167,14 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
         /* Start a new image */
         if (EOFBlob(image) != MagickFalse)
           ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+        /* Mipmaps may already have been appended: go to the end of the list */
+        image=GetLastImageInList(image);
         AcquireNextImage(image_info,image,exception);
         if (GetNextImageInList(image) == (Image *) NULL)
-          return(DestroyImageList(image));
+          {
+            (void) CloseBlob(image);
+            return(DestroyImageList(image));
+          }
         image=SyncNextImageInList(image);
       }
     
@@ -2955,10 +3186,7 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->endian=LSBEndian;
     image->depth=8;
     if (image_info->ping != MagickFalse)
-      {
-        (void) CloseBlob(image);
-        return(GetFirstImageInList(image));
-      }
+      continue;
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -3133,11 +3361,14 @@ static size_t CompressAlpha(const size_t min, const size_t max,
     index = 0;
     for (j=0; j<8; j++)
     {
+      ssize_t
+        diff;
+
       size_t
         dist;
 
-      dist = value - (size_t)codes[j];
-      dist *= dist;
+      diff = (ssize_t) value - (ssize_t) codes[j];
+      dist = (size_t) (diff*diff);
 
       if (dist < least)
         {
@@ -3304,7 +3535,7 @@ static void CompressClusterFit(const size_t count,
   {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic,1) \
-    num_threads(GetMagickResourceLimit(ThreadResource))
+    num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
     for (i=0; i < (ssize_t) count; i++)
     {
@@ -3666,7 +3897,7 @@ static void ComputePrincipleComponent(const float *covariance,
     w.z = (row2.z * v.z) + w.z;
     w.w = (row2.w * v.z) + w.w;
 
-    a = (float) PerceptibleReciprocal(MagickMax(w.x,MagickMax(w.y,w.z)));
+    a = (float) MagickSafeReciprocal(MagickMax(w.x,MagickMax(w.y,w.z)));
 
     v.x = w.x * a;
     v.y = w.y * a;
@@ -3733,8 +3964,8 @@ static void ComputeWeightedCovariance(const size_t count,
   }
 }
 
-static void WriteAlphas(Image *image, const ssize_t *alphas, size_t min5,
-  size_t max5, size_t min7, size_t max7)
+static MagickBooleanType WriteAlphas(Image *image, const ssize_t *alphas,
+  size_t min5, size_t max5, size_t min7, size_t max7)
 {
   size_t
     err5,
@@ -3746,7 +3977,9 @@ static void WriteAlphas(Image *image, const ssize_t *alphas, size_t min5,
 
   unsigned char
     indices5[16],
-    indices7[16];
+    indices7[16],
+    pixels[8],
+    *q;
 
   FixRange(min5,max5,5);
   err5 = CompressAlpha(min5,max5,5,alphas,indices5);
@@ -3774,8 +4007,9 @@ static void WriteAlphas(Image *image, const ssize_t *alphas, size_t min5,
     max5 = min7;
   }
   
-  (void) WriteBlobByte(image,(unsigned char) min5);
-  (void) WriteBlobByte(image,(unsigned char) max5);
+  q=pixels;
+  *q++=(unsigned char) min5;
+  *q++=(unsigned char) max5;
   
   for(i=0; i < 2; i++)
   {
@@ -3791,12 +4025,14 @@ static void WriteAlphas(Image *image, const ssize_t *alphas, size_t min5,
     for (j=0; j < 3; j++)
     {
       size_t byte = (value >> 8*j) & 0xff;
-      (void) WriteBlobByte(image,(unsigned char) byte);
+      *q++=(unsigned char) byte;
     }
   }
+  return(WriteBlob(image,sizeof(pixels),pixels) == (ssize_t) sizeof(pixels) ?
+    MagickTrue : MagickFalse);
 }
 
-static void WriteIndices(Image *image, const DDSVector3 start,
+static MagickBooleanType WriteIndices(Image *image, const DDSVector3 start,
   const DDSVector3 end, unsigned char *indices)
 {
   ssize_t
@@ -3807,7 +4043,9 @@ static void WriteIndices(Image *image, const DDSVector3 start,
     b;
 
   unsigned char
-    remapped[16];
+    remapped[16],
+    pixels[8],
+    *q;
 
   const unsigned char
     *ind;
@@ -3828,20 +4066,23 @@ static void WriteIndices(Image *image, const DDSVector3 start,
   if( a < b )
     Swap(a,b);
 
-  (void) WriteBlobByte(image,(unsigned char) (a & 0xff));
-  (void) WriteBlobByte(image,(unsigned char) (a >> 8));
-  (void) WriteBlobByte(image,(unsigned char) (b & 0xff));
-  (void) WriteBlobByte(image,(unsigned char) (b >> 8));
+  q=pixels;
+  *q++=(unsigned char) (a & 0xff);
+  *q++=(unsigned char) (a >> 8);
+  *q++=(unsigned char) (b & 0xff);
+  *q++=(unsigned char) (b >> 8);
 
   for (i=0; i<4; i++)
   {
      ind = remapped + 4*i;
-     (void) WriteBlobByte(image,ind[0] | (ind[1] << 2) | (ind[2] << 4) |
+     *q++=(unsigned char) (ind[0] | (ind[1] << 2) | (ind[2] << 4) |
        (ind[3] << 6));
   }
+  return(WriteBlob(image,sizeof(pixels),pixels) == (ssize_t) sizeof(pixels) ?
+    MagickTrue : MagickFalse);
 }
 
-static void WriteCompressed(Image *image, const size_t count,
+static MagickBooleanType WriteCompressed(Image *image, const size_t count,
   DDSVector4 *points, const ssize_t *map, const MagickBooleanType clusterFit)
 {
   float
@@ -3870,10 +4111,11 @@ static void WriteCompressed(Image *image, const size_t count,
   else
     CompressClusterFit(count,points,map,principle,metric,&start,&end,indices);
 
-  WriteIndices(image,start,end,indices);
+  return(WriteIndices(image,start,end,indices));
 }
 
-static void WriteSingleColorFit(Image *image, const DDSVector4 *points,
+static MagickBooleanType WriteSingleColorFit(Image *image,
+  const DDSVector4 *points,
   const ssize_t *map)
 {
   DDSVector3
@@ -3899,13 +4141,16 @@ static void WriteSingleColorFit(Image *image, const DDSVector4 *points,
   for (i=0; i< 16; i++)
     indexes[i]=index;
   RemapIndices(map,indexes,indices);
-  WriteIndices(image,start,end,indices);
+  return(WriteIndices(image,start,end,indices));
 }
 
-static void WriteFourCC(Image *image, const size_t compression,
+static MagickBooleanType WriteFourCC(Image *image, const size_t compression,
   const MagickBooleanType clusterFit, const MagickBooleanType weightByAlpha,
   ExceptionInfo *exception)
 {
+  MagickBooleanType
+    status;
+
   ssize_t
     bx,
     by,
@@ -3916,8 +4161,12 @@ static void WriteFourCC(Image *image, const size_t compression,
   const Quantum
     *p;
 
+  status=MagickTrue;
   for (y=0; y < (ssize_t) image->rows; y+=4)
   {
+    if (status == MagickFalse)
+      break;
+
     for (x=0; x < (ssize_t) image->columns; x+=4)
     {
       MagickBooleanType
@@ -3943,6 +4192,8 @@ static void WriteFourCC(Image *image, const size_t compression,
       unsigned char
         alpha;
 
+      if (status == MagickFalse)
+        break;
       if ((size_t) (x+(ssize_t) columns) >= image->columns)
         columns = (size_t) ((ssize_t) image->columns-x);
 
@@ -3951,7 +4202,10 @@ static void WriteFourCC(Image *image, const size_t compression,
 
       p=GetVirtualPixels(image,x,y,columns,rows,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
 
       for (i=0; i<16; i++)
       {
@@ -3986,7 +4240,7 @@ static void WriteFourCC(Image *image, const size_t compression,
           point.y = (float)ScaleQuantumToChar(GetPixelGreen(image,p)) / 255.0f;
           point.z = (float)ScaleQuantumToChar(GetPixelBlue(image,p)) / 255.0f;
           point.w = weightByAlpha ? (float)(alpha + 1) / 256.0f : 1.0f;
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
 
           match = MagickFalse;
           for (i=0; i < (ssize_t) count; i++)
@@ -4016,56 +4270,91 @@ static void WriteFourCC(Image *image, const size_t compression,
       }
 
       for (i=0; i < (ssize_t) count; i++)
-        points[i].w = sqrt(points[i].w);
+        points[i].w=sqrtf(points[i].w);
 
       if (compression == FOURCC_DXT5)
-        WriteAlphas(image,alphas,min5,max5,min7,max7);
+        status=WriteAlphas(image,alphas,min5,max5,min7,max7);
 
-      if (count == 1)
-        WriteSingleColorFit(image,points,map);
-      else
-        WriteCompressed(image,count,points,map,clusterFit);
+      if (status != MagickFalse)
+        {
+          if (count == 1)
+            status=WriteSingleColorFit(image,points,map);
+          else
+            status=WriteCompressed(image,count,points,map,clusterFit);
+        }
     }
   }
+  return(status);
 }
 
-static void WriteUncompressed(Image *image, ExceptionInfo *exception)
+static MagickBooleanType WriteUncompressed(Image *image,
+  ExceptionInfo *exception)
 {
   const Quantum
     *p;
 
-  ssize_t
-    x;
+  MagickBooleanType
+    status;
+
+  size_t
+    channels,
+    length;
 
   ssize_t
+    x,
     y;
 
+  unsigned char
+    *pixels,
+    *q;
+
+  channels=image->alpha_trait != UndefinedPixelTrait ? 4 : 3;
+  if (image->columns > (size_t) MAGICK_SSIZE_MAX/channels)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  length=image->columns*channels;
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,
+    channels*sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  status=MagickTrue;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
 
+    q=pixels;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      (void) WriteBlobByte(image,ScaleQuantumToChar(GetPixelBlue(image,p)));
-      (void) WriteBlobByte(image,ScaleQuantumToChar(GetPixelGreen(image,p)));
-      (void) WriteBlobByte(image,ScaleQuantumToChar(GetPixelRed(image,p)));
+      *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
+      *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
+      *q++=ScaleQuantumToChar(GetPixelRed(image,p));
       if (image->alpha_trait != UndefinedPixelTrait)
-        (void) WriteBlobByte(image,ScaleQuantumToChar(GetPixelAlpha(image,p)));
-      p+=GetPixelChannels(image);
+        *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
+    if (WriteBlob(image,length,pixels) != (ssize_t) length)
+      {
+        status=MagickFalse;
+        break;
+      }
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+  return(status);
 }
 
-static void WriteImageData(Image *image, const size_t pixelFormat,
+static MagickBooleanType WriteImageData(Image *image, const size_t pixelFormat,
   const size_t compression,const MagickBooleanType clusterFit,
   const MagickBooleanType weightByAlpha, ExceptionInfo *exception)
 {
   if (pixelFormat == DDPF_FOURCC)
-    WriteFourCC(image,compression,clusterFit,weightByAlpha,exception);
-  else
-    WriteUncompressed(image,exception);
+    return(WriteFourCC(image,compression,clusterFit,weightByAlpha,exception));
+  return(WriteUncompressed(image,exception));
 }
 
 static MagickBooleanType WriteMipmaps(Image *image,const ImageInfo *image_info,
@@ -4123,8 +4412,8 @@ static MagickBooleanType WriteMipmaps(Image *image,const ImageInfo *image_info,
     DestroyBlob(mipmap_image);
     mipmap_image->blob=ReferenceBlob(image->blob);
 
-    WriteImageData(mipmap_image,pixelFormat,compression,weightByAlpha,
-      clusterFit,exception);
+    status=WriteImageData(mipmap_image,pixelFormat,compression,clusterFit,
+      weightByAlpha,exception);
 
     if (fromlist == MagickFalse)
       {
@@ -4137,6 +4426,9 @@ static MagickBooleanType WriteMipmaps(Image *image,const ImageInfo *image_info,
             resize_image=mipmap_image;
           }
       }
+
+    if (status == MagickFalse)
+      break;
 
     columns=DIV2(columns);
     rows=DIV2(rows);
@@ -4282,9 +4574,8 @@ static MagickBooleanType WriteDDSImage(const ImageInfo *image_info,
   compression=FOURCC_DXT5;
   if ((image->alpha_trait & BlendPixelTrait) == 0)
     compression=FOURCC_DXT1;
-  if (LocaleCompare(image_info->magick,"dxt1") == 0)
-    compression=FOURCC_DXT1;
-  if (image_info->compression == DXT1Compression)
+  if ((LocaleCompare(image_info->magick,"dxt1") == 0) ||
+      (image_info->compression == DXT1Compression))
     compression=FOURCC_DXT1;
   else if (image_info->compression == NoCompression)
     pixelFormat=DDPF_RGB;
@@ -4358,11 +4649,11 @@ static MagickBooleanType WriteDDSImage(const ImageInfo *image_info,
     WriteDDSInfo(image,pixelFormat,compression,mipmaps);
   else
     mipmaps=0;
-  WriteImageData(image,pixelFormat,compression,clusterFit,weightByAlpha,
+  status=WriteImageData(image,pixelFormat,compression,clusterFit,weightByAlpha,
     exception);
-  if ((mipmaps > 0) && (WriteMipmaps(image,image_info,pixelFormat,compression,
-       mipmaps,fromlist,clusterFit,weightByAlpha,exception) == MagickFalse))
-    return(MagickFalse);
+  if ((status != MagickFalse) && (mipmaps > 0))
+    status=WriteMipmaps(image,image_info,pixelFormat,compression,mipmaps,
+      fromlist,clusterFit,weightByAlpha,exception);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

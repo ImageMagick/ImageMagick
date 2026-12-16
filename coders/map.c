@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -142,6 +142,9 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     ThrowReaderException(OptionError,"MustSpecifyImageSize");
   if (image_info->depth == 0)
     ThrowReaderException(OptionError,"MustSpecifyImageDepth");
+  status=SetImageExtent(image,image->columns,image->rows,exception);
+  if (status == MagickFalse)
+    return(DestroyImageList(image));
   status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
   if (status == MagickFalse)
     {
@@ -157,7 +160,13 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (status == MagickFalse)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   depth=GetImageQuantumDepth(image,MagickTrue);
-  packet_size=(size_t) (depth/8);
+  if ((depth <= 8) && (image->colors > 256))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  /*
+    Indexes are 1 byte for <= 256 colors and 2 bytes otherwise, matching the
+    way they are decoded below and the way WriteMAPImage() emits them.
+  */
+  packet_size=(size_t) (image->colors > 256 ? 2UL : 1UL);
   pixels=(unsigned char *) AcquireQuantumMemory(image->columns,packet_size*
     sizeof(*pixels));
   packet_size=(size_t) (depth > 8 ? 6UL : 3UL);
@@ -166,8 +175,10 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((pixels == (unsigned char *) NULL) ||
       (colormap == (unsigned char *) NULL))
     {
-      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
-      colormap=(unsigned char *) RelinquishMagickMemory(colormap);
+      if (pixels != (unsigned char *) NULL)
+        pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      if (colormap != (unsigned char *) NULL)
+        colormap=(unsigned char *) RelinquishMagickMemory(colormap);
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   /*
@@ -181,7 +192,7 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     }
   p=colormap;
-  if (image->depth <= 8)
+  if (depth <= 8)
     for (i=0; i < (ssize_t) image->colors; i++)
     {
       image->colormap[i].red=ScaleCharToQuantum(*p++);
@@ -192,14 +203,17 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     for (i=0; i < (ssize_t) image->colors; i++)
     {
       quantum=(size_t) (*p++ << 8);
-      quantum|=(*p++);
-      image->colormap[i].red=(Quantum) quantum;
+      quantum|=(size_t) (*p++);
+      image->colormap[i].red=(double) ScaleShortToQuantum((unsigned short)
+        quantum);
       quantum=(size_t) (*p++ << 8);
       quantum|=(size_t) (*p++);
-      image->colormap[i].green=(Quantum) quantum;
+      image->colormap[i].green=(double) ScaleShortToQuantum((unsigned short)
+        quantum);
       quantum=(size_t) (*p++ << 8);
-      quantum|=(*p++);
-      image->colormap[i].blue=(Quantum) quantum;
+      quantum|=(size_t) (*p++);
+      image->colormap[i].blue=(double) ScaleShortToQuantum((unsigned short)
+        quantum);
     }
   colormap=(unsigned char *) RelinquishMagickMemory(colormap);
   if (image_info->ping != MagickFalse)
@@ -217,7 +231,7 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read image pixels.
   */
-  packet_size=(size_t) (depth/8);
+  packet_size=(size_t) (image->colors > 256 ? 2UL : 1UL);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=pixels;
@@ -229,17 +243,17 @@ static Image *ReadMAPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       break;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      index=ConstrainColormapIndex(image,*p,exception);
+      index=(Quantum) ConstrainColormapIndex(image,*p,exception);
       p++;
       if (image->colors > 256)
         {
-          index=ConstrainColormapIndex(image,(ssize_t) (((size_t) index << 8)+
-            (size_t) (*p)),exception);
+          index=(Quantum) ConstrainColormapIndex(image,(ssize_t)
+            (((size_t) index << 8)+(size_t) (*p)),exception);
           p++;
         }
       SetPixelIndex(image,index,q);
       SetPixelViaPixelInfo(image,image->colormap+(ssize_t) index,q);
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -394,8 +408,14 @@ static MagickBooleanType WriteMAPImage(const ImageInfo *image_info,Image *image,
   */
   if (SetImageType(image,PaletteType,exception) == MagickFalse)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  /*
+    Size the index row by the number of bytes actually emitted per pixel
+    (2 when colors > 256).  Sizing it by the quantum depth under-allocated
+    the row for 8-bit images with more than 256 colors (heap overflow).
+  */
   depth=GetImageQuantumDepth(image,MagickTrue);
-  packet_size=(size_t) (depth/8);
+  (void) depth;
+  packet_size=(size_t) (image->colors > 256 ? 2UL : 1UL);
   pixels=(unsigned char *) AcquireQuantumMemory(image->columns,packet_size*
     sizeof(*pixels));
   packet_size=(size_t) (image->colors > 256 ? 6UL : 3UL);
@@ -417,41 +437,54 @@ static MagickBooleanType WriteMAPImage(const ImageInfo *image_info,Image *image,
   if (image->colors <= 256)
     for (i=0; i < (ssize_t) image->colors; i++)
     {
-      *q++=(unsigned char) ScaleQuantumToChar(image->colormap[i].red);
-      *q++=(unsigned char) ScaleQuantumToChar(image->colormap[i].green);
-      *q++=(unsigned char) ScaleQuantumToChar(image->colormap[i].blue);
+      *q++=(unsigned char) ScaleQuantumToChar((Quantum) image->colormap[i].red);
+      *q++=(unsigned char) ScaleQuantumToChar((Quantum) image->colormap[i].green);
+      *q++=(unsigned char) ScaleQuantumToChar((Quantum) image->colormap[i].blue);
     }
   else
     for (i=0; i < (ssize_t) image->colors; i++)
     {
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].red) >> 8);
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].red) & 0xff);
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].green) >> 8);
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].green) &
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].red) >> 8);
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].red) & 0xff);
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].green) >> 8);
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].green) &
         0xff);
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].blue) >> 8);
-      *q++=(unsigned char) (ScaleQuantumToShort(image->colormap[i].blue) &
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].blue) >> 8);
+      *q++=(unsigned char) (ScaleQuantumToShort((Quantum) image->colormap[i].blue) &
         0xff);
     }
-  (void) WriteBlob(image,packet_size*image->colors,colormap);
+  if (WriteBlob(image,packet_size*image->colors,colormap) !=
+      (ssize_t) (packet_size*image->colors))
+    status=MagickFalse;
   colormap=(unsigned char *) RelinquishMagickMemory(colormap);
   /*
     Write image pixels to file.
   */
-  for (y=0; y < (ssize_t) image->rows; y++)
+  for (y=0; (status != MagickFalse) && (y < (ssize_t) image->rows); y++)
   {
+    size_t
+      count;
+
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     q=pixels;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (image->colors > 256)
         *q++=(unsigned char) ((size_t) GetPixelIndex(image,p) >> 8);
       *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    (void) WriteBlob(image,(size_t) (q-pixels),pixels);
+    count=(size_t) (q-pixels);
+    if (WriteBlob(image,count,pixels) != (ssize_t) count)
+      {
+        status=MagickFalse;
+        break;
+      }
   }
   pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (CloseBlob(image) == MagickFalse)

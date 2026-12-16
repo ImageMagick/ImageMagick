@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,16 +18,19 @@
 #ifndef MAGICKCORE_TIMER_PRIVATE_H
 #define MAGICKCORE_TIMER_PRIVATE_H
 
+#include "MagickCore/locale_.h"
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
 
-#include "MagickCore/locale_.h"
-
-static inline void GetMagickUTCtime(const time_t *timep,struct tm *result)
+static inline void GetMagickUTCTime(const time_t *timep,struct tm *result)
 {
+  (void) memset(result,0,sizeof(*result));
 #if defined(MAGICKCORE_HAVE_GMTIME_R)
   (void) gmtime_r(timep,result);
+#elif defined(_MSC_VER)
+  (void) gmtime_s(result,timep);
 #else
   {
     struct tm
@@ -42,8 +45,11 @@ static inline void GetMagickUTCtime(const time_t *timep,struct tm *result)
 
 static inline void GetMagickLocaltime(const time_t *timep,struct tm *result)
 {
-#if defined(MAGICKCORE_HAVE_GMTIME_R)
+  (void) memset(result,0,sizeof(*result));
+#if defined(MAGICKCORE_HAVE_LOCALTIME_R)
   (void) localtime_r(timep,result);
+#elif defined(_MSC_VER)
+  (void) localtime_s(result,timep);
 #else
   {
     struct tm
@@ -56,10 +62,26 @@ static inline void GetMagickLocaltime(const time_t *timep,struct tm *result)
 #endif
 }
 
+extern MagickExport MagickBooleanType
+  IsSourceDataEpochSet(void);
+
+extern MagickExport time_t
+  GetMagickTime(void);
+
+static inline MagickBooleanType IsImageTTLExpired(const Image *image)
+{
+  if ((image == (const Image *) NULL) || (image->ttl == (time_t) 0))
+    return(MagickFalse);
+  return(image->ttl < time((time_t *) NULL) ? MagickTrue : MagickFalse);
+}
+
 static inline time_t ParseMagickTimeToLive(const char *time_to_live)
 {
   char
     *q;
+
+  double
+    value;
 
   time_t
     ttl;
@@ -67,31 +89,31 @@ static inline time_t ParseMagickTimeToLive(const char *time_to_live)
   /*
     Time to live, absolute or relative, e.g. 1440, 2 hours, 3 days, ...
   */
-  ttl=(time_t) InterpretLocaleValue(time_to_live,&q);
+  if (time_to_live == (const char *) NULL)
+    return((time_t) 0);
+  value=InterpretLocaleValue(time_to_live,&q);
+  ttl=(time_t) value;
   if (q != time_to_live)
     {
       while (isspace((int) ((unsigned char) *q)) != 0)
         q++;
       if (LocaleNCompare(q,"second",6) == 0)
-        ttl*=1;
-      if (LocaleNCompare(q,"minute",6) == 0)
-        ttl*=60;
-      if (LocaleNCompare(q,"hour",4) == 0)
-        ttl*=3600;
-      if (LocaleNCompare(q,"day",3) == 0)
-        ttl*=86400;
-      if (LocaleNCompare(q,"week",4) == 0)
-        ttl*=604800;
-      if (LocaleNCompare(q,"month",5) == 0)
-        ttl*=2628000;
-      if (LocaleNCompare(q,"year",4) == 0)
-        ttl*=31536000;
-   }
+        ttl=(time_t) (value*1.0);
+      else if (LocaleNCompare(q,"minute",6) == 0)
+        ttl=(time_t) (value*60.0);
+      else if (LocaleNCompare(q,"hour",4) == 0)
+        ttl=(time_t) (value*3600.0);
+      else if (LocaleNCompare(q,"day",3) == 0)
+        ttl=(time_t) (value*86400.0);
+      else if (LocaleNCompare(q,"week",4) == 0)
+        ttl=(time_t) (value*604800.0);
+      else if (LocaleNCompare(q,"month",5) == 0)
+        ttl=(time_t) (value*2628000.0);
+      else if (LocaleNCompare(q,"year",4) == 0)
+        ttl=(time_t) (value*31536000.0);
+    }
   return(ttl);
 }
-
-extern MagickExport time_t
-  GetMagickTime(void);
 
 extern MagickPrivate void
   SetMagickDatePrecision(const unsigned long);

@@ -38,7 +38,7 @@ Magick::adaptiveThresholdImage::adaptiveThresholdImage( const size_t width_,
 }
 void Magick::adaptiveThresholdImage::operator()( Magick::Image &image_ ) const
 {
-  image_.adaptiveThreshold( _width, _height, _offset );
+  image_.adaptiveThreshold( _width, _height, (double) _offset );
 }
 
 // Add noise to image with specified noise type
@@ -585,6 +585,36 @@ void Magick::gaussianBlurImage::operator()( Magick::Image &image_ ) const
   image_.gaussianBlur( _width, _sigma );
 }
 
+// Guided image filter
+Magick::guidedFilterImage::guidedFilterImage( const double radius_,
+                                              const double epsilon_,
+                                              const size_t subsampling_ )
+  : _guide(),
+    _hasGuide( false ),
+    _radius( radius_ ),
+    _epsilon( epsilon_ ),
+    _subsampling( subsampling_ )
+{
+}
+Magick::guidedFilterImage::guidedFilterImage( const Magick::Image &guide_,
+                                              const double radius_,
+                                              const double epsilon_,
+                                              const size_t subsampling_ )
+  : _guide( guide_ ),
+    _hasGuide( true ),
+    _radius( radius_ ),
+    _epsilon( epsilon_ ),
+    _subsampling( subsampling_ )
+{
+}
+void Magick::guidedFilterImage::operator()( Magick::Image &image_ ) const
+{
+  if ( _hasGuide )
+    image_.guidedFilter( _guide, _radius, _epsilon, _subsampling );
+  else
+    image_.guidedFilter( _radius, _epsilon, _subsampling );
+}
+
 // Apply a color lookup table (Hald CLUT) to the image.
 Magick::haldClutImage::haldClutImage( const Image &haldClutImage_ )
   : _haldClutImage ( haldClutImage_ )
@@ -681,6 +711,20 @@ Magick::medianConvolveImage::medianConvolveImage( const double radius_  )
 void Magick::medianConvolveImage::operator()( Magick::Image &image_ ) const
 {
   image_.medianFilter( _radius );
+}
+
+// Merge image layers using the specified layer method
+Magick::mergeLayersImage::mergeLayersImage( const Magick::LayerMethod layerMethod_ )
+  : _layerMethod( layerMethod_ )
+{
+}
+void Magick::mergeLayersImage::operator()( Magick::Image &image_ ) const
+{
+  GetPPException;
+  MagickCore::Image *image=MagickCore::MergeImageLayers( image_.image(),
+    _layerMethod, exceptionInfo );
+  image_.replaceImage( image );
+  ThrowPPException( image_.quiet() );
 }
 
 // Reduce image by integral size
@@ -788,16 +832,14 @@ void Magick::raiseImage::operator()( Magick::Image &image_ ) const
 }
 
 Magick::ReadOptions::ReadOptions(void)
-  : _imageInfo(static_cast<ImageInfo*>(AcquireMagickMemory(
-      sizeof(ImageInfo)))),
+  : _imageInfo(MagickCore::AcquireImageInfo()),
     _quiet(false)
 {
-  GetImageInfo(_imageInfo);
 }
 
 Magick::ReadOptions::ReadOptions(const Magick::ReadOptions& options_)
   : _imageInfo(CloneImageInfo(options_._imageInfo)),
-    _quiet(false)
+    _quiet(options_._quiet)
 {
 }
 
@@ -1030,7 +1072,7 @@ Magick::spreadImage::spreadImage( const size_t amount_ )
 }
 void Magick::spreadImage::operator()( Magick::Image &image_ ) const
 {
-  image_.spread( _amount );
+  image_.spread( (double) _amount );
 }
 
 // Add a digital watermark to the image (based on second image)
@@ -1383,7 +1425,7 @@ Magick::fontPointsizeImage::fontPointsizeImage( const size_t pointsize_ )
 }
 void Magick::fontPointsizeImage::operator()( Magick::Image &image_ ) const
 {
-  image_.fontPointsize( _pointsize );
+  image_.fontPointsize( (double) _pointsize );
 }
 
 // GIF disposal method
@@ -1546,6 +1588,20 @@ Magick::sceneImage::sceneImage( const size_t scene_ )
 void Magick::sceneImage::operator()( Magick::Image &image_ ) const
 {
   image_.scene( _scene );
+}
+
+// Apply a non-linear sigmoidal contrast
+Magick::sigmoidalContrastImage::sigmoidalContrastImage( const size_t sharpen_,
+                                                        const double contrast_,
+                                                        const double midpoint_ )
+  : _sharpen( sharpen_ ),
+    _contrast( contrast_ ),
+    _midpoint( midpoint_ )
+{
+}
+void Magick::sigmoidalContrastImage::operator()( Magick::Image &image_ ) const
+{
+  image_.sigmoidalContrast( _sharpen != 0, _contrast, _midpoint );
 }
 
 // Width and height of a raw image

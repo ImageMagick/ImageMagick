@@ -1,0 +1,971 @@
+
+
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ImageMagick | Image Formats</title>
+  <meta name="description" content="Explore all supported image formats, pseudo formats, built-in images, patterns, and embedded profiles in ImageMagick.">
+  <link rel="canonical" href="index.html">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0d1117">
+  
+  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com/">
+  <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+
+  <style>
+    :root {
+      --im-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --im-font-mono: 'Fira Code', monospace;
+      --im-primary: #8b5cf6;
+      --im-primary-hover: #7c3aed;
+      --im-accent: #f59e0b;
+      --im-bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--im-font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding-top: 56px; /* Offsets fixed-top navbar cleanly */
+    }
+
+    code, kbd, pre, .font-mono {
+      font-family: var(--im-font-mono) !important;
+    }
+
+    /* Modern Navbar */
+    .im-navbar {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background-color: rgba(15, 23, 42, 0.88) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .nav-link {
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.8);
+      transition: all 0.2s ease;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.375rem;
+    }
+
+    .im-navbar .nav-link:hover,
+    .im-navbar .nav-link.active {
+      color: #ffffff !important;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .form-control {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+
+    .im-navbar .form-control::placeholder {
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .im-navbar .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: var(--im-primary);
+      color: #ffffff;
+      box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.25);
+    }
+
+    .im-brand {
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Hero Section */
+    .im-hero {
+      background: var(--im-bg-gradient);
+      color: #ffffff;
+      padding: 3.5rem 0 3.25rem;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-hero::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      right: -10%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.18) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+    }
+
+    .im-hero-badge {
+      background: rgba(139, 92, 246, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #e9d5ff;
+    }
+
+    .btn-im-primary {
+      background-color: var(--im-primary);
+      border-color: var(--im-primary);
+      color: #ffffff;
+    }
+
+    .btn-im-primary:hover,
+    .btn-im-primary:focus {
+      background-color: var(--im-primary-hover);
+      border-color: var(--im-primary-hover);
+      color: #ffffff;
+    }
+
+    /* Terminal Widget */
+    .terminal-card {
+      background: #090d16;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.75rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.6rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .terminal-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .terminal-body {
+      line-height: 1.65;
+    }
+
+    /* Main Content Readability */
+    .im-main-content {
+      line-height: 1.72;
+      font-size: 1.02rem;
+    }
+
+    .im-main-content h2,
+    .im-main-content h3 {
+      margin-top: 2rem;
+      margin-bottom: 0.85rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    /* Cards & Container */
+    .im-card {
+      border: 1px solid var(--bs-border-color-translucent);
+      border-radius: 0.75rem;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      background: var(--bs-body-bg);
+    }
+
+    .im-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    }
+
+    .im-resource-link {
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .im-resource-link:hover {
+      background-color: rgba(139, 92, 246, 0.1);
+      color: var(--im-primary) !important;
+    }
+
+    /* Back to Top Button */
+    .im-back-to-top {
+      position: fixed;
+      bottom: 1.75rem;
+      right: 1.75rem;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 50%;
+      background-color: var(--im-primary);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(12px);
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease, background-color 0.2s ease;
+      z-index: 1040;
+      cursor: pointer;
+    }
+
+    .im-back-to-top.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .im-back-to-top:hover {
+      background-color: var(--im-primary-hover);
+      transform: translateY(-2px);
+      color: #ffffff;
+    }
+
+    .im-back-to-top:focus-visible {
+      outline: 3px solid rgba(139, 92, 246, 0.5);
+      outline-offset: 2px;
+    }
+
+    /* Footer */
+    .im-footer {
+      margin-top: auto;
+      background: #090d16;
+      color: rgba(255, 255, 255, 0.65);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-footer a {
+      color: rgba(255, 255, 255, 0.78);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .im-footer a:hover {
+      color: #a78bfa;
+    }
+  </style>
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="ImageMagick | Image Formats">
+  <meta property="og:description" content="Explore all supported image formats, pseudo formats, built-in images, patterns, and embedded profiles in ImageMagick.">
+  <meta property="og:image" content="../image/logo.png">
+  <meta property="og:url" content="index.html">
+  <meta property="og:type" content="website">
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ImageMagick",
+    "url": "https://imagemagick.org/formats/",
+    "image": "https://imagemagick.org/image/logo.png",
+    "description": "Explore all supported image formats, pseudo formats, built-in images, patterns, and embedded profiles in ImageMagick.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, Unix",
+    "softwareVersion": "7.1.2-37",
+    "license": "https://imagemagick.org/license/",
+    "offers": {
+      "@type": "Offer",
+      "price": "0.00",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script async src="https://localhost/pagead/js/adsbygoogle.js?client=ca-pub-3129977114552745" crossorigin="anonymous"></script>
+  <script async src="https://localhost/cse.js?cx=8720b81722164487b"></script>
+</head>
+
+<body>
+  <!-- Theme Init -->
+  <script>
+    (function() {
+      const saved = localStorage.getItem('theme') || 'auto';
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = saved === 'auto' ? (systemDark ? 'dark' : 'light') : saved;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    })();
+  </script>
+
+  <!-- Navigation -->
+  <nav class="navbar navbar-expand-lg navbar-dark fixed-top im-navbar">
+    <div class="container-xl">
+      <a class="navbar-brand im-brand" href="../index-2.html">
+        <img src="../image/wand.png" alt="Wand Icon" width="24" height="24" class="d-inline-block align-text-top">
+        ImageMagick
+      </a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#imNavbar" aria-controls="imNavbar" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="imNavbar">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+          <li class="nav-item">
+            <a class="nav-link " href="../download/index.html">Download</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-tools/index.html">Tools</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-processing/index.html">CLI Usage</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../develop/index.html">API &amp; Develop</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" rel="noopener noreferrer" target="_blank" href="https://github.com/ImageMagick/ImageMagick/discussions">Community</a>
+          </li>
+        </ul>
+
+        <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
+          <!-- Search Form -->
+          <form class="d-flex" action="https://imagemagick.org/formats/index.html" role="search">
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="search" placeholder="Search site..." name="q" aria-label="Search">
+              <button class="btn btn-outline-warning" type="submit" name="sa" aria-label="Submit search"><i class="bi bi-search"></i></button>
+            </div>
+          </form>
+
+          <!-- Theme Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
+              <i class="bi bi-circle-half"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/ImageMagick/ImageMagick" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-light d-flex align-items-center gap-1 ms-1">
+            <i class="bi bi-github"></i> <span class="d-none d-xl-inline">GitHub</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Header Block -->
+  <header class="im-hero">
+    <div class="container-xl">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-7">
+          <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="small fw-medium">Latest Stable Release</span>
+          </div>
+          <h1 class="display-5 fw-bold mb-3">Image Formats</h1>
+          <p class="lead text-light opacity-75 mb-4 fs-6">Explore all supported image formats, pseudo formats, built-in images, patterns, and embedded profiles in ImageMagick.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="../download/index.html" class="btn btn-im-primary px-4 py-2 fw-semibold d-flex align-items-center gap-2 shadow">
+              <i class="bi bi-download"></i> Get ImageMagick
+            </a>
+            <a href="../command-line-processing/index.html" class="btn btn-outline-light px-4 py-2 fw-semibold d-flex align-items-center gap-2">
+              <i class="bi bi-terminal"></i> Documentation
+            </a>
+          </div>
+        </div>
+
+        <!-- Terminal Quickstart Preview -->
+        <div class="col-lg-5">
+          <div class="terminal-card">
+            <div class="terminal-header py-2 px-3">
+              <div class="terminal-dot bg-danger"></div>
+              <div class="terminal-dot bg-warning"></div>
+              <div class="terminal-dot bg-success"></div>
+              <span class="small text-secondary font-mono ms-2">quickstart.sh</span>
+            </div>
+            <div class="p-3 text-light font-mono small terminal-body">
+              <div class="text-white-50"># Install via your favorite Package Manager</div>
+              <div class="text-success">$ apt install imagemagick</div>
+              <div class="text-white-50 mt-2"># Convert PNG to WebP with compression</div>
+              <div>$ magick input.png -quality 85 output.webp</div>
+              <div class="text-white-50 mt-2"># Resize image maintaining aspect ratio</div>
+              <div>$ magick input.jpg -resize 800x600^ output.jpg</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Body Content -->
+  <main class="py-5">
+    <div class="container-xl">
+      <div class="row g-5">
+        <!-- Main Column -->
+        <div class="col-lg-8 im-main-content">
+          <!-- Page Jump Navigation -->
+<section class="mb-4">
+  <div class="p-3 rounded-3 bg-body-tertiary border text-center">
+    <div class="d-flex flex-wrap justify-content-center gap-2 small">
+      <a href="#colorspace" class="btn btn-sm btn-outline-secondary">Colorspaces</a>
+      <a href="#supported" class="btn btn-sm btn-outline-secondary">Supported Formats</a>
+      <a href="#pseudo" class="btn btn-sm btn-outline-secondary">Pseudo Formats</a>
+      <a href="#builtin-images" class="btn btn-sm btn-outline-secondary">Built-in Images</a>
+      <a href="#builtin-patterns" class="btn btn-sm btn-outline-secondary">Built-in Patterns</a>
+      <a href="#embedded" class="btn btn-sm btn-outline-secondary">Embedded Profiles</a>
+    </div>
+  </div>
+</section>
+
+<!-- Introduction Section -->
+<section class="mb-5">
+  <div class="p-4 p-md-5 rounded-3 bg-body-tertiary border">
+    <p class="lead mb-3">
+      ImageMagick uses an ASCII string known as <em>magick</em> (e.g., <code>GIF</code>) to identify file formats, algorithms, built-in patterns, and embedded profiles.
+    </p>
+    <p class="text-body-secondary mb-3">
+      To get a complete listing of which image formats are supported on your system, run:
+    </p>
+    <div class="card im-card bg-dark text-light p-3 font-mono small mb-3">
+      $ magick identify -list format
+    </div>
+    <p class="small text-body-secondary mb-0">
+      On compatible platforms, extensions like <code>.gz</code>, <code>.Z</code>, <code>.bz2</code>, and <code>.pgp</code> are uncompressed or decrypted automagically.
+    </p>
+  </div>
+</section>
+
+<!-- Colorspace Section -->
+<section id="colorspace" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-palette fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">A Word about Colorspaces</h2>
+  </div>
+  <p class="text-body-secondary mb-4">
+    Most image formats assume an sRGB colorspace, while others support linear RGB, linear GRAY, CMYK, or LAB. To determine your image colorspace, use:
+  </p>
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <div class="card im-card p-3 bg-dark text-light font-mono small h-100">
+        $ magick identify -verbose image.jpg<br>...<br>Colorspace: sRGB
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="card im-card p-3 bg-dark text-light font-mono small h-100">
+        $ magick image.jpg -print "%[colorspace]\n" null:<br>sRGB
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Supported Formats Section -->
+<section id="supported" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-file-earmark-richtext fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Supported Image Formats</h2>
+  </div>
+  <p class="text-body-secondary mb-3">Complete directory of all major file formats supported by ImageMagick.</p>
+
+  <div class="card im-card p-3">
+    <div class="table-responsive" style="max-height: 70svh;">
+      <table class="table table-hover table-striped mb-0 align-middle small">
+        <thead class="table-dark sticky-top">
+          <tr>
+            <th class="ps-3 font-mono" style="width:12%">Tag</th>
+            <th style="width:8%">Mode</th>
+            <th style="width:30%">Description</th>
+            <th class="pe-3" style="width:50%">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="ps-3 font-mono">AAI</td><td>RW</td><td>AAI Dune image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">AI</td><td>RW</td><td>Adobe Illustrator CS2</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">APNG</td><td>RW</td><td>Animated Portable Network Graphics</td><td class="pe-3 text-body-secondary">Requires explicit specifier (<code>apng:myImage.apng</code>) and <code>ffmpeg</code>.</td></tr>
+          <tr><td class="ps-3 font-mono">ART</td><td>RW</td><td>PFS: 1st Publisher</td><td class="pe-3 text-body-secondary">Originally used on Macintosh/PFS: 1st Publisher clip art.</td></tr>
+          <tr><td class="ps-3 font-mono">ARW</td><td>R</td><td>Sony Digital Camera Alpha Raw Image Format</td><td class="pe-3 text-body-secondary">Set <code>-define dng:use-camera-wb=true</code> to use embedded profile.</td></tr>
+          <tr><td class="ps-3 font-mono">AVI</td><td>R</td><td>Microsoft Audio/Visual Interleaved</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">AVIF</td><td>RW</td><td>Format derived from keyframes of AV1 video</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">AVS</td><td>RW</td><td>AVS X image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">BAYER</td><td>RW</td><td>Raw mosaiced samples</td><td class="pe-3 text-body-secondary">Use size and depth parameters; support for floats via quantum:format.</td></tr>
+          <tr><td class="ps-3 font-mono">BPG</td><td>RW</td><td>Better Portable Graphics</td><td class="pe-3 text-body-secondary">Use quality option.</td></tr>
+          <tr><td class="ps-3 font-mono">BMP, BMP2, BMP3</td><td>RW</td><td>Microsoft Windows bitmap</td><td class="pe-3 text-body-secondary">Default version 4. Use BMP3/BMP2 for versions 3 and 2.</td></tr>
+          <tr><td class="ps-3 font-mono">BRF</td><td>W</td><td>Braille Ready Format</td><td class="pe-3 text-body-secondary">6-dot braille matrix encoding.</td></tr>
+          <tr><td class="ps-3 font-mono">CALS</td><td>R</td><td>Continuous Acquisition and Life-cycle Support Type 1</td><td class="pe-3 text-body-secondary">US military blueprint archive format.</td></tr>
+          <tr><td class="ps-3 font-mono">CIN</td><td>RW</td><td>Kodak Cineon Image Format</td><td class="pe-3 text-body-secondary">Use -set for gamma, black/white points, and cineon properties.</td></tr>
+          <tr><td class="ps-3 font-mono">CIP</td><td>W</td><td>Cisco IP phone image format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">CMYK</td><td>RW</td><td>Raw cyan, magenta, yellow, and black samples</td><td class="pe-3 text-body-secondary">Use size/depth; supports float formats.</td></tr>
+          <tr><td class="ps-3 font-mono">CMYKA</td><td>RW</td><td>Raw cyan, magenta, yellow, black, and alpha samples</td><td class="pe-3 text-body-secondary">Supports float formats via quantum:format.</td></tr>
+          <tr><td class="ps-3 font-mono">CR2</td><td>R</td><td>Canon Digital Camera Raw Image Format</td><td class="pe-3 text-body-secondary">Requires explicit specifier (<code>cr2:image.cr2</code>).</td></tr>
+          <tr><td class="ps-3 font-mono">CRW</td><td>R</td><td>Canon Digital Camera Raw Image Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">CUBE</td><td>R</td><td>Color grading preset lookup table</td><td class="pe-3 text-body-secondary">Pixel-by-pixel replacement mapping.</td></tr>
+          <tr><td class="ps-3 font-mono">CUR</td><td>R</td><td>Microsoft Cursor Icon</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">CUT</td><td>R</td><td>DR Halo</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">C2PA</td><td>R</td><td>C2PA Provenance Metadata</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">DCM</td><td>R</td><td>Digital Imaging and Communications in Medicine (DICOM)</td><td class="pe-3 text-body-secondary">Medical X-ray support; handles window center/width tags.</td></tr>
+          <tr><td class="ps-3 font-mono">DCR</td><td>R</td><td>Digital Camera Raw Image File</td><td class="pe-3 text-body-secondary">Use DCRAW delegate program.</td></tr>
+          <tr><td class="ps-3 font-mono">DCX</td><td>RW</td><td>ZSoft IBM PC multi-page Paintbrush image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">DDS</td><td>RW</td><td>Microsoft Direct Draw Surface</td><td class="pe-3 text-body-secondary">Compression defines like dxt1, dxt5, and mipmaps.</td></tr>
+          <tr><td class="ps-3 font-mono">DEBUG</td><td>W</td><td>Raw pixel debug file</td><td class="pe-3 text-body-secondary">For developers.</td></tr>
+          <tr><td class="ps-3 font-mono">DIB</td><td>RW</td><td>Microsoft Windows Device Independent Bitmap</td><td class="pe-3 text-body-secondary">BMP file without BMP header.</td></tr>
+          <tr><td class="ps-3 font-mono">DJVU</td><td>R</td><td>DjVu Document Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">DMR</td><td>RW</td><td>Digital media repository</td><td class="pe-3 text-body-secondary">Requires MagickCache delegate library.</td></tr>
+          <tr><td class="ps-3 font-mono">DNG</td><td>R</td><td>Digital Negative</td><td class="pe-3 text-body-secondary">Requires explicit specifier (<code>dng:image.dng</code>).</td></tr>
+          <tr><td class="ps-3 font-mono">DOT</td><td>R</td><td>Graph Visualization</td><td class="pe-3 text-body-secondary">Layout engine options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">DPX</td><td>RW</td><td>SMPTE Digital Moving Picture Exchange 2.0</td><td class="pe-3 text-body-secondary">Gamma and black/white point controls.</td></tr>
+          <tr><td class="ps-3 font-mono">EMF</td><td>R</td><td>Microsoft Enhanced Metafile (32-bit)</td><td class="pe-3 text-body-secondary">Windows only; size option supported.</td></tr>
+          <tr><td class="ps-3 font-mono">EPDF</td><td>RW</td><td>Encapsulated Portable Document Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">EPI</td><td>RW</td><td>Adobe Encapsulated PostScript Interchange</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPS</td><td>RW</td><td>Adobe Encapsulated PostScript</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPS2</td><td>W</td><td>Adobe Level II Encapsulated PostScript</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPS3</td><td>W</td><td>Adobe Level III Encapsulated PostScript</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPSF</td><td>RW</td><td>Adobe Encapsulated PostScript</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPSI</td><td>RW</td><td>Adobe Encapsulated PostScript Interchange format</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EPT</td><td>RW</td><td>Encapsulated PostScript with TIFF preview</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">EXR</td><td>RW</td><td>Industrial Light & Magic High Dynamic-Range</td><td class="pe-3 text-body-secondary">Requires OpenEXR library.</td></tr>
+          <tr><td class="ps-3 font-mono">FARBFELD</td><td>RW</td><td>Farbfeld lossless image format</td><td class="pe-3 text-body-secondary">sRGB 16-bit RGBA lossless format.</td></tr>
+          <tr><td class="ps-3 font-mono">FAX</td><td>RW</td><td>Group 3 TIFF</td><td class="pe-3 text-body-secondary">Fixed width 1728; non-square pixels.</td></tr>
+          <tr><td class="ps-3 font-mono">FITS</td><td>RW</td><td>Flexible Image Transport System</td><td class="pe-3 text-body-secondary">Supports single and double-precision floats.</td></tr>
+          <tr><td class="ps-3 font-mono">FL32</td><td>RW</td><td>FilmLight floating point image format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">FLIF</td><td>RW</td><td>Free Lossless Image Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">FPX</td><td>RW</td><td>FlashPix Format</td><td class="pe-3 text-body-secondary">Multi-resolution pyramid storage; requires FlashPix SDK.</td></tr>
+          <tr><td class="ps-3 font-mono">FTXT</td><td>RW</td><td>Multispectral channels as formatted text</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">GIF</td><td>RW</td><td>CompuServe Graphics Interchange Format</td><td class="pe-3 text-body-secondary">8-bit RGB PseudoColor up to 256 palette entries.</td></tr>
+          <tr><td class="ps-3 font-mono">GPLT</td><td>R</td><td>Gnuplot plot files</td><td class="pe-3 text-body-secondary">Requires gnuplot.</td></tr>
+          <tr><td class="ps-3 font-mono">GRAY</td><td>RW</td><td>Raw gray samples</td><td class="pe-3 text-body-secondary">Supports scanline padding and float/signed options.</td></tr>
+          <tr><td class="ps-3 font-mono">GRAYA</td><td>RW</td><td>Raw gray and alpha samples</td><td class="pe-3 text-body-secondary">Supports float configurations.</td></tr>
+          <tr><td class="ps-3 font-mono">GROUP4</td><td>RW</td><td>Raw CCITT Group 4 samples</td><td class="pe-3 text-body-secondary">Use size option.</td></tr>
+          <tr><td class="ps-3 font-mono">HDR</td><td>RW</td><td>Radiance RGBE image format</td><td class="pe-3 text-body-secondary">High dynamic range support.</td></tr>
+          <tr><td class="ps-3 font-mono">HEIC</td><td>RW</td><td>Apple High Efficiency Image Format</td><td class="pe-3 text-body-secondary">Requires libheif delegate library.</td></tr>
+          <tr><td class="ps-3 font-mono">HPGL</td><td>R</td><td>HP-GL plotter language</td><td class="pe-3 text-body-secondary">Requires hp2xx.</td></tr>
+          <tr><td class="ps-3 font-mono">HRZ</td><td>RW</td><td>Slow Scan TeleVision</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">HTML</td><td>RW</td><td>HTML with client-side image map</td><td class="pe-3 text-body-secondary">Requires html2ps to read.</td></tr>
+          <tr><td class="ps-3 font-mono">ICO</td><td>R</td><td>Microsoft icon (ICON)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">INFO</td><td>W</td><td>Format and characteristics of the image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">ISOBRL</td><td>W</td><td>ISO/TR 11548-1 Braille (8-dot)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">ISOBRL6</td><td>W</td><td>ISO/TR 11548-1 Braille (6-dot)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">JBIG</td><td>RW</td><td>Joint Bi-level Image experts Group (BIE, JBG)</td><td class="pe-3 text-body-secondary">Requires jbigkit.</td></tr>
+          <tr><td class="ps-3 font-mono">JNG</td><td>RW</td><td>Multiple-image Network Graphics</td><td class="pe-3 text-body-secondary">JPEG in PNG-style wrapper with transparency.</td></tr>
+          <tr><td class="ps-3 font-mono">JP2</td><td>RW</td><td>JPEG-2000 JP2 File Format Syntax</td><td class="pe-3 text-body-secondary">Encoding options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">JPT</td><td>RW</td><td>JPEG-2000 Code Stream Syntax</td><td class="pe-3 text-body-secondary">Encoding options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">J2C</td><td>RW</td><td>JPEG-2000 Code Stream Syntax</td><td class="pe-3 text-body-secondary">Encoding options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">J2K</td><td>RW</td><td>JPEG-2000 Code Stream Syntax</td><td class="pe-3 text-body-secondary">Encoding options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">JPEG</td><td>RW</td><td>Joint Photographic Experts Group JFIF format</td><td class="pe-3 text-body-secondary">Lossy compression; quality scaling, Huffman, and DCT options.</td></tr>
+          <tr><td class="ps-3 font-mono">JSON</td><td>W</td><td>JavaScript Object Notation data-interchange</td><td class="pe-3 text-body-secondary">Supports attributes, moments, and features defines.</td></tr>
+          <tr><td class="ps-3 font-mono">JXL</td><td>RW</td><td>JPEG XL image coding system</td><td class="pe-3 text-body-secondary">Requires JPEG XL delegate library.</td></tr>
+          <tr><td class="ps-3 font-mono">JXR</td><td>RW</td><td>JPEG extended range</td><td class="pe-3 text-body-secondary">Requires jxrlib.</td></tr>
+          <tr><td class="ps-3 font-mono">KERNEL</td><td>W</td><td>Morphology kernel format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MAN</td><td>R</td><td>Linux reference manual pages</td><td class="pe-3 text-body-secondary">Requires groff and Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">MAT</td><td>R</td><td>MATLAB image format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MIFF</td><td>RW</td><td>Magick multispectral image file format</td><td class="pe-3 text-body-secondary">Persists all image attributes and channel data.</td></tr>
+          <tr><td class="ps-3 font-mono">MONO</td><td>RW</td><td>Bi-level bitmap (LSB order)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MNG</td><td>RW</td><td>Multiple-image Network Graphics</td><td class="pe-3 text-body-secondary">PNG-like multi-image animation container.</td></tr>
+          <tr><td class="ps-3 font-mono">M2V</td><td>RW</td><td>MPEG-2 video format</td><td class="pe-3 text-body-secondary">Requires ffmpeg.</td></tr>
+          <tr><td class="ps-3 font-mono">MPEG</td><td>RW</td><td>MPEG-1 video format</td><td class="pe-3 text-body-secondary">Requires ffmpeg.</td></tr>
+          <tr><td class="ps-3 font-mono">MPC</td><td>RW</td><td>Magick Pixel Cache image file format</td><td class="pe-3 text-body-secondary">Native in-memory uncompressed cache format.</td></tr>
+          <tr><td class="ps-3 font-mono">MPO</td><td>R</td><td>Multi-picture Object</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MPR</td><td>RW</td><td>Magick Persistent Registry</td><td class="pe-3 text-body-secondary">Read/write images directly in memory via registry keys.</td></tr>
+          <tr><td class="ps-3 font-mono">MRW</td><td>R</td><td>Sony (Minolta) Raw Image File</td><td class="pe-3 text-body-secondary">Embedded profile options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">MSL</td><td>RW</td><td>Magick Scripting Language</td><td class="pe-3 text-body-secondary">XML scripting for conjure utility; requires libxml2.</td></tr>
+          <tr><td class="ps-3 font-mono">MTV</td><td>RW</td><td>MTV Raytracing image format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MVG</td><td>RW</td><td>Magick Vector Graphics</td><td class="pe-3 text-body-secondary">Native vector drawing metafile format.</td></tr>
+          <tr><td class="ps-3 font-mono">NEF</td><td>R</td><td>Nikon Digital SLR Camera Raw Image File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">ORF</td><td>R</td><td>Olympus Digital Camera Raw Image File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">ORA</td><td>R</td><td>OpenRaster layered graphics exchange format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">OTB</td><td>RW</td><td>On-the-air Bitmap</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">P7</td><td>RW</td><td>Xv's Visual Schnauzer thumbnail format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PALM</td><td>RW</td><td>Palm pixmap</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PAM</td><td>W</td><td>Common 2-dimensional bitmap format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">CLIPBOARD</td><td>RW</td><td>Windows Clipboard</td><td class="pe-3 text-body-secondary">Windows only.</td></tr>
+          <tr><td class="ps-3 font-mono">PBM</td><td>RW</td><td>Portable bitmap format (black and white)</td><td class="pe-3 text-body-secondary">Netpbm family.</td></tr>
+          <tr><td class="ps-3 font-mono">PCD</td><td>RW</td><td>Photo CD</td><td class="pe-3 text-body-secondary">Max resolution written 768x512.</td></tr>
+          <tr><td class="ps-3 font-mono">PCDS</td><td>RW</td><td>Photo CD</td><td class="pe-3 text-body-secondary">Decoded with sRGB color tables.</td></tr>
+          <tr><td class="ps-3 font-mono">PCL</td><td>W</td><td>HP Page Control Language</td><td class="pe-3 text-body-secondary">Fit-to-page option via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">PCX</td><td>RW</td><td>ZSoft IBM PC Paintbrush file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PDB</td><td>RW</td><td>Palm Database ImageViewer Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PDF</td><td>RW</td><td>Portable Document Format</td><td class="pe-3 text-body-secondary">Requires Ghostscript; cropbox, trimbox, and density options.</td></tr>
+          <tr><td class="ps-3 font-mono">PEF</td><td>R</td><td>Pentax Electronic File</td><td class="pe-3 text-body-secondary">Requires explicit specifier (<code>pef:image.pef</code>).</td></tr>
+          <tr><td class="ps-3 font-mono">PES</td><td>R</td><td>Embrid Embroidery Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PFA</td><td>R</td><td>Postscript Type 1 font (ASCII)</td><td class="pe-3 text-body-secondary">Returns preview image.</td></tr>
+          <tr><td class="ps-3 font-mono">PFB</td><td>R</td><td>Postscript Type 1 font (binary)</td><td class="pe-3 text-body-secondary">Returns preview image.</td></tr>
+          <tr><td class="ps-3 font-mono">PFM</td><td>RW</td><td>Portable float map format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PGM</td><td>RW</td><td>Portable graymap format (gray scale)</td><td class="pe-3 text-body-secondary">Netpbm family.</td></tr>
+          <tr><td class="ps-3 font-mono">PHM</td><td>RW</td><td>Portable float map format 16-bit half</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PICON</td><td>RW</td><td>Personal Icon</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PICT</td><td>RW</td><td>Apple Macintosh QuickDraw/PICT file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PIX</td><td>R</td><td>Alias/Wavefront RLE image format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PNG, PNG8, PNG24, PNG32, PNG48, PNG64, PNG00</td><td>RW</td><td>Portable Network Graphics variants</td><td class="pe-3 text-body-secondary">Requires libpng; supports indexed, RGB, and RGBA bit depths.</td></tr>
+          <tr><td class="ps-3 font-mono">PNM</td><td>RW</td><td>Portable anymap family</td><td class="pe-3 text-body-secondary">Automagically selects PBM, PGM, or PPM representation.</td></tr>
+          <tr><td class="ps-3 font-mono">POCKETMOD</td><td>RW</td><td>Pocketmod personal organizer format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PPM</td><td>RW</td><td>Portable pixmap format (color)</td><td class="pe-3 text-body-secondary">Netpbm family.</td></tr>
+          <tr><td class="ps-3 font-mono">PS, PS2, PS3</td><td>RW</td><td>Adobe PostScript (Levels I, II, III)</td><td class="pe-3 text-body-secondary">Requires Ghostscript.</td></tr>
+          <tr><td class="ps-3 font-mono">PSB</td><td>RW</td><td>Adobe Large Document Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PSD</td><td>RW</td><td>Adobe Photoshop multispectral bitmap file</td><td class="pe-3 text-body-secondary">Supports alpha blending, adjustment layers, and opacity masks.</td></tr>
+          <tr><td class="ps-3 font-mono">PTIF</td><td>RW</td><td>Pyramid encoded TIFF</td><td class="pe-3 text-body-secondary">Multi-resolution pyramid structure.</td></tr>
+          <tr><td class="ps-3 font-mono">PWP</td><td>R</td><td>Seattle File Works multi-image file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">QOI</td><td>RW</td><td>Quite OK Image Format</td><td class="pe-3 text-body-secondary">Fast, lossless compression.</td></tr>
+          <tr><td class="ps-3 font-mono">RAD</td><td>R</td><td>Radiance image file</td><td class="pe-3 text-body-secondary">Requires ra_ppm.</td></tr>
+          <tr><td class="ps-3 font-mono">RAF</td><td>R</td><td>Fuji CCD-RAW Graphic File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">RAW</td><td>R</td><td>Raw samples</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">RGB, RGBA</td><td>RW</td><td>Raw RGB and RGBA sample streams</td><td class="pe-3 text-body-secondary">Size and depth parameters required.</td></tr>
+          <tr><td class="ps-3 font-mono">RGB565</td><td>R</td><td>Raw red, green, blue pixels in 5-6-5 format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">RGF</td><td>RW</td><td>LEGO Mindstorms EV3 Robot Graphics File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">RLA</td><td>R</td><td>Alias/Wavefront image file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">RLE</td><td>R</td><td>Utah Run length encoded image file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SCT</td><td>R</td><td>Scitex Continuous Tone Picture</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SFW</td><td>R</td><td>Seattle File Works image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SF3</td><td>R</td><td>Simple File Format Family</td><td class="pe-3 text-body-secondary">Lightweight text-based structure.</td></tr>
+          <tr><td class="ps-3 font-mono">SGI</td><td>RW</td><td>Irix RGB image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SHTML</td><td>W</td><td>HTML client-side image map</td><td class="pe-3 text-body-secondary">Based on montage or tiled output.</td></tr>
+          <tr><td class="ps-3 font-mono">SID, MrSID</td><td>R</td><td>Multiresolution seamless image</td><td class="pe-3 text-body-secondary">Decoding delegated to mrsidgeodecode or gdal_translate.</td></tr>
+          <tr><td class="ps-3 font-mono">SPARSE-COLOR</td><td>W</td><td>Raw text file for sparse color options</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">STRIMG</td><td>RW</td><td>String to images and back</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SUN</td><td>RW</td><td>SUN Rasterfile</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SVG</td><td>RW</td><td>Scalable Vector Graphics</td><td class="pe-3 text-body-secondary">Renders via Inkscape, RSVG, or internal MSVG renderer.</td></tr>
+          <tr><td class="ps-3 font-mono">TEXT</td><td>R</td><td>Text file</td><td class="pe-3 text-body-secondary">Requires explicit specifier (<code>text:README.txt</code>).</td></tr>
+          <tr><td class="ps-3 font-mono">TGA</td><td>RW</td><td>Truevision Targa image (ICB, VDA, VST)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">TIFF</td><td>RW</td><td>Tagged image file multispectral format (TIF)</td><td class="pe-3 text-body-secondary">Extensive strip, tile, endian, and compression tag controls.</td></tr>
+          <tr><td class="ps-3 font-mono">TIM</td><td>R</td><td>PSX TIM file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">TTF</td><td>R</td><td>TrueType font file</td><td class="pe-3 text-body-secondary">Requires Freetype 2; returns preview image.</td></tr>
+          <tr><td class="ps-3 font-mono">TXT</td><td>RW</td><td>Multispectral raw text file</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">UBRL, UBRL6</td><td>W</td><td>Unicode Braille (8-dot and 6-dot)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">UHDR</td><td>RW</td><td>Ultra HDR</td><td class="pe-3 text-body-secondary">Requires libultrahdr delegate library.</td></tr>
+          <tr><td class="ps-3 font-mono">UIL</td><td>W</td><td>X-Motif UIL table</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">UYVY</td><td>RW</td><td>Interleaved YUV raw image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">VICAR</td><td>RW</td><td>VICAR rasterfile format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">VIDEO</td><td>RW</td><td>Various video formats (APNG, AVI, MP4, WEBM)</td><td class="pe-3 text-body-secondary">Refer to video defines.</td></tr>
+          <tr><td class="ps-3 font-mono">VIFF</td><td>RW</td><td>Khoros Visualization Image File Format</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">WBMP</td><td>RW</td><td>Wireless bitmap</td><td class="pe-3 text-body-secondary">Uncompressed monochrome only.</td></tr>
+          <tr><td class="ps-3 font-mono">WDP</td><td>RW</td><td>JPEG extended range</td><td class="pe-3 text-body-secondary">Requires jxrlib.</td></tr>
+          <tr><td class="ps-3 font-mono">WEBP</td><td>RW</td><td>WebP image format</td><td class="pe-3 text-body-secondary">Requires WEBP delegate library.</td></tr>
+          <tr><td class="ps-3 font-mono">WMF</td><td>R</td><td>Windows Metafile</td><td class="pe-3 text-body-secondary">Requires libwmf.</td></tr>
+          <tr><td class="ps-3 font-mono">WPG</td><td>R</td><td>Word Perfect Graphics File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">X</td><td>RW</td><td>Display or import from X11 server</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">XBM</td><td>RW</td><td>X Windows system bitmap</td><td class="pe-3 text-body-secondary">Black and white only.</td></tr>
+          <tr><td class="ps-3 font-mono">XCF</td><td>R</td><td>GIMP image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">XPM</td><td>RW</td><td>X Windows system pixmap (PM)</td><td class="pe-3 text-body-secondary">Color icons.</td></tr>
+          <tr><td class="ps-3 font-mono">XWD</td><td>RW</td><td>X Windows system window dump</td><td class="pe-3 text-body-secondary">Screen dumps.</td></tr>
+          <tr><td class="ps-3 font-mono">X3F</td><td>R</td><td>Sigma Camera RAW Picture File</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">YAML</td><td>W</td><td>Human-readable data-serialization language</td><td class="pe-3 text-body-secondary">Supports locate, limit, and moment defines.</td></tr>
+          <tr><td class="ps-3 font-mono">YCbCr, YCbCrA</td><td>RW</td><td>Raw Y, Cb, Cr, and alpha samples</td><td class="pe-3 text-body-secondary">Size and depth parameters required.</td></tr>
+          <tr><td class="ps-3 font-mono">YUV</td><td>RW</td><td>CCIR 601 4:1:1</td><td class="pe-3 text-body-secondary">Sampling-factor option supported.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Pseudo Formats Section -->
+<section id="pseudo" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-cpu fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Pseudo-image Formats</h2>
+  </div>
+  <p class="text-body-secondary mb-3">Algorithmic image formats and specialized target pipelines.</p>
+
+  <div class="card im-card p-3">
+    <div class="table-responsive" style="max-height: 60svh;">
+      <table class="table table-hover table-striped mb-0 align-middle small">
+        <thead class="table-dark sticky-top">
+          <tr>
+            <th class="ps-3 font-mono" style="width:15%">Tag</th>
+            <th style="width:8%">Mode</th>
+            <th style="width:30%">Description</th>
+            <th class="pe-3" style="width:47%">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="ps-3 font-mono">ASHLAR</td><td>W</td><td>Image sequence laid out in continuous irregular courses</td><td class="pe-3 text-body-secondary">Custom canvas sizing and tile alignment.</td></tr>
+          <tr><td class="ps-3 font-mono">CANVAS</td><td>R</td><td>Canvas image of specified color</td><td class="pe-3 text-body-secondary">Solid color generation via size and color parameters.</td></tr>
+          <tr><td class="ps-3 font-mono">CAPTION</td><td>R</td><td>Image caption</td><td class="pe-3 text-body-secondary">Supports text splitting via caption:split.</td></tr>
+          <tr><td class="ps-3 font-mono">CLIP</td><td>RW</td><td>Clip path of image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">CLIPBOARD</td><td>RW</td><td>Clipboard</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">FRACTAL</td><td>R</td><td>Plasma fractal image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">GRADIENT</td><td>R</td><td>Linear or radial gradient image</td><td class="pe-3 text-body-secondary">Gradual shade transitions.</td></tr>
+          <tr><td class="ps-3 font-mono">HALD</td><td>R</td><td>Identity Hald CLUT Image</td><td class="pe-3 text-body-secondary">Color grading lookup tables.</td></tr>
+          <tr><td class="ps-3 font-mono">HISTOGRAM</td><td>W</td><td>Histogram of the image</td><td class="pe-3 text-body-secondary">Outputs unique colors as comments.</td></tr>
+          <tr><td class="ps-3 font-mono">INLINE</td><td>RW</td><td>Base64-encoded inline image</td><td class="pe-3 text-body-secondary">Data URI strings for web integration.</td></tr>
+          <tr><td class="ps-3 font-mono">LABEL</td><td>R</td><td>Text image format</td><td class="pe-3 text-body-secondary">Text specified directly as filename.</td></tr>
+          <tr><td class="ps-3 font-mono">MAP</td><td>RW</td><td>Colormap intensities and indices</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MASK</td><td>RW</td><td>Grayscale image mask sequence</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">MATTE</td><td>W</td><td>MATTE format</td><td class="pe-3 text-body-secondary">Write-only.</td></tr>
+          <tr><td class="ps-3 font-mono">NULL</td><td>RW</td><td>NULL image</td><td class="pe-3 text-body-secondary">Blank montage tiles and performance evaluation.</td></tr>
+          <tr><td class="ps-3 font-mono">OPEN</td><td>W</td><td>Display image to computer screen</td><td class="pe-3 text-body-secondary">MacOS X only.</td></tr>
+          <tr><td class="ps-3 font-mono">PANGO</td><td>R</td><td>Advanced text caption layout</td><td class="pe-3 text-body-secondary">Markup, justification, and hinting options via defines.</td></tr>
+          <tr><td class="ps-3 font-mono">PLASMA</td><td>R</td><td>Plasma fractal image</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">PREVIEW</td><td>W</td><td>Preview image enhancement or effect range</td><td class="pe-3 text-body-secondary">Parameter selection assistant.</td></tr>
+          <tr><td class="ps-3 font-mono">PRINT</td><td>W</td><td>Send image to computer printer</td><td class="pe-3 text-body-secondary">Uses PRINTER or LPDEST variables.</td></tr>
+          <tr><td class="ps-3 font-mono">SCAN</td><td>R</td><td>Import image from scanner device</td><td class="pe-3 text-body-secondary">Requires SANE.</td></tr>
+          <tr><td class="ps-3 font-mono">RADIAL_GRADIENT</td><td>R</td><td>Gradual radial color passing</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SCANX</td><td>R</td><td>Import image from default scanner</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">SCREENSHOT</td><td>R</td><td>Computer display content capture</td><td class="pe-3 text-body-secondary">Multi-monitor support under Windows.</td></tr>
+          <tr><td class="ps-3 font-mono">STEGANO</td><td>R</td><td>Steganographic image</td><td class="pe-3 text-body-secondary">Width, height, and offset controls.</td></tr>
+          <tr><td class="ps-3 font-mono">TILE</td><td>R</td><td>Tiled image pattern</td><td class="pe-3 text-body-secondary">Responsive to compose options.</td></tr>
+          <tr><td class="ps-3 font-mono">UNIQUE</td><td>W</td><td>Write only unique pixels</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">VID</td><td>RW</td><td>Visual Image Directory</td><td class="pe-3 text-body-secondary">Thumbnailed directory generation.</td></tr>
+          <tr><td class="ps-3 font-mono">WIN</td><td>RW</td><td>Select or display image to Windows screen</td><td class="pe-3 text-body-secondary">Windows only.</td></tr>
+          <tr><td class="ps-3 font-mono">X</td><td>RW</td><td>Select or display image to X server screen</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">XC</td><td>R</td><td>Canvas image of specified color</td><td class="pe-3 text-body-secondary">Backward compatible alias for canvas:.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Built-in Images Section -->
+<section id="builtin-images" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-image fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Built-in Images</h2>
+  </div>
+  <p class="text-body-secondary mb-3">Embedded sample images referenceable via <code>magick:name</code>.</p>
+
+  <div class="card im-card p-3">
+    <div class="table-responsive">
+      <table class="table table-hover table-striped mb-0 align-middle small">
+        <thead class="table-dark">
+          <tr>
+            <th class="ps-3 font-mono" style="width:15%">Tag</th>
+            <th style="width:8%">Mode</th>
+            <th style="width:40%">Description</th>
+            <th class="pe-3" style="width:37%">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="ps-3 font-mono">GRANITE</td><td>R</td><td>128x128 granite texture pattern</td><td class="pe-3 text-body-secondary">Granite texture asset.</td></tr>
+          <tr><td class="ps-3 font-mono">LOGO</td><td>R</td><td>ImageMagick Logo, 640x480</td><td class="pe-3 text-body-secondary">Standard logo asset.</td></tr>
+          <tr><td class="ps-3 font-mono">NETSCAPE</td><td>R</td><td>Netscape 216 color cube image, 216x144</td><td class="pe-3 text-body-secondary">Used with map option for web-safe colors.</td></tr>
+          <tr><td class="ps-3 font-mono">ROSE</td><td>R</td><td>Picture of a rose, 70x46</td><td class="pe-3 text-body-secondary">Classic sample image.</td></tr>
+          <tr><td class="ps-3 font-mono">WIZARD</td><td>R</td><td>ImageMagick Wizard, 480x640</td><td class="pe-3 text-body-secondary">Wizard mascot asset.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Built-in Patterns Section -->
+<section id="builtin-patterns" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-grid-3x3 fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Built-in Patterns</h2>
+  </div>
+  <p class="text-body-secondary mb-3">Embedded patterns referenceable via <code>pattern:name</code>, controlled by the <code>-size</code> option.</p>
+
+  <div class="card im-card p-3">
+    <div class="table-responsive" style="max-height: 60svh;">
+      <table class="table table-hover table-striped mb-0 align-middle small">
+        <thead class="table-dark sticky-top">
+          <tr>
+            <th class="ps-3 font-mono" style="width:25%">Tag</th>
+            <th style="width:8%">Mode</th>
+            <th class="pe-3" style="width:67%">Description &amp; Dimensions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="ps-3 font-mono">BRICKS</td><td>R</td><td>Brick pattern, 16x16</td></tr>
+          <tr><td class="ps-3 font-mono">CHECKERBOARD</td><td>R</td><td>Checkerboard pattern, 30x30</td></tr>
+          <tr><td class="ps-3 font-mono">CIRCLES</td><td>R</td><td>Circles pattern, 16x16</td></tr>
+          <tr><td class="ps-3 font-mono">CROSSHATCH</td><td>R</td><td>Crosshatch pattern, 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">CROSSHATCH30</td><td>R</td><td>Crosshatch pattern at 30 degrees, 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">CROSSHATCH45</td><td>R</td><td>Crosshatch pattern at 45 degrees, 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">FISHSCALES</td><td>R</td><td>Fish scales pattern, 16x8</td></tr>
+          <tr><td class="ps-3 font-mono">GRAY0 through GRAY100</td><td>R</td><td>Intensity gray patterns (0% to 100%), 32x32</td></tr>
+          <tr><td class="ps-3 font-mono">HEXAGONS</td><td>R</td><td>Hexagon pattern, 30x18</td></tr>
+          <tr><td class="ps-3 font-mono">HORIZONTAL</td><td>R</td><td>Horizontal line pattern, 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">HORIZONTAL2</td><td>R</td><td>Horizontal line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HORIZONTAL3</td><td>R</td><td>Horizontal line pattern, 9x9</td></tr>
+          <tr><td class="ps-3 font-mono">HORIZONTALSAW</td><td>R</td><td>Horizontal saw-tooth pattern, 16x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_BDIAGONAL</td><td>R</td><td>Backward diagonal line pattern (45° slope), 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_CROSS</td><td>R</td><td>Cross line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_DIAGCROSS</td><td>R</td><td>Diagonal line cross pattern (45° slope), 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_FDIAGONAL</td><td>R</td><td>Forward diagonal line pattern (45° slope), 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_HORIZONTAL</td><td>R</td><td>Horizontal line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">HS_VERTICAL</td><td>R</td><td>Vertical line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">LEFT30</td><td>R</td><td>Forward diagonal pattern (30° slope), 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">LEFT45</td><td>R</td><td>Forward diagonal line pattern (45° slope), 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">LEFTSHINGLE</td><td>R</td><td>Left shingle pattern, 24x24</td></tr>
+          <tr><td class="ps-3 font-mono">OCTAGONS</td><td>R</td><td>Octagons pattern, 16x16</td></tr>
+          <tr><td class="ps-3 font-mono">RIGHT30</td><td>R</td><td>Backward diagonal line pattern (30°), 8x4</td></tr>
+          <tr><td class="ps-3 font-mono">RIGHT45</td><td>R</td><td>Backward diagonal line pattern (30°), 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">RIGHTSHINGLE</td><td>R</td><td>Right shingle pattern, 24x24</td></tr>
+          <tr><td class="ps-3 font-mono">SMALLFISHSCALES</td><td>R</td><td>Small fish scales pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICAL</td><td>R</td><td>Vertical line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICAL2</td><td>R</td><td>Vertical line pattern, 8x8</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICAL3</td><td>R</td><td>Vertical line pattern, 9x9</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICALBRICKS</td><td>R</td><td>Vertical brick pattern, 16x16</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICALLEFTSHINGLE</td><td>R</td><td>Vertical left shingle pattern, 24x24</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICALRIGHTSHINGLE</td><td>R</td><td>Vertical right shingle pattern, 24x24</td></tr>
+          <tr><td class="ps-3 font-mono">VERTICALSAW</td><td>R</td><td>Vertical saw-tooth pattern, 8x16</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Embedded Profiles Section -->
+<section id="embedded" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-shield-check fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Embedded Image Profiles</h2>
+  </div>
+  <p class="text-body-secondary mb-3">Identifiers used to add, remove, and save embedded metadata profiles (TIFF, JPEG, PDF).</p>
+
+  <div class="card im-card p-3">
+    <div class="table-responsive">
+      <table class="table table-hover table-striped mb-0 align-middle small">
+        <thead class="table-dark">
+          <tr>
+            <th class="ps-3 font-mono" style="width:15%">Tag</th>
+            <th style="width:8%">Mode</th>
+            <th style="width:40%">Description</th>
+            <th class="pe-3" style="width:37%">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="ps-3 font-mono">8BIM</td><td>RW</td><td>Photoshop resource format (binary)</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">8BIMTEXT</td><td>RW</td><td>Photoshop resource format (ASCII)</td><td class="pe-3 text-body-secondary">ASCII representation of 8BIM.</td></tr>
+          <tr><td class="ps-3 font-mono">APP1</td><td>RW</td><td>Raw application information</td><td class="pe-3 text-body-secondary"></td></tr>
+          <tr><td class="ps-3 font-mono">APP1JPEG</td><td>RW</td><td>Raw JPEG binary data</td><td class="pe-3 text-body-secondary">Profile in JPEG wrapper.</td></tr>
+          <tr><td class="ps-3 font-mono">ICC</td><td>RW</td><td>International Color Consortium color profile (ICM)</td><td class="pe-3 text-body-secondary">Read via -profile option.</td></tr>
+          <tr><td class="ps-3 font-mono">IPTC</td><td>RW</td><td>IPTC Newsphoto (binary)</td><td class="pe-3 text-body-secondary">Read via -profile option.</td></tr>
+          <tr><td class="ps-3 font-mono">IPTCTEXT</td><td>RW</td><td>IPTC Newsphoto (ASCII)</td><td class="pe-3 text-body-secondary">ASCII representation of IPTC.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+        </div>
+
+        <!-- Right Sidebar -->
+        <aside class="col-lg-4">
+          <div class="sticky-top" style="top: 84px;">
+            <!-- Sponsor Card -->
+            <div class="card im-card mb-4 overflow-hidden border-0 bg-gradient bg-primary bg-opacity-10">
+              <div class="card-body p-4 text-center">
+                <img src="../image/wizard.jpg" alt="ImageMagick Wizard" class="rounded shadow mb-3 img-fluid" style="max-height: 200px;">
+                <h5 class="fw-bold">Support Open Source</h5>
+                <p class="small text-body-secondary mb-3">Help maintain and sustain ImageMagick development.</p>
+                <iframe src="https://github.com/sponsors/ImageMagick/button" title="Sponsor ImageMagick" height="35" width="114" class="border-0"></iframe>
+              </div>
+            </div>
+
+            <!-- Banner Ad Container -->
+            <div class="text-center px-0 px-md-2 mb-4" style="min-height: 280px;">
+              <ins class="adsbygoogle"
+                   style="display:block"
+                   data-ad-format="auto"
+                   data-ad-client="ca-pub-3129977114552745"
+                   data-full-width-responsive="true"
+                   data-ad-slot="1083537442"></ins>
+              <script>
+                    (adsbygoogle = window.adsbygoogle || []).push({});
+              </script>
+            </div>
+
+            <!-- Quick Links Navigation -->
+            <div class="card im-card p-3 mb-4">
+              <h6 class="fw-bold text-uppercase small text-secondary mb-3 px-2">Resources</h6>
+              <ul class="nav flex-column gap-1 fs-6">
+                <li class="nav-item"><a href="../license/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-file-earmark-text me-2 text-info"></i> Open Source License</a></li>
+                <li class="nav-item"><a href="../security-policy/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-shield-check me-2 text-success"></i> Security Policy</a></li>
+                <li class="nav-item"><a href="index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-filetype-png me-2 text-danger"></i> Supported Formats</a></li>
+                <li class="nav-item"><a href="../porting/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-signpost-split me-2 text-warning"></i> Porting v6 to v7</a></li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- Back to Top Button -->
+  <button type="button" id="backToTopBtn" class="im-back-to-top" aria-label="Back to top" title="Back to top">
+    <i class="bi bi-arrow-up"></i>
+  </button>
+
+  <!-- Footer -->
+  <footer class="im-footer py-5 mt-auto">
+    <div class="container-xl">
+      <div class="row g-4">
+        <div class="col-md-6 col-lg-4">
+          <a class="navbar-brand im-brand mb-2 fs-5" href="../index-2.html">ImageMagick</a>
+          <p class="small text-secondary mb-0">Mastering Digital Image Alchemy. The open-source suite for image creation, conversion, and batch manipulation.</p>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Navigation</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="../download/index.html">Download</a></li>
+            <li><a href="../command-line-tools/index.html">Tools</a></li>
+            <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
+            <li><a href="../sitemap/index.html">Sitemap</a></li>
+          </ul>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Community</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="https://github.com/ImageMagick/ImageMagick/discussions" target="_blank" rel="noopener noreferrer">Discussions</a></li>
+            <li><a href="https://github.com/ImageMagick/ImageMagick/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+            <li><a href="../support/index.html">Sponsor Us</a></li>
+            <li><a href="../cite/index.html">Cite ImageMagick</a></li>
+          </ul>
+        </div>
+        <div class="col-md-6 col-lg-4">
+          <h6 class="text-light fw-bold mb-3">Connect</h6>
+          <div class="d-flex gap-3 fs-5 mb-3">
+            <a href="https://github.com/imagemagick/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i class="bi bi-github"></i></a>
+            <a href="https://x.com/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="X/Twitter"><i class="bi bi-twitter-x"></i></a>
+          </div>
+          <p class="small text-secondary mb-0">
+            <a href="../license/index.html">Copyright © 1999 ImageMagick Studio LLC</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    function setTheme(theme) {
+      localStorage.setItem('theme', theme);
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    }
+
+    (function() {
+      const backToTopBtn = document.getElementById('backToTopBtn');
+      if (!backToTopBtn) return;
+
+      const toggleBackToTop = () => {
+        if (window.scrollY > 320) {
+          backToTopBtn.classList.add('show');
+        } else {
+          backToTopBtn.classList.remove('show');
+        }
+      };
+
+      window.addEventListener('scroll', toggleBackToTop, { passive: true });
+      toggleBackToTop();
+
+      backToTopBtn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+  <div class="visually-hidden">
+    <div class="gcse-search"></div>
+  </div>
+</body>
+
+</html>

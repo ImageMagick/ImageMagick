@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -112,7 +112,7 @@ MagickExport MontageInfo *CloneMontageInfo(const ImageInfo *image_info,
   if (montage_info == (MontageInfo *) NULL)
     return(clone_info);
   if (montage_info->geometry != (char *) NULL)
-    clone_info->geometry=AcquireString(montage_info->geometry);
+    (void) CloneString(&clone_info->geometry,montage_info->geometry);
   if (montage_info->tile != (char *) NULL)
     clone_info->tile=AcquireString(montage_info->tile);
   if (montage_info->title != (char *) NULL)
@@ -122,7 +122,7 @@ MagickExport MontageInfo *CloneMontageInfo(const ImageInfo *image_info,
   if (montage_info->texture != (char *) NULL)
     clone_info->texture=AcquireString(montage_info->texture);
   if (montage_info->font != (char *) NULL)
-    clone_info->font=AcquireString(montage_info->font);
+    (void) CloneString(&clone_info->font,montage_info->font);
   clone_info->pointsize=montage_info->pointsize;
   clone_info->border_width=montage_info->border_width;
   clone_info->shadow=montage_info->shadow;
@@ -277,7 +277,7 @@ static void GetMontageGeometry(char *geometry,const size_t number_images,
   *tiles_per_row=0;
   (void) GetGeometry(geometry,x_offset,y_offset,tiles_per_row,tiles_per_column);
   if ((*tiles_per_column == 0) && (*tiles_per_row == 0))
-    *tiles_per_column=(size_t) sqrt((double) number_images);
+    *tiles_per_column=MagickMax((size_t) sqrt((double) number_images),1);
   if ((*tiles_per_column == 0) && (*tiles_per_row != 0))
     *tiles_per_column=(size_t) ceil((double) number_images/(*tiles_per_row));
   if ((*tiles_per_row == 0) && (*tiles_per_column != 0))
@@ -290,13 +290,17 @@ extern "C" {
 
 static int SceneCompare(const void *x,const void *y)
 {
-  Image
-    **image_1,
-    **image_2;
+  const Image
+    * const *image_1,
+    * const *image_2;
 
-  image_1=(Image **) x;
-  image_2=(Image **) y;
-  return((int) ((*image_1)->scene-(*image_2)->scene));
+  image_1=(const Image * const *) x;
+  image_2=(const Image * const *) y;
+  if ((*image_1)->scene < (*image_2)->scene)
+    return(-1);
+  if ((*image_1)->scene > (*image_2)->scene)
+    return(1);
+  return(0);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -414,7 +418,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   if (primary_list == (Image **) NULL)
     return((Image *) NULL);
   image_list=primary_list;
-  image=image_list[0];
+  image=NewImageList();
   thumbnail=NewImageList();
   for (i=0; i < (ssize_t) number_images; i++)
   {
@@ -438,11 +442,15 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   }
   if (i < (ssize_t) number_images)
     {
+      ssize_t
+        last_thumbnail;
+
+      last_thumbnail=i;
+      if ((image == (Image *) NULL) || (thumbnail == (Image *) NULL))
+        last_thumbnail--;
       if (image != (Image *) NULL)
         image=DestroyImage(image);
-      if (thumbnail == (Image *) NULL)
-        i--;
-      for (tile=0; (ssize_t) tile <= i; tile++)
+      for (tile=0; tile <= last_thumbnail; tile++)
         if (image_list[tile] != (Image *) NULL)
           image_list[tile]=DestroyImage(image_list[tile]);
       primary_list=(Image **) RelinquishMagickMemory(primary_list);
@@ -460,7 +468,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   /*
     Determine tiles per row and column.
   */
-  tiles_per_column=(size_t) sqrt((double) number_images);
+  tiles_per_column=MagickMax((size_t) sqrt((double) number_images),1);
   tiles_per_row=(size_t) ceil((double) number_images/tiles_per_column);
   x_offset=0;
   y_offset=0;
@@ -533,7 +541,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   draw_info->stroke=montage_info->stroke;
   draw_info->fill=montage_info->fill;
   draw_info->text=AcquireString("");
-  (void) GetTypeMetrics(image_list[0],draw_info,&metrics,exception);
+  (void) memset(&metrics,0,sizeof(metrics));
   texture=NewImageList();
   if (montage_info->texture != (char *) NULL)
     {
@@ -546,10 +554,6 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   */
   title=InterpretImageProperties(clone_info,image_list[0],montage_info->title,
     exception);
-  title_offset=0;
-  if (montage_info->title != (char *) NULL)
-    title_offset=(size_t) (2*(metrics.ascent-metrics.descent)*
-      MultilineCensus(title)+2*extract_info.y);
   number_lines=0;
   for (i=0; i < (ssize_t) number_images; i++)
   {
@@ -559,11 +563,35 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
     if (MultilineCensus(value) > number_lines)
       number_lines=MultilineCensus(value);
   }
+  if ((montage_info->title != (char *) NULL) || (number_lines != 0))
+    (void) GetTypeMetrics(image_list[0],draw_info,&metrics,exception);
+  title_offset=0;
+  if (montage_info->title != (char *) NULL)
+    title_offset=(size_t) (2*(metrics.ascent-metrics.descent)*
+      MultilineCensus(title)+2*extract_info.y);
   /*
     Allocate next structure.
   */
   tile_image=AcquireImage((ImageInfo *) NULL,exception);
   montage=AcquireImage(clone_info,exception);
+  if ((tile_image == (Image *) NULL) || (montage == (Image *) NULL))
+    {
+      if (tile_image != (Image *) NULL)
+        tile_image=DestroyImage(tile_image);
+      if (montage != (Image *) NULL)
+        montage=DestroyImage(montage);
+      for (tile=0; tile < (ssize_t) number_images; tile++)
+        if (image_list[tile] != (Image *) NULL)
+          image_list[tile]=DestroyImage(image_list[tile]);
+      if (texture != (Image *) NULL)
+        texture=DestroyImage(texture);
+      if (title != (char *) NULL)
+        title=DestroyString(title);
+      primary_list=(Image **) RelinquishMagickMemory(primary_list);
+      draw_info=DestroyDrawInfo(draw_info);
+      clone_info=DestroyImageInfo(clone_info);
+      return((Image *) NULL);
+    }
   montage->background_color=montage_info->background_color;
   montage->scene=0;
   images_per_page=(number_images-1)/(tiles_per_row*tiles_per_column)+1;
@@ -580,7 +608,6 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
     if (montage_info->tile != (char *) NULL)
       GetMontageGeometry(montage_info->tile,number_images,&x_offset,&y_offset,
         &sans,&sans);
-    tiles_per_page=tiles_per_row*tiles_per_column;
     y_offset+=(ssize_t) title_offset;
     max_height=0;
     bounds.width=0;
@@ -606,9 +633,9 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
             GetMontageGeometry(montage_info->tile,number_images,&x_offset,&y,
               &sans,&sans);
           height=concatenate != MagickFalse ? max_height : extract_info.height;
-          y_offset+=((ssize_t) height+(extract_info.y+(ssize_t) border_width)*2+
-            (metrics.ascent-metrics.descent+4)*(ssize_t) number_lines+
-            (montage_info->shadow != MagickFalse ? 4 : 0));
+          y_offset+=(ssize_t) ((ssize_t) height+(extract_info.y+
+            (ssize_t) border_width)*2+(metrics.ascent-metrics.descent+4)*
+            (ssize_t) number_lines+(montage_info->shadow != MagickFalse ? 4 : 0));
           if (y_offset > (ssize_t) bounds.height)
             bounds.height=(size_t) y_offset;
           max_height=0;
@@ -645,6 +672,17 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
         if (montage->directory != (char *) NULL)
           montage->directory=(char *) RelinquishMagickMemory(
             montage->directory);
+        for (tile=0; tile < (ssize_t) number_images; tile++)
+          if (image_list[tile] != (Image *) NULL)
+            image_list[tile]=DestroyImage(image_list[tile]);
+        tile_image=DestroyImage(tile_image);
+        if (texture != (Image *) NULL)
+          texture=DestroyImage(texture);
+        if (title != (char *) NULL)
+          title=DestroyString(title);
+        primary_list=(Image **) RelinquishMagickMemory(primary_list);
+        draw_info=DestroyDrawInfo(draw_info);
+        clone_info=DestroyImageInfo(clone_info);
         ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
       }
     x_offset=0;
@@ -654,7 +692,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
         &sans,&sans);
     y_offset+=(ssize_t) title_offset;
     (void) FormatLocaleString(montage->montage,MagickPathExtent,
-      "%.20gx%.20g%+.20g%+.20g",(double) ((ssize_t) extract_info.width+
+      "%.17gx%.17g%+.20g%+.20g",(double) ((ssize_t) extract_info.width+
       (extract_info.x+(ssize_t) border_width)*2),(double) ((ssize_t)
       extract_info.height+(extract_info.y+(ssize_t) border_width)*2+(double)
       ((metrics.ascent-metrics.descent+4)*number_lines+
@@ -694,7 +732,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
         (void) GetTypeMetrics(image_list[0],draw_clone_info,&tile_metrics,
           exception);
         (void) FormatLocaleString(tile_geometry,MagickPathExtent,
-          "%.20gx%.20g%+.20g%+.20g",(double) montage->columns,(double)
+          "%.17gx%.17g%+.20g%+.20g",(double) montage->columns,(double)
           (tile_metrics.ascent-tile_metrics.descent),0.0,
           (double) extract_info.y+4);
         (void) CloneString(&draw_clone_info->geometry,tile_geometry);
@@ -723,7 +761,20 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
       */
       image=CloneImage(image_list[tile],0,0,MagickTrue,exception);
       if (image == (Image *) NULL)
-        ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+        {
+          for ( ; tile < (ssize_t) number_images; tile++)
+            if (image_list[tile] != (Image *) NULL)
+              image_list[tile]=DestroyImage(image_list[tile]);
+          tile_image=DestroyImage(tile_image);
+          if (texture != (Image *) NULL)
+            texture=DestroyImage(texture);
+          if (title != (char *) NULL)
+            title=DestroyString(title);
+          primary_list=(Image **) RelinquishMagickMemory(primary_list);
+          draw_info=DestroyDrawInfo(draw_info);
+          clone_info=DestroyImageInfo(clone_info);
+          ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+        }
       progress_monitor=SetImageProgressMonitor(image,
         (MagickProgressMonitor) NULL,image->client_data);
       width=concatenate != MagickFalse ? image->columns : extract_info.width;
@@ -771,7 +822,7 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
       if (image->gravity != UndefinedGravity)
         tile_image->gravity=image->gravity;
       (void) FormatLocaleString(tile_geometry,MagickPathExtent,
-        "%.20gx%.20g+0+0",(double) image->columns,(double) image->rows);
+        "%.17gx%.17g+0+0",(double) image->columns,(double) image->rows);
       flags=ParseGravityGeometry(tile_image,tile_geometry,&geometry,exception);
       x=geometry.x+(ssize_t) border_width;
       y=geometry.y+(ssize_t) border_width;
@@ -835,14 +886,16 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
                 Annotate composite tile with label.
               */
               (void) FormatLocaleString(tile_geometry,MagickPathExtent,
-                "%.20gx%.20g%+.20g%+.20g",(double) ((montage_info->frame ?
-                image->columns : width)-2*border_width),(double)
+                "%.17gx%.17g%+.20g%+.20g",(double) ((ssize_t)
+                (montage_info->frame != (char *) NULL ? image->columns :
+                width)-2*(ssize_t) border_width),(double)
                 (metrics.ascent-metrics.descent+4)*MultilineCensus(value),
                 (double) (x_offset+(ssize_t) border_width),(double)
-                ((montage_info->frame ? y_offset+(ssize_t) height+(ssize_t)
-                border_width+4 : y_offset+(ssize_t) extract_info.height+
-                (ssize_t) border_width+
-                (montage_info->shadow != MagickFalse ? 4 : 0))+bevel_width));
+                ((montage_info->frame != (char *) NULL ? y_offset+
+                (ssize_t) height+(ssize_t) border_width+4 : y_offset+(ssize_t)
+                (concatenate != MagickFalse ? max_height : extract_info.height)+
+                (ssize_t) border_width+(montage_info->shadow != MagickFalse ?
+                4 : 0))+bevel_width));
               (void) CloneString(&draw_info->geometry,tile_geometry);
               (void) CloneString(&draw_info->text,value);
               (void) AnnotateImage(montage,draw_info,exception);
@@ -853,9 +906,9 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
           (((tile+1) % (ssize_t) tiles_per_row) == 0))
         {
           x_offset=extract_info.x;
-          y_offset+=((ssize_t) height+(extract_info.y+(ssize_t) border_width)*2+
-            (metrics.ascent-metrics.descent+4)*number_lines+
-            (montage_info->shadow != MagickFalse ? 4 : 0));
+          y_offset+=(ssize_t) ((ssize_t) height+(extract_info.y+
+            (ssize_t) border_width)*2+(metrics.ascent-metrics.descent+4)*
+            number_lines+(montage_info->shadow != MagickFalse ? 4 : 0));
           max_height=0;
         }
       if (images->progress_monitor != (MagickProgressMonitor) NULL)
@@ -877,6 +930,17 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
         AcquireNextImage(clone_info,montage,exception);
         if (GetNextImageInList(montage) == (Image *) NULL)
           {
+            for (tile=0; tile < (ssize_t) number_images; tile++)
+              if (image_list[tile] != (Image *) NULL)
+                image_list[tile]=DestroyImage(image_list[tile]);
+            tile_image=DestroyImage(tile_image);
+            if (texture != (Image *) NULL)
+              texture=DestroyImage(texture);
+            if (title != (char *) NULL)
+              title=DestroyString(title);
+            primary_list=(Image **) RelinquishMagickMemory(primary_list);
+            draw_info=DestroyDrawInfo(draw_info);
+            clone_info=DestroyImageInfo(clone_info);
             montage=DestroyImageList(montage);
             return((Image *) NULL);
           }
@@ -889,7 +953,8 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
   tile_image=DestroyImage(tile_image);
   if (texture != (Image *) NULL)
     texture=DestroyImage(texture);
-  title=DestroyString(title);
+  if (title != (char *) NULL)
+    title=DestroyString(title);
   primary_list=(Image **) RelinquishMagickMemory(primary_list);
   draw_info=DestroyDrawInfo(draw_info);
   clone_info=DestroyImageInfo(clone_info);

@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -160,6 +160,12 @@ static MagickBooleanType WriteINFOImage(const ImageInfo *image_info,
   const char
     *format;
 
+  FILE
+    *file;
+
+  ImageInfo
+    *clone_info;
+
   MagickBooleanType
     status;
 
@@ -176,6 +182,8 @@ static MagickBooleanType WriteINFOImage(const ImageInfo *image_info,
   assert(image_info->signature == MagickCoreSignature);
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   status=OpenBlob(image_info,image,WriteBlobMode,exception);
@@ -183,31 +191,47 @@ static MagickBooleanType WriteINFOImage(const ImageInfo *image_info,
     return(status);
   scene=0;
   number_scenes=GetImageListLength(image);
+  file=GetBlobFileHandle(image);
+  if (file == (FILE *) NULL)
+    {
+      (void) CloseBlob(image);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
+        "CoderDoesNotSupportThisStreamType","`%s'",image->filename);
+      return(MagickFalse);
+    }
+  clone_info=CloneImageInfo(image_info);
+  format=GetImageOption(image_info,"format");
   do
   {
-    format=GetImageOption(image_info,"format");
     if (format == (char *) NULL)
       {
         (void) CopyMagickString(image->filename,image->magick_filename,
           MagickPathExtent);
         image->magick_columns=image->columns;
         image->magick_rows=image->rows;
-        (void) IdentifyImage(image,GetBlobFileHandle(image),
-          image_info->verbose,exception);
+        if (IdentifyImage(image,file,image_info->verbose,exception) == MagickFalse)
+          status=MagickFalse;
       }
     else
       {
         char
           *text;
 
-        text=InterpretImageProperties((ImageInfo *) image_info,image,format,
+        text=InterpretImageProperties(clone_info,image,format,
           exception);
         if (text != (char *) NULL)
           {
-            (void) WriteBlobString(image,text);
+            size_t
+              length;
+
+            length=strlen(text);
+            if (WriteBlobString(image,text) != (ssize_t) length)
+              status=MagickFalse;
             text=DestroyString(text);
           }
       }
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);
@@ -215,6 +239,7 @@ static MagickBooleanType WriteINFOImage(const ImageInfo *image_info,
     if (status == MagickFalse)
       break;
   } while (image_info->adjoin != MagickFalse);
+  clone_info=DestroyImageInfo(clone_info);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

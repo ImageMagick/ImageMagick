@@ -22,7 +22,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -271,7 +271,6 @@ static const ColormapInfo
     { "gray1", 3, 3, 3, 1, X11Compliance | XPMCompliance },
     { "gray10", 26, 26, 26, 1, X11Compliance | XPMCompliance },
     { "gray100", 255, 255, 255, 1, X11Compliance | XPMCompliance },
-    { "gray100", 255, 255, 255, 1, X11Compliance | XPMCompliance },
     { "gray11", 28, 28, 28, 1, X11Compliance | XPMCompliance },
     { "gray12", 31, 31, 31, 1, X11Compliance | XPMCompliance },
     { "gray13", 33, 33, 33, 1, X11Compliance | XPMCompliance },
@@ -374,7 +373,7 @@ static const ColormapInfo
     { "green2", 0, 238, 0, 1, X11Compliance },
     { "green3", 0, 205, 0, 1, X11Compliance },
     { "green4", 0, 139, 0, 1, X11Compliance },
-    { "GreenYellow", 173, 255, 47, 1, X11Compliance | XPMCompliance },
+    { "GreenYellow", 173, 255, 47, 1, SVGCompliance | X11Compliance | XPMCompliance },
     { "grey", 190, 190, 190, 1, SVGCompliance | X11Compliance },
     { "grey0", 0, 0, 0, 1, SVGCompliance | X11Compliance },
     { "grey1", 3, 3, 3, 1, SVGCompliance | X11Compliance },
@@ -799,7 +798,7 @@ static SemaphoreInfo
 static MagickBooleanType
   IsColorCacheInstantiated(ExceptionInfo *);
 
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 static MagickBooleanType
   LoadColorCache(LinkedListInfo *,const char *,const char *,const size_t,
     ExceptionInfo *);
@@ -826,7 +825,7 @@ static MagickBooleanType
 %
 %  A description of each parameter follows:
 %
-%    o filename: the font file name.
+%    o filename: the color configuration file name.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -837,7 +836,7 @@ static LinkedListInfo *AcquireColorCache(const char *filename,
   LinkedListInfo
     *cache;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   ssize_t
@@ -847,8 +846,14 @@ static LinkedListInfo *AcquireColorCache(const char *filename,
     Load external color map.
   */
   cache=NewLinkedList(0);
+  if (cache == (LinkedListInfo *) NULL)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",filename);
+      return(cache);
+    }
   status=MagickTrue;
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -860,12 +865,14 @@ static LinkedListInfo *AcquireColorCache(const char *filename,
     option=(const StringInfo *) GetNextValueInLinkedList(options);
     while (option != (const StringInfo *) NULL)
     {
-      status&=(MagickStatusType) LoadColorCache(cache,(const char *)
-        GetStringInfoDatum(option),GetStringInfoPath(option),0,exception);
+      if (LoadColorCache(cache,(const char *) GetStringInfoDatum(option),
+          GetStringInfoPath(option),0,exception) == MagickFalse)
+        status=MagickFalse;
       option=(const StringInfo *) GetNextValueInLinkedList(options);
     }
     options=DestroyConfigureOptions(options);
   }
+  (void) status;
 #else
   magick_unreferenced(filename);
 #endif
@@ -899,10 +906,13 @@ static LinkedListInfo *AcquireColorCache(const char *filename,
     color_info->compliance=(ComplianceType) p->compliance;
     color_info->exempt=MagickTrue;
     color_info->signature=MagickCoreSignature;
-    status&=(MagickStatusType) AppendValueToLinkedList(cache,color_info);
-    if (status == MagickFalse)
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",color_info->name);
+    if (AppendValueToLinkedList(cache,color_info) == MagickFalse)
+      {
+        status=MagickFalse;
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",p->name);
+        color_info=(ColorInfo *) RelinquishMagickMemory(color_info);
+      }
   }
   return(cache);
 }
@@ -990,12 +1000,12 @@ MagickPrivate void ColorComponentTerminus(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetColorInfo() searches the color list for the specified name and standards
-%  compliance and if found returns attributes for that color.
+%  GetColorCompliance() searches the color list for the specified name and
+%  standards compliance and if found returns attributes for that color.
 %
-%  The format of the GetColorInfo method is:
+%  The format of the GetColorCompliance method is:
 %
-%      const PixelInfo *GetColorInfo(const char *name,
+%      const ColorInfo *GetColorCompliance(const char *name,
 %        const ComplianceType compliance,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
@@ -1014,7 +1024,8 @@ MagickExport const ColorInfo *GetColorCompliance(const char *name,
     colorname[MagickPathExtent];
 
   char
-    *q;
+    *q,
+    *r;
 
   const ColorInfo
     *color;
@@ -1031,13 +1042,10 @@ MagickExport const ColorInfo *GetColorCompliance(const char *name,
   *colorname='\0';
   if (name != (const char *) NULL)
     (void) CopyMagickString(colorname,name,MagickPathExtent);
-  for (q=colorname; *q != '\0'; q++)
-  {
-    if (isspace((int) ((unsigned char) *q)) == 0)
-      continue;
-    (void) CopyMagickString(q,q+1,MagickPathExtent);
-    q--;
-  }
+  for (q=colorname, r=colorname; *r != '\0'; r++)
+    if (isspace((int) ((unsigned char) *r)) == 0)
+      *q++=(*r);
+  *q='\0';
   /*
     Search for color tag.
   */
@@ -1167,36 +1175,46 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
   char
     component[MagickPathExtent];
 
-  float
+  double
     color,
     scale;
 
-  color=0.0f;
+  color=0.0;
   scale=QuantumRange;
   if ((compliance != NoCompliance) || (pixel->depth <= 8))
-    scale=255.0f;
+    scale=255.0;
   if ((compliance != NoCompliance) &&
       (IssRGBCompatibleColorspace(pixel->colorspace) != MagickFalse) &&
       (IsSVGCompliant(pixel) == MagickFalse))
-    scale=100.0f;
+    scale=100.0;
   switch (channel)
   {
     case RedPixelChannel:
     {
       color=pixel->red;
       if (IsHueCompatibleColorspace(pixel->colorspace) != MagickFalse)
-        scale=360.0f;
-      if ((compliance != NoCompliance) && (pixel->colorspace == LabColorspace))
-        scale=100.0f;
+        scale=360.0;
+      if ((compliance != NoCompliance) &&
+          (IsLabCompatibleColorspace(pixel->colorspace) != MagickFalse))
+        scale=100.0;
+      if (pixel->colorspace == XYZColorspace)
+        color/=2.55;
+      if (pixel->colorspace == OklchColorspace)
+        scale=1.0;
       break;
     }
     case GreenPixelChannel:
     {
       color=pixel->green;
       if (IsHueCompatibleColorspace(pixel->colorspace) != MagickFalse)
-        scale=100.0f;
-      if ((compliance != NoCompliance) && (pixel->colorspace == LabColorspace))
-        color-=QuantumRange/2.0f;
+        scale=100.0;
+      if ((compliance != NoCompliance) &&
+          (IsLabCompatibleColorspace(pixel->colorspace) != MagickFalse))
+        color-=QuantumRange/2.0;
+      if (pixel->colorspace == XYZColorspace)
+        color/=2.55;
+      if (pixel->colorspace == OklchColorspace)
+        scale=1.0;
       break;
     }
     case BluePixelChannel:
@@ -1205,14 +1223,22 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
       if (IsHueCompatibleColorspace(pixel->colorspace) != MagickFalse)
         scale=100.0f;
       if (pixel->colorspace == LabColorspace)
-        color-=QuantumRange/2.0f;
+        color-=QuantumRange/2.0;
+      if ((pixel->colorspace == LCHColorspace) ||
+          (pixel->colorspace == LCHabColorspace) ||
+          (pixel->colorspace == LCHuvColorspace))
+        color*=360.0/255.0;
+      if (pixel->colorspace == XYZColorspace)
+        color/=2.55;
+      if (pixel->colorspace == OklchColorspace)
+        scale=1.0;
       break;
     }
     case AlphaPixelChannel:
     {
       color=pixel->alpha;
       if (compliance != NoCompliance)
-        scale=1.0f;
+        scale=1.0;
       break;
     }
     case BlackPixelChannel:
@@ -1228,12 +1254,17 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
     default:
       break;
   }
-  if ((scale != 100.0f) || (pixel->colorspace == LabColorspace))
+  if ((pixel->colorspace == OklchColorspace) && (channel == BluePixelChannel))
     (void) FormatLocaleString(component,MagickPathExtent,"%.*g",
-      GetMagickPrecision(),(double) scale*QuantumScale*(double) color);
+      GetMagickPrecision(),360.0*scale*QuantumScale*color);
   else
-    (void) FormatLocaleString(component,MagickPathExtent,"%.*g%%",
-      GetMagickPrecision(),(double) scale*QuantumScale*(double) color);
+    if ((scale != 100.0) ||
+        (IsLabCompatibleColorspace(pixel->colorspace) != MagickFalse))
+      (void) FormatLocaleString(component,MagickPathExtent,"%.*g",
+        GetMagickPrecision(),scale*QuantumScale*color);
+      else
+        (void) FormatLocaleString(component,MagickPathExtent,"%.*g%%",
+          GetMagickPrecision(),scale*QuantumScale*color);
   (void) ConcatenateMagickString(tuple,component,MagickPathExtent);
 }
 
@@ -1538,9 +1569,9 @@ MagickExport void GetColorTuple(const PixelInfo *pixel,
 
   assert(pixel != (const PixelInfo *) NULL);
   assert(tuple != (char *) NULL);
+  *tuple='\0';
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",tuple);
-  *tuple='\0';
   if (hex != MagickFalse)
     {
       /*
@@ -1607,7 +1638,7 @@ MagickExport void GetColorTuple(const PixelInfo *pixel,
 %  IsColorCacheInstantiated() determines if the color list is instantiated.  If
 %  not, it instantiates the list and returns it.
 %
-%  The format of the IsColorInstantiated method is:
+%  The format of the IsColorCacheInstantiated method is:
 %
 %      MagickBooleanType IsColorCacheInstantiated(ExceptionInfo *exception)
 %
@@ -1666,18 +1697,13 @@ MagickPrivate MagickBooleanType IsEquivalentAlpha(const Image *image,
     fuzz,
     pixel;
 
-  double
-    distance;
-
   if ((image->alpha_trait & BlendPixelTrait) == 0)
     return(MagickTrue);
   if (p->alpha == q->alpha)
     return(MagickTrue);
-  fuzz=MagickMax(image->fuzz,MagickSQ1_2);
-  fuzz*=fuzz;
+  fuzz=p->fuzz*p->fuzz+q->fuzz*q->fuzz;
   pixel=(double) p->alpha-(double) q->alpha;
-  distance=pixel*pixel;
-  if (distance > fuzz)
+  if (MagickSafeSignificantError(pixel*pixel,fuzz) != MagickFalse)
     return(MagickFalse);
   return(MagickTrue);
 }
@@ -1758,12 +1784,12 @@ MagickExport MagickBooleanType IsEquivalentImage(const Image *image,
   x=0;
   status=MagickTrue;
   GetPixelInfo(image,&pixel);
-  GetPixelInfo(image,&target);
+  GetPixelInfo(target_image,&target);
   image_view=AcquireVirtualCacheView(image,exception);
   target_view=AcquireVirtualCacheView(target_image,exception);
   for (y=(*y_offset); y < (ssize_t) image->rows; y++)
   {
-    for (x=y == 0 ? *x_offset : 0; x < (ssize_t) image->columns; x++)
+    for (x=(y == *y_offset) ? *x_offset : 0; x < (ssize_t) image->columns; x++)
     {
       for (j=0; j < (ssize_t) target_image->rows; j++)
       {
@@ -1776,7 +1802,7 @@ MagickExport MagickBooleanType IsEquivalentImage(const Image *image,
           q=GetCacheViewVirtualPixels(target_view,i,j,1,1,exception);
           if (q == (const Quantum *) NULL)
             break;
-          GetPixelInfoPixel(image,q,&target);
+          GetPixelInfoPixel(target_image,q,&target);
           if (IsFuzzyEquivalencePixelInfo(&pixel,&target) == MagickFalse)
             break;
         }
@@ -1843,16 +1869,11 @@ MagickPrivate MagickBooleanType IsEquivalentIntensity(const Image *image,
     fuzz,
     pixel;
 
-  double
-    distance;
-
   if (GetPixelInfoIntensity(image,p) == GetPixelInfoIntensity(image,q))
     return(MagickTrue);
-  fuzz=MagickMax(image->fuzz,MagickSQ1_2);
-  fuzz*=fuzz;
+  fuzz=p->fuzz*p->fuzz+q->fuzz*q->fuzz;
   pixel=GetPixelInfoIntensity(image,p)-GetPixelInfoIntensity(image,q);
-  distance=pixel*pixel;
-  if (distance > fuzz)
+  if (MagickSafeSignificantError(pixel*pixel,fuzz) != MagickFalse)
     return(MagickFalse);
   return(MagickTrue);
 }
@@ -1943,7 +1964,7 @@ MagickExport MagickBooleanType ListColorInfo(FILE *file,
   return(MagickTrue);
 }
 
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -1987,7 +2008,7 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
   const char
     *q;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   size_t
@@ -2009,26 +2030,29 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
     /*
       Interpret XML.
     */
+    if (SkipXMLComment(&q) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ConfigureError,"UnterminatedComment","`%s'",filename);
+        status=MagickFalse;
+        break;
+      }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
       break;
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
-        /*
-          Doctype element.
-        */
-        while ((LocaleNCompare(q,"]>",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
-        continue;
-      }
-    if (LocaleNCompare(keyword,"<!--",4) == 0)
-      {
-        /*
-          Comment element.
-        */
-        while ((LocaleNCompare(q,"->",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
+        if (SkipXMLDocType(&q) == MagickFalse)
+          {
+            /*
+              Detect unterminated DOCTYPE.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureError,"UnterminatedDOCTYPE","`%s'",filename);
+            status=MagickFalse;
+            break;
+          }
         continue;
       }
     if (LocaleCompare(keyword,"<include") == 0)
@@ -2045,7 +2069,7 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
           (void) GetNextToken(q,&q,extent,token);
           if (LocaleCompare(keyword,"file") == 0)
             {
-              if (depth > MagickMaxRecursionDepth)
+              if (depth >= MagickMaxRecursionDepth)
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   ConfigureError,"IncludeElementNestedTooDeeply","`%s'",token);
               else
@@ -2065,13 +2089,17 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
                   file_xml=FileToXML(path,~0UL);
                   if (file_xml != (char *) NULL)
                     {
-                      status&=(MagickStatusType) LoadColorCache(cache,file_xml,
-                        path,depth+1,exception);
+                      if (LoadColorCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                        status=MagickFalse;
                       file_xml=DestroyString(file_xml);
+                      if (status == MagickFalse)
+                        break;
                     }
                 }
             }
         }
+        if (status == MagickFalse)
+          break;
         continue;
       }
     if (LocaleCompare(keyword,"<color") == 0)
@@ -2079,6 +2107,8 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
         /*
           Color element.
         */
+        if (color_info != (ColorInfo *) NULL)
+          color_info=(ColorInfo *) DestroyColorElement(color_info);
         color_info=(ColorInfo *) AcquireCriticalMemory(sizeof(*color_info));
         (void) memset(color_info,0,sizeof(*color_info));
         color_info->path=ConstantString(filename);
@@ -2089,13 +2119,25 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
     if (color_info == (ColorInfo *) NULL)
       continue;
     if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+        (LocaleCompare(keyword,"</color>") == 0))
       {
-        status=AppendValueToLinkedList(cache,color_info);
-        if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",
-            color_info->name);
+        if (color_info->name == (char *) NULL)
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureError,"MissingColorName","`%s'",filename);
+            status=MagickFalse;
+            color_info=(ColorInfo *) DestroyColorElement(color_info);
+            continue;
+          }
+        if (AppendValueToLinkedList(cache,color_info) == MagickFalse)
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ResourceLimitError,"MemoryAllocationFailed","`%s'",
+              color_info->name);
+            status=MagickFalse;
+            color_info=(ColorInfo *) DestroyColorElement(color_info);
+            continue;
+          }
         color_info=(ColorInfo *) NULL;
         continue;
       }
@@ -2137,6 +2179,8 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
       {
         if (LocaleCompare((char *) keyword,"name") == 0)
           {
+            if (color_info->name != (char *) NULL)
+              color_info->name=DestroyString(color_info->name);
             color_info->name=ConstantString(token);
             break;
           }
@@ -2156,8 +2200,10 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
         break;
     }
   }
+  if (color_info != (ColorInfo *) NULL)
+    color_info=(ColorInfo *) DestroyColorElement(color_info);
   token=(char *) RelinquishMagickMemory(token);
-  return(status != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }
 #endif
 
@@ -2222,7 +2268,7 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
       intensity;
 
     p=q;
-    intensity=(float) StringToDouble(p,&q);
+    intensity=StringToFloat(p,&q);
     if (p == q)
       break;
     if (*q == '%')
@@ -2237,7 +2283,7 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
         geometry_info->rho=intensity;
         flags|=RhoValue;
         if (LocaleNCompare(q,"deg",3) == 0)
-          q+=3;
+          q+=(ptrdiff_t) 3;
         break;
       }
       case 1:
@@ -2281,6 +2327,9 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
 MagickExport MagickBooleanType QueryColorCompliance(const char *name,
   const ComplianceType compliance,PixelInfo *color,ExceptionInfo *exception)
 {
+  const char
+    *q;
+
   const ColorInfo
     *p;
 
@@ -2295,6 +2344,7 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
 
   ssize_t
     i,
+    length,
     type;
 
   /*
@@ -2305,7 +2355,7 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
     name=BackgroundColor;
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",name);
-  if (strlen(name) > MagickPathExtent)
+  if (strlen(name) >= MagickPathExtent)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "UnrecognizedColor","`%s'",name);
@@ -2319,11 +2369,12 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       char
         c;
 
-      PixelPacket
-        pixel = { 0, 0, 0, 0, 0 };
-
       QuantumAny
-        range;
+        alpha = 0,
+        blue = 0,
+        green = 0,
+        range,
+        red = 0;
 
       size_t
         depth,
@@ -2337,23 +2388,27 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       if ((n == 3) || (n == 6) || (n == 9) || (n == 12) || (n == 24) ||
           (n == 48))
         {
+          /*
+            Accumulate in 64-bit QuantumAny: 48-digit colors carry 64 bits
+            per channel, which overflowed the 32-bit PixelPacket fields.
+          */
           do
           {
-            pixel.red=pixel.green;
-            pixel.green=pixel.blue;
-            pixel.blue=0;
+            red=green;
+            green=blue;
+            blue=0;
             for (i=(ssize_t) (n/3-1); i >= 0; i--)
             {
               c=(*name++);
-              pixel.blue<<=4;
+              blue<<=4;
               if ((c >= '0') && (c <= '9'))
-                pixel.blue|=(unsigned int) (c-'0');
+                blue|=(QuantumAny) (c-'0');
               else
                 if ((c >= 'A') && (c <= 'F'))
-                  pixel.blue|=(unsigned int) (c-('A'-10));
+                  blue|=(QuantumAny) (c-('A'-10));
                 else
                   if ((c >= 'a') && (c <= 'f'))
-                    pixel.blue|=(unsigned int) (c-('a'-10));
+                    blue|=(QuantumAny) (c-('a'-10));
                   else
                     return(MagickFalse);
             }
@@ -2370,22 +2425,22 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
             }
           do
           {
-            pixel.red=pixel.green;
-            pixel.green=pixel.blue;
-            pixel.blue=pixel.alpha;
-            pixel.alpha=0;
+            red=green;
+            green=blue;
+            blue=alpha;
+            alpha=0;
             for (i=(ssize_t) (n/4-1); i >= 0; i--)
             {
               c=(*name++);
-              pixel.alpha<<=4;
+              alpha<<=4;
               if ((c >= '0') && (c <= '9'))
-                pixel.alpha|=(unsigned int) (c-'0');
+                alpha|=(QuantumAny) (c-'0');
               else
                 if ((c >= 'A') && (c <= 'F'))
-                  pixel.alpha|=(unsigned int) c-('A'-10);
+                  alpha|=(QuantumAny) (c-('A'-10));
                 else
                   if ((c >= 'a') && (c <= 'f'))
-                    pixel.alpha|=(unsigned int) c-('a'-10);
+                    alpha|=(QuantumAny) (c-('a'-10));
                   else
                     return(MagickFalse);
             }
@@ -2396,19 +2451,20 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       color->depth=depth;
       color->alpha_trait=UndefinedPixelTrait;
       range=GetQuantumRange(depth);
-      color->red=(double) ScaleAnyToQuantum(pixel.red,range);
-      color->green=(double) ScaleAnyToQuantum(pixel.green,range);
-      color->blue=(double) ScaleAnyToQuantum(pixel.blue,range);
+      color->red=(double) ScaleAnyToQuantum(red,range);
+      color->green=(double) ScaleAnyToQuantum(green,range);
+      color->blue=(double) ScaleAnyToQuantum(blue,range);
       color->alpha=(double) OpaqueAlpha;
       if ((n % 3) != 0)
         {
           color->alpha_trait=BlendPixelTrait;
-          color->alpha=(double) ScaleAnyToQuantum(pixel.alpha,range);
+          color->alpha=(double) ScaleAnyToQuantum(alpha,range);
         }
       color->black=0.0;
       return(MagickTrue);
     }
-  if (strchr(name,'(') != (char *) NULL)
+  q=strchr(name,'(');
+  if (q != (char *) NULL)
     {
       char
         colorspace[2*MagickPathExtent];
@@ -2419,17 +2475,14 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
       /*
         Parse color of the form rgb(100,255,0).
       */
-      (void) memset(colorspace,0,sizeof(colorspace));
+      i=(ssize_t) (q-name);
       (void) CopyMagickString(colorspace,name,MagickPathExtent);
-      for (i=0; colorspace[i] != '\0'; i++)
-        if (colorspace[i] == '(')
-          break;
       colorspace[i--]='\0';
       scale=(double) ScaleCharToQuantum(1);
       icc_color=MagickFalse;
       if (LocaleNCompare(colorspace,"device-",7) == 0)
         {
-          (void) CopyMagickString(colorspace,colorspace+7,MagickPathExtent);
+          (void) memmove(colorspace,colorspace+7,strlen(colorspace+7)+1);
           if (strchr(name,'%') == (char *) NULL)
             scale=(double) QuantumRange;
           icc_color=MagickTrue;
@@ -2451,9 +2504,10 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
         }
       LocaleLower(colorspace);
       color->alpha_trait=UndefinedPixelTrait;
-      if ((i > 0) && (colorspace[i] == 'a'))
+      length=(ssize_t) strlen(colorspace);
+      if ((length > 1) && (colorspace[length-1] == 'a'))
         {
-          colorspace[i]='\0';
+          colorspace[length-1]='\0';
           color->alpha_trait=BlendPixelTrait;
         }
       type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,colorspace);
@@ -2505,17 +2559,53 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
           colorname=DestroyString(colorname);
           return(status);
         }
+      if (color->colorspace == OklchColorspace)
+         {
+           if ((flags & RhoValue) != 0)
+             color->red=(MagickRealType) ClampToQuantum((double) QuantumRange*
+                geometry_info.rho);
+           if ((flags & SigmaValue) != 0)
+             color->green=(MagickRealType) ClampToQuantum((double) QuantumRange*
+                geometry_info.sigma);
+           if ((flags & XiValue) != 0)
+             color->blue=(MagickRealType) ClampToQuantum((double) QuantumRange*
+                fmod(fmod(geometry_info.xi,360.0)+360.0,360.0)/360.0);
+         }
+      else
+        if (IsLabCompatibleColorspace(color->colorspace) != MagickFalse)
+          {
+            color->red=(MagickRealType) ClampToQuantum((MagickRealType)
+              ((double) QuantumRange*geometry_info.rho/100.0));
+            if ((flags & SigmaValue) != 0)
+              color->green=(MagickRealType) ClampToQuantum((MagickRealType)
+                (scale*geometry_info.sigma+((double) QuantumRange+1)/2.0));
+            if ((flags & XiValue) != 0)
+              {
+                if ((color->colorspace == LCHColorspace) ||
+                    (color->colorspace == LCHabColorspace) ||
+                    (color->colorspace == LCHuvColorspace))
+                  color->blue=(MagickRealType) ClampToQuantum((MagickRealType)
+                    ((double) QuantumRange*fmod(fmod(geometry_info.xi,360.0)+
+                    360.0,360.0)/360.0));
+                else
+                  color->blue=(MagickRealType) ClampToQuantum((MagickRealType)
+                    (scale*geometry_info.xi+((double) QuantumRange+1)/2.0));
+              }
+          }
+        else
+          {
+            if ((flags & RhoValue) != 0)
+              color->red=(double) ClampToQuantum((MagickRealType) (scale*
+                geometry_info.rho));
+            if ((flags & SigmaValue) != 0)
+              color->green=(double) ClampToQuantum((MagickRealType) (scale*
+                geometry_info.sigma));
+            if ((flags & XiValue) != 0)
+              color->blue=(double) ClampToQuantum((MagickRealType) (scale*
+                geometry_info.xi));
+          }
       if ((flags & AlphaValue) != 0)
         color->alpha_trait=BlendPixelTrait;
-      if ((flags & RhoValue) != 0)
-        color->red=(double) ClampToQuantum((MagickRealType) (scale*
-          geometry_info.rho));
-      if ((flags & SigmaValue) != 0)
-        color->green=(double) ClampToQuantum((MagickRealType) (scale*
-          geometry_info.sigma));
-      if ((flags & XiValue) != 0)
-        color->blue=(double) ClampToQuantum((MagickRealType) (scale*
-          geometry_info.xi));
       color->alpha=(double) OpaqueAlpha;
       if ((flags & PsiValue) != 0)
         {
@@ -2537,17 +2627,6 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
           (color->alpha_trait != UndefinedPixelTrait))
         color->alpha=(double) ClampToQuantum((double) QuantumRange*
           geometry_info.chi);
-      if (color->colorspace == LabColorspace)
-        {
-          color->red=(MagickRealType) ClampToQuantum((MagickRealType)
-            ((double) QuantumRange*geometry_info.rho/100.0));
-          if ((flags & SigmaValue) != 0)
-            color->green=(MagickRealType) ClampToQuantum((MagickRealType)
-              (scale*geometry_info.sigma+((double) QuantumRange+1)/2.0));
-          if ((flags & XiValue) != 0)
-            color->blue=(MagickRealType) ClampToQuantum((MagickRealType)
-              (scale*geometry_info.xi+((double) QuantumRange+1)/2.0));
-        }
       if ((LocaleCompare(colorspace,"gray") == 0) ||
           (LocaleCompare(colorspace,"lineargray") == 0))
         {
@@ -2714,7 +2793,7 @@ MagickExport MagickBooleanType QueryColorname(
   {
     const ColorInfo
       *value;
-    
+
     value=(const ColorInfo *) p->value;
     if (((value->compliance & compliance) != 0) &&
         ((fabs((double) (value->color.red-color->red)) < MagickEpsilon)) &&

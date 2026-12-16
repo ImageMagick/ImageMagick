@@ -17,13 +17,13 @@
 %                               August 2013                                   %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2013 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -75,7 +75,7 @@ static MagickBooleanType
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   R e a d X B M I m a g e                                                   %
+%   R e a d R G F I m a g e                                                   %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -107,8 +107,12 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  size_t
+    bytes_per_row,
+    length;
+
   ssize_t
-    i,
+    count,
     x;
 
   Quantum
@@ -144,8 +148,10 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read RGF header.
   */
-  image->columns = (unsigned long) ReadBlobByte(image);
-  image->rows = (unsigned long) ReadBlobByte(image);
+  image->columns=(unsigned long) ReadBlobByte(image);
+  image->rows=(unsigned long) ReadBlobByte(image);
+  if (EOFBlob(image) != MagickFalse)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   image->depth=8;
   image->storage_class=PseudoClass;
   image->colors=2;
@@ -172,18 +178,24 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (status == MagickFalse)
     return(DestroyImageList(image));
   /*
-    Read hex image data.
+    Read packed image data: each row holds eight pixels per byte, least
+    significant bit first, padded to a whole byte.
   */
-  data=(unsigned char *) AcquireQuantumMemory(image->rows,image->columns*
+  bytes_per_row=(image->columns+7)/8;
+  length=bytes_per_row*image->rows;
+  data=(unsigned char *) AcquireQuantumMemory(image->rows,bytes_per_row*
     sizeof(*data));
   if (data == (unsigned char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  p=data;
-  for (i=0; i < (ssize_t) (image->columns * image->rows); i++) 
+  count=ReadBlob(image,length,data);
+  if (count < 0)
+    count=0;
+  if ((size_t) count != length)
     {
-      *p++=ReadBlobByte(image);
+      (void) memset(data+count,0,length-(size_t) count);
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
     }
-
   /*
     Convert RGF image to pixel packets.
   */
@@ -204,7 +216,7 @@ static Image *ReadRGFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       byte>>=1;
       if (bit == 8)
         bit=0;
-      q+=GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
@@ -294,7 +306,8 @@ ModuleExport void UnregisterRGFImage(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  WriteRGFImage() writes an image to a file in the X bitmap format.
+%  WriteRGFImage() writes an image to a file in the LEGO Mindstorms EV3 RGF
+%  format.
 %
 %  The format of the WriteRGFImage method is:
 %
@@ -324,10 +337,15 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
 
   size_t
     bit,
-    byte;
+    byte,
+    length;
 
   ssize_t
     y;
+
+  unsigned char
+    *pixels,
+    *q;
 
   /*
     Open output image file.
@@ -340,13 +358,13 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
-  if (status == MagickFalse)
-  return(status);
-  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   if ((image->columns > 255L) || (image->rows > 255L))
     ThrowWriterException(ImageError,"Dimensions must be less than 255x255");
+  status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
+  if (status == MagickFalse)
+    return(status);
+  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   /*
     Write header (just the image dimensions)
    */
@@ -357,15 +375,23 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
   */
   if (IsImageMonochrome(image) == MagickFalse)
     (void) SetImageType(image,BilevelType,exception);
+  length=image->columns/8+(image->columns % 8 != 0 ? 1 : 0);
+  pixels=(unsigned char *) AcquireQuantumMemory(length,sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   x=0;
   y=0;
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     bit=0;
     byte=0;
+    q=pixels;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       byte>>=1;
@@ -374,25 +400,25 @@ static MagickBooleanType WriteRGFImage(const ImageInfo *image_info,Image *image,
       bit++;
       if (bit == 8)
         {
-          /*
-            Write a bitmap byte to the image file.
-          */
-          (void) WriteBlobByte(image,(unsigned char) byte);
+          *q++=(unsigned char) byte;
           bit=0;
           byte=0;
         }
-      p+=GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (bit != 0)
-    {
-      byte >>= 8 - bit;
-      (void) WriteBlobByte(image,(unsigned char) byte);
-    }
+      *q++=(unsigned char) (byte >> (8-bit));
+    if (WriteBlob(image,length,pixels) != (ssize_t) length)
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

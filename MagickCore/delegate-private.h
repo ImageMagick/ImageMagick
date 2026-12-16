@@ -1,12 +1,12 @@
 /*
   Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -81,33 +81,46 @@ typedef struct _GhostInfo
     (MagickDLLCall *revision)(gsapi_revision_t *, int);
 } GhostInfo;
 
-static inline char *SanitizeDelegateString(const char *source)
-{
-  char
-    *sanitize_source;
+/*
+  Characters permitted in delegate command strings.
+*/
+#define DelegateAlphaNumeric \
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 "
 
-  const char
-    *q;
-
-  char
-    *p;
-
-  static char
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
-    allowlist[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 "
-      "$-_.+!;*(),{}|^~[]`\'><#%/?:@&=";
+# define DelegateAllowlist  DelegateAlphaNumeric "$-_.+!;*(),{}|^~[]`\'><#%/?:@&="
 #else
-    allowlist[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 "
-      "$-_.+!;*(),{}|\\^~[]`\"><#%/?:@&=";
+# define DelegateAllowlist DelegateAlphaNumeric "$-_.+!;*(),{}|\\^~[]`\"><#%/?:@&="
 #endif
 
+static inline char *SanitizeDelegateString(const char *source)
+{
+  static const char
+    allowlist[] = DelegateAllowlist;
+
+  char
+    *p,
+    *sanitize_source;
+
+  /*
+    Returns a copy of source in which every character outside DelegateAllowlist is replaced
+    with '_'.
+  */
+  if (source == (const char *) NULL)
+    return(AcquireString(""));
   sanitize_source=AcquireString(source);
-  p=sanitize_source;
-  q=sanitize_source+strlen(sanitize_source);
-  for (p+=strspn(p,allowlist); p != q; p+=strspn(p,allowlist))
+  if (sanitize_source == (char *) NULL)
+    return((char *) NULL);
+  /*
+    Each pass skips a run of allowed characters; whatever stops the run is
+    disallowed (or the terminating NUL, which ends the loop).
+  */
+  p=sanitize_source+strspn(sanitize_source,allowlist);
+  while (*p != '\0')
+  {
     *p='_';
+    p+=strspn(p+1,allowlist)+1;
+  }
   return(sanitize_source);
 }
 
@@ -120,7 +133,10 @@ static inline void FormatSanitizedDelegateOption(char *string,
     *sanitized_option;
 
   magick_unreferenced(non_windows_format);
+  *string='\0';
   sanitized_option=SanitizeDelegateString(option);
+  if (sanitized_option == (char *) NULL)
+    return;
   (void) FormatLocaleString(string,length,windows_format,sanitized_option);
   sanitized_option=DestroyString(sanitized_option);
 }
@@ -133,7 +149,10 @@ static inline void FormatSanitizedDelegateOption(char *string,
     *sanitized_option;
 
   magick_unreferenced(windows_format);
+  *string='\0';
   sanitized_option=SanitizeDelegateString(option);
+  if (sanitized_option == (char *) NULL)
+    return;
   (void) FormatLocaleString(string,length,non_windows_format,sanitized_option);
   sanitized_option=DestroyString(sanitized_option);
 }

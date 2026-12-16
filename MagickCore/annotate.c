@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -45,6 +45,7 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/annotate.h"
 #include "MagickCore/annotate-private.h"
+#include "MagickCore/artifact.h"
 #include "MagickCore/attribute.h"
 #include "MagickCore/cache-private.h"
 #include "MagickCore/cache-view.h"
@@ -69,11 +70,13 @@
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/token.h"
 #include "MagickCore/token-private.h"
 #include "MagickCore/transform.h"
@@ -83,6 +86,7 @@
 #include "MagickCore/utility-private.h"
 #include "MagickCore/xwindow.h"
 #include "MagickCore/xwindow-private.h"
+#include "coders/ghostscript-private.h"
 #if defined(MAGICKCORE_FREETYPE_DELEGATE)
 #if defined(__MINGW32__)
 #  undef interface
@@ -226,6 +230,88 @@ MagickPrivate void AnnotateComponentTerminus(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static size_t GetMaxTextGlyphs(const Image *image)
+{
+#define MagickMaxTextGlyphs  32768
+  char
+    *policy;
+
+  const char
+    *option;
+
+  size_t
+    ceiling,
+    limit;
+
+  /*
+    Text glyph budget.
+  */
+  ceiling=(size_t) MAGICK_SSIZE_MAX;
+  limit=MagickMaxTextGlyphs;
+  policy=GetPolicyValue("system:max-text-glyphs");
+  if (policy != (char *) NULL)
+    {
+      if (LocaleCompare(policy,"unlimited") != 0)
+        ceiling=StringToSizeType(policy,100.0);
+      limit=ceiling;
+      policy=DestroyString(policy);
+    }
+  option=(const char *) NULL;
+  if (image != (const Image *) NULL)
+    option=GetImageArtifact(image,"text:max-glyphs");
+  if (option != (const char *) NULL)
+    {
+      if (LocaleCompare(option,"unlimited") == 0)
+        limit=(size_t) MAGICK_SSIZE_MAX;
+      else
+        limit=StringToSizeType(option,100.0);
+    }
+  return(MagickMin(limit,ceiling));
+}
+
+static size_t CountTextGlyphs(const char *text,const size_t limit)
+{
+  const char
+    *p;
+
+  size_t
+    count;
+
+  /*
+    Count code points the way RenderFreetype() will see them.
+  */
+  count=0;
+  for (p=text; GetUTFCode(p) > 0; p+=(ptrdiff_t) GetUTFOctets(p))
+    if (++count > limit)
+      return(count);
+  if (GetUTFCode(p) < 0)
+    {
+      count=0;
+      for (p=text; *p != '\0'; p++)
+        if (++count > limit)
+          break;
+    }
+  return(count);
+}
+
+static MagickBooleanType IsTextWithinGlyphLimit(const Image *image,
+  const char *text,ExceptionInfo *exception)
+{
+  size_t
+    limit;
+
+  if (text == (const char *) NULL)
+    return(MagickTrue);
+  limit=GetMaxTextGlyphs(image);
+  if (CountTextGlyphs(text,limit) <= limit)
+    return(MagickTrue);
+  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+    "TextGlyphLimitExceeded","`%.20g' (raise with -define text:max-glyphs)",
+    (double) limit);
+  return(MagickFalse);
+}
+
 MagickExport MagickBooleanType AnnotateImage(Image *image,
   const DrawInfo *draw_info,ExceptionInfo *exception)
 {
@@ -255,15 +341,15 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
   RectangleInfo
     geometry;
 
+  size_t
+    height,
+    number_lines;
+
   ssize_t
     i;
 
   TypeMetric
     metrics;
-
-  size_t
-    height,
-    number_lines;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -275,6 +361,8 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     return(MagickFalse);
   if (*draw_info->text == '\0')
     return(MagickTrue);
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   text=annotate->text;
   annotate->text=(char *) NULL;
@@ -337,15 +425,15 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     /*
       Position text relative to image.
     */
-    annotate_info->affine.tx=geometry_info.xi-image->page.x;
-    annotate_info->affine.ty=geometry_info.psi-image->page.y;
+    annotate_info->affine.tx=geometry_info.xi-(double) image->page.x;
+    annotate_info->affine.ty=geometry_info.psi-(double) image->page.y;
     (void) CloneString(&annotate->text,textlist[i]);
     if ((metrics.width == 0) || (annotate->gravity != NorthWestGravity))
       (void) GetTypeMetrics(image,annotate,&metrics,exception);
-    height=CastDoubleToUnsigned(metrics.ascent-metrics.descent+0.5);
+    height=CastDoubleToSizeT(metrics.ascent-metrics.descent+0.5);
     if (height == 0)
-      height=draw_info->pointsize;
-    height=CastDoubleToUnsigned(floor((double) height+
+      height=CastDoubleToSizeT(draw_info->pointsize);
+    height=CastDoubleToSizeT(floor((double) height+
       draw_info->interline_spacing+0.5));
     switch (annotate->gravity)
     {
@@ -361,9 +449,9 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
         offset.x=(geometry.width == 0 ? -1.0 : 1.0)*annotate_info->affine.tx+i*
           annotate_info->affine.ry*height+annotate_info->affine.ry*
           (metrics.ascent+metrics.descent);
-        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+i*
-          annotate_info->affine.sy*height+annotate_info->affine.sy*
-          metrics.ascent;
+        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+
+          (metrics.bounds.y2-metrics.ascent)+i*annotate_info->affine.sy*height+
+          annotate_info->affine.sy*metrics.ascent;
         break;
       }
       case (GravityType) NorthGravity:
@@ -372,9 +460,10 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
           geometry.width/2.0+i*annotate_info->affine.ry*height-
           annotate_info->affine.sx*metrics.width/2.0+annotate_info->affine.ry*
           (metrics.ascent+metrics.descent);
-        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+i*
-          annotate_info->affine.sy*height+annotate_info->affine.sy*
-          metrics.ascent-annotate_info->affine.rx*metrics.width/2.0;
+        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+
+          (metrics.bounds.y2-metrics.ascent)+i*annotate_info->affine.sy*height+
+          annotate_info->affine.sy*metrics.ascent-annotate_info->affine.rx*
+          metrics.width/2.0;
         break;
       }
       case (GravityType) NorthEastGravity:
@@ -383,9 +472,10 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
           geometry.width+i*annotate_info->affine.ry*height-
           annotate_info->affine.sx*metrics.width+annotate_info->affine.ry*
           (metrics.ascent+metrics.descent)-1.0;
-        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+i*
-          annotate_info->affine.sy*height+annotate_info->affine.sy*
-          metrics.ascent-annotate_info->affine.rx*metrics.width;
+        offset.y=(geometry.height == 0 ? -1.0 : 1.0)*annotate_info->affine.ty+
+          (metrics.bounds.y2-metrics.ascent)+i*annotate_info->affine.sy*height+
+          annotate_info->affine.sy*metrics.ascent-annotate_info->affine.rx*
+          metrics.width;
         break;
       }
       case (GravityType) WestGravity:
@@ -623,8 +713,8 @@ static inline char *ReplaceSpaceWithNewline(char **caption,char *space)
       if (offset >= 0)
         {
           target=AcquireString(*caption);
-          CopyMagickString(target,*caption,(size_t) offset+2);
-          ConcatenateMagickString(target,space+octets,length);
+          (void) CopyMagickString(target,*caption,(size_t) offset+2);
+          (void) ConcatenateMagickString(target,space+octets,length);
           (void) DestroyString(*caption);
           *caption=target;
           space=(*caption)+offset;
@@ -655,7 +745,7 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
   q=draw_info->text;
   s=(char *) NULL;
   width=0;
-  for (p=(*caption); GetUTFCode(p) != 0; p+=GetUTFOctets(p))
+  for (p=(*caption); GetUTFCode(p) != 0; p+=(ptrdiff_t) GetUTFOctets(p))
   {
     int
       code;
@@ -670,9 +760,9 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
         (IsUTFSpace(code) != MagickFalse) &&
         (IsNonBreakingUTFSpace(code) == MagickFalse))
       {
-        s=p;
         if (width > image->columns)
-          p=ReplaceSpaceWithNewline(caption,s);
+          p=ReplaceSpaceWithNewline(caption,p);
+        s=p;
       }
     for (i=0; i < (ssize_t) GetUTFOctets(p); i++)
       *q++=(*(p+i));
@@ -680,7 +770,7 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
     status=GetTypeMetrics(image,draw_info,metrics,exception);
     if (status == MagickFalse)
       break;
-    width=CastDoubleToUnsigned(metrics->width+draw_info->stroke_width+0.5);
+    width=CastDoubleToSizeT(metrics->width+draw_info->stroke_width+0.5);
     if (width <= image->columns)
       continue;
     if (s != (char *) NULL)
@@ -698,9 +788,9 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
                 *target;
 
               target=AcquireString(*caption);
-              CopyMagickString(target,*caption,(size_t) n+1);
-              ConcatenateMagickString(target,"\n",strlen(*caption)+1);
-              ConcatenateMagickString(target,p,strlen(*caption)+2);
+              (void) CopyMagickString(target,*caption,(size_t) n+1);
+              (void) ConcatenateMagickString(target,"\n",strlen(*caption)+1);
+              (void) ConcatenateMagickString(target,p,strlen(*caption)+2);
               (void) DestroyString(*caption);
               *caption=target;
               p=(*caption)+n;
@@ -710,7 +800,7 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
     s=(char *) NULL;
   }
   n=0;
-  for (p=(*caption); GetUTFCode(p) != 0; p+=GetUTFOctets(p))
+  for (p=(*caption); GetUTFCode(p) != 0; p+=(ptrdiff_t) GetUTFOctets(p))
     if (GetUTFCode(p) == '\n')
       n++;
   return(n);
@@ -805,6 +895,8 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
         "LabelExpected","`%s'",image->filename);
       return(MagickFalse);
     }
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->text=DestroyString(annotate_info->text);
   /*
@@ -826,9 +918,9 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
   annotate_info->text=textlist[0];
   status=GetTypeMetrics(image,annotate_info,&extent,exception);
   *metrics=extent;
-  height=(count*(size_t) (metrics->ascent-metrics->descent+
-    0.5)+(count-1)*draw_info->interline_spacing);
-  size=(MagickSizeType) fabs(height);
+  height=((double) count*(double) CastDoubleToSizeT(metrics->ascent-
+    metrics->descent+0.5)+(double) (count-1)*draw_info->interline_spacing);
+  size=(MagickSizeType) CastDoubleToSizeT(fabs(height));
   if (AcquireMagickResource(HeightResource,size) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -845,7 +937,7 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
           break;
         if (extent.width > metrics->width)
           *metrics=extent;
-        size=(MagickSizeType) fabs(extent.width);
+        size=(MagickSizeType) CastDoubleToSizeT(fabs(extent.width));
         if (AcquireMagickResource(WidthResource,size) == MagickFalse)
           {
             (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -932,6 +1024,9 @@ MagickExport MagickBooleanType GetTypeMetrics(Image *image,
   assert(draw_info != (DrawInfo *) NULL);
   assert(draw_info->text != (char *) NULL);
   assert(draw_info->signature == MagickCoreSignature);
+  (void) memset(metrics,0,sizeof(*metrics));
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->render=MagickFalse;
   annotate_info->direction=UndefinedDirection;
@@ -1030,6 +1125,65 @@ static MagickBooleanType RenderType(Image *image,const DrawInfo *draw_info,
       if (strpbrk(draw_info->family,",'\"") == (char *) NULL)
         type_info=GetTypeInfoByFamily(draw_info->family,draw_info->style,
           draw_info->stretch,draw_info->weight,exception);
+      else
+        {
+          char
+            family[MagickPathExtent];
+
+          const char
+            *p,
+            *q;
+
+          const TypeInfo
+            *list_info;
+
+          size_t
+            length;
+
+          /*
+            Parse a CSS font family list: the families are separated by
+            commas, may be quoted and their names may contain spaces.
+          */
+          p=draw_info->family;
+          while (*p != '\0')
+          {
+            while ((isspace((int) ((unsigned char) *p)) != 0) || (*p == ','))
+              p++;
+            if (*p == '\0')
+              break;
+            if ((*p == '\'') || (*p == '"'))
+              {
+                q=strchr(p+1,*p);
+                if (q == (const char *) NULL)
+                  q=p+strlen(p);
+                length=(size_t) (q-p-1);
+                (void) CopyMagickString(family,p+1,MagickMin(length+1,
+                  MagickPathExtent));
+                p=(*q == '\0') ? q : q+1;
+              }
+            else
+              {
+                q=strchr(p,',');
+                if (q == (const char *) NULL)
+                  q=p+strlen(p);
+                length=(size_t) (q-p);
+                while ((length > 0) &&
+                       (isspace((int) ((unsigned char) p[length-1])) != 0))
+                  length--;
+                (void) CopyMagickString(family,p,MagickMin(length+1,
+                  MagickPathExtent));
+                p=q;
+              }
+            list_info=GetTypeInfoByFamily(family,draw_info->style,
+              draw_info->stretch,draw_info->weight,exception);
+            if ((list_info != (const TypeInfo *) NULL) &&
+                (LocaleCompare(family,list_info->family) == 0))
+              {
+                type_info=list_info;
+                break;
+              }
+          }
+        }
       if (type_info == (const TypeInfo *) NULL)
         {
           char
@@ -1084,9 +1238,13 @@ static MagickBooleanType RenderType(Image *image,const DrawInfo *draw_info,
       ExceptionInfo
         *sans_exception;
 
+      /*
+        Search for a default font.
+      */
       sans_exception=AcquireExceptionInfo();
-      type_info=GetTypeInfoByFamily((const char *) NULL,draw_info->style,
-        draw_info->stretch,draw_info->weight,sans_exception);
+      if (type_info == (const TypeInfo *) NULL)
+        type_info=GetTypeInfoByFamily((const char *) NULL,draw_info->style,
+          draw_info->stretch,draw_info->weight,sans_exception);
       if (type_info == (const TypeInfo *) NULL)
         type_info=GetTypeInfo("*",sans_exception);
       sans_exception=DestroyExceptionInfo(sans_exception);
@@ -1148,6 +1306,34 @@ static MagickBooleanType RenderType(Image *image,const DrawInfo *draw_info,
 #if defined(MAGICKCORE_FREETYPE_DELEGATE)
 
 #if defined(MAGICKCORE_RAQM_DELEGATE)
+static MagickBooleanType ContainsRaqmParagraphSeparator(const unsigned char *p,
+  const size_t length)
+{
+  size_t 
+    i;
+
+  if ((p == (const unsigned char*) NULL) || (length == 0))
+    return(MagickFalse);
+
+  for (i = 0; i < length; i++)
+  {
+    /* LF or CR */
+    if ((p[i] == '\n') || (p[i] == '\r'))
+      return(MagickTrue);
+
+    /* UTF-8 NEL U+0085 => C2 85 */
+    if ((p[i] == 0xC2) && (i + 1 < length) && (p[i + 1] == 0x85))
+      return(MagickTrue);
+
+    /* UTF-8 LS/PS U+2028/U+2029 => E2 80 A8/A9 */
+    if ((p[i] == 0xE2) && (i + 2 < length) && (p[i + 1] == 0x80) &&
+        ((p[i + 2] == 0xA8) || (p[i + 2] == 0xA9)))
+      return(MagickTrue);
+  }
+
+  return(MagickFalse);
+}
+
 static size_t ComplexRaqmTextLayout(const Image *image,
   const DrawInfo *draw_info,const char *text,const size_t length,
   const FT_Face face,GraphemeInfo **grapheme,ExceptionInfo *exception)
@@ -1233,7 +1419,9 @@ static size_t ComplexRaqmTextLayout(const Image *image,
 cleanup:
   raqm_destroy(rq);
   return(extent);
-#else
+}
+#endif
+
 static size_t ComplexTextLayout(const DrawInfo *draw_info,const char *text,
   const size_t length,const FT_Face face,const FT_Int32 flags,
   GraphemeInfo **grapheme)
@@ -1255,7 +1443,7 @@ static size_t ComplexTextLayout(const DrawInfo *draw_info,const char *text,
     return(0);
   last_glyph=0;
   p=text;
-  for (i=0; GetUTFCode(p) != 0; p+=GetUTFOctets(p), i++)
+  for (i=0; GetUTFCode(p) != 0; p+=(ptrdiff_t) GetUTFOctets(p), i++)
   {
     (*grapheme)[i].index=(ssize_t) FT_Get_Char_Index(face,(FT_ULong)
       GetUTFCode(p));
@@ -1285,7 +1473,6 @@ static size_t ComplexTextLayout(const DrawInfo *draw_info,const char *text,
     last_glyph=(*grapheme)[i].index;
   }
   return((size_t) i);
-#endif
 }
 
 static void FreetypeCloseStream(FT_Stream stream)
@@ -1405,26 +1592,35 @@ static inline const char *FreetypeErrorMessage(
 #endif
 }
 
-static void *FreetypeAlloc(FT_Memory magick_unused(memory),long size)
+static void *FreetypeAlloc(FT_Memory magick_unused(memory),long extent)
 {
   magick_unreferenced(memory);
-  if (size < 0)
+  if (extent <= 0)
     return((void *) NULL);
-  if ((size_t) size > GetMaxMemoryRequest())
-    return((void *) NULL);
-  return(AcquireMagickMemory((size_t) size));
+  return(AcquireQuantumMemory((size_t) extent,1));
 }
 
-static void *FreetypeRealloc(FT_Memory magick_unused(memory),
-  long magick_unused(cur_size),long size,void *block)
+static void *FreetypeRealloc(FT_Memory magick_unused(memory),long length,
+  long extent,void *block)
 {
+  void
+    *cloned_block,
+    *new_block;
+
   magick_unreferenced(memory);
-  magick_unreferenced(cur_size);
-  if (size < 0)
+  if (extent <= 0)
+    return(RelinquishMagickMemory(block));
+  if (block == (void *) NULL)
+    return(AcquireQuantumMemory((size_t) extent,1));
+  cloned_block=AcquireQuantumMemory((size_t) length,1);
+  if (cloned_block == (void *) NULL)
     return((void *) NULL);
-  if ((size_t) size > GetMaxMemoryRequest())
+  (void) memcpy(cloned_block,block,(size_t) length);
+  new_block=ResizeQuantumMemory(cloned_block,(size_t) extent,1);
+  if (new_block == (void *) NULL)
     return((void *) NULL);
-  return(ResizeMagickMemory(block,(size_t) size));
+  block=RelinquishMagickMemory(block);
+  return(new_block);
 }
 
 static void FreetypeFree(FT_Memory magick_unused(memory),void *block)
@@ -1438,9 +1634,7 @@ static FT_Memory FreetypeAcquireMemoryManager(void)
   FT_Memory
     memory;
 
-  memory=(FT_Memory) AcquireMagickMemory(sizeof(*memory));
-  if (memory == (FT_Memory) NULL)
-    return(memory);
+  memory=(FT_Memory) AcquireCriticalMemory(sizeof(*memory));
   memset(memory,0,sizeof(*memory));
   memory->alloc=(&FreetypeAlloc);
   memory->realloc=(&FreetypeRealloc);
@@ -1465,8 +1659,10 @@ static FT_Error FreetypeInit(FT_Memory memory,FT_Library *alibrary)
   if (ft_status != 0)
     RelinquishMagickMemory(memory);
   else
-    FT_Add_Default_Modules(*alibrary);
-  FT_Set_Default_Properties(*alibrary);
+    {
+      FT_Add_Default_Modules(*alibrary);
+      FT_Set_Default_Properties(*alibrary);
+    }
   return(ft_status);
 }
 
@@ -1480,8 +1676,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
 
 #define ThrowFreetypeErrorException(tag,ft_status,value) \
 { \
-  const char \
-    *error_string=FreetypeErrorMessage(ft_status); \
+  const char *error_string = FreetypeErrorMessage(ft_status); \
   if (error_string != (const char *) NULL) \
     (void) ThrowMagickException(exception,GetMagickModule(),TypeError, \
       tag,"`%s (%s)'",value, error_string); \
@@ -1598,14 +1793,20 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   /*
     Initialize Truetype library.
   */
+  if ((draw_info->font != (char *) NULL) &&
+      (IsRightsAuthorized(PathPolicyDomain,ReadPolicyRights,*draw_info->font == '@' ? draw_info->font+1 : draw_info->font) == MagickFalse))
+    ThrowPolicyException(draw_info->font,MagickFalse);
   memory=FreetypeAcquireMemoryManager();
   if (memory == (FT_Memory) NULL)
     ThrowBinaryException(ResourceLimitError,"UnableToInitializeFreetypeLibrary",
       image->filename);
   ft_status=FreetypeInit(memory,&library);
   if (ft_status != 0)
-    ThrowFreetypeErrorException("UnableToInitializeFreetypeLibrary",ft_status,
-      image->filename);
+    {
+      ThrowFreetypeErrorException("UnableToInitializeFreetypeLibrary",ft_status,
+        image->filename);
+      return(MagickFalse);
+    }
   /*
     Open font face.
   */
@@ -1634,6 +1835,20 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
         image_info=DestroyImageInfo(image_info);
      }
   /*
+    Authorize the path that is actually opened: the font name checked above
+    may carry a face index (e.g. @font.ttf[1]) and the font file may be a
+    symbolic link, which only IsPathAuthorized() evaluates.
+  */
+  if ((draw_info->font != (char *) NULL) &&
+      ((args.pathname == (char *) NULL) ||
+       (IsPathAuthorized(ReadPolicyRights,args.pathname) == MagickFalse)))
+    {
+      FreetypeDone(memory,library,(FT_StreamRec *) NULL);
+      if (args.pathname != (char *) NULL)
+        args.pathname=DestroyString(args.pathname);
+      ThrowPolicyException(draw_info->font,MagickFalse);
+    }
+  /*
     Configure streaming interface.
   */
   stream=(FT_StreamRec *) AcquireCriticalMemory(sizeof(*stream));
@@ -1657,7 +1872,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     }
   args.pathname=DestroyString(args.pathname);
   if ((draw_info->metrics != (char *) NULL) &&
-      (IsPathAccessible(draw_info->metrics) != MagickFalse))
+      (IsPathAccessible(draw_info->metrics) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,draw_info->metrics) != MagickFalse))
     (void) FT_Attach_File(face,draw_info->metrics);
   encoding_type=FT_ENCODING_UNICODE;
   ft_status=FT_Select_Charmap(face,encoding_type);
@@ -1731,9 +1947,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
       if ((geometry_flags & SigmaValue) != 0)
         resolution.y=geometry_info.sigma;
     }
-  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) (64.0*draw_info->pointsize),
-    (FT_F26Dot6) (64.0*draw_info->pointsize),(FT_UInt) resolution.x,
-    (FT_UInt) resolution.y);
+  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_UInt) CastDoubleToUInt(resolution.x),(FT_UInt)
+    CastDoubleToUInt(resolution.y));
   if (ft_status != 0)
     {
       (void) FT_Done_Face(face);
@@ -1767,9 +1984,9 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   metrics->bounds.x2=metrics->ascent+metrics->descent;
   metrics->bounds.y2=metrics->ascent+metrics->descent;
   metrics->underline_position=face->underline_position*
-    (metrics->pixels_per_em.x*PerceptibleReciprocal(face->units_per_EM));
+    (metrics->pixels_per_em.x*MagickSafeReciprocal(face->units_per_EM));
   metrics->underline_thickness=face->underline_thickness*
-    (metrics->pixels_per_em.x*PerceptibleReciprocal(face->units_per_EM));
+    (metrics->pixels_per_em.x*MagickSafeReciprocal(face->units_per_EM));
   first_glyph_id=0;
   FT_Get_First_Char(face,&first_glyph_id);
   if ((draw_info->text == (char *) NULL) || (*draw_info->text == '\0') ||
@@ -1816,10 +2033,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   affine.yy=65536L;
   if (draw_info->render != MagickFalse)
     {
-      affine.xx=(FT_Fixed) (65536L*draw_info->affine.sx+0.5);
-      affine.yx=(FT_Fixed) (-65536L*draw_info->affine.rx+0.5);
-      affine.xy=(FT_Fixed) (-65536L*draw_info->affine.ry+0.5);
-      affine.yy=(FT_Fixed) (65536L*draw_info->affine.sy+0.5);
+      affine.xx=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sx+0.5);
+      affine.yx=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.rx+0.5);
+      affine.xy=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.ry+0.5);
+      affine.yy=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sy+0.5);
     }
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   if (annotate_info->dash_pattern != (double *) NULL)
@@ -1833,7 +2050,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
       if ((image->alpha_trait & BlendPixelTrait) == 0)
         (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
     }
-  for (p=draw_info->text; GetUTFCode(p) != 0; p+=GetUTFOctets(p))
+  for (p=draw_info->text; GetUTFCode(p) != 0; p+=(ptrdiff_t) GetUTFOctets(p))
     if (GetUTFCode(p) < 0)
       break;
   utf8=(unsigned char *) NULL;
@@ -1846,12 +2063,14 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
         p=(char *) utf8;
     }
   grapheme=(GraphemeInfo *) NULL;
+  length=strlen(p);
 #if defined(MAGICKCORE_RAQM_DELEGATE)
-  length=ComplexRaqmTextLayout(image,draw_info,p,strlen(p),face,&grapheme,
-    exception);
-#else
-  length=ComplexTextLayout(draw_info,p,strlen(p),face,flags,&grapheme);
+  if (ContainsRaqmParagraphSeparator((const unsigned char *) p,length) == MagickFalse)
+    length=ComplexRaqmTextLayout(image,draw_info,p,length,face,&grapheme,
+      exception);
+  else
 #endif
+  length=ComplexTextLayout(draw_info,p,length,face,flags,&grapheme);
   missing_glyph_id=FT_Get_Char_Index(face,' ');
   code=0;
   last_character=(ssize_t) length-1;
@@ -1867,7 +2086,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     if (glyph.id == 0)
       glyph.id=missing_glyph_id;
     if ((glyph.id != 0) && (last_glyph_id != 0))
-      origin.x+=(FT_Pos) (64.0*draw_info->kerning);
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*draw_info->kerning);
     glyph.origin=origin;
     glyph.origin.x+=(FT_Pos) grapheme[i].x_offset;
     glyph.origin.y+=(FT_Pos) grapheme[i].y_offset;
@@ -1940,8 +2159,12 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
           (draw_info->stroke.alpha == (MagickRealType) TransparentAlpha) &&
           (draw_info->stroke_pattern == (Image *) NULL)) ? MagickTrue :
           MagickFalse;
-        image_view=AcquireAuthenticCacheView(image,exception);
         r=bitmap->bitmap.buffer;
+        image_view=AcquireAuthenticCacheView(image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp parallel for schedule(static) shared(status) \
+          magick_number_threads(image,image,bitmap->bitmap.rows,4)
+#endif
         for (y=0; y < (ssize_t) bitmap->bitmap.rows; y++)
         {
           double
@@ -1967,8 +2190,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
 
           if (status == MagickFalse)
             continue;
-          x_offset=CastDoubleToLong(ceil(point.x-0.5));
-          y_offset=CastDoubleToLong(ceil(point.y+y-0.5));
+          x_offset=CastDoubleToSsizeT(ceil(point.x-0.5));
+          y_offset=CastDoubleToSsizeT(ceil(point.y+y-0.5));
           if ((y_offset < 0) || (y_offset >= (ssize_t) image->rows))
             continue;
           q=(Quantum *) NULL;
@@ -1983,11 +2206,11 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
           n=y*bitmap->bitmap.pitch;
           for (x=0; x < (ssize_t) bitmap->bitmap.width; x++, n++)
           {
-            x_offset=CastDoubleToLong(ceil(point.x+x-0.5));
+            x_offset=CastDoubleToSsizeT(ceil(point.x+x-0.5));
             if ((x_offset < 0) || (x_offset >= (ssize_t) image->columns))
               {
                 if (q != (Quantum *) NULL)
-                  q+=GetPixelChannels(image);
+                  q+=(ptrdiff_t) GetPixelChannels(image);
                 continue;
               }
             fill_opacity=1.0;
@@ -2025,7 +2248,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
                 Sa=fill_opacity;
                 fill_opacity=(1.0-RoundToUnity(Sa+Da-Sa*Da))*(double)
                   QuantumRange;
-                SetPixelAlpha(image,fill_opacity,q);
+                SetPixelAlpha(image,(const Quantum) fill_opacity,q);
               }
             if (active == MagickFalse)
               {
@@ -2033,7 +2256,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
                 if (sync == MagickFalse)
                   status=MagickFalse;
               }
-            q+=GetPixelChannels(image);
+            q+=(ptrdiff_t) GetPixelChannels(image);
           }
           sync=SyncCacheViewAuthenticPixels(image_view,exception);
           if (sync == MagickFalse)
@@ -2058,8 +2281,9 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
       }
     if ((fabs(draw_info->interword_spacing) >= MagickEpsilon) &&
         (IsUTFSpace(GetUTFCode(p+grapheme[i].cluster)) != MagickFalse) &&
-        (IsUTFSpace(code) == MagickFalse))
-      origin.x+=(FT_Pos) (64.0*draw_info->interword_spacing);
+        (IsUTFSpace((int) code) == MagickFalse))
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*
+        draw_info->interword_spacing);
     else
       if (i == last_character)
         origin.x+=MagickMax((FT_Pos) grapheme[i].x_advance,bounds.xMax);
@@ -2105,6 +2329,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   const char *magick_unused(encoding),const PointInfo *offset,
   TypeMetric *metrics,ExceptionInfo *exception)
 {
+  magick_unreferenced(encoding);
   (void) ThrowMagickException(exception,GetMagickModule(),
     MissingDelegateWarning,"DelegateLibrarySupportNotBuiltIn","'%s' (Freetype)",
     draw_info->font != (char *) NULL ? draw_info->font : "none");
@@ -2145,48 +2370,20 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
 %
 */
 
-static char *EscapeParenthesis(const char *source)
+static MagickBooleanType IsValidPostscriptFontname(const char *font)
 {
-  char
-    *destination;
-
-  char
-    *q;
-
-  const char
+  const unsigned char
     *p;
 
-  size_t
-    length;
-
-  assert(source != (const char *) NULL);
-  length=0;
-  for (p=source; *p != '\0'; p++)
+  if ((font == (const char *) NULL) || (*font == '\0'))
+    return(MagickFalse);
+  for (p=(const unsigned char *) font; *p != '\0'; p++)
   {
-    if ((*p == '\\') || (*p == '(') || (*p == ')'))
-      {
-        if (~length < 1)
-          ThrowFatalException(ResourceLimitFatalError,"UnableToEscapeString");
-        length++;
-      }
-    length++;
+    if ((isalnum(*p) != 0) || (*p == '-') || (*p == '_') || (*p == '.'))
+      continue;
+    return(MagickFalse);
   }
-  destination=(char *) NULL;
-  if (~length >= (MagickPathExtent-1))
-    destination=(char *) AcquireQuantumMemory(length+MagickPathExtent,
-      sizeof(*destination));
-  if (destination == (char *) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"UnableToEscapeString");
-  *destination='\0';
-  q=destination;
-  for (p=source; *p != '\0'; p++)
-  {
-    if ((*p == '\\') || (*p == '(') || (*p == ')'))
-      *q++='\\';
-    *q++=(*p);
-  }
-  *q='\0';
-  return(destination);
+  return(MagickTrue);
 }
 
 static MagickBooleanType RenderPostscript(Image *image,
@@ -2211,7 +2408,8 @@ static MagickBooleanType RenderPostscript(Image *image,
     unique_file;
 
   MagickBooleanType
-    identity;
+    identity,
+    status;
 
   PointInfo
     extent,
@@ -2276,8 +2474,7 @@ static MagickBooleanType RenderPostscript(Image *image,
     extent.x/2.0,extent.y/2.0);
   (void) FormatLocaleFile(file,"%g %g scale\n",draw_info->pointsize,
     draw_info->pointsize);
-  if ((draw_info->font == (char *) NULL) || (*draw_info->font == '\0') ||
-      (strchr(draw_info->font,'/') != (char *) NULL))
+  if (IsValidPostscriptFontname(draw_info->font) == MagickFalse)
     (void) FormatLocaleFile(file,
       "/Times-Roman-ISO dup /Times-Roman ReencodeType findfont setfont\n");
   else
@@ -2287,7 +2484,7 @@ static MagickBooleanType RenderPostscript(Image *image,
   (void) FormatLocaleFile(file,"[%g %g %g %g 0 0] concat\n",
     draw_info->affine.sx,-draw_info->affine.rx,-draw_info->affine.ry,
     draw_info->affine.sy);
-  text=EscapeParenthesis(draw_info->text);
+  text=EscapeParenthesis(draw_info->text,MAGICK_SIZE_MAX,exception);
   if (identity == MagickFalse)
     (void) FormatLocaleFile(file,"(%s) stringwidth pop -0.5 mul -0.5 rmoveto\n",
       text);
@@ -2295,7 +2492,7 @@ static MagickBooleanType RenderPostscript(Image *image,
   text=DestroyString(text);
   (void) FormatLocaleFile(file,"showpage\n");
   (void) fclose(file);
-  (void) FormatLocaleString(geometry,MagickPathExtent,"%.20gx%.20g+0+0!",
+  (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g+0+0!",
     floor(extent.x+0.5),floor(extent.y+0.5));
   annotate_info=AcquireImageInfo();
   (void) FormatLocaleString(annotate_info->filename,MagickPathExtent,"ps:%s",
@@ -2336,12 +2533,12 @@ static MagickBooleanType RenderPostscript(Image *image,
         crop_info;
 
       crop_info=GetImageBoundingBox(annotate_image,exception);
-      crop_info.height=(size_t) ((resolution.y/DefaultResolution)*
+      crop_info.height=CastDoubleToSizeT((resolution.y/DefaultResolution)*
         ExpandAffine(&draw_info->affine)*draw_info->pointsize+0.5);
-      crop_info.y=CastDoubleToLong(ceil((resolution.y/DefaultResolution)*
+      crop_info.y=CastDoubleToSsizeT(ceil((resolution.y/DefaultResolution)*
         extent.y/8.0-0.5));
       (void) FormatLocaleString(geometry,MagickPathExtent,
-        "%.20gx%.20g%+.20g%+.20g",(double) crop_info.width,(double)
+        "%.17gx%.17g%+.20g%+.20g",(double) crop_info.width,(double)
         crop_info.height,(double) crop_info.x,(double) crop_info.y);
       (void) TransformImage(&annotate_image,geometry,(char *) NULL,exception);
     }
@@ -2385,7 +2582,12 @@ static MagickBooleanType RenderPostscript(Image *image,
         (void) SetImageAlphaChannel(annotate_image,OpaqueAlphaChannel,
           exception);
       fill_color=draw_info->fill;
+      status=MagickTrue;
       annotate_view=AcquireAuthenticCacheView(annotate_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+      #pragma omp parallel for schedule(static) shared(status) \
+        magick_number_threads(annotate_image,annotate_image,annotate_image->rows,4)
+#endif
       for (y=0; y < (ssize_t) annotate_image->rows; y++)
       {
         ssize_t
@@ -2394,28 +2596,33 @@ static MagickBooleanType RenderPostscript(Image *image,
         Quantum
           *magick_restrict q;
 
+        if (status == MagickFalse)
+          continue;
         q=GetCacheViewAuthenticPixels(annotate_view,0,y,annotate_image->columns,
           1,exception);
         if (q == (Quantum *) NULL)
-          break;
+          {
+            status=MagickFalse;
+            continue;
+          }
         for (x=0; x < (ssize_t) annotate_image->columns; x++)
         {
           GetFillColor(draw_info,x,y,&fill_color,exception);
           SetPixelAlpha(annotate_image,ClampToQuantum((((double) QuantumScale*
             GetPixelIntensity(annotate_image,q)*fill_color.alpha))),q);
-          SetPixelRed(annotate_image,fill_color.red,q);
-          SetPixelGreen(annotate_image,fill_color.green,q);
-          SetPixelBlue(annotate_image,fill_color.blue,q);
-          q+=GetPixelChannels(annotate_image);
+          SetPixelRed(annotate_image,(const Quantum) fill_color.red,q);
+          SetPixelGreen(annotate_image,(const Quantum) fill_color.green,q);
+          SetPixelBlue(annotate_image,(const Quantum) fill_color.blue,q);
+          q+=(ptrdiff_t) GetPixelChannels(annotate_image);
         }
         sync=SyncCacheViewAuthenticPixels(annotate_view,exception);
         if (sync == MagickFalse)
-          break;
+          status=MagickFalse;
       }
       annotate_view=DestroyCacheView(annotate_view);
       (void) CompositeImage(image,annotate_image,OverCompositeOp,MagickTrue,
-        (ssize_t) ceil(offset->x-0.5),(ssize_t) ceil(offset->y-(metrics->ascent+
-        metrics->descent)-0.5),exception);
+        CastDoubleToSsizeT(ceil(offset->x-0.5)),CastDoubleToSsizeT(ceil(
+        offset->y-(metrics->ascent+metrics->descent)-0.5)),exception);
     }
   annotate_image=DestroyImage(annotate_image);
   return(MagickTrue);

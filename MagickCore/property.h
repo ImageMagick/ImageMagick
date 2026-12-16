@@ -1,12 +1,12 @@
 /*
-  Copyright @ 2000 ImageMagick Studio LLC, a non-profit organization
+  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization
   dedicated to making software imaging solutions freely available.
-  
+
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
-  
-    https://imagemagick.org/script/license.php
-  
+
+    https://imagemagick.org/license/
+
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -22,6 +22,14 @@
 extern "C" {
 #endif
 
+/*
+  Ownership: InterpretImageProperties() and RemoveImageProperty() return
+  caller-owned strings (release with DestroyString()).  The const char *
+  results of GetImageProperty(), GetMagickProperty() and
+  GetNextImageProperty() are owned by the image/image_info and may be
+  invalidated by the next property set/delete or by the next
+  GetMagickProperty() call; copy them if they must outlive that.
+*/
 extern MagickExport char
   *InterpretImageProperties(ImageInfo *,Image *,const char *,
     ExceptionInfo *),

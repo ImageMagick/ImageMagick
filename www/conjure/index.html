@@ -1,0 +1,1356 @@
+
+
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ImageMagick | Command-line Tools: Conjure</title>
+  <meta name="description" content="Learn how to use ImageMagick’s conjure program to run custom image processing workflows using XML-based Magick Scripting Language (MSL) scripts.">
+  <link rel="canonical" href="index.html">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0d1117">
+  
+  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com/">
+  <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+
+  <style>
+    :root {
+      --im-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --im-font-mono: 'Fira Code', monospace;
+      --im-primary: #8b5cf6;
+      --im-primary-hover: #7c3aed;
+      --im-accent: #f59e0b;
+      --im-bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--im-font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding-top: 56px; /* Offsets fixed-top navbar cleanly */
+    }
+
+    code, kbd, pre, .font-mono {
+      font-family: var(--im-font-mono) !important;
+    }
+
+    /* Modern Navbar */
+    .im-navbar {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background-color: rgba(15, 23, 42, 0.88) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .nav-link {
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.8);
+      transition: all 0.2s ease;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.375rem;
+    }
+
+    .im-navbar .nav-link:hover,
+    .im-navbar .nav-link.active {
+      color: #ffffff !important;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .form-control {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+
+    .im-navbar .form-control::placeholder {
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .im-navbar .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: var(--im-primary);
+      color: #ffffff;
+      box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.25);
+    }
+
+    .im-brand {
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Hero Section */
+    .im-hero {
+      background: var(--im-bg-gradient);
+      color: #ffffff;
+      padding: 3.5rem 0 3.25rem;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-hero::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      right: -10%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.18) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+    }
+
+    .im-hero-badge {
+      background: rgba(139, 92, 246, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #e9d5ff;
+    }
+
+    .btn-im-primary {
+      background-color: var(--im-primary);
+      border-color: var(--im-primary);
+      color: #ffffff;
+    }
+
+    .btn-im-primary:hover,
+    .btn-im-primary:focus {
+      background-color: var(--im-primary-hover);
+      border-color: var(--im-primary-hover);
+      color: #ffffff;
+    }
+
+    /* Terminal Widget */
+    .terminal-card {
+      background: #090d16;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.75rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.6rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .terminal-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .terminal-body {
+      line-height: 1.65;
+    }
+
+    /* Main Content Readability */
+    .im-main-content {
+      line-height: 1.72;
+      font-size: 1.02rem;
+    }
+
+    .im-main-content h2,
+    .im-main-content h3 {
+      margin-top: 2rem;
+      margin-bottom: 0.85rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    /* Cards & Container */
+    .im-card {
+      border: 1px solid var(--bs-border-color-translucent);
+      border-radius: 0.75rem;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      background: var(--bs-body-bg);
+    }
+
+    .im-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    }
+
+    .im-resource-link {
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .im-resource-link:hover {
+      background-color: rgba(139, 92, 246, 0.1);
+      color: var(--im-primary) !important;
+    }
+
+    /* Back to Top Button */
+    .im-back-to-top {
+      position: fixed;
+      bottom: 1.75rem;
+      right: 1.75rem;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 50%;
+      background-color: var(--im-primary);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(12px);
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease, background-color 0.2s ease;
+      z-index: 1040;
+      cursor: pointer;
+    }
+
+    .im-back-to-top.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .im-back-to-top:hover {
+      background-color: var(--im-primary-hover);
+      transform: translateY(-2px);
+      color: #ffffff;
+    }
+
+    .im-back-to-top:focus-visible {
+      outline: 3px solid rgba(139, 92, 246, 0.5);
+      outline-offset: 2px;
+    }
+
+    /* Footer */
+    .im-footer {
+      margin-top: auto;
+      background: #090d16;
+      color: rgba(255, 255, 255, 0.65);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-footer a {
+      color: rgba(255, 255, 255, 0.78);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .im-footer a:hover {
+      color: #a78bfa;
+    }
+  </style>
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="ImageMagick | Command-line Tools: Conjure">
+  <meta property="og:description" content="Learn how to use ImageMagick’s conjure program to run custom image processing workflows using XML-based Magick Scripting Language (MSL) scripts.">
+  <meta property="og:image" content="../image/logo.png">
+  <meta property="og:url" content="index.html">
+  <meta property="og:type" content="website">
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ImageMagick",
+    "url": "https://imagemagick.org/conjure/",
+    "image": "https://imagemagick.org/image/logo.png",
+    "description": "Learn how to use ImageMagick’s conjure program to run custom image processing workflows using XML-based Magick Scripting Language (MSL) scripts.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, Unix",
+    "softwareVersion": "7.1.2-37",
+    "license": "https://imagemagick.org/license/",
+    "offers": {
+      "@type": "Offer",
+      "price": "0.00",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script async src="https://localhost/pagead/js/adsbygoogle.js?client=ca-pub-3129977114552745" crossorigin="anonymous"></script>
+  <script async src="https://localhost/cse.js?cx=8720b81722164487b"></script>
+</head>
+
+<body>
+  <!-- Theme Init -->
+  <script>
+    (function() {
+      const saved = localStorage.getItem('theme') || 'auto';
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = saved === 'auto' ? (systemDark ? 'dark' : 'light') : saved;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    })();
+  </script>
+
+  <!-- Navigation -->
+  <nav class="navbar navbar-expand-lg navbar-dark fixed-top im-navbar">
+    <div class="container-xl">
+      <a class="navbar-brand im-brand" href="../index-2.html">
+        <img src="../image/wand.png" alt="Wand Icon" width="24" height="24" class="d-inline-block align-text-top">
+        ImageMagick
+      </a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#imNavbar" aria-controls="imNavbar" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="imNavbar">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+          <li class="nav-item">
+            <a class="nav-link " href="../download/index.html">Download</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-tools/index.html">Tools</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-processing/index.html">CLI Usage</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../develop/index.html">API &amp; Develop</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" rel="noopener noreferrer" target="_blank" href="https://github.com/ImageMagick/ImageMagick/discussions">Community</a>
+          </li>
+        </ul>
+
+        <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
+          <!-- Search Form -->
+          <form class="d-flex" action="https://imagemagick.org/conjure/index.html" role="search">
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="search" placeholder="Search site..." name="q" aria-label="Search">
+              <button class="btn btn-outline-warning" type="submit" name="sa" aria-label="Submit search"><i class="bi bi-search"></i></button>
+            </div>
+          </form>
+
+          <!-- Theme Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
+              <i class="bi bi-circle-half"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/ImageMagick/ImageMagick" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-light d-flex align-items-center gap-1 ms-1">
+            <i class="bi bi-github"></i> <span class="d-none d-xl-inline">GitHub</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Header Block -->
+  <header class="im-hero">
+    <div class="container-xl">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-7">
+          <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="small fw-medium">Latest Stable Release</span>
+          </div>
+          <h1 class="display-5 fw-bold mb-3">Command-line Tools: Conjure</h1>
+          <p class="lead text-light opacity-75 mb-4 fs-6">Learn how to use ImageMagick’s conjure program to run custom image processing workflows using XML-based Magick Scripting Language (MSL) scripts.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="../download/index.html" class="btn btn-im-primary px-4 py-2 fw-semibold d-flex align-items-center gap-2 shadow">
+              <i class="bi bi-download"></i> Get ImageMagick
+            </a>
+            <a href="../command-line-processing/index.html" class="btn btn-outline-light px-4 py-2 fw-semibold d-flex align-items-center gap-2">
+              <i class="bi bi-terminal"></i> Documentation
+            </a>
+          </div>
+        </div>
+
+        <!-- Terminal Quickstart Preview -->
+        <div class="col-lg-5">
+          <div class="terminal-card">
+            <div class="terminal-header py-2 px-3">
+              <div class="terminal-dot bg-danger"></div>
+              <div class="terminal-dot bg-warning"></div>
+              <div class="terminal-dot bg-success"></div>
+              <span class="small text-secondary font-mono ms-2">quickstart.sh</span>
+            </div>
+            <div class="p-3 text-light font-mono small terminal-body">
+              <div class="text-white-50"># Install via your favorite Package Manager</div>
+              <div class="text-success">$ apt install imagemagick</div>
+              <div class="text-white-50 mt-2"># Convert PNG to WebP with compression</div>
+              <div>$ magick input.png -quality 85 output.webp</div>
+              <div class="text-white-50 mt-2"># Resize image maintaining aspect ratio</div>
+              <div>$ magick input.jpg -resize 800x600^ output.jpg</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Body Content -->
+  <main class="py-5">
+    <div class="container-xl">
+      <div class="row g-5">
+        <!-- Main Column -->
+        <div class="col-lg-8 im-main-content">
+          <div class="conjure-container">
+  <!-- Quick Jump Navigation -->
+  <div class="card im-card p-3 mb-4 bg-body-tertiary border-0 shadow-sm">
+    <div class="d-flex justify-content-center flex-wrap gap-3 fw-semibold small text-uppercase tracking-wider">
+      <a href="#usage" class="text-decoration-none text-primary"><i class="bi bi-terminal me-1"></i> Example Usage</a>
+      <span class="text-muted">•</span>
+      <a href="#options" class="text-decoration-none text-primary"><i class="bi bi-list-columns me-1"></i> Option Summary</a>
+      <span class="text-muted">•</span>
+      <a href="#msl" class="text-decoration-none text-primary"><i class="bi bi-code-square me-1"></i> MSL Elements</a>
+    </div>
+  </div>
+  <p class="lead text-body-secondary mb-4">
+    The <code>conjure</code> program gives you the ability to perform custom image processing tasks from a script written in the Magick Scripting Language (MSL). MSL is XML-based and consists of action statements with attributes. Actions include reading an image, processing an image, getting attributes from an image, writing an image, and more. An attribute is a key/value pair that modifies the behavior of an action. See <a href="../command-line-processing/index.html">Command Line Processing</a> for advice on how to structure your <code>conjure</code> command or explore the examples below.
+  </p>
+  <!-- Example Usage Section -->
+  <h2 class="fw-bold border-bottom pb-2 mb-4 mt-5" id="usage">
+    <a class="anchor text-decoration-none text-body" href="#usage">Example Usage</a>
+  </h2>
+  <p>We list a few examples of the <code>conjure</code> command here to illustrate its usefulness and ease of use. To get started, here is a simple <code>conjure</code> command:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>$ magick conjure -dimensions 400x400 msl:incantation.msl</code></pre>
+  <p>The MSL script <a href="https://imagemagick.org/source/incantation.msl" class="text-decoration-none">incantation.msl <i class="bi bi-box-arrow-up-right small"></i></a> used above is shown here:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;image&gt;
+  &lt;read filename="image.gif" /&gt;
+  &lt;get width="base-width" height="base-height" /&gt;
+  &lt;resize geometry="%[dimensions]" /&gt;
+  &lt;get width="resize-width" height="resize-height" /&gt;
+  &lt;print output="Image sized from %[base-width]x%[base-height] to %[resize-width]x%[resize-height].\n" /&gt;
+  &lt;write filename="image.png" /&gt;
+&lt;/image&gt;</code></pre>
+  <p>In this example, a family stayed home for their vacation, but as far as their friends are concerned, they went to a beautiful beach in the Caribbean:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;group&gt;
+    &lt;image id="family"&gt;
+        &lt;read filename="family.gif"/&gt;
+        &lt;resize geometry="300x300"/&gt;
+    &lt;/image&gt;
+    &lt;image id="palm-trees"&gt;
+        &lt;read filename="palm-trees.gif"/&gt;
+        &lt;resize geometry="300x100"/&gt;
+    &lt;/image&gt;
+    &lt;image&gt;
+        &lt;read filename="beach.jpg"/&gt;
+        &lt;composite image="family" geometry="+30+40"/&gt;
+        &lt;composite image="palm-trees" geometry="+320+90"/&gt;
+    &lt;/image&gt;
+    &lt;write filename="family-vacation.png"/&gt;
+&lt;/group&gt;</code></pre>
+  <p>Here we display the width in pixels of text for a particular font and pointsize:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;image&gt;
+  &lt;query-font-metrics text="ImageMagick" font="helvetica" pointsize="48" /&gt;
+  &lt;print output="Text width is %[msl:font-metrics.width] pixels.\n" /&gt;
+&lt;/image&gt;</code></pre>
+  <p>The <code>query-font-metrics</code> tag supports these properties:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>msl:font-metrics.pixels_per_em.x
+msl:font-metrics.pixels_per_em.y
+msl:font-metrics.ascent
+msl:font-metrics.descent
+msl:font-metrics.width
+msl:font-metrics.height
+msl:font-metrics.max_advance
+msl:font-metrics.bounds.x1
+msl:font-metrics.bounds.y1
+msl:font-metrics.bounds.x2
+msl:font-metrics.bounds.y2
+msl:font-metrics.origin.x
+msl:font-metrics.origin.y</code></pre>
+  <p class="mb-3">MSL supports most methods and attributes discussed in the <a href="../perl-magick/index.html" class="text-decoration-none">Perl API for ImageMagick</a>.</p>
+  <p class="mb-5">In addition, MSL supports the <code>swap</code> element with a single <code>indexes</code> element.</p>
+  <!-- Option Summary Section -->
+  <h2 class="fw-bold border-bottom pb-2 mb-4 mt-5" id="options">
+    <a class="anchor text-decoration-none text-body" href="#options">Option Summary</a>
+  </h2>
+  <p class="text-body-secondary mb-3">The <code>conjure</code> command recognizes these options. Click on an option to get more details about how that option works.</p>
+  <div class="card im-card shadow-sm mb-5 overflow-hidden">
+    <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;" class="p-0">
+      <table class="table table-sm table-hover table-striped mb-0 align-middle">
+        <colgroup>
+          <col style="width:30%">
+          <col style="width:70%">
+        </colgroup>
+        <thead class="table-dark sticky-top">
+          <tr>
+            <th class="ps-3 py-2">Option</th>
+            <th class="py-2">Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#debug" class="text-decoration-none fw-semibold">-debug <var>events</var></a></td>
+            <td>display copious debugging information</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#help" class="text-decoration-none fw-semibold">-help</a></td>
+            <td>print program options</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#log" class="text-decoration-none fw-semibold">-log <var>format</var></a></td>
+            <td>format of debugging information</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#monitor" class="text-decoration-none fw-semibold">-monitor</a></td>
+            <td>monitor progress</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#quiet" class="text-decoration-none fw-semibold">-quiet</a></td>
+            <td>suppress all warning messages</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#regard-warnings" class="text-decoration-none fw-semibold">-regard-warnings</a></td>
+            <td>pay attention to warning messages</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#seed" class="text-decoration-none fw-semibold">-seed <var>value</var></a></td>
+            <td>seed a new sequence of pseudo-random numbers</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#verbose" class="text-decoration-none fw-semibold">-verbose</a></td>
+            <td>print detailed information about the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3"><a href="../command-line-options/index.html#version" class="text-decoration-none fw-semibold">-version</a></td>
+            <td>print version information</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <!-- Magick Scripting Language Section -->
+  <h2 class="fw-bold border-bottom pb-2 mb-4 mt-5" id="msl">
+    <a class="anchor text-decoration-none text-body" href="#msl">Magick Scripting Language (MSL)</a>
+  </h2>
+  <p class="text-body-secondary mb-3">The <code>conjure</code> command recognizes these MSL elements. Any element with a strike-through is not supported yet.</p>
+  <div class="card im-card shadow-sm overflow-hidden">
+    <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;" class="p-0">
+      <table class="table table-sm table-hover table-striped mb-0 align-middle">
+        <colgroup>
+          <col style="width:25%">
+          <col style="width:35%">
+          <col style="width:40%">
+        </colgroup>
+        <thead class="table-dark sticky-top">
+          <tr>
+            <th class="ps-3 py-2">Method</th>
+            <th class="py-2">Parameters</th>
+            <th class="py-2">Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">adaptiveblur</td>
+            <td class="font-mono small">geometry="geometry", radius="double", sigma="double", bias="double", channel="..."</td>
+            <td>adaptively blur the image with a Gaussian operator of the given radius and standard deviation (sigma). Decrease the effect near edges.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">adaptiveresize</td>
+            <td class="font-mono small">geometry="geometry", width="integer", height="integer", filter="...", support="double", blur="double"</td>
+            <td>adaptively resize image using data-dependent triangulation. Specify blur &gt; 1 for blurry or &lt; 1 for sharp</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">adaptivesharpen</td>
+            <td class="font-mono small">geometry="geometry", radius="double", sigma="double", bias="double", channel="..."</td>
+            <td>adaptively sharpen the image with a Gaussian operator of the given radius and standard deviation (sigma). Increase the effect near edges.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">adaptivethreshold</td>
+            <td class="font-mono small">geometry="geometry", width="integer", height="integer", offset="integer"</td>
+            <td>local adaptive thresholding.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">addnoise</td>
+            <td class="font-mono small">noise="...", attenuate="double", channel="..."</td>
+            <td>add noise to an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">affinetransform</td>
+            <td class="font-mono small">affine="...", translate="...", scale="...", rotate="...", skewX="...", skewY="...", interpolate="...", background="..."</td>
+            <td>affine transform image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">affinity</td>
+            <td class="font-mono small">image="image-handle", method="..."</td>
+            <td>choose a particular set of colors from this image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;annotate&gt;</td>
+            <td class="font-mono small">text="string", font="string", family="string", style="...", pointsize="integer", fill="color name", ...</td>
+            <td>annotate an image with text. See QueryFontMetrics to get font metrics without rendering any text.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">autogamma</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>automagically adjust gamma level of image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">autolevel</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>automagically adjust color levels of image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">autoorient</td>
+            <td class="font-mono small"> </td>
+            <td>adjusts an image so that its orientation is suitable for viewing (i.e. top-left orientation)</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">blackthreshold</td>
+            <td class="font-mono small">threshold="string", channel="..."</td>
+            <td>force all pixels below the threshold intensity into black</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">blueshift</td>
+            <td class="font-mono small">factor="double"</td>
+            <td>simulate a scene at nighttime in the moonlight. Start with a factor of 1.5.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;blur&gt;</td>
+            <td class="font-mono small">geometry="geometry", radius="double", sigma="double", bias="double", channel="..."</td>
+            <td>reduce image noise and reduce detail levels with a Gaussian operator of the given radius and standard deviation (sigma).</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;border&gt;</td>
+            <td class="font-mono small">geometry="geometry", width="integer", height="integer", bordercolor="color name", compose="..."</td>
+            <td>surround the image with a border of color</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;charcoal&gt;</td>
+            <td class="font-mono small">geometry="geometry", radius="double", sigma="double"</td>
+            <td>simulate a charcoal drawing</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;chop&gt;</td>
+            <td class="font-mono small">geometry="geometry", width="integer", height="integer", x="integer", y="integer"</td>
+            <td>chop an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">clamp</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>set each pixel whose value is below zero to zero and any pixel whose value is above the quantum range to the quantum range.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">clip</td>
+            <td class="font-mono small">id="name", inside="true, false"</td>
+            <td>apply along a named path from the 8BIM profile.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">clipmask</td>
+            <td class="font-mono small">mask="image-handle"</td>
+            <td>clip image as defined by the image mask</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">clut</td>
+            <td class="font-mono small">image="image-handle", interpolate="...", channel="..."</td>
+            <td>apply a color lookup table to an image sequence</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">coalesce</td>
+            <td class="font-mono small"> </td>
+            <td>merge a sequence of images</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">color</td>
+            <td class="font-mono small">color="color name"</td>
+            <td>set the entire image to this color.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">colordecisionlist</td>
+            <td class="font-mono small">filename="string"</td>
+            <td>color correct with a color decision list.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;colorize&gt;</td>
+            <td class="font-mono small">fill="color name", blend="string"</td>
+            <td>colorize the image with the fill color</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">colormatrix</td>
+            <td class="font-mono small">matrix="..."</td>
+            <td>apply color correction to the image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;comment&gt;</td>
+            <td class="font-mono small">string</td>
+            <td>add a comment to your image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">comparelayers</td>
+            <td class="font-mono small">method="..."</td>
+            <td>compares each image with the next in a sequence and returns the minimum bounding region of any pixel differences.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;composite&gt;</td>
+            <td class="font-mono small">image="image-handle", compose="...", geometry="..."</td>
+            <td>composite one image onto another. Use the rotate parameter in concert with the tile parameter.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;contrast&gt;</td>
+            <td class="font-mono small">sharpen="True, False"</td>
+            <td>enhance or reduce the image contrast</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">contraststretch</td>
+            <td class="font-mono small">levels="..."</td>
+            <td>improve the contrast in an image by 'stretching' the range of intensity values</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">convolve</td>
+            <td class="font-mono small">coefficients="..."</td>
+            <td>apply a convolution kernel to the image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;crop&gt;</td>
+            <td class="font-mono small">geometry="geometry", width="integer", height="integer", x="integer", y="integer"</td>
+            <td>crop an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">cyclecolormap</td>
+            <td class="font-mono small">amount="integer"</td>
+            <td>displace image colormap by amount</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">decipher</td>
+            <td class="font-mono small">passphrase="string"</td>
+            <td>convert cipher pixels to plain pixels</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">deconstruct</td>
+            <td class="font-mono small"> </td>
+            <td>break down an image sequence into constituent parts</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">deskew</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>straighten the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;despeckle&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>reduce the speckles within an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">difference</td>
+            <td class="font-mono small">image="image-handle"</td>
+            <td>compute the difference metrics between two images</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">distort</td>
+            <td class="font-mono small">points="..."</td>
+            <td>distort image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;draw&gt;</td>
+            <td class="font-mono small">primitive="..."</td>
+            <td>annotate an image with one or more graphic primitives.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">encipher</td>
+            <td class="font-mono small">passphrase="string"</td>
+            <td>convert plain pixels to cipher pixels</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;edge&gt;</td>
+            <td class="font-mono small">radius="double"</td>
+            <td>enhance edges within the image with a convolution filter of the given radius.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;emboss&gt;</td>
+            <td class="font-mono small">geometry="geometry", radius="double", sigma="double"</td>
+            <td>emboss the image with a convolution filter of the given radius and standard deviation (sigma).</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;enhance&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>apply a digital filter to enhance a noisy image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;equalize&gt;</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>perform histogram equalization to the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">extent</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>set the image size</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">evaluate</td>
+            <td class="font-mono small">value="double", operator="..."</td>
+            <td>apply an arithmetic, relational, or logical expression to the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">filter</td>
+            <td class="font-mono small">kernel="..."</td>
+            <td>apply a convolution kernel to the image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;flip&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>reflect the image scanlines in the vertical direction</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;flop&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>reflect the image scanlines in the horizontal direction</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">floodfillpaint</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>changes the color value of any pixel that matches the color of the target pixel and is a neighbor.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">forwardfouriertransform</td>
+            <td class="font-mono small">magnitude="True, False"</td>
+            <td>implements the forward discrete Fourier transform (DFT)</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;frame&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>surround the image with an ornamental border</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">function</td>
+            <td class="font-mono small">parameters="..."</td>
+            <td>apply a function to the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;gamma&gt;</td>
+            <td class="font-mono small">gamma="string"</td>
+            <td>gamma correct the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">gaussianblur</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>reduce image noise and reduce detail levels with a Gaussian operator.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">getpixel</td>
+            <td class="font-mono small">x="integer", y="integer"</td>
+            <td>get a single pixel.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">getpixels</td>
+            <td class="font-mono small">width="integer", height="integer"</td>
+            <td>get image pixels as defined by the map.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">grayscale</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>convert image to grayscale</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">haldclut</td>
+            <td class="font-mono small">image="image-handle"</td>
+            <td>apply a Hald color lookup table to an image sequence</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">identify</td>
+            <td class="font-mono small">file="file"</td>
+            <td>identify the attributes of an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;implode&gt;</td>
+            <td class="font-mono small">amount="double"</td>
+            <td>implode image pixels about the center</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">inversediscretefouriertransform</td>
+            <td class="font-mono small">magnitude="True, False"</td>
+            <td>implements the inverse discrete Fourier transform (DFT)</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;label&gt;</td>
+            <td class="font-mono small">string</td>
+            <td>assign a label to an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">layers</td>
+            <td class="font-mono small">method="..."</td>
+            <td>compare each image the GIF disposed forms of the previous image in the sequence.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;level&gt;</td>
+            <td class="font-mono small">levels="string"</td>
+            <td>adjust the level of image contrast</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">levelcolors</td>
+            <td class="font-mono small">invert="True, False"</td>
+            <td>level image with the given colors</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">linearstretch</td>
+            <td class="font-mono small">levels="..."</td>
+            <td>linear with saturation stretch</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">liquidresize</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>rescale image with seam-carving.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;magnify&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>double the size of the image with pixel art scaling</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">mask</td>
+            <td class="font-mono small">mask="image-handle"</td>
+            <td>composite image pixels as defined by the mask</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">mattefloodfill</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>changes the matte value of any pixel that matches the color of the target pixel and is a neighbor.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">medianfilter</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>replace each pixel with the median intensity pixel of a neighborhood.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;minify&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>half the size of an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">mode</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>make each pixel the "predominant color" of the neighborhood.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;modulate&gt;</td>
+            <td class="font-mono small">factor="geometry"</td>
+            <td>vary the brightness, saturation, and hue of an image by the specified percentage</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">morphology</td>
+            <td class="font-mono small">kernel="..."</td>
+            <td>apply a morphology method to the image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">motionblur</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>reduce image noise with a Gaussian operator at the given angle.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;negate&gt;</td>
+            <td class="font-mono small">gray="True, False"</td>
+            <td>replace each pixel with its complementary color</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;normalize&gt;</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>transform image to span the full range of color values</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">oilpaint</td>
+            <td class="font-mono small">radius="integer"</td>
+            <td>simulate an oil painting</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;opaque&gt;</td>
+            <td class="font-mono small">color="color name", fill="color name"</td>
+            <td>change this color to the fill color within the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">ordereddither</td>
+            <td class="font-mono small">threshold="..."</td>
+            <td>order dither image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">perceptible</td>
+            <td class="font-mono small">epsilon="double"</td>
+            <td>set each pixel whose value is less than |epsilon| to -epsilon or epsilon.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">polaroid</td>
+            <td class="font-mono small">caption="string"</td>
+            <td>simulate a Polaroid picture.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">posterize</td>
+            <td class="font-mono small">levels="integer"</td>
+            <td>reduce the image to a limited number of color level</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;profile&gt;</td>
+            <td class="font-mono small">name="string", profile="blob"</td>
+            <td>add or remove ICC or IPTC image profile.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;quantize&gt;</td>
+            <td class="font-mono small">colors="integer", colorspace="..."</td>
+            <td>preferred number of colors in the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">radialblur</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>radial blur the image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;raise&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>lighten or darken image edges to create a 3-D effect</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">reducenoise</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>reduce noise in the image with a noise peak elimination filter</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">remap</td>
+            <td class="font-mono small">image="image-handle"</td>
+            <td>replace the colors of an image with the closest color from a reference image.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;resample&gt;</td>
+            <td class="font-mono small">density="..."</td>
+            <td>resample image to desired resolution.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;resize&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>scale image to desired size.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;roll&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>roll an image vertically or horizontally</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;rotate&gt;</td>
+            <td class="font-mono small">degrees="double"</td>
+            <td>rotate an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;sample&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>scale image with pixel sampling.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;scale&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>scale image to desired size</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;segment&gt;</td>
+            <td class="font-mono small">colorspace="..."</td>
+            <td>segment an image by analyzing histograms of color components</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">selectiveblur</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>selectively blur pixels within a contrast threshold.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">separate</td>
+            <td class="font-mono small">channel="..."</td>
+            <td>separate a channel from the image into a grayscale image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;shade&gt;</td>
+            <td class="font-mono small">azimuth="double", elevation="double"</td>
+            <td>shade the image using a distant light source</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">setpixel</td>
+            <td class="font-mono small">x="integer", y="integer"</td>
+            <td>set a single pixel.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;shadow&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>simulate an image shadow</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;sharpen&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>sharpen the image with a Gaussian operator.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;shave&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>shave pixels from the image edges</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;shear&gt;</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>shear the image along the X or Y axis</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">sigmoidalcontrast</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>sigmoidal non-linearity contrast control.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;signature&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>generate an SHA-256 message digest for the image pixel stream</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">sketch</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>sketch the image with a Gaussian operator.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;solarize&gt;</td>
+            <td class="font-mono small">threshold="double"</td>
+            <td>negate all pixels above the threshold level</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">sparsecolor</td>
+            <td class="font-mono small">points="..."</td>
+            <td>interpolate the image colors around the supplied points</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">splice</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>splice an image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;spread&gt;</td>
+            <td class="font-mono small">radius="double"</td>
+            <td>displace image pixels by a random amount</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">statistic</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>replace each pixel with corresponding statistic from the neighborhood.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;stegano&gt;</td>
+            <td class="font-mono small">image="image-handle"</td>
+            <td>hide a digital watermark within the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;stereo&gt;</td>
+            <td class="font-mono small">image="image-handle"</td>
+            <td>composites two images and produces a single stereo pair image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;strip&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>strip an image of all profiles and comments.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;swirl&gt;</td>
+            <td class="font-mono small">degrees="double"</td>
+            <td>swirl image pixels about the center</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">texture</td>
+            <td class="font-mono small">texture="image-handle"</td>
+            <td>name of texture to tile onto the image background</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">thumbnail</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>changes the size of an image and removes profiles.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;threshold&gt;</td>
+            <td class="font-mono small">threshold="string"</td>
+            <td>threshold the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">tint</td>
+            <td class="font-mono small">fill="color name"</td>
+            <td>tint the image with the fill color.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;transparent&gt;</td>
+            <td class="font-mono small">color="color name"</td>
+            <td>make this color transparent within the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">transpose</td>
+            <td class="font-mono small"> </td>
+            <td>flip image vertically and rotate 90 degrees</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">transverse</td>
+            <td class="font-mono small"> </td>
+            <td>flop image horizontally and rotate 270 degrees</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono fw-bold text-primary">&lt;trim&gt;</td>
+            <td class="font-mono small"> </td>
+            <td>remove edges that are the background color from the image</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">unsharpmask</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>sharpen the image with the unsharp mask algorithm.</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">vignette</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>offset the edges of the image in vignette style</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">wave</td>
+            <td class="font-mono small">geometry="..."</td>
+            <td>alter an image along a sine wave</td>
+          </tr>
+          <tr>
+            <td class="ps-3 font-mono text-muted text-decoration-line-through">whitethreshold</td>
+            <td class="font-mono small">threshold="string"</td>
+            <td>force all pixels above the threshold intensity into white</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+        </div>
+
+        <!-- Right Sidebar -->
+        <aside class="col-lg-4">
+          <div class="sticky-top" style="top: 84px;">
+            <!-- Sponsor Card -->
+            <div class="card im-card mb-4 overflow-hidden border-0 bg-gradient bg-primary bg-opacity-10">
+              <div class="card-body p-4 text-center">
+                <img src="../image/wizard.jpg" alt="ImageMagick Wizard" class="rounded shadow mb-3 img-fluid" style="max-height: 200px;">
+                <h5 class="fw-bold">Support Open Source</h5>
+                <p class="small text-body-secondary mb-3">Help maintain and sustain ImageMagick development.</p>
+                <iframe src="https://github.com/sponsors/ImageMagick/button" title="Sponsor ImageMagick" height="35" width="114" class="border-0"></iframe>
+              </div>
+            </div>
+
+            <!-- Banner Ad Container -->
+            <div class="text-center px-0 px-md-2 mb-4" style="min-height: 280px;">
+              <ins class="adsbygoogle"
+                   style="display:block"
+                   data-ad-format="auto"
+                   data-ad-client="ca-pub-3129977114552745"
+                   data-full-width-responsive="true"
+                   data-ad-slot="1083537442"></ins>
+              <script>
+                    (adsbygoogle = window.adsbygoogle || []).push({});
+              </script>
+            </div>
+
+            <!-- Quick Links Navigation -->
+            <div class="card im-card p-3 mb-4">
+              <h6 class="fw-bold text-uppercase small text-secondary mb-3 px-2">Resources</h6>
+              <ul class="nav flex-column gap-1 fs-6">
+                <li class="nav-item"><a href="../license/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-file-earmark-text me-2 text-info"></i> Open Source License</a></li>
+                <li class="nav-item"><a href="../security-policy/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-shield-check me-2 text-success"></i> Security Policy</a></li>
+                <li class="nav-item"><a href="../formats/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-filetype-png me-2 text-danger"></i> Supported Formats</a></li>
+                <li class="nav-item"><a href="../porting/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-signpost-split me-2 text-warning"></i> Porting v6 to v7</a></li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- Back to Top Button -->
+  <button type="button" id="backToTopBtn" class="im-back-to-top" aria-label="Back to top" title="Back to top">
+    <i class="bi bi-arrow-up"></i>
+  </button>
+
+  <!-- Footer -->
+  <footer class="im-footer py-5 mt-auto">
+    <div class="container-xl">
+      <div class="row g-4">
+        <div class="col-md-6 col-lg-4">
+          <a class="navbar-brand im-brand mb-2 fs-5" href="../index-2.html">ImageMagick</a>
+          <p class="small text-secondary mb-0">Mastering Digital Image Alchemy. The open-source suite for image creation, conversion, and batch manipulation.</p>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Navigation</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="../download/index.html">Download</a></li>
+            <li><a href="../command-line-tools/index.html">Tools</a></li>
+            <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
+            <li><a href="../sitemap/index.html">Sitemap</a></li>
+          </ul>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Community</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="https://github.com/ImageMagick/ImageMagick/discussions" target="_blank" rel="noopener noreferrer">Discussions</a></li>
+            <li><a href="https://github.com/ImageMagick/ImageMagick/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+            <li><a href="../support/index.html">Sponsor Us</a></li>
+            <li><a href="../cite/index.html">Cite ImageMagick</a></li>
+          </ul>
+        </div>
+        <div class="col-md-6 col-lg-4">
+          <h6 class="text-light fw-bold mb-3">Connect</h6>
+          <div class="d-flex gap-3 fs-5 mb-3">
+            <a href="https://github.com/imagemagick/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i class="bi bi-github"></i></a>
+            <a href="https://x.com/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="X/Twitter"><i class="bi bi-twitter-x"></i></a>
+          </div>
+          <p class="small text-secondary mb-0">
+            <a href="../license/index.html">Copyright © 1999 ImageMagick Studio LLC</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    function setTheme(theme) {
+      localStorage.setItem('theme', theme);
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    }
+
+    (function() {
+      const backToTopBtn = document.getElementById('backToTopBtn');
+      if (!backToTopBtn) return;
+
+      const toggleBackToTop = () => {
+        if (window.scrollY > 320) {
+          backToTopBtn.classList.add('show');
+        } else {
+          backToTopBtn.classList.remove('show');
+        }
+      };
+
+      window.addEventListener('scroll', toggleBackToTop, { passive: true });
+      toggleBackToTop();
+
+      backToTopBtn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+  <div class="visually-hidden">
+    <div class="gcse-search"></div>
+  </div>
+</body>
+
+</html>

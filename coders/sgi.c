@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -202,7 +202,7 @@ static MagickBooleanType SGIDecode(const size_t bytes_per_pixel,
               return(MagickFalse);
             *q=(*p++);
             *(q+1)=(*p++);
-            q+=8;
+            q+=(ptrdiff_t) 8;
           }
         else
           {
@@ -214,7 +214,7 @@ static MagickBooleanType SGIDecode(const size_t bytes_per_pixel,
             {
               *q=(unsigned char) (pixel >> 8);
               *(q+1)=(unsigned char) pixel;
-              q+=8;
+              q+=(ptrdiff_t) 8;
             }
           }
       }
@@ -237,7 +237,7 @@ static MagickBooleanType SGIDecode(const size_t bytes_per_pixel,
         if (number_packets-- == 0)
           return(MagickFalse);
         *q=(*p++);
-        q+=4;
+        q+=(ptrdiff_t) 4;
       }
     else
       {
@@ -247,7 +247,7 @@ static MagickBooleanType SGIDecode(const size_t bytes_per_pixel,
         for ( ; count != 0; count--)
         {
           *q=(unsigned char) pixel;
-          q+=4;
+          q+=(ptrdiff_t) 4;
         }
       }
   }
@@ -263,7 +263,6 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
     status;
 
   MagickSizeType
-    n,
     number_pixels;
 
   MemoryInfo
@@ -362,14 +361,12 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->rows=iris_info.rows;
     image->alpha_trait=iris_info.depth == 4 ? BlendPixelTrait :
       UndefinedPixelTrait;
-    image->depth=(size_t) MagickMin(iris_info.depth,MAGICKCORE_QUANTUM_DEPTH);
-    if (iris_info.pixel_format == 0)
-      image->depth=(size_t) MagickMin((size_t) 8*iris_info.bytes_per_pixel,
-        MAGICKCORE_QUANTUM_DEPTH);
+    image->depth=(size_t) MagickMin((size_t) 8*iris_info.bytes_per_pixel,
+      MAGICKCORE_QUANTUM_DEPTH);
     if (iris_info.depth < 3)
       {
         image->storage_class=PseudoClass;
-        image->colors=(size_t) (iris_info.bytes_per_pixel > 1 ? 65535 : 256);
+        image->colors=(size_t) (iris_info.bytes_per_pixel > 1 ? 65536 : 256);
       }
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
@@ -386,16 +383,15 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
     */
     bytes_per_pixel=(size_t) iris_info.bytes_per_pixel;
     number_pixels=(MagickSizeType) iris_info.columns*iris_info.rows;
-    if ((4*bytes_per_pixel*number_pixels) != ((MagickSizeType) (size_t)
-        (4*bytes_per_pixel*number_pixels)))
+    if (HeapOverflowSanityCheckGetSize(4*bytes_per_pixel,(size_t) number_pixels,
+         (size_t *) NULL) != MagickFalse)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     pixel_info=AcquireVirtualMemory(iris_info.columns,iris_info.rows*4*
       bytes_per_pixel*sizeof(*pixels));
     if (pixel_info == (MemoryInfo *) NULL)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
-    for (n=0; n < (4*bytes_per_pixel*number_pixels); n++)
-      pixels[n]=0;
+    (void) memset(pixels,0,(size_t) (4*bytes_per_pixel*number_pixels));
     if ((int) iris_info.storage != 0x01)
       {
         unsigned char
@@ -424,13 +420,13 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
               {
                 *p=scanline[2*x];
                 *(p+1)=scanline[2*x+1];
-                p+=8;
+                p+=(ptrdiff_t) 8;
               }
             else
               for (x=0; x < (ssize_t) iris_info.columns; x++)
               {
                 *p=scanline[x];
-                p+=4;
+                p+=(ptrdiff_t) 4;
               }
           }
           if (y < (ssize_t) iris_info.rows)
@@ -477,7 +473,17 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
           }
         packets=(unsigned char *) GetVirtualMemoryBlob(packet_info);
         for (i=0; i < (ssize_t) (iris_info.rows*iris_info.depth); i++)
+        {
           offsets[i]=(ssize_t) ReadBlobMSBSignedLong(image);
+          if (offsets[i] < 0)
+            {
+              packet_info=RelinquishVirtualMemory(packet_info);
+              runlength=(size_t *) RelinquishMagickMemory(runlength);
+              offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+              pixel_info=RelinquishVirtualMemory(pixel_info);
+              ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+            }
+        }
         for (i=0; i < (ssize_t) (iris_info.rows*iris_info.depth); i++)
         {
           runlength[i]=ReadBlobMSBLong(image);
@@ -515,6 +521,15 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     offset=offsets[y+z*iris_info.rows];
                     offset=(ssize_t) SeekBlob(image,(MagickOffsetType) offset,
                       SEEK_SET);
+                    if (offset < 0)
+                      {
+                        packet_info=RelinquishVirtualMemory(packet_info);
+                        runlength=(size_t *) RelinquishMagickMemory(runlength);
+                        offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+                        pixel_info=RelinquishVirtualMemory(pixel_info);
+                        ThrowReaderException(CorruptImageError,
+                          "ImproperImageHeader");
+                      }
                   }
                 count=ReadBlob(image,(size_t) runlength[y+z*iris_info.rows],
                   packets);
@@ -533,7 +548,7 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     ThrowReaderException(CorruptImageError,
                       "ImproperImageHeader");
                   }
-                p+=(iris_info.columns*4*bytes_per_pixel);
+                p+=(ptrdiff_t) (iris_info.columns*4*bytes_per_pixel);
               }
               if (y < (ssize_t) iris_info.rows)
                 break;
@@ -555,6 +570,15 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     offset=offsets[y+z*iris_info.rows];
                     offset=(ssize_t) SeekBlob(image,(MagickOffsetType) offset,
                       SEEK_SET);
+                    if (offset < 0)
+                      {
+                        packet_info=RelinquishVirtualMemory(packet_info);
+                        runlength=(size_t *) RelinquishMagickMemory(runlength);
+                        offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+                        pixel_info=RelinquishVirtualMemory(pixel_info);
+                        ThrowReaderException(CorruptImageError,
+                          "ImproperImageHeader");
+                      }
                   }
                 count=ReadBlob(image,(size_t) runlength[y+z*iris_info.rows],
                   packets);
@@ -576,7 +600,7 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
               }
               if (z < (ssize_t) iris_info.depth)
                 break;
-              p+=(iris_info.columns*4*bytes_per_pixel);
+              p+=(ptrdiff_t) (iris_info.columns*4*bytes_per_pixel);
             }
             offset=(ssize_t) SeekBlob(image,position,SEEK_SET);
           }
@@ -612,8 +636,8 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (image->alpha_trait != UndefinedPixelTrait)
                   SetPixelAlpha(image,ScaleShortToQuantum((unsigned short)
                     ((*(p+6) << 8) | (*(p+7)))),q);
-                p+=8;
-                q+=GetPixelChannels(image);
+                p+=(ptrdiff_t) 8;
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
                 break;
@@ -641,8 +665,8 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
               SetPixelAlpha(image,OpaqueAlpha,q);
               if (image->alpha_trait != UndefinedPixelTrait)
                 SetPixelAlpha(image,ScaleCharToQuantum(*(p+3)),q);
-              p+=4;
-              q+=GetPixelChannels(image);
+              p+=(ptrdiff_t) 4;
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -681,8 +705,8 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 quantum=(size_t) (*p << 8);
                 quantum|=(*(p+1));
                 SetPixelIndex(image,(Quantum) quantum,q);
-                p+=8;
-                q+=GetPixelChannels(image);
+                p+=(ptrdiff_t) 8;
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
                 break;
@@ -705,8 +729,8 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
             for (x=0; x < (ssize_t) image->columns; x++)
             {
               SetPixelIndex(image,*p,q);
-              p+=4;
-              q+=GetPixelChannels(image);
+              p+=(ptrdiff_t) 4;
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -868,10 +892,10 @@ static size_t SGIEncode(unsigned char *pixels,size_t length,
   while (p < limit)
   {
     mark=p;
-    p+=8;
+    p+=(ptrdiff_t) 8;
     while ((p < limit) && ((*(p-8) != *(p-4)) || (*(p-4) != *p)))
-      p+=4;
-    p-=8;
+      p+=(ptrdiff_t) 4;
+    p-=(ptrdiff_t)8;
     length=(size_t) (p-mark) >> 2;
     while (length != 0)
     {
@@ -885,9 +909,9 @@ static size_t SGIEncode(unsigned char *pixels,size_t length,
       }
     }
     mark=p;
-    p+=4;
+    p+=(ptrdiff_t) 4;
     while ((p < limit) && (*p == *mark))
-      p+=4;
+      p+=(ptrdiff_t) 4;
     length=(size_t) (p-mark) >> 2;
     while (length != 0)
     {
@@ -1037,7 +1061,10 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
     {
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       if (image->depth <= 8)
         for (x=0; x < (ssize_t) image->columns; x++)
         {
@@ -1045,12 +1072,12 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
             *q;
 
           q=(unsigned char *) pixels;
-          q+=((iris_info.rows-1)-y)*(4*iris_info.columns)+4*x;
+          q+=(ptrdiff_t) ((iris_info.rows-1)-y)*(4*iris_info.columns)+4*x;
           *q++=ScaleQuantumToChar(GetPixelRed(image,p));
           *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
           *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
           *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       else
         for (x=0; x < (ssize_t) image->columns; x++)
@@ -1059,12 +1086,12 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
             *q;
 
           q=(unsigned short *) pixels;
-          q+=((iris_info.rows-1)-y)*(4*iris_info.columns)+4*x;
+          q+=(ptrdiff_t) ((iris_info.rows-1)-y)*(4*iris_info.columns)+4*x;
           *q++=ScaleQuantumToShort(GetPixelRed(image,p));
           *q++=ScaleQuantumToShort(GetPixelGreen(image,p));
           *q++=ScaleQuantumToShort(GetPixelBlue(image,p));
           *q++=ScaleQuantumToShort(GetPixelAlpha(image,p));
-          p+=GetPixelChannels(image);
+          p+=(ptrdiff_t) GetPixelChannels(image);
         }
       if (image->previous == (Image *) NULL)
         {
@@ -1074,17 +1101,38 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
             break;
         }
     }
+    if (status == MagickFalse)
+      {
+        pixel_info=RelinquishVirtualMemory(pixel_info);
+        break;
+      }
     switch (compression)
     {
       case NoCompression:
       {
+        size_t
+          length;
+
+        unsigned char
+          *scanline,
+          *r;
+
         /*
           Write uncompressed SGI pixels.
         */
+        length=(size_t) iris_info.columns*iris_info.bytes_per_pixel;
+        scanline=(unsigned char *) AcquireQuantumMemory(iris_info.columns,
+          iris_info.bytes_per_pixel*sizeof(*scanline));
+        if (scanline == (unsigned char *) NULL)
+          {
+            pixel_info=RelinquishVirtualMemory(pixel_info);
+            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          }
         for (z=0; z < (ssize_t) iris_info.depth; z++)
         {
           for (y=0; y < (ssize_t) iris_info.rows; y++)
           {
+            r=scanline;
             if (image->depth <= 8)
               for (x=0; x < (ssize_t) iris_info.columns; x++)
               {
@@ -1092,8 +1140,8 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
                   *q;
 
                 q=(unsigned char *) pixels;
-                q+=y*(4*iris_info.columns)+4*x+z;
-                (void) WriteBlobByte(image,*q);
+                q+=(ptrdiff_t) y*(4*iris_info.columns)+4*x+z;
+                *r++=*q;
               }
             else
               for (x=0; x < (ssize_t) iris_info.columns; x++)
@@ -1102,11 +1150,20 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
                   *q;
 
                 q=(unsigned short *) pixels;
-                q+=y*(4*iris_info.columns)+4*x+z;
-                (void) WriteBlobMSBShort(image,*q);
+                q+=(ptrdiff_t) y*(4*iris_info.columns)+4*x+z;
+                *r++=(unsigned char) (*q >> 8);
+                *r++=(unsigned char) *q;
+              }
+            if (WriteBlob(image,length,scanline) != (ssize_t) length)
+              {
+                status=MagickFalse;
+                break;
               }
           }
+          if (status == MagickFalse)
+            break;
         }
+        scanline=(unsigned char *) RelinquishMagickMemory(scanline);
         break;
       }
       default:
@@ -1115,6 +1172,7 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
           *packet_info;
 
         size_t
+          extent,
           length,
           number_packets,
           *runlength;
@@ -1133,16 +1191,21 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
           iris_info.depth*sizeof(*offsets));
         runlength=(size_t *) AcquireQuantumMemory(iris_info.rows,
           iris_info.depth*sizeof(*runlength));
-        packet_info=AcquireVirtualMemory((2*(size_t) iris_info.columns+10)*
-          image->rows,4*sizeof(*packets));
+        extent=(2*(size_t) iris_info.columns+10);
+        if (HeapOverflowSanityCheck(extent,image->rows) != MagickFalse)
+          {
+            offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+            runlength=(size_t *) RelinquishMagickMemory(runlength);
+            pixel_info=RelinquishVirtualMemory(pixel_info);
+            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          }
+        packet_info=AcquireVirtualMemory(extent*image->rows,4*sizeof(*packets));
         if ((offsets == (ssize_t *) NULL) ||
             (runlength == (size_t *) NULL) ||
             (packet_info == (MemoryInfo *) NULL))
           {
-            if (offsets != (ssize_t *) NULL)
-              offsets=(ssize_t *) RelinquishMagickMemory(offsets);
-            if (runlength != (size_t *) NULL)
-              runlength=(size_t *) RelinquishMagickMemory(runlength);
+            offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+            runlength=(size_t *) RelinquishMagickMemory(runlength);
             if (packet_info != (MemoryInfo *) NULL)
               packet_info=RelinquishVirtualMemory(packet_info);
             pixel_info=RelinquishVirtualMemory(pixel_info);
@@ -1163,8 +1226,16 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
             runlength[y+z*iris_info.rows]=(size_t) length;
             offset+=(ssize_t) length;
           }
-          q+=(iris_info.columns*4);
+          q+=(ptrdiff_t) (iris_info.columns*4);
         }
+        if ((MagickSizeType) offset > 4294967295UL)
+          {
+            offsets=(ssize_t *) RelinquishMagickMemory(offsets);
+            runlength=(size_t *) RelinquishMagickMemory(runlength);
+            packet_info=RelinquishVirtualMemory(packet_info);
+            pixel_info=RelinquishVirtualMemory(pixel_info);
+            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          }
         /*
           Write out line start and length tables and runlength-encoded pixels.
         */
@@ -1172,7 +1243,8 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
           (void) WriteBlobMSBLong(image,(unsigned int) offsets[i]);
         for (i=0; i < (ssize_t) (iris_info.rows*iris_info.depth); i++)
           (void) WriteBlobMSBLong(image,(unsigned int) runlength[i]);
-        (void) WriteBlob(image,number_packets,packets);
+        if (WriteBlob(image,number_packets,packets) != (ssize_t) number_packets)
+          status=MagickFalse;
         /*
           Relinquish resources.
         */
@@ -1183,6 +1255,8 @@ static MagickBooleanType WriteSGIImage(const ImageInfo *image_info,Image *image,
       }
     }
     pixel_info=RelinquishVirtualMemory(pixel_info);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

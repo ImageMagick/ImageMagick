@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -24,26 +24,6 @@ extern "C" {
 
 #define OpaqueAlpha  ((Quantum) QuantumRange)
 #define TransparentAlpha  ((Quantum) 0)
-
-typedef enum
-{
-  UndefinedAlphaChannel,
-  ActivateAlphaChannel,
-  AssociateAlphaChannel,
-  BackgroundAlphaChannel,
-  CopyAlphaChannel,
-  DeactivateAlphaChannel,
-  DiscreteAlphaChannel,
-  DisassociateAlphaChannel,
-  ExtractAlphaChannel,
-  OffAlphaChannel,
-  OnAlphaChannel,
-  OpaqueAlphaChannel,
-  RemoveAlphaChannel,
-  SetAlphaChannel,
-  ShapeAlphaChannel,
-  TransparentAlphaChannel
-} AlphaChannelOption;
 
 typedef enum
 {
@@ -245,7 +225,7 @@ struct _Image
     ticks_per_second;  /* units for delay time, default 100 for GIF */
 
   size_t
-    iterations,        /* number of interactions for GIF animations */
+    iterations,        /* number of iterations for GIF animations */
     total_colors;
 
   ssize_t
@@ -342,7 +322,7 @@ struct _Image
   struct _ImageInfo
     *image_info;       /* (Optional) Image belongs to this ImageInfo 'list'
                         * For access to 'global options' when no per-image
-                        * attribute, prosperity, or artifact has been set.
+                        * attribute, property, or artifact has been set.
                         */
 
   struct _Image
@@ -372,7 +352,7 @@ struct _Image
 /*
   ImageInfo structure:
     Stores an image list, as well as all global settings used by all images
-    held, -- unless overridden for that specific image.  See SyncImagesettings()
+    held, -- unless overridden for that specific image.  See SyncImageSettings()
     which maps any global setting that always overrides specific image settings.
 */
 struct _ImageInfo
@@ -385,7 +365,7 @@ struct _ImageInfo
 
   MagickBooleanType
     temporary,          /* image file to be deleted after read "ephemeral:" */
-    adjoin,             /* save images to separate scene files */
+    adjoin,             /* save all images to a single multi-image file */
     affirm,
     antialias;
 
@@ -495,6 +475,9 @@ struct _ImageInfo
 
   PixelInfo
     matte_color;        /* matte (frame) color */
+
+  size_t
+    coder_depth;
 };
 
 extern MagickExport ChannelType

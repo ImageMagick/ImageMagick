@@ -17,13 +17,13 @@
 %                               November 2001                                 %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2001 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -99,7 +99,8 @@ typedef enum
   PROP_PARASITES             = 21,
   PROP_UNIT                  = 22,
   PROP_PATHS                 = 23,
-  PROP_USER_UNIT             = 24
+  PROP_USER_UNIT             = 24,
+  PROP_FLOAT_OPACITY         = 33
 } PropType;
 
 typedef enum
@@ -141,7 +142,6 @@ typedef struct
     width,
     height,
     type,
-    alpha,
     visible,
     linked,
     preserve_trans,
@@ -149,6 +149,9 @@ typedef struct
     show_mask,
     edit_mask,
     floating_offset;
+
+  double
+    opacity;
 
   ssize_t
     offset_x,
@@ -278,7 +281,7 @@ typedef enum
 } GimpLayerMode;
 
 /*
-  Simple utility routine to convert between PSD blending modes and
+  Simple utility routine to convert between GIMP blending modes and
   ImageMagick compositing operators
 */
 static CompositeOperator GIMPBlendModeToCompositeOperator(
@@ -315,7 +318,6 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
       return(DarkenCompositeOp);
     case GIMP_LAYER_MODE_LIGHTEN_ONLY_LEGACY:
     case GIMP_LAYER_MODE_LIGHTEN_ONLY:
-      return(LightenCompositeOp);
     case GIMP_LAYER_MODE_LUMA_LIGHTEN_ONLY:
       return(LightenCompositeOp);
     case GIMP_LAYER_MODE_HSV_HUE_LEGACY:
@@ -336,6 +338,22 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
     case GIMP_LAYER_MODE_HARDLIGHT_LEGACY:
     case GIMP_LAYER_MODE_HARDLIGHT:
       return(HardLightCompositeOp);
+    case GIMP_LAYER_MODE_SOFTLIGHT_LEGACY:
+    case GIMP_LAYER_MODE_SOFTLIGHT:
+      return(SoftLightCompositeOp);
+    case GIMP_LAYER_MODE_EXCLUSION:
+      return(ExclusionCompositeOp);
+    case GIMP_LAYER_MODE_VIVID_LIGHT:
+      return(VividLightCompositeOp);
+    case GIMP_LAYER_MODE_PIN_LIGHT:
+      return(PinLightCompositeOp);
+    case GIMP_LAYER_MODE_LINEAR_LIGHT:
+      return(LinearLightCompositeOp);
+    case GIMP_LAYER_MODE_LINEAR_BURN:
+      return(LinearBurnCompositeOp);
+    case GIMP_LAYER_MODE_BEHIND_LEGACY:
+    case GIMP_LAYER_MODE_BEHIND:
+      return(DstOverCompositeOp);
     case GIMP_LAYER_MODE_DIVIDE_LEGACY:
     case GIMP_LAYER_MODE_DIVIDE:
       return(DivideDstCompositeOp);
@@ -361,7 +379,7 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
 %
 %  The format of the ReadBlobStringWithLongSize method is:
 %
-%      char *ReadBlobStringWithLongSize(Image *image,char *string,
+%      char *ReadBlobStringWithLongSize(Image *image,char *string,size_t max,
 %        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
@@ -369,6 +387,8 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
 %    o image: the image.
 %
 %    o string: the address of a character buffer.
+%
+%    o max: the size of the character buffer.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -399,7 +419,10 @@ static char *ReadBlobStringWithLongSize(Image *image,char *string,size_t max,
   {
     c=ReadBlobByte(image);
     if (c == EOF)
-      return((char *) NULL);
+      {
+        string[i]='\0';
+        return((char *) NULL);
+      }
     string[i]=(char) c;
   }
   string[i]='\0';
@@ -412,7 +435,7 @@ static char *ReadBlobStringWithLongSize(Image *image,char *string,size_t max,
 
 static MagickOffsetType GetXCFOffset(Image *image, XCFDocInfo *inDocInfo)
 {
-  if (inDocInfo->version >= 4)
+  if (inDocInfo->version >= 11)
     return (MagickOffsetType) ReadBlobMSBLongLong(image);
   else
     return (MagickOffsetType) ReadBlobMSBLong(image);
@@ -422,86 +445,87 @@ static MagickBooleanType load_tile(Image *image,Image *tile_image,
   XCFDocInfo *inDocInfo,XCFLayerInfo *inLayerInfo,size_t data_length,
   ExceptionInfo *exception)
 {
-  ssize_t
-    y;
-
-  ssize_t
-    x;
+  MagickBooleanType
+    status;
 
   Quantum
+    alpha,
     *q;
 
   size_t
+    bytes_per_pixel,
     extent;
 
   ssize_t
-    count;
+    count,
+    x,
+    y;
 
   unsigned char
-    *graydata;
+    *p,
+    *pixels;
 
-  XCFPixelInfo
-    *xcfdata,
-    *xcfodata;
-
-  extent=0;
-  if (inDocInfo->image_type == GIMP_GRAY)
-    extent=tile_image->columns*tile_image->rows*sizeof(*graydata);
-  else
-    if (inDocInfo->image_type == GIMP_RGB)
-      extent=tile_image->columns*tile_image->rows*sizeof(*xcfdata);
+  /*
+    Uncompressed tiles hold interleaved pixels, bytes_per_pixel bytes each
+    (gray, gray+alpha, RGB or RGBA).
+  */
+  bytes_per_pixel=inDocInfo->bytes_per_pixel;
+  if ((bytes_per_pixel == 0) || (bytes_per_pixel > 4))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
+  extent=tile_image->columns*tile_image->rows*bytes_per_pixel;
   if (extent > data_length)
     ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
       image->filename);
-  xcfdata=(XCFPixelInfo *) AcquireQuantumMemory(MagickMax(data_length,
-    tile_image->columns*tile_image->rows),sizeof(*xcfdata));
-  if (xcfdata == (XCFPixelInfo *) NULL)
+  pixels=(unsigned char *) AcquireQuantumMemory(extent,sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
-  xcfodata=xcfdata;
-  graydata=(unsigned char *) xcfdata;  /* used by gray and indexed */
-  count=ReadBlob(image,data_length,(unsigned char *) xcfdata);
-  if (count != (ssize_t) data_length)
+  count=ReadBlob(image,extent,pixels);
+  if (count != (ssize_t) extent)
     {
-      xcfodata=(XCFPixelInfo *) RelinquishMagickMemory(xcfodata);
+      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
       ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
         image->filename);
     }
+  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
+  status=MagickTrue;
+  p=pixels;
   for (y=0; y < (ssize_t) tile_image->rows; y++)
   {
     q=GetAuthenticPixels(tile_image,0,y,tile_image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
-    if (inDocInfo->image_type == GIMP_GRAY)
       {
-        for (x=0; x < (ssize_t) tile_image->columns; x++)
-        {
-          SetPixelGray(tile_image,ScaleCharToQuantum(*graydata),q);
-          SetPixelAlpha(tile_image,ScaleCharToQuantum((unsigned char)
-            inLayerInfo->alpha),q);
-          graydata++;
-          q+=GetPixelChannels(tile_image);
-        }
+        status=MagickFalse;
+        break;
       }
-    else
-      if (inDocInfo->image_type == GIMP_RGB)
+    for (x=0; x < (ssize_t) tile_image->columns; x++)
+    {
+      if (inDocInfo->image_type == GIMP_GRAY)
         {
-          for (x=0; x < (ssize_t) tile_image->columns; x++)
-          {
-            SetPixelRed(tile_image,ScaleCharToQuantum(xcfdata->red),q);
-            SetPixelGreen(tile_image,ScaleCharToQuantum(xcfdata->green),q);
-            SetPixelBlue(tile_image,ScaleCharToQuantum(xcfdata->blue),q);
-            SetPixelAlpha(tile_image,xcfdata->alpha == 255U ? TransparentAlpha :
-              ScaleCharToQuantum((unsigned char) inLayerInfo->alpha),q);
-            xcfdata++;
-            q+=GetPixelChannels(tile_image);
-          }
+          SetPixelGray(tile_image,ScaleCharToQuantum(p[0]),q);
+          SetPixelAlpha(tile_image,bytes_per_pixel > 1 ?
+            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[1])) : alpha,q);
         }
-     if (SyncAuthenticPixels(tile_image,exception) == MagickFalse)
-       break;
+      else
+        {
+          SetPixelRed(tile_image,ScaleCharToQuantum(p[0]),q);
+          SetPixelGreen(tile_image,ScaleCharToQuantum(p[1]),q);
+          SetPixelBlue(tile_image,ScaleCharToQuantum(p[2]),q);
+          SetPixelAlpha(tile_image,bytes_per_pixel > 3 ?
+            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[3])) : alpha,q);
+        }
+      p+=bytes_per_pixel;
+      q+=(ptrdiff_t) GetPixelChannels(tile_image);
+    }
+    if (SyncAuthenticPixels(tile_image,exception) == MagickFalse)
+      {
+        status=MagickFalse;
+        break;
+      }
   }
-  xcfodata=(XCFPixelInfo *) RelinquishMagickMemory(xcfodata);
-  return MagickTrue;
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+  return(status);
 }
 
 static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
@@ -534,6 +558,9 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
     *xcfdatalimit;
 
   bytes_per_pixel=(ssize_t) inDocInfo->bytes_per_pixel;
+  if ((bytes_per_pixel < 1) || (bytes_per_pixel > 4) || (data_length == 0))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
   xcfdata=(unsigned char *) AcquireQuantumMemory(data_length,sizeof(*xcfdata));
   if (xcfdata == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
@@ -541,14 +568,16 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
   (void) memset(xcfdata,0,(size_t) data_length*sizeof(*xcfdata));
   xcfodata=xcfdata;
   count=ReadBlob(image, (size_t) data_length, xcfdata);
-  xcfdatalimit = xcfodata+count-1;
-  alpha=ScaleCharToQuantum((unsigned char) inLayerInfo->alpha);
+  if (count <= 0)
+    goto bogus_rle;
+  xcfdatalimit=xcfodata+count-1;
+  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
   for (i=0; i < bytes_per_pixel; i++)
   {
     q=GetAuthenticPixels(tile_image,0,0,tile_image->columns,tile_image->rows,
       exception);
     if (q == (Quantum *) NULL)
-      continue;
+      goto bogus_rle;
     size=(MagickOffsetType) (tile_image->rows*tile_image->columns);
     while (size > 0)
     {
@@ -594,7 +623,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               case 1:
               {
                 if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,data,q);
+                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 else
                   SetPixelGreen(tile_image,data,q);
                 break;
@@ -606,11 +635,11 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               }
               case 3:
               {
-                SetPixelAlpha(tile_image,data,q);
+                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 break;
               }
             }
-            q+=GetPixelChannels(tile_image);
+            q+=(ptrdiff_t) GetPixelChannels(tile_image);
           }
         }
       else
@@ -650,7 +679,7 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               case 1:
               {
                 if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,data,q);
+                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 else
                   SetPixelGreen(tile_image,data,q);
                 break;
@@ -662,16 +691,16 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
               }
               case 3:
               {
-                SetPixelAlpha(tile_image,data,q);
+                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
                 break;
               }
             }
-            q+=GetPixelChannels(tile_image);
+            q+=(ptrdiff_t) GetPixelChannels(tile_image);
           }
         }
     }
     if (SyncAuthenticPixels(tile_image,exception) == MagickFalse)
-      break;
+      goto bogus_rle;
   }
   xcfodata=(unsigned char *) RelinquishMagickMemory(xcfodata);
   return(MagickTrue);
@@ -685,10 +714,6 @@ static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
 static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
   XCFLayerInfo *inLayerInfo,ExceptionInfo *exception)
 {
-  int
-    destLeft = 0,
-    destTop = 0;
-
   Image*
     tile_image;
 
@@ -701,6 +726,8 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
     offset2;
 
   ssize_t
+    destLeft = 0,
+    destTop = 0,
     i;
 
   size_t
@@ -715,6 +742,10 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
   /* start reading the data */
   width=ReadBlobMSBLong(image);
   height=ReadBlobMSBLong(image);
+  if ((width == 0) || (height == 0) || (width > inLayerInfo->image->columns) ||
+      (height > inLayerInfo->image->rows))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
 
   /*
     Read in the first tile offset.  If it is '0', then this tile level is empty
@@ -738,7 +769,7 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
   for (i = 0; i < (ssize_t) ntiles; i++)
   {
     status=MagickFalse;
-    if (offset == 0)
+    if ((offset <= 0) || ((MagickSizeType) offset >= inDocInfo->file_size))
       ThrowBinaryException(CorruptImageError,"NotEnoughTiles",image->filename);
     /*
       Save the current position as it is where the next tile offset is stored.
@@ -747,80 +778,84 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
     /* read in the offset of the next tile so we can calculate the amount
        of data needed for this tile*/
     offset2=GetXCFOffset(image,inDocInfo);
-    if ((MagickSizeType) offset2 >= inDocInfo->file_size)
+    if ((offset2 < 0) || ((MagickSizeType) offset2 >= inDocInfo->file_size))
       ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
         image->filename);
     /* if the offset is 0 then we need to read in the maximum possible
        allowing for negative compression */
     if (offset2 == 0)
-      offset2=(MagickOffsetType) (offset + TILE_WIDTH * TILE_WIDTH * 4* 1.5);
+      offset2=(MagickOffsetType) (offset+TILE_WIDTH*TILE_WIDTH*(3*4)/2);
     /* seek to the tile offset */
     if ((offset > offset2) || (SeekBlob(image, offset, SEEK_SET) != offset))
       ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
         image->filename);
+    /*
+      Allocate the image for the tile.  NOTE: the last tile in a row or
+      column may not be a full tile!
+    */
+    tile_image_width=(size_t) (destLeft == (ssize_t) ntile_cols-1 ?
+      width % TILE_WIDTH : TILE_WIDTH);
+    if (tile_image_width == 0)
+      tile_image_width=TILE_WIDTH;
+    tile_image_height=(size_t) (destTop == (ssize_t) ntile_rows-1 ?
+      height % TILE_HEIGHT : TILE_HEIGHT);
+    if (tile_image_height == 0)
+      tile_image_height=TILE_HEIGHT;
+    tile_image=CloneImage(inLayerInfo->image,tile_image_width,
+      tile_image_height,MagickTrue,exception);
+    if (tile_image == (Image *) NULL)
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    (void) SetImageBackgroundColor(tile_image,exception);
 
-      /*
-        Allocate the image for the tile.  NOTE: the last tile in a row or
-        column may not be a full tile!
-      */
-      tile_image_width=(size_t) (destLeft == (int) ntile_cols-1 ?
-        (int) width % TILE_WIDTH : TILE_WIDTH);
-      if (tile_image_width == 0)
-        tile_image_width=TILE_WIDTH;
-      tile_image_height = (size_t) (destTop == (int) ntile_rows-1 ?
-        (int) height % TILE_HEIGHT : TILE_HEIGHT);
-      if (tile_image_height == 0)
-        tile_image_height=TILE_HEIGHT;
-      tile_image=CloneImage(inLayerInfo->image,tile_image_width,
-        tile_image_height,MagickTrue,exception);
-      if (tile_image == (Image *) NULL)
-        ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-          image->filename);
-      (void) SetImageBackgroundColor(tile_image,exception);
-
-      /* read in the tile */
-      switch (inDocInfo->compression)
-      {
-        case COMPRESS_NONE:
-          status=load_tile(image,tile_image,inDocInfo,inLayerInfo,(size_t)
-            (offset2-offset),exception);
-          break;
-        case COMPRESS_RLE:
-          status=load_tile_rle(image,tile_image,inDocInfo,inLayerInfo,(size_t)
-            (offset2-offset),exception);
-          break;
-        case COMPRESS_ZLIB:
-          tile_image=DestroyImage(tile_image);
-          ThrowBinaryException(CoderError,"ZipCompressNotSupported",
-            image->filename)
-        case COMPRESS_FRACTAL:
-          tile_image=DestroyImage(tile_image);
-          ThrowBinaryException(CoderError,"FractalCompressNotSupported",
-            image->filename)
-      }
-
-      /* composite the tile onto the layer's image, and then destroy it */
-      if (status != MagickFalse)
-        (void) CompositeImage(inLayerInfo->image,tile_image,CopyCompositeOp,
-          MagickTrue,destLeft * TILE_WIDTH,destTop*TILE_HEIGHT,exception);
-      tile_image=DestroyImage(tile_image);
-
-      if (status == MagickFalse)
-        return(MagickFalse);
-      /* adjust tile position */
-      destLeft++;
-      if (destLeft >= (int) ntile_cols)
-        {
-          destLeft = 0;
-          destTop++;
-        }
-      /* restore the saved position so we'll be ready to
-       *  read the next offset.
-       */
-      offset=SeekBlob(image, saved_pos, SEEK_SET);
-      /* read in the offset of the next tile */
-      offset=GetXCFOffset(image,inDocInfo);
+    /* read in the tile */
+    switch (inDocInfo->compression)
+    {
+      case COMPRESS_NONE:
+        status=load_tile(image,tile_image,inDocInfo,inLayerInfo,(size_t)
+          (offset2-offset),exception);
+        break;
+      case COMPRESS_RLE:
+        status=load_tile_rle(image,tile_image,inDocInfo,inLayerInfo,(size_t)
+          (offset2-offset),exception);
+        break;
+      case COMPRESS_ZLIB:
+        tile_image=DestroyImage(tile_image);
+        ThrowBinaryException(CoderError,"ZipCompressNotSupported",
+          image->filename)
+      case COMPRESS_FRACTAL:
+        tile_image=DestroyImage(tile_image);
+        ThrowBinaryException(CoderError,"FractalCompressNotSupported",
+          image->filename)
     }
+
+    /* composite the tile onto the layer's image, and then destroy it */
+    if (status != MagickFalse)
+      (void) CompositeImage(inLayerInfo->image,tile_image,CopyCompositeOp,
+        MagickTrue,destLeft * TILE_WIDTH,destTop*TILE_HEIGHT,exception);
+    tile_image=DestroyImage(tile_image);
+
+    if (status == MagickFalse)
+      return(MagickFalse);
+    /* adjust tile position */
+    destLeft++;
+    if (destLeft >= (ssize_t) ntile_cols)
+      {
+        destLeft = 0;
+        destTop++;
+      }
+    /* restore the saved position so we'll be ready to
+      *  read the next offset.
+      */
+    if (SeekBlob(image,saved_pos,SEEK_SET) != saved_pos)
+      ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+        image->filename);
+    /* read in the offset of the next tile */
+    offset=GetXCFOffset(image,inDocInfo);
+    if (EOFBlob(image) != MagickFalse)
+      ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+  }
   if (offset != 0)
     ThrowBinaryException(CorruptImageError,"CorruptImage",image->filename)
   return(MagickTrue);
@@ -837,13 +872,26 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
   (void) ReadBlobMSBLong(image); /* width */
   (void) ReadBlobMSBLong(image); /* height */
   inDocInfo->bytes_per_pixel=ReadBlobMSBLong(image);
+  /*
+    Only 8-bit samples are supported: gray (+alpha) or RGB (+alpha).
+  */
+  if (inDocInfo->image_type == GIMP_GRAY)
+    {
+      if ((inDocInfo->bytes_per_pixel < 1) || (inDocInfo->bytes_per_pixel > 2))
+        ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+          image->filename);
+    }
+  else
+    if ((inDocInfo->bytes_per_pixel < 3) || (inDocInfo->bytes_per_pixel > 4))
+      ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+        image->filename);
 
   /* load in the levels...we make sure that the number of levels
    *  calculated when the TileManager was created is the same
    *  as the number of levels found in the file.
    */
   offset=GetXCFOffset(image,inDocInfo);  /* top level */
-  if ((MagickSizeType) offset >= GetBlobSize(image))
+  if ((offset <= 0) || ((MagickSizeType) offset >= GetBlobSize(image)))
     ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
       image->filename);
 
@@ -851,7 +899,10 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
    */
   do
   {
-    junk=(MagickOffsetType) ReadBlobMSBLong(image);
+    junk=GetXCFOffset(image,inDocInfo);
+    if (EOFBlob(image) != MagickFalse)
+      ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
   }
   while (junk != 0);
 
@@ -871,7 +922,9 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
   /* restore the saved position so we'll be ready to
    *  read the next offset.
    */
-  offset=SeekBlob(image, saved_pos, SEEK_SET);
+  if (SeekBlob(image,saved_pos,SEEK_SET) != saved_pos)
+    ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+      image->filename);
   return(MagickTrue);
 }
 
@@ -904,6 +957,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
 
   /* clear the block! */
   (void) memset( outLayer, 0, sizeof( XCFLayerInfo ) );
+  outLayer->opacity=1.0;
   /* read in the layer width, height, type and name */
   outLayer->width = ReadBlobMSBLong(image);
   outLayer->height = ReadBlobMSBLong(image);
@@ -933,7 +987,10 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       outLayer->floating_offset = ReadBlobMSBLong(image);
       break;
     case PROP_OPACITY:
-      outLayer->alpha = ReadBlobMSBLong(image);
+      outLayer->opacity=ReadBlobMSBLong(image)/255.0;
+      break;
+    case PROP_FLOAT_OPACITY:
+      outLayer->opacity=ReadBlobFloat(image);
       break;
     case PROP_VISIBLE:
       outLayer->visible = ReadBlobMSBLong(image);
@@ -961,7 +1018,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       outLayer->mode = ReadBlobMSBLong(image);
       break;
     case PROP_TATTOO:
-      outLayer->preserve_trans = ReadBlobMSBLong(image);
+      outLayer->tattoo = ReadBlobMSBLong(image);
       break;
      case PROP_PARASITES:
      {
@@ -988,15 +1045,15 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
          prop_type); */
 
       {
-      int buf[16];
+      unsigned char buf[16];
       ssize_t amount;
 
       /* read over it... */
       while ((prop_size > 0) && (EOFBlob(image) == MagickFalse))
         {
         amount = (ssize_t) MagickMin(16, prop_size);
-        amount = ReadBlob(image, (size_t) amount, (unsigned char *) &buf);
-        if (!amount)
+        amount = ReadBlob(image, (size_t) amount, buf);
+        if (amount <= 0)
           ThrowBinaryException(CorruptImageError,"CorruptImage",
             image->filename);
         prop_size -= (size_t) MagickMin(16, (size_t) amount);
@@ -1010,6 +1067,8 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       image->filename);
   if (foundPropEnd == MagickFalse)
     return(MagickFalse);
+  if (!((outLayer->opacity >= 0.0) && (outLayer->opacity <= 1.0)))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",image->filename);
   /* allocate the image for this layer */
   if (image_info->number_scenes != 0)
     {
@@ -1031,6 +1090,14 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   if (outLayer->image == (Image *) NULL)
     return(MagickFalse);
   outLayer->width=outLayer->image->columns;
+  if ((outLayer->image->columns > GetBlobSize(image)) ||
+      (outLayer->image->rows > GetBlobSize(image)))
+    {
+      outLayer->image=DestroyImageList(outLayer->image);
+      (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
+        "InsufficientImageDataInFile","`%s'",image->filename);
+      return(MagickFalse);
+    }
   status=SetImageExtent(outLayer->image,outLayer->image->columns,
     outLayer->image->rows,exception);
   if (status != MagickFalse)
@@ -1042,8 +1109,8 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
     }
   /* clear the image based on the layer opacity */
   outLayer->image->background_color.alpha=
-    ScaleCharToQuantum((unsigned char) outLayer->alpha);
-  if (outLayer->alpha != 255U)
+    ClampToQuantum(QuantumRange*outLayer->opacity);
+  if (outLayer->opacity != 1.0)
     {
       outLayer->image->background_color.alpha_trait=BlendPixelTrait;
       outLayer->image->alpha_trait=BlendPixelTrait;
@@ -1065,47 +1132,21 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   layer_mask_offset = GetXCFOffset(image,inDocInfo);
 
   /* read in the hierarchy */
+  if ((hierarchy_offset <= 0) ||
+      ((MagickSizeType) hierarchy_offset >= inDocInfo->file_size))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
   offset=SeekBlob(image, hierarchy_offset, SEEK_SET);
   if (offset != hierarchy_offset)
-    ThrowBinaryException(CorruptImageError,"InvalidImageHeader",
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
       image->filename);
   if (load_hierarchy (image, inDocInfo, outLayer, exception) == 0)
     return(MagickFalse);
 
-  /* read in the layer mask */
-  if (layer_mask_offset != 0)
-    {
-      offset=SeekBlob(image, (MagickOffsetType) layer_mask_offset, SEEK_SET);
+  /* layer masks are not supported: layer_mask_offset is read and ignored */
+  (void) layer_mask_offset;
 
-#if 0  /* BOGUS: support layer masks! */
-      layer_mask = xcf_load_layer_mask (info, gimage);
-      if (layer_mask == 0)
-  goto error;
-
-      /* set the offsets of the layer_mask */
-      GIMP_DRAWABLE (layer_mask)->offset_x = GIMP_DRAWABLE (layer)->offset_x;
-      GIMP_DRAWABLE (layer_mask)->offset_y = GIMP_DRAWABLE (layer)->offset_y;
-
-      gimp_layer_add_mask (layer, layer_mask, MagickFalse);
-
-      layer->mask->apply_mask = apply_mask;
-      layer->mask->edit_mask  = edit_mask;
-      layer->mask->show_mask  = show_mask;
-#endif
-  }
-
-  /* attach the floating selection... */
-#if 0  /* BOGUS: we may need to read this, even if we don't support it! */
-  if (add_floating_sel)
-    {
-      GimpLayer *floating_sel;
-
-      floating_sel = info->floating_sel;
-      floating_sel_attach (floating_sel, GIMP_DRAWABLE (layer));
-    }
-#endif
-
-  return MagickTrue;
+  return(MagickTrue);
 }
 
 /*
@@ -1137,7 +1178,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
 static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   char
-    magick[14];
+    magick[15];
 
   Image
     *image;
@@ -1155,8 +1196,6 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     i;
 
   size_t
-    image_type,
-    precision,
     length;
 
   ssize_t
@@ -1182,23 +1221,34 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
-  count=ReadBlob(image,sizeof(magick),(unsigned char *) magick);
-  if ((count != sizeof(magick)) ||
+  count=ReadBlob(image,sizeof(magick)-1,(unsigned char *) magick);
+  if ((count != (ssize_t) (sizeof(magick)-1)) ||
       (LocaleNCompare((char *) magick,"gimp xcf",8) != 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  magick[sizeof(magick)-1]='\0';
   (void) memset(&doc_info,0,sizeof(XCFDocInfo));
+  image->endian=MSBEndian;
   doc_info.version=StringToUnsignedLong(magick+10);
   doc_info.width=ReadBlobMSBLong(image);
   doc_info.height=ReadBlobMSBLong(image);
   if ((doc_info.width > 262144) || (doc_info.height > 262144))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   doc_info.image_type=ReadBlobMSBLong(image);
-  precision=150;
+  if (doc_info.image_type == GIMP_INDEXED)
+    ThrowReaderException(CoderError,"ColormapTypeNotSupported");
+  if ((doc_info.image_type != GIMP_RGB) && (doc_info.image_type != GIMP_GRAY))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (doc_info.version >= 4)
     {
+      size_t
+        precision;
+
       precision=ReadBlobMSBLong(image);
-      if (precision == 0)
+      if ((precision == 0) && (doc_info.version == 4))
         precision=150;
+      if ((precision == 100) && (doc_info.version < 7))
+        precision=150;
+      /* we only support 8-bit gamma integer */
       if (precision != 150)
         ThrowReaderException(CoderError,"DataStorageTypeIsNotSupported");
     }
@@ -1207,23 +1257,21 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   */
   image->columns=doc_info.width;
   image->rows=doc_info.height;
-  image_type=doc_info.image_type;
-  doc_info.file_size=GetBlobSize(image);
+  doc_info.file_size=(size_t) GetBlobSize(image);
   image->compression=NoCompression;
   image->depth=8;
+  if ((image->columns > GetBlobSize(image)) ||
+      (image->rows > GetBlobSize(image)))
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
+  status=ResetImagePixels(image,exception);
   if (status != MagickFalse)
-    status=ResetImagePixels(image,exception);
-  if (image_type == GIMP_INDEXED)
-    ThrowReaderException(CoderError,"ColormapTypeNotSupported");
-  if (image_type == GIMP_RGB)
-    SetImageColorspace(image,sRGBColorspace,exception);
-  else if (image_type == GIMP_GRAY)
-    SetImageColorspace(image,GRAYColorspace,exception);
-  else
-    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    status=SetImageColorspace(image,doc_info.image_type == GIMP_GRAY ?
+      GRAYColorspace : sRGBColorspace,exception);
+  if (status == MagickFalse)
+    return(DestroyImageList(image));
   (void) SetImageBackgroundColor(image,exception);
   (void) SetImageAlpha(image,OpaqueAlpha,exception);
   /*
@@ -1381,15 +1429,15 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
       default:
       {
-        int buf[16];
+        unsigned char buf[16];
         ssize_t amount;
 
       /* read over it... */
       while ((prop_size > 0) && (EOFBlob(image) == MagickFalse))
       {
         amount=(ssize_t) MagickMin(16, prop_size);
-        amount=(ssize_t) ReadBlob(image,(size_t) amount,(unsigned char *) &buf);
-        if (!amount)
+        amount=(ssize_t) ReadBlob(image,(size_t) amount,buf);
+        if (amount <= 0)
           ThrowReaderException(CorruptImageError,"CorruptImage");
         prop_size -= (size_t) MagickMin(16,(size_t) amount);
       }
@@ -1436,16 +1484,14 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
               ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
           }
         if (EOFBlob(image) != MagickFalse)
-          {
-            ThrowFileException(exception,CorruptImageError,
-              "UnexpectedEndOfFile",image->filename);
-            break;
-          }
+          ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
     } while (foundAllLayers == MagickFalse);
     doc_info.number_layers=number_layers;
     offset=SeekBlob(image,oldPos,SEEK_SET); /* restore the position! */
     if (offset < 0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    if (number_layers == 0)
+      goto close_image;
     /* allocate our array of layer info blocks */
     length=(size_t) number_layers;
     layer_info=(XCFLayerInfo *) AcquireQuantumMemory(length,
@@ -1468,6 +1514,16 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       */
       if (offset == 0)
         break;
+      if (current_layer >= (ssize_t) number_layers)
+        {
+          ssize_t j;
+
+          for (j=0; j < current_layer; j++)
+            if (layer_info[j].image != (Image *) NULL)
+              layer_info[j].image=DestroyImage(layer_info[j].image);
+          layer_info=(XCFLayerInfo *) RelinquishMagickMemory(layer_info);
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        }
       /* save the current position as it is where the
       *  next layer offset is stored.
       */
@@ -1496,86 +1552,25 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       offset=SeekBlob(image, saved_pos, SEEK_SET);
       current_layer++;
     }
-#if 0
-        {
-        /* NOTE: XCF layers are REVERSED from composite order! */
-        signed int  j;
-        for (j=number_layers-1; j>=0; j--) {
-          /* BOGUS: need to consider layer blending modes!! */
+    {
+      /* NOTE: XCF layers are REVERSED from composite order! */
+      ssize_t  j;
 
-          if ( layer_info[j].visible ) { /* only visible ones, please! */
-            CompositeImage(image, OverCompositeOp, layer_info[j].image,
-                     layer_info[j].offset_x, layer_info[j].offset_y );
-             layer_info[j].image =DestroyImage( layer_info[j].image );
-
-            /* If we do this, we'll get REAL gray images! */
-            if ( image_type == GIMP_GRAY ) {
-              QuantizeInfo  qi;
-              GetQuantizeInfo(&qi);
-              qi.colorspace = GRAYColorspace;
-              QuantizeImage( &qi, layer_info[j].image );
-            }
-          }
-        }
-      }
-#else
-      {
-        /* NOTE: XCF layers are REVERSED from composite order! */
-        ssize_t  j;
-
-        /* now reverse the order of the layers as they are put
-           into subimages
-        */
-        for (j=(ssize_t) number_layers-1; j >= 0; j--)
-          AppendImageToList(&image,layer_info[j].image);
-      }
-#endif
+      /* now reverse the order of the layers as they are put
+          into subimages
+      */
+      for (j=(ssize_t) number_layers-1; j >= 0; j--)
+        AppendImageToList(&image,layer_info[j].image);
+    }
 
     layer_info=(XCFLayerInfo *) RelinquishMagickMemory(layer_info);
-
-#if 0  /* BOGUS: do we need the channels?? */
-    while (MagickTrue)
-    {
-      /* read in the offset of the next channel */
-      info->cp += xcf_read_int32 (info->fp, &offset, 1);
-
-      /* if the offset is 0 then we are at the end
-      *  of the channel list.
-      */
-      if (offset == 0)
-        break;
-
-      /* save the current position as it is where the
-      *  next channel offset is stored.
-      */
-      saved_pos = info->cp;
-
-      /* seek to the channel offset */
-      xcf_seek_pos (info, offset);
-
-      /* read in the layer */
-      channel = xcf_load_channel (info, gimage);
-      if (channel == 0)
-        goto error;
-
-      num_successful_elements++;
-
-      /* add the channel to the image if its not the selection */
-      if (channel != gimage->selection_mask)
-        gimp_image_add_channel (gimage, channel, -1);
-
-      /* restore the saved position so we'll be ready to
-      *  read the next offset.
-      */
-      xcf_seek_pos (info, saved_pos);
-    }
-#endif
   }
 
+close_image:
   (void) CloseBlob(image);
   if (GetNextImageInList(image) != (Image *) NULL)
     DestroyImage(RemoveFirstImageFromList(&image));
-  if (image_type == GIMP_GRAY)
+  if (doc_info.image_type == GIMP_GRAY)
     image->type=GrayscaleType;
   return(GetFirstImageInList(image));
 }

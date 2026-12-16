@@ -23,7 +23,7 @@
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -67,6 +67,7 @@
 #include "MagickCore/static.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/token.h"
 #include "coders/txt.h"
 
@@ -104,7 +105,11 @@ static MagickBooleanType
 static MagickBooleanType IsTXT(const unsigned char *magick,const size_t length)
 {
   char
-    colorspace[MagickPathExtent];
+    colorspace[MagickPathExtent],
+    header[MagickPathExtent];
+
+  size_t
+    extent;
 
   ssize_t
     count;
@@ -116,11 +121,17 @@ static MagickBooleanType IsTXT(const unsigned char *magick,const size_t length)
 
   if (length < 40)
     return(MagickFalse);
-  if (LocaleNCompare((const char *) magick,MagickTXTID,
-        strlen(MagickTXTID)) != 0)
+  /*
+    The magick buffer is not guaranteed to be NUL-terminated, so parse a
+    bounded, terminated copy of it instead.
+  */
+  extent=length < (sizeof(header)-1) ? length : (sizeof(header)-1);
+  (void) memcpy(header,magick,extent);
+  header[extent]='\0';
+  if (LocaleNCompare(header,MagickTXTID,strlen(MagickTXTID)) != 0)
     return(MagickFalse);
-  count=(ssize_t) sscanf((const char *) magick+32,"%lu,%lu,%lu,%32s",&columns,
-    &rows,&depth,colorspace);
+  count=(ssize_t) MagickSscanf(header+32,"%lu,%lu,%lu,%32s",&columns,&rows,
+    &depth,colorspace);
   if (count != 4)
     return(MagickFalse);
   return(MagickTrue);
@@ -143,16 +154,12 @@ static MagickBooleanType IsTXT(const unsigned char *magick,const size_t length)
 %
 %  The format of the ReadTEXTImage method is:
 %
-%      Image *ReadTEXTImage(const ImageInfo *image_info,Image *image,
-%        char *text,ExceptionInfo *exception)
+%      Image *ReadTEXTImage(const ImageInfo *image_info,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image_info: the image info.
-%
-%    o image: the image.
-%
-%    o text: the text storage buffer.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -193,6 +200,8 @@ static Image *ReadTEXTImage(const ImageInfo *image_info,
   */
   assert(image_info != (const ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -234,10 +243,10 @@ static Image *ReadTEXTImage(const ImageInfo *image_info,
   /*
     Initialize Image structure.
   */
-  image->columns=(size_t) floor((((double) page.width*image->resolution.x)/
-    delta.x)+0.5);
-  image->rows=(size_t) floor((((double) page.height*image->resolution.y)/
-    delta.y)+0.5);
+  image->columns=CastDoubleToSizeT(floor((((double) page.width*
+    image->resolution.x)/delta.x)+0.5));
+  image->rows=CastDoubleToSizeT(floor((((double) page.height*
+    image->resolution.y)/delta.y)+0.5));
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status != MagickFalse)
     status=ResetImagePixels(image,exception);
@@ -271,9 +280,10 @@ static Image *ReadTEXTImage(const ImageInfo *image_info,
   if (status == MagickFalse)
     {
       draw_info=DestroyDrawInfo(draw_info);
+      texture=DestroyImageList(texture);
       ThrowReaderException(TypeError,"UnableToGetTypeMetrics");
     }
-  page.y=CastDoubleToLong(ceil((double) page.y+metrics.ascent-0.5));
+  page.y=CastDoubleToSsizeT(ceil((double) page.y+metrics.ascent-0.5));
   (void) FormatLocaleString(geometry,MagickPathExtent,"%gx%g%+g%+g",(double)
     image->columns,(double) image->rows,(double) page.x,(double) page.y);
   (void) CloneString(&draw_info->geometry,geometry);
@@ -334,19 +344,12 @@ static Image *ReadTEXTImage(const ImageInfo *image_info,
     if (status == MagickFalse)
       break;
   }
-  if (texture != (Image *) NULL)
-    {
-      MagickProgressMonitor
-        progress_monitor;
-
-      progress_monitor=SetImageProgressMonitor(image,
-        (MagickProgressMonitor) NULL,image->client_data);
-      (void) TextureImage(image,texture,exception);
-      (void) SetImageProgressMonitor(image,progress_monitor,image->client_data);
-    }
-  (void) AnnotateImage(image,draw_info,exception);
-  if (texture != (Image *) NULL)
-    texture=DestroyImageList(texture);
+  /*
+    The final page has already been textured and annotated inside the loop
+    (the loop only exits normally via the end-of-file break), so drawing it
+    again here would double-render the text.
+  */
+  texture=DestroyImageList(texture);
   draw_info=DestroyDrawInfo(draw_info);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
@@ -437,29 +440,30 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       number_meta_channels = 0,
       width = 0;
 
-    count=(ssize_t) sscanf(text+32,"%lu,%lu,%lu,%lf,%32s",&width,&height,
+    count=(ssize_t) MagickSscanf(text+32,"%lu,%lu,%lu,%lf,%32s",&width,&height,
       &number_meta_channels,&max_value,colorspace);
     if (count < 5)
       {
         number_meta_channels=0;
-        count=(ssize_t) sscanf(text+32,"%lu,%lu,%lf,%32s",&width,&height,
+        count=(ssize_t) MagickSscanf(text+32,"%lu,%lu,%lf,%32s",&width,&height,
           &max_value,colorspace);
       }
-    if ((count < 4) || (width == 0) || (height == 0) || (max_value == 0.0) ||
+    if ((count < 4) || (width == 0) || (height == 0) ||
         (number_meta_channels >= (unsigned long) (MaxPixelChannels-MetaPixelChannels)))
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    /*
+      Reject zero, negative, NaN, and out-of-range maximum values (the negated
+      comparison is deliberate: it is also true for NaN).
+    */
+    if ((max_value > 0.0) == MagickFalse)
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    if (max_value >= 18446744073709551615.0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     image->columns=width;
     image->rows=height;
     image->number_meta_channels=number_meta_channels;
-    if ((max_value == 0.0) || (max_value >= 18446744073709551615.0))
-      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     for (depth=1; ((double) GetQuantumRange(depth)+1) < max_value; depth++) ;
     image->depth=depth;
-    status=SetImageExtent(image,image->columns,image->rows,exception);
-    if (status != MagickFalse)
-      status=ResetImagePixels(image,exception);
-    if (status == MagickFalse)
-      return(DestroyImageList(image));
     LocaleLower(colorspace);
     i=(ssize_t) strlen(colorspace)-1;
     image->alpha_trait=UndefinedPixelTrait;
@@ -471,6 +475,11 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
     type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,colorspace);
     if (type < 0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status != MagickFalse)
+      status=ResetImagePixels(image,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
     (void) SetImageColorspace(image,(ColorspaceType) type,exception);
     (void) SetImageBackgroundColor(image,exception);
     range=GetQuantumRange(image->depth);
@@ -505,6 +514,9 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
         */
         if (ReadBlobString(image,text) == (char *) NULL)
           {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CorruptImageWarning,"UnexpectedEndOfFile","`%s'",
+              image->filename);
             status=MagickFalse;
             break;
           }
@@ -515,7 +527,7 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
         {
           if (LocaleNCompare(p,"sRGB(",5) == 0)
             {
-              p+=5;
+              p+=(ptrdiff_t) 5;
               n=2;
             }
           (void) GetNextToken(p,&p,MagickPathExtent,token);
@@ -531,10 +543,20 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
               n++;
             }
         }
-        q=GetAuthenticPixels(image,CastDoubleToLong(channels[0]),
-          CastDoubleToLong(channels[1]),1,1,exception);
+        /*
+          Ignore (but still consume) pixels that fall outside the canvas so the
+          remaining lines stay in step with the row/column loops.
+        */
+        if ((channels[0] < 0.0) || (channels[0] >= (double) image->columns) ||
+            (channels[1] < 0.0) || (channels[1] >= (double) image->rows))
+          continue;
+        q=GetAuthenticPixels(image,CastDoubleToSsizeT(channels[0]),
+          CastDoubleToSsizeT(channels[1]),1,1,exception);
         if (q == (Quantum *) NULL)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         for (i=0; i < (ssize_t) GetImageChannels(image); i++)
           q[i]=ScaleAnyToQuantum(CastDoubleToQuantumAny(channels[i+2]),range);
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
@@ -567,11 +589,10 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
   } while (LocaleNCompare((char *) text,MagickTXTID,strlen(MagickTXTID)) == 0);
   (void) CloseBlob(image);
-  if (y < (ssize_t) image->rows)
-    return(DestroyImageList(image));
   return(GetFirstImageInList(image));
 }
-
+
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -676,6 +697,7 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
   MagickBooleanType
+    sparse_color,
     status;
 
   MagickOffsetType
@@ -691,11 +713,15 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
   assert(image_info->signature == MagickCoreSignature);
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   status=OpenBlob(image_info,image,WriteBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  sparse_color=(LocaleCompare(image_info->magick,"SPARSE-COLOR") == 0) ?
+    MagickTrue : MagickFalse;
   scene=0;
   number_scenes=GetImageListLength(image);
   do
@@ -720,14 +746,17 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
     range=GetQuantumRange(image->depth);
     if (image->alpha_trait != UndefinedPixelTrait)
       (void) ConcatenateMagickString(colorspace,"a",MagickPathExtent);
-    if (LocaleCompare(image_info->magick,"SPARSE-COLOR") != 0)
+    if (sparse_color == MagickFalse)
       {
         (void) FormatLocaleString(buffer,MagickPathExtent,
-          "# ImageMagick pixel enumeration: %.20g,%.20g,%.20g,%.20g,%s\n",
+          "# ImageMagick pixel enumeration: %.17g,%.17g,%.17g,%.17g,%s\n",
           (double) image->columns,(double) image->rows,
-          (double) image->number_meta_channels,
-          (double) GetQuantumRange(image->depth),colorspace);
-        (void) WriteBlobString(image,buffer);
+          (double) image->number_meta_channels,(double) range,colorspace);
+        if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+          {
+            status=MagickFalse;
+            break;
+          }
       }
     GetPixelInfo(image,&pixel);
     for (y=0; y < (ssize_t) image->rows; y++)
@@ -740,7 +769,10 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
 
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       for (x=0; x < (ssize_t) image->columns; x++)
       {
         char
@@ -750,7 +782,7 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
           i;
 
         GetPixelInfoPixel(image,p,&pixel);
-        if (LocaleCompare(image_info->magick,"SPARSE-COLOR") == 0)
+        if (sparse_color != MagickFalse)
           {
             /*
               Sparse-color format.
@@ -758,21 +790,25 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
             if (GetPixelAlpha(image,p) == (Quantum) OpaqueAlpha)
               {
                 (void) FormatLocaleString(buffer,MagickPathExtent,
-                  "%.20g,%.20g,",(double) x,(double) y);
+                  "%.17g,%.17g,",(double) x,(double) y);
                 GetColorTuple(&pixel,MagickFalse,tuple);
                 (void) ConcatenateMagickString(buffer,tuple,MagickPathExtent);
                 (void) ConcatenateMagickString(buffer," ",MagickPathExtent);
-                (void) WriteBlobString(image,buffer);
+                if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+                  {
+                    status=MagickFalse;
+                    break;
+                  }
               }
-            p+=GetPixelChannels(image);
+            p+=(ptrdiff_t) GetPixelChannels(image);
             continue;
           }
-        (void) FormatLocaleString(buffer,MagickPathExtent,"%.20g,%.20g: (",
+        (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g,%.17g: (",
           (double) x,(double) y);
         for (i=0; i < (ssize_t) GetImageChannels(image); i++)
         {
           QuantumAny channel = ScaleQuantumToAny(p[i],range);
-          (void) FormatLocaleString(tuple,MagickPathExtent,"%.20g",
+          (void) FormatLocaleString(tuple,MagickPathExtent,"%.17g",
             (double) channel);
           (void) ConcatenateMagickString(buffer,tuple,MagickPathExtent);
           if ((i+1) < (ssize_t) GetImageChannels(image))
@@ -785,14 +821,22 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
         (void) QueryColorname(image,&pixel,SVGCompliance,tuple,exception);
         (void) ConcatenateMagickString(buffer,tuple,MagickPathExtent);
         (void) ConcatenateMagickString(buffer,"\n",MagickPathExtent);
-        (void) WriteBlobString(image,buffer);
-        p+=GetPixelChannels(image);
+        if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+          {
+            status=MagickFalse;
+            break;
+          }
+        p+=(ptrdiff_t) GetPixelChannels(image);
       }
+      if (status == MagickFalse)
+        break;
       status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
         image->rows);
       if (status == MagickFalse)
         break;
     }
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

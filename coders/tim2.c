@@ -17,13 +17,13 @@
 %                                   May 2019                                  %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2019 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -303,17 +303,18 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
             p=row_data;
             for (x=0; x < ((ssize_t) image->columns-1); x+=2)
             {
-              SetPixelIndex(image,(*p >> 0) & 0x0F,q);
-              q+=GetPixelChannels(image);
-              SetPixelIndex(image,(*p >> 4) & 0x0F,q);
+              SetPixelIndex(image,(Quantum)((*p >> 0) & 0x0f),q);
+              q+=(ptrdiff_t) GetPixelChannels(image);
+              SetPixelIndex(image,(Quantum)((*p >> 4) & 0x0f),q);
               p++;
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             if ((image->columns % 2) != 0)
               {
-                SetPixelIndex(image,(*p >> 4) & 0x0F,q);
+                /* trailing pixel of an odd-width row is the low nibble */
+                SetPixelIndex(image,(Quantum)((*p >> 0) & 0x0f),q);
                 p++;
-                q+=GetPixelChannels(image);
+                q+=(ptrdiff_t) GetPixelChannels(image);
               }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -346,7 +347,7 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
             {
               SetPixelIndex(image,*p,q);
               p++;
-              q+=GetPixelChannels(image);
+              q+=(ptrdiff_t) GetPixelChannels(image);
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -367,7 +368,6 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
             image_info->filename);
         }
       }
-      SyncImage(image,exception);
     }
   else  /* has_clut==false */
     {
@@ -397,8 +397,8 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
               SetPixelGreen(image,GetChannelValue(word,1,RGBA16),q);
               SetPixelBlue(image,GetChannelValue(word,2,RGBA16),q);
               SetPixelAlpha(image,GetAlpha(word,RGBA16),q);
-              q+=GetPixelChannels(image);
-              p+=sizeof(unsigned short);
+              q+=(ptrdiff_t) GetPixelChannels(image);
+              p+=(ptrdiff_t) sizeof(unsigned short);
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -436,8 +436,8 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
               SetPixelRed(image,GetChannelValue(word,0,RGB24),q);
               SetPixelGreen(image,GetChannelValue(word,1,RGB24),q);
               SetPixelBlue(image,GetChannelValue(word,2,RGB24),q);
-              q+=GetPixelChannels(image);
-              p+=3;
+              q+=(ptrdiff_t) GetPixelChannels(image);
+              p+=(ptrdiff_t) 3;
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -477,8 +477,8 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
               SetPixelGreen(image,GetChannelValue(word,1,RGBA32),q);
               SetPixelBlue(image,GetChannelValue(word,2,RGBA32),q);
               SetPixelAlpha(image,GetAlpha(word,RGBA32),q);
-              q+=GetPixelChannels(image);
-              p+=4;
+              q+=(ptrdiff_t) GetPixelChannels(image);
+              p+=(ptrdiff_t) 4;
             }
             if (SyncAuthenticPixels(image,exception) == MagickFalse)
               break;
@@ -550,7 +550,7 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
           image->colormap[i].green=GetChannelValue(word,1,RGBA16);
           image->colormap[i].blue=GetChannelValue(word,2,RGBA16);
           image->colormap[i].alpha=GetAlpha(word,RGBA16);
-          p+=2;
+          p+=(ptrdiff_t) 2;
         }
         break;
       }
@@ -565,7 +565,7 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
           image->colormap[i].red=GetChannelValue(word,0,RGB24);
           image->colormap[i].green=GetChannelValue(word,1,RGB24);
           image->colormap[i].blue=GetChannelValue(word,2,RGB24);
-          p+=3;
+          p+=(ptrdiff_t) 3;
         }
         break;
       }
@@ -582,7 +582,7 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
           image->colormap[i].green=GetChannelValue(word,1,RGBA32);
           image->colormap[i].blue=GetChannelValue(word,2,RGBA32);
           image->colormap[i].alpha=GetAlpha(word,RGBA32);
-          p+=4;
+          p+=(ptrdiff_t) 4;
         }
         break;
       }
@@ -613,8 +613,14 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
           ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
             image_info->filename);
         deshufflePalette(image,oldColormap);
-        RelinquishMagickMemory(oldColormap);
+        oldColormap=(PixelInfo *) RelinquishMagickMemory(oldColormap);
       }
+    /*
+      Color the pixels only now that the real CLUT (with alpha) is loaded;
+      syncing earlier painted them with the placeholder grayscale colormap.
+    */
+    if (SyncImage(image,exception) == MagickFalse)
+      status=MagickFalse;
   }
   return(status);
 }
@@ -654,10 +660,10 @@ static Image *ReadTIM2Image(const ImageInfo *image_info,
   file_header.magic_num=ReadBlobMSBLong(image);
   if (file_header.magic_num != 0x54494D32) /* "TIM2" */
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  file_header.format_vers=ReadBlobByte(image);
+  file_header.format_vers=(unsigned char) ReadBlobByte(image);
   if (file_header.format_vers != 0x04)
-    ThrowReaderException(CoderError,"ImageTypeNotSupported");
-  file_header.format_type=ReadBlobByte(image);
+    ThrowReaderException(ImageError,"ImageTypeNotSupported");
+  file_header.format_type=(unsigned char) ReadBlobByte(image);
   file_header.image_count=ReadBlobLSBShort(image);
   if (DiscardBlobBytes(image,8) == MagickFalse) /* reserved */
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");

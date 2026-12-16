@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -235,14 +235,17 @@ typedef struct _CacheInfo
     height_limit;
 } CacheInfo;
 
-static inline MagickBooleanType IsValidPixelOffset(const ssize_t x,
-  const size_t a)
+static inline MagickBooleanType IsValidPixelOffset(const ssize_t x,const size_t extent)
 {
-  if (a == 0)
+  if (extent == 0)
     return(MagickTrue);
-  if ((x >= (MAGICK_SSIZE_MAX/MaxPixelChannels/(ssize_t) a)) ||
-      (x <= (MAGICK_SSIZE_MIN/MaxPixelChannels/(ssize_t) a)))
+  if (extent > (size_t) MAGICK_SSIZE_MAX)
     return(MagickFalse);
+  {
+    const ssize_t e = (ssize_t) extent;   /* now known positive and safe */
+    if ((x > (ssize_t) (MAGICK_SSIZE_MAX/e)) || (x < (ssize_t) (MAGICK_SSIZE_MIN/e)))
+      return(MagickFalse);
+  }
   return(MagickTrue);
 }
 

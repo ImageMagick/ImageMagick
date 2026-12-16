@@ -5,7 +5,7 @@
   You may not use this file except in compliance with the License.  You may
   obtain a copy of the License at
 
-    https://imagemagick.org/script/license.php
+    https://imagemagick.org/license/
 
   Unless required by applicable law or agreed to in writing, software
   distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,12 +18,18 @@
 #ifndef MAGICKCORE_COLOR_PRIVATE_H
 #define MAGICKCORE_COLOR_PRIVATE_H
 
+#include "MagickCore/color.h"
+#include "MagickCore/exception.h"
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
+#include "MagickCore/string_.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
+
+extern MagickExport const ColorInfo
+  *GetColorCompliance(const char *,const ComplianceType,ExceptionInfo *);
 
 extern MagickPrivate MagickBooleanType
   ColorComponentGenesis(void),
@@ -43,7 +49,8 @@ static inline MagickBooleanType GetColorRange(const char *color,
   MagickBooleanType
     status;
 
-  if (color == (const char *) NULL)
+  if ((color == (const char *) NULL) || (start == (PixelInfo *) NULL) ||
+      (stop == (PixelInfo *) NULL))
     return(MagickFalse);
   if (*color != '\0')
     {
@@ -73,9 +80,16 @@ static inline double GetFuzzyColorDistance(const Image *p,const Image *q)
   double
     fuzz;
 
-  fuzz=(double) MagickMax(MagickMax(p->fuzz,q->fuzz),(MagickRealType)
-    MagickSQ1_2);
-  return(fuzz*fuzz);
+  /*
+    Variance-style combined fuzz: the squared fuzz of each image is summed.
+    Either image may be NULL; the result is symmetric in p and q.
+  */
+  fuzz=0.0;
+  if (p != (const Image *) NULL)
+    fuzz+=p->fuzz*p->fuzz;
+  if (q != (const Image *) NULL)
+    fuzz+=q->fuzz*q->fuzz;
+  return(fuzz);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

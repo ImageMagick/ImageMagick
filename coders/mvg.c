@@ -17,13 +17,13 @@
 %                                 April 2000                                  %
 %                                                                             %
 %                                                                             %
-%  Copyright @ 2000 ImageMagick Studio LLC, a non-profit organization         %
+%  Copyright @ 1999 ImageMagick Studio LLC, a non-profit organization         %
 %  dedicated to making software imaging solutions freely available.           %
 %                                                                             %
 %  You may not use this file except in compliance with the License.  You may  %
 %  obtain a copy of the License at                                            %
 %                                                                             %
-%    https://imagemagick.org/script/license.php                               %
+%    https://imagemagick.org/license/                                         %
 %                                                                             %
 %  Unless required by applicable law or agreed to in writing, software        %
 %  distributed under the License is distributed on an "AS IS" BASIS,          %
@@ -52,11 +52,18 @@
 #include "MagickCore/magick.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/module.h"
+#include "MagickCore/option.h"
 #include "MagickCore/property.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 
+/*
+  Define declarations.
+*/
+#define MVGMaxCanvasArea  67108864.0  /* 64 megapixels (8192x8192) */
+
 /*
   Forward declarations.
 */
@@ -108,10 +115,11 @@ static MagickBooleanType IsMVG(const unsigned char *magick,const size_t length)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ReadMVGImage creates a gradient image and initializes it to
-%  the X server color range as specified by the filename.  It allocates the
-%  memory necessary for the new Image structure and returns a pointer to the
-%  new image.
+%  ReadMVGImage() reads a Magick Vector Graphics (MVG) metafile, renders its
+%  drawing primitives onto a new canvas, and returns a pointer to the new
+%  image.  If the image size is not otherwise specified, it is taken from the
+%  metafile's viewbox primitive.  The original primitives are retained in the
+%  "mvg:vector-graphics" image artifact so they can be written back out.
 %
 %  The format of the ReadMVGImage method is:
 %
@@ -124,6 +132,30 @@ static MagickBooleanType IsMVG(const unsigned char *magick,const size_t length)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static double GetMVGCanvasLimit(const ImageInfo *image_info)
+{
+  char
+    *sentinel;
+
+  const char
+    *option;
+
+  double
+    limit;
+
+  /*
+    Return the largest canvas area, in pixels.
+  */
+  option=GetImageOption(image_info,"mvg:max-canvas-area");
+  if (option == (const char *) NULL)
+    return(MVGMaxCanvasArea);
+  limit=InterpretSiPrefixValue(option,&sentinel);
+  if ((sentinel == option) || (isfinite(limit) == 0) || (limit < 1.0))
+    return(MVGMaxCanvasArea);
+  return(limit);
+}
+
 static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   DrawInfo
@@ -133,6 +165,7 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *image;
 
   MagickBooleanType
+    canvas_from_file,
     status;
 
   /*
@@ -152,13 +185,15 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  canvas_from_file=MagickFalse;
   if ((image->columns == 0) || (image->rows == 0))
     {
       char
         primitive[MagickPathExtent];
 
       char
-        *p;
+        *p,
+        *q;
 
       SegmentInfo
         bounds;
@@ -173,12 +208,30 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
           count;
 
         for (p=primitive; (*p == ' ') || (*p == '\t'); p++) ;
-        count=sscanf(p,"viewbox %lf %lf %lf %lf",&bounds.x1,&bounds.y1,
+        /*
+          The renderer matches keywords case-insensitively and accepts
+          comma-separated values, so the size probe must too.
+        */
+        if ((LocaleNCompare(p,"viewbox",7) != 0) ||
+            ((p[7] != ' ') && (p[7] != '\t')))
+          continue;
+        for (q=p+7; *q != '\0'; q++)
+          if (*q == ',')
+            *q=' ';
+        count=MagickSscanf(p+7,"%lf %lf %lf %lf",&bounds.x1,&bounds.y1,
           &bounds.x2,&bounds.y2);
         if (count != 4)
           continue;
-        image->columns=(size_t) floor((bounds.x2-bounds.x1)+0.5);
-        image->rows=(size_t) floor((bounds.y2-bounds.y1)+0.5);
+        if ((isfinite(bounds.x1) == 0) || (isfinite(bounds.y1) == 0) ||
+            (isfinite(bounds.x2) == 0) || (isfinite(bounds.y2) == 0))
+          continue;
+        if ((isfinite(bounds.x2-bounds.x1) == 0) ||
+            (isfinite(bounds.y2-bounds.y1) == 0) ||
+            ((bounds.x2-bounds.x1) < 1.0) || ((bounds.y2-bounds.y1) < 1.0))
+          continue;
+        image->columns=CastDoubleToSizeT(floor((bounds.x2-bounds.x1)+0.5));
+        image->rows=CastDoubleToSizeT(floor((bounds.y2-bounds.y1)+0.5));
+        canvas_from_file=MagickTrue;
         break;
       }
     }
@@ -191,8 +244,37 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
     96.0;
   draw_info->affine.sy=image->resolution.y == 0.0 ? 1.0 : image->resolution.y/
     96.0;
-  image->columns=(size_t) (draw_info->affine.sx*image->columns);
-  image->rows=(size_t) (draw_info->affine.sy*image->rows);
+  if ((isfinite(draw_info->affine.sx) == 0) ||
+      (isfinite(draw_info->affine.sy) == 0) ||
+      (draw_info->affine.sx <= 0.0) || (draw_info->affine.sy <= 0.0))
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      ThrowReaderException(OptionError,"InvalidGeometry");
+    }
+  image->columns=CastDoubleToSizeT(draw_info->affine.sx*image->columns);
+  image->rows=CastDoubleToSizeT(draw_info->affine.sy*image->rows);
+  if ((image->columns == 0) || (image->rows == 0))
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      ThrowReaderException(OptionError,"MustSpecifyImageSize");
+    }
+  if (canvas_from_file != MagickFalse)
+    {
+      if (((double) image->columns*(double) image->rows) > GetMVGCanvasLimit(image_info))
+        {
+          draw_info=DestroyDrawInfo(draw_info);
+          ThrowReaderException(ResourceLimitError,"WidthOrHeightExceedsLimit");
+        }
+    }
+  if (image_info->ping != MagickFalse)
+    {
+      /*
+        Ping only needs the canvas geometry; skip the render.
+      */
+      draw_info=DestroyDrawInfo(draw_info);
+      (void) CloseBlob(image);
+      return(GetFirstImageInList(image));
+    }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     {
@@ -215,19 +297,34 @@ static Image *ReadMVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
         length;
 
       length=GetBlobSize(image);
-      if (length == (MagickSizeType) ((size_t) length))
+      if ((length == (MagickSizeType) ((size_t) length)) &&
+          ((size_t) length+1 > (size_t) length))
         {
-          draw_info->primitive=(char *) AcquireQuantumMemory(1,(size_t) length+1);
+          draw_info->primitive=(char *) AcquireQuantumMemory((size_t) length+1,
+            sizeof(*draw_info->primitive));
           if (draw_info->primitive != (char *) NULL)
             {
-              memcpy(draw_info->primitive,GetBlobStreamData(image),(size_t)
-                length);
+              (void) memcpy(draw_info->primitive,GetBlobStreamData(image),
+                (size_t) length);
               draw_info->primitive[length]='\0';
             }
-         }
-     }
+          else
+            {
+              draw_info=DestroyDrawInfo(draw_info);
+              ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+            }
+        }
+      else
+        {
+          draw_info=DestroyDrawInfo(draw_info);
+          ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        }
+    }
   if (draw_info->primitive == (char *) NULL)
     {
+      /*
+        FileToString() has already reported the failure.
+      */
       draw_info=DestroyDrawInfo(draw_info);
       return(DestroyImageList(image));
     }
@@ -280,7 +377,7 @@ ModuleExport size_t RegisterMVGImage(void)
   entry->magick=(IsImageFormatHandler *) IsMVG;
   entry->format_type=ImplicitFormatType;
   entry->flags|=CoderDecoderSeekableStreamFlag;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=~CoderAdjoinFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -345,6 +442,9 @@ static MagickBooleanType WriteMVGImage(const ImageInfo *image_info,Image *image,
   MagickBooleanType
     status;
 
+  size_t
+    length;
+
   /*
     Open output image file.
   */
@@ -360,7 +460,9 @@ static MagickBooleanType WriteMVGImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  (void) WriteBlob(image,strlen(value),(const unsigned char *) value);
+  length=strlen(value);
+  if (WriteBlob(image,length,(const unsigned char *) value) != (ssize_t) length)
+    status=MagickFalse;
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);
