@@ -1749,7 +1749,13 @@ static MagickBooleanType WriteMATImage(const ImageInfo *image_info,Image *image,
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
-    pixels=(unsigned char *) GetQuantumPixels(quantum_info);
+    pixels=(unsigned char *) AcquireQuantumMemory(MagickMax(image->columns,
+      image->rows),GetPixelChannels(image)*sizeof(Quantum));
+    if (pixels == (unsigned char *) NULL)
+      {
+        quantum_info=DestroyQuantumInfo(quantum_info);
+        ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+      }
     do
     {
       const Quantum
@@ -1772,7 +1778,7 @@ static MagickBooleanType WriteMATImage(const ImageInfo *image_info,Image *image,
           break;
         length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
           z2qtype[z],pixels,exception);
-        if (length != image->rows)
+        if (length == 0)
           break;
         if (WriteBlob(image,image->rows,pixels) != (ssize_t) image->rows)
           break;
@@ -1783,7 +1789,9 @@ static MagickBooleanType WriteMATImage(const ImageInfo *image_info,Image *image,
           break;
         }
     } while (z-- >= 2);
-    (void) WriteBlobPadding(image,padding,'\0');
+    if (status != MagickFalse)
+      (void) WriteBlobPadding(image,padding,'\0');
+    pixels=(unsigned char *) RelinquishMagickMemory(pixels);
     quantum_info=DestroyQuantumInfo(quantum_info);
     if (status == MagickFalse)
       break;

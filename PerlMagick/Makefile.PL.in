@@ -123,7 +123,26 @@ EOF
   my $inc = join ' ', map "-I\"$_\"", @incdir;
   my $lib = join ' ', map "-L\"$_\"", @libdir;
 
-  return ($inc, $lib);
+  return ($inc, $lib, AutodetectChannelMaskDepth(@incdir));
+}
+
+sub AutodetectChannelMaskDepth {
+  my @incdir = @_;
+
+  # The installed headers are authoritative: the value known to the machine that
+  # generated this Makefile.PL need not match the installed ImageMagick.
+  foreach my $dir (@incdir) {
+    my $header = catfile($dir,'MagickCore','magick-baseconfig.h');
+    open(my $fh, '<', $header) or next;
+    my $depth = 32;
+    while (my $line = <$fh>) {
+      $depth = $1
+        if $line =~ /^\s*#\s*define\s+MAGICKCORE_CHANNEL_MASK_DEPTH\s+(\d+)/;
+    }
+    close($fh);
+    return $depth;
+  }
+  return 32;
 }
 
 sub AutodetectDelegates {
@@ -167,17 +186,32 @@ my $CCFLAGS_magick = "$Config{'ccflags'} @CFLAGS@";
 my $LDFLAGS_magick   = "-L../MagickCore/.libs -lMagickCore-@MAGICK_MAJOR_VERSION@.@MAGICK_ABI_SUFFIX@ $Config{'ldflags'} @LDFLAGS@";
 my $LDDLFLAGS_magick = "-L../MagickCore/.libs -lMagickCore-@MAGICK_MAJOR_VERSION@.@MAGICK_ABI_SUFFIX@ $Config{'lddlflags'} @LDFLAGS@";
 
+my $LD_magick = '@PERLMAINCC@';
+my @CC_magick = ();  # empty: let MakeMaker use the compiler that built perl
+
 if (($^O eq 'MSWin32') && ($Config{cc} =~ /gcc/)) {
-  my($Ipaths, $Lpaths) = AutodetectWin32gcc();
+  my($Ipaths, $Lpaths, $channel_mask_depth) = AutodetectWin32gcc();
 
   #
   # Setup for strawberry perl.
   #
   $INC_magick       = "$Ipaths @CPPFLAGS@";
-  $LIBS_magick      = "-lMagickCore-@MAGICK_MAJOR_VERSION@.@MAGICK_ABI_SUFFIX@";
+  $LIBS_magick      = "-lMagickCore";  # libMagickCore.a, see AutodetectWin32gcc
   $CCFLAGS_magick   = "$Config{'ccflags'}";
   $LDFLAGS_magick   = "$Config{'ldflags'} $Lpaths ";
   $LDDLFLAGS_magick = "$Config{'lddlflags'} $Lpaths ";
+
+  if ($channel_mask_depth == 64) {
+    #
+    # ImageMagick was built with 64-bit channel masks, its headers must be
+    # compiled as C++.  The gcc driver treats Magick.c as C, so use g++ and drop
+    # any C language standard (e.g. -std=c99) inherited from perl's ccflags.
+    #
+    (my $cxx = $Config{cc}) =~ s/gcc(?!.*gcc)/g++/;
+    @CC_magick = ('CC' => $cxx);
+    $LD_magick = $cxx;
+    $CCFLAGS_magick =~ s/(^|\s)-std=(?:c|gnu|iso)\S+/$1/g;
+  }
 }
 
 # See lib/ExtUtils/MakeMaker.pm for details of how to influence
@@ -205,8 +239,9 @@ WriteMakefile
    # Header search specification and preprocessor flags
    'INC'	=> $INC_magick,
 
-   # C compiler
+   # C compiler (a C++ compiler if ImageMagick has 64-bit channel masks)
    #'CC' => '@CC@',
+   @CC_magick,
 
    # C pre-processor flags (e.g. -I & -D options)
    # 'CPPFLAGS' => "$Config{'cppflags'} @CPPFLAGS@",
@@ -238,7 +273,7 @@ WriteMakefile
    # Use same compiler as ImageMagick
    'PERLMAINCC'	=> '@PERLMAINCC@ @OPENMP_CFLAGS@',
    'AR' => '@AR@',
-   'LD' => '@PERLMAINCC@',
+   'LD' => $LD_magick,
 
    # Set Perl installation prefix to ImageMagick installation prefix
 #   'PREFIX'	=> '@prefix@',
