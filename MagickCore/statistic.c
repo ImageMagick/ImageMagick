@@ -3007,6 +3007,10 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  if (((double) GetPixelChannels(image)*((double) image->columns+(double)
+       MagickMax(width,1))*(double) MagickMax(height,1)) >=
+      (double) MAGICK_SSIZE_MAX)
+    ThrowImageException(OptionError,"InvalidArgument");
   statistic_image=CloneImage(image,0,0,MagickTrue,
     exception);
   if (statistic_image == (Image *) NULL)

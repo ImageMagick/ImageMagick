@@ -7022,6 +7022,12 @@ static MagickBooleanType TraceEllipse(MVGInfo *mvg_info,const PointInfo center,
     y=arc.x;
   angle.y=DegreesToRadians(y);
   coordinates=ceil((angle.y-angle.x)/step+1.0);
+  if ((IsNaN(coordinates) != 0) || (coordinates > (double) MAGICK_SSIZE_MAX))
+    {
+      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),DrawError,
+        "NonconformingDrawingPrimitiveDefinition","`%s'","ellipse point count out of range");
+      return(MagickFalse);
+    }
   if (CheckPrimitiveExtent(mvg_info,coordinates+1) == MagickFalse)
     return(MagickFalse);
   i=0;
