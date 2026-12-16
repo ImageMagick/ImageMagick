@@ -139,7 +139,8 @@ MagickExport PixelChannelMap *ClonePixelChannelMap(PixelChannelMap *channel_map)
   clone_map=AcquirePixelChannelMap();
   if (clone_map == (PixelChannelMap *) NULL)
     return((PixelChannelMap *) NULL);
-  (void) memcpy(clone_map,channel_map,MaxPixelChannels*sizeof(*channel_map));
+  (void) memcpy(clone_map,channel_map,(MaxPixelChannels+1)*
+    sizeof(*channel_map));
   return(clone_map);
 }
 
@@ -174,6 +175,9 @@ MagickExport PixelInfo *ClonePixelInfo(const PixelInfo *pixel)
   pixel_info=(PixelInfo *) AcquireMagickMemory(sizeof(*pixel_info));
   if (pixel_info == (PixelInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  GetPixelInfo((const Image *) NULL,pixel_info);
+  if (pixel == (const PixelInfo *) NULL)
+    return(pixel_info);
   *pixel_info=(*pixel);
   return(pixel_info);
 }
@@ -213,8 +217,10 @@ MagickExport void ConformPixelInfo(Image *image,const PixelInfo *source,
 {
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
+  assert(source != (const PixelInfo *) NULL);
   assert(destination != (const PixelInfo *) NULL);
   *destination=(*source);
+  ConformPixelInfoColorspace(image,destination,exception);
   if (image->colorspace == CMYKColorspace)
     {
       if (IssRGBCompatibleColorspace(destination->colorspace) != MagickFalse)
@@ -350,7 +356,6 @@ MagickExport PixelChannelMap *DestroyPixelChannelMap(
   PixelChannelMap *channel_map)
 {
   assert(channel_map != (PixelChannelMap *) NULL);
-  channel_map=(PixelChannelMap *) RelinquishMagickMemory(channel_map);
   return((PixelChannelMap *) RelinquishMagickMemory(channel_map));
 }
 
@@ -1982,6 +1987,13 @@ MagickExport MagickBooleanType ExportImagePixels(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((map == (const char *) NULL) || (*map == '\0') ||
+      (pixels == (void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "UnrecognizedPixelMap","`%s'",map == (const char *) NULL ? "" : map);
+      return(MagickFalse);
+    }
   length=strlen(map);
   quantum_map=(QuantumType *) AcquireQuantumMemory(length,sizeof(*quantum_map));
   if (quantum_map == (QuantumType *) NULL)
@@ -2133,7 +2145,7 @@ MagickExport MagickBooleanType ExportImagePixels(const Image *image,
     default:
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "UnrecognizedPixelMap","`%s'",map);
+        "UnrecognizedStorageType","`%d'",type);
       status=MagickFalse;
     }
   }
@@ -4187,6 +4199,13 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((map == (const char *) NULL) || (*map == '\0') ||
+      (pixels == (const void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "UnrecognizedPixelMap","`%s'",map == (const char *) NULL ? "" : map);
+      return(MagickFalse);
+    }
   length=strlen(map);
   quantum_map=(QuantumType *) AcquireQuantumMemory(length,sizeof(*quantum_map));
   if (quantum_map == (QuantumType *) NULL)
@@ -4279,7 +4298,10 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
     }
   }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
-    return(MagickFalse);
+    {
+      quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
+      return(MagickFalse);
+    }
   /*
     Transfer the pixels from the pixel data to the image.
   */
@@ -4464,6 +4486,16 @@ MagickExport MagickBooleanType InterpolatePixelChannel(
   if ((channel < 0) || (channel >= MaxPixelChannels))
     ThrowBinaryException(OptionError,"NoSuchImageChannel",image->filename);
   traits=GetPixelChannelTraits(image,channel);
+  if (traits == UndefinedPixelTrait)
+    {
+      /*
+        Channel absent: its map offset is 0, so reading it would return the
+        red/gray value; report the same defaults the pixel accessors use.
+      */
+      if (channel == AlphaPixelChannel)
+        *pixel=(double) OpaqueAlpha;
+      return(MagickTrue);
+    }
   x_offset=CastDoubleToSsizeT(floor(x));
   y_offset=CastDoubleToSsizeT(floor(y));
   interpolate=method;
@@ -5144,7 +5176,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
           }
         CatromWeights((double) (x-x_offset),&cx);
         CatromWeights((double) (y-y_offset),&cy);
-        gamma=((traits & BlendPixelTrait) ? (double) (1.0) :
+        gamma=((traits & BlendPixelTrait) == 0 ? (double) (1.0) :
           MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
           alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
           alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
@@ -5352,7 +5384,7 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
           }
         SplineWeights((double) (x-x_offset),&cx);
         SplineWeights((double) (y-y_offset),&cy);
-        gamma=((traits & BlendPixelTrait) ? (double) (1.0) :
+        gamma=((traits & BlendPixelTrait) == 0 ? (double) (1.0) :
           MagickSafeReciprocal(cy[0]*(cx[0]*alpha[0]+cx[1]*alpha[1]+cx[2]*
           alpha[2]+cx[3]*alpha[3])+cy[1]*(cx[0]*alpha[4]+cx[1]*alpha[5]+cx[2]*
           alpha[6]+cx[3]*alpha[7])+cy[2]*(cx[0]*alpha[8]+cx[1]*alpha[9]+cx[2]*
@@ -5410,6 +5442,15 @@ MagickExport MagickBooleanType InterpolatePixelChannels(
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline double BicubicSum(const double *cx,const double *cy,
+  const double *v)
+{
+  return(cy[0]*(cx[0]*v[0]+cx[1]*v[1]+cx[2]*v[2]+cx[3]*v[3])+
+    cy[1]*(cx[0]*v[4]+cx[1]*v[5]+cx[2]*v[6]+cx[3]*v[7])+
+    cy[2]*(cx[0]*v[8]+cx[1]*v[9]+cx[2]*v[10]+cx[3]*v[11])+
+    cy[3]*(cx[0]*v[12]+cx[1]*v[13]+cx[2]*v[14]+cx[3]*v[15]));
+}
 
 static inline void AlphaBlendPixelInfo(const Image *image,
   const Quantum *pixel,PixelInfo *pixel_info,double *alpha)
@@ -5684,6 +5725,12 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
         cy[2]*(cx[0]*pixels[8].alpha+cx[1]*pixels[9].alpha+cx[2]*
         pixels[10].alpha+cx[3]*pixels[11].alpha)+cy[3]*(cx[0]*pixels[12].alpha+
         cx[1]*pixels[13].alpha+cx[2]*pixels[14].alpha+cx[3]*pixels[15].alpha));
+      gamma=MagickSafeReciprocal(BicubicSum(cx,cy,alpha));
+      pixel->red*=gamma;
+      pixel->green*=gamma;
+      pixel->blue*=gamma;
+      if (image->colorspace == CMYKColorspace)
+        pixel->black*=gamma;
       break;
     }
     case IntegerInterpolatePixel:
@@ -5880,6 +5927,12 @@ MagickExport MagickBooleanType InterpolatePixelInfo(const Image *image,
         cy[2]*(cx[0]*pixels[8].alpha+cx[1]*pixels[9].alpha+cx[2]*
         pixels[10].alpha+cx[3]*pixels[11].alpha)+cy[3]*(cx[0]*pixels[12].alpha+
         cx[1]*pixels[13].alpha+cx[2]*pixels[14].alpha+cx[3]*pixels[15].alpha));
+      gamma=MagickSafeReciprocal(BicubicSum(cx,cy,alpha));
+      pixel->red*=gamma;
+      pixel->green*=gamma;
+      pixel->blue*=gamma;
+      if (image->colorspace == CMYKColorspace)
+        pixel->black*=gamma;
       break;
     }
   }
@@ -5932,7 +5985,7 @@ MagickExport MagickBooleanType IsFuzzyEquivalencePixel(const Image *image,
     MSE metric for comparing two pixels.
   */
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-  { 
+  {
     double
       error;
 
@@ -6286,7 +6339,7 @@ static void LogPixelChannels(const Image *image)
     }
     if (image->colorspace ==  UndefinedColorspace)
       {
-        (void) FormatLocaleString(channel_name,MagickPathExtent,"%.20g",
+        (void) FormatLocaleString(channel_name,MagickPathExtent,"%.17g",
           (double) channel);
         name=(const char *) channel_name;
       }
@@ -6300,7 +6353,7 @@ static void LogPixelChannels(const Image *image)
     if (*traits == '\0')
       (void) ConcatenateMagickString(traits,"undefined,",MagickPathExtent);
     traits[strlen(traits)-1]='\0';
-    (void) LogMagickEvent(PixelEvent,GetMagickModule(),"  %.20g: %s (%s)",
+    (void) LogMagickEvent(PixelEvent,GetMagickModule(),"  %.17g: %s (%s)",
       (double) i,name,traits);
   }
 }
@@ -6308,7 +6361,12 @@ static void LogPixelChannels(const Image *image)
 MagickExport ChannelType SetPixelChannelMask(Image *image,
   const ChannelType channel_mask)
 {
-#define GetChannelBit(mask,bit)  (((size_t) (mask) >> (size_t) (bit)) & 0x01)
+/*
+  Shift in 64 bits: channels run up to MaxPixelChannels-1 (63), and shifting a
+  32-bit size_t by 32 or more is undefined behavior.
+*/
+#define GetChannelBit(mask,bit)  \
+  (((MagickSizeType) (mask) >> (MagickSizeType) (bit)) & 0x01)
 
   ChannelType
     mask;
@@ -6430,10 +6488,38 @@ MagickExport MagickBooleanType SetPixelMetaChannels(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+typedef struct _PixelSortInfo
+{
+  MagickRealType
+    intensity;
+
+  ssize_t
+    index;
+} PixelSortInfo;
+
+static int PixelSortCompare(const void *x,const void *y)
+{
+  const PixelSortInfo
+    *p = (const PixelSortInfo *) x,
+    *q = (const PixelSortInfo *) y;
+
+  if (p->intensity < q->intensity)
+    return(-1);
+  if (p->intensity > q->intensity)
+    return(1);
+  /*
+    Tie-break on the original column so the sort is stable, matching the
+    order the former in-place bubble sort produced.
+  */
+  if (p->index < q->index)
+    return(-1);
+  return(p->index > q->index ? 1 : 0);
+}
+
 MagickExport MagickBooleanType SortImagePixels(Image *image,
   ExceptionInfo *exception)
 {
-#define SolarizeImageTag  "Solarize/Image"
+#define SortImageTag  "Sort/Image"
 
   CacheView
     *image_view;
@@ -6463,8 +6549,15 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    PixelSortInfo
+      *sort_info;
+
     Quantum
-      *magick_restrict q;
+      *magick_restrict q,
+      *row;
+
+    size_t
+      channels;
 
     ssize_t
       x;
@@ -6477,40 +6570,42 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) image->columns-1; x++)
+    /*
+      Sort the row by intensity in O(n log n) (was an O(n^2) bubble sort).
+    */
+    channels=GetPixelChannels(image);
+    sort_info=(PixelSortInfo *) AcquireQuantumMemory(image->columns,
+      sizeof(*sort_info));
+    row=(Quantum *) AcquireQuantumMemory(image->columns,channels*sizeof(*row));
+    if ((sort_info == (PixelSortInfo *) NULL) || (row == (Quantum *) NULL))
+      {
+        if (row != (Quantum *) NULL)
+          row=(Quantum *) RelinquishMagickMemory(row);
+        if (sort_info != (PixelSortInfo *) NULL)
+          sort_info=(PixelSortInfo *) RelinquishMagickMemory(sort_info);
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        status=MagickFalse;
+        continue;
+      }
+    for (x=0; x < (ssize_t) image->columns; x++)
     {
       MagickRealType
-        current,
-        previous;
+        intensity;
 
-      ssize_t
-        j;
-
-      previous=GetPixelIntensity(image,q);
-      for (j=0; j < ((ssize_t) image->columns-x-1); j++)
-      {
-        current=GetPixelIntensity(image,q+(j+1)*(ssize_t)
-          GetPixelChannels(image));
-        if (previous > current)
-          {
-            Quantum
-              pixel[MaxPixelChannels];
-
-            /*
-              Swap adjacent pixels.
-            */
-            (void) memcpy(pixel,q+j*(ssize_t) GetPixelChannels(image),
-              GetPixelChannels(image)*sizeof(Quantum));
-            (void) memcpy(q+j*(ssize_t) GetPixelChannels(image),q+(j+1)*
-              (ssize_t) GetPixelChannels(image),GetPixelChannels(image)*
-              sizeof(Quantum));
-            (void) memcpy(q+(j+1)*(ssize_t) GetPixelChannels(image),pixel,
-              GetPixelChannels(image)*sizeof(Quantum));
-          }
-        else
-          previous=current;
-      }
+      intensity=GetPixelIntensity(image,q+x*(ssize_t) channels);
+      if (IsNaN(intensity) != 0)
+        intensity=(MagickRealType) -MagickMaximumValue;  /* total order */
+      sort_info[x].intensity=intensity;
+      sort_info[x].index=x;
     }
+    qsort(sort_info,image->columns,sizeof(*sort_info),PixelSortCompare);
+    (void) memcpy(row,q,image->columns*channels*sizeof(*row));
+    for (x=0; x < (ssize_t) image->columns; x++)
+      (void) memcpy(q+x*(ssize_t) channels,row+sort_info[x].index*
+        (ssize_t) channels,channels*sizeof(*row));
+    row=(Quantum *) RelinquishMagickMemory(row);
+    sort_info=(PixelSortInfo *) RelinquishMagickMemory(sort_info);
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -6522,7 +6617,7 @@ MagickExport MagickBooleanType SortImagePixels(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,SolarizeImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,SortImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }

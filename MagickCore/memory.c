@@ -57,7 +57,7 @@
 %      Free the memory reserve with RelinquishVirtualMemory().
 %    ResetMagickMemory(): fills the bytes of the memory area with a constant
 %      byte.
-%    
+%
 %  In addition, we provide hooks for your own memory constructor/destructors.
 %  You can also utilize our internal custom allocator as follows: Segregate
 %  our memory requirements from any program that calls our API.  This should
@@ -89,6 +89,7 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/memory-private.h"
 #include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/string_.h"
@@ -353,7 +354,11 @@ MagickExport void *AcquireAlignedMemory(const size_t count,const size_t quantum)
     }
   if (memory_methods.acquire_aligned_memory_handler != (AcquireAlignedMemoryHandler) NULL)
     return(memory_methods.acquire_aligned_memory_handler(size,CACHE_LINE_SIZE));
-  return(AcquireAlignedMemory_Actual(size));
+  /*
+    A zero-byte request may legitimately yield NULL from aligned_alloc() or
+    posix_memalign(), which callers would misread as out-of-memory.
+  */
+  return(AcquireAlignedMemory_Actual(size == 0 ? 1UL : size));
 }
 
 #if defined(MAGICKCORE_ANONYMOUS_MEMORY_SUPPORT)
@@ -461,8 +466,10 @@ static void *AcquireBlock(size_t size)
     *block;
 
   /*
-    Find free block.
+    Find free block.  Reject requests whose rounded size would overflow.
   */
+  if (size > ((size_t) MAGICK_SSIZE_MAX-(size_t) (8*sizeof(size_t))))
+    return((void *) NULL);
   size=(size_t) (size+sizeof(size_t)+6*sizeof(size_t)-1) & -(4U*sizeof(size_t));
   i=AllocationPolicy(size);
   block=memory_pool.blocks[i];
@@ -471,11 +478,11 @@ static void *AcquireBlock(size_t size)
   if (block == (void *) NULL)
     {
       i++;
-      while (memory_pool.blocks[i] == (void *) NULL)
+      while ((i < MaxBlocks) && (memory_pool.blocks[i] == (void *) NULL))
         i++;
-      block=memory_pool.blocks[i];
       if (i >= MaxBlocks)
         return((void *) NULL);
+      block=memory_pool.blocks[i];
     }
   assert((*BlockHeader(NextBlock(block)) & PreviousBlockBit) == 0);
   assert(SizeOfBlock(block) >= size);
@@ -608,9 +615,6 @@ MagickExport void *AcquireCriticalMemory(const size_t size)
 #define STDERR_FILENO 2
 #endif
 
-  int
-    status;
-
   static const char fatal_message[] =
     "ImageMagick: fatal error: unable to acquire critical memory\n";
 
@@ -623,8 +627,7 @@ MagickExport void *AcquireCriticalMemory(const size_t size)
   memory=AcquireMagickMemory(size);
   if (memory != (void *) NULL)
     return(memory);
-  status=write(STDERR_FILENO,fatal_message,sizeof(fatal_message)-1);
-  (void) status;
+  (void) MagickWrite(STDERR_FILENO,fatal_message,sizeof(fatal_message)-1);
   MagickCoreTerminus();
   _exit(EXIT_FAILURE);
 }
@@ -711,6 +714,8 @@ MagickExport MemoryInfo *AcquireVirtualMemory(const size_t count,
       errno=ENOMEM;
       return((MemoryInfo *) NULL);
     }
+  if (size == 0)
+    size=1;
   if (virtual_anonymous_memory == 0)
     {
       virtual_anonymous_memory=1;
@@ -775,14 +780,17 @@ MagickExport MemoryInfo *AcquireVirtualMemory(const size_t count,
 #endif
                   if (memory_info->blob != NULL)
                     memory_info->type=MapVirtualMemory;
-                  else
-                    {
-                      (void) RelinquishUniqueFileResource(
-                        memory_info->filename);
-                      *memory_info->filename='\0';
-                    }
                 }
               (void) close_utf8(file);
+              if (memory_info->blob == NULL)
+                {
+                  /*
+                    Seek, write, fallocate, or map failed: do not leak the
+                    temporary file.
+                  */
+                  (void) RelinquishUniqueFileResource(memory_info->filename);
+                  *memory_info->filename='\0';
+                }
             }
         }
     }
@@ -941,8 +949,16 @@ static MagickBooleanType ExpandHeap(size_t size)
   void
     *segment;
 
+  /*
+    Guard against arithmetic overflow and segment table exhaustion; these were
+    previously asserts only, which vanish in release builds.
+  */
+  if (size > ((size_t) MAGICK_SSIZE_MAX-(size_t) (12*sizeof(size_t)+SegmentSize)))
+    return(MagickFalse);
+  if ((memory_pool.number_segments >= MaxSegments) ||
+      (free_segments == (DataSegmentInfo *) NULL))
+    return(MagickFalse);
   blocksize=((size+12*sizeof(size_t))+SegmentSize-1) & -SegmentSize;
-  assert(memory_pool.number_segments < MaxSegments);
   segment=MapBlob(-1,IOMode,0,blocksize);
   mapped=segment != (void *) NULL ? MagickTrue : MagickFalse;
   if (segment == (void *) NULL)
@@ -1066,7 +1082,7 @@ MagickExport size_t GetMaxMemoryRequest(void)
       */
       max_memory_request=(size_t) MAGICK_SSIZE_MAX;
       max_memory_request=GetMaxMemoryRequestFromPolicy();
-    } 
+    }
   return(max_memory_request);
 }
 
@@ -1321,7 +1337,8 @@ MagickExport MemoryInfo *RelinquishVirtualMemory(MemoryInfo *memory_info)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ResetMagickMemory() fills the first size bytes of the memory area pointed to %  by memory with the constant byte c.  We use a volatile pointer when
+%  ResetMagickMemory() fills the first size bytes of the memory area pointed to
+%  by memory with the constant byte c.  We use a volatile pointer when
 %  updating the byte string.  Most compilers will avoid optimizing away access
 %  to a volatile pointer, even if the pointer appears to be unused after the
 %  call.
@@ -1349,7 +1366,7 @@ MagickExport void *ResetMagickMemory(void *memory,int c,const size_t size)
 
   assert(memory != (void *) NULL);
   while (n-- != 0)
-  	*p++=(unsigned char) c;
+    *p++=(unsigned char) c;
   return(memory);
 }
 
@@ -1682,24 +1699,7 @@ MagickPrivate MagickBooleanType ShredMagickMemory(void *memory,
   if ((memory == NULL) || (length == 0))
     return(MagickFalse);
   if (passes == -1)
-    {
-      char
-        *property;
-
-      passes=0;
-      property=GetEnvironmentValue("MAGICK_SHRED_PASSES");
-      if (property != (char *) NULL)
-        {
-          passes=(ssize_t) StringToInteger(property);
-          property=DestroyString(property);
-        }
-      property=GetPolicyValue("system:shred");
-      if (property != (char *) NULL)
-        {
-          passes=(ssize_t) StringToInteger(property);
-          property=DestroyString(property);
-        }
-    }
+    passes=GetShredPasses();
   if (passes == 0)
     return(MagickTrue);
   /*

@@ -56,6 +56,7 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/geometry.h"
@@ -111,6 +112,7 @@
 #define IPTC_INDEX  13
 #define IPTC_MARKER  (JPEG_APP0+IPTC_INDEX)
 #define MaxJPEGProfiles  16
+#define MPF_INDEX  MaxJPEGProfiles  /* spare slot: keeps MPF data out of ICC */
 #define MaxJPEGScans  1024
 
 /*
@@ -405,7 +407,7 @@ static MagickBooleanType IsUltraHDRJPEGAutoRoutingEnabled(
     return(MagickFalse);
   if (IsRightsAuthorized(CoderPolicyDomain,rights,"UHDR") == MagickFalse)
     return(MagickFalse);
-  if (IsRightsAuthorized(ModulePolicyDomain,rights,"UHDr") == MagickFalse)
+  if (IsRightsAuthorized(ModulePolicyDomain,rights,"UHDR") == MagickFalse)
     return(MagickFalse);
   return(MagickTrue);
 }
@@ -439,7 +441,7 @@ static Image *ReadUltraHDRJPEGImage(const ImageInfo *image_info,
   uhdr_info=CloneImageInfo(image_info);
   SetUltraHDRCoderFilename(uhdr_info,image_info->filename);
   (void) SetImageOption(uhdr_info,"jpeg:detect-uhdr","false");
-  images=ReadImage(uhdr_info,exception);
+  images=ReadImageWithoutPostProcessing(uhdr_info,exception);
   uhdr_info=DestroyImageInfo(uhdr_info);
   return(images);
 }
@@ -739,7 +741,7 @@ static MagickBooleanType ReadProfilePayload(j_decompress_ptr jpeg_info,
   *p='\0';
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-      "Profile[%.20g]: %.20g bytes",(double) index,(double) length);
+      "Profile[%.17g]: %.17g bytes",(double) index,(double) length);
   return(MagickTrue);
 }
 
@@ -956,13 +958,13 @@ static boolean ReadICCProfile(j_decompress_ptr jpeg_info)
           /*
             Multi-picture support (Future).
           */
-          status=ReadProfilePayload(jpeg_info,ICC_INDEX,length-prefix_length);
+          status=ReadProfilePayload(jpeg_info,MPF_INDEX,length-prefix_length);
           if (status == MagickFalse)
             return(FALSE);
           status=SetImageProfile(client_info->image,"MPF",
-            client_info->profiles[ICC_INDEX],client_info->exception);
-          client_info->profiles[ICC_INDEX]=DestroyStringInfo(
-            client_info->profiles[ICC_INDEX]);
+            client_info->profiles[MPF_INDEX],client_info->exception);
+          client_info->profiles[MPF_INDEX]=DestroyStringInfo(
+            client_info->profiles[MPF_INDEX]);
           return(TRUE);
         }
       gainmap_signature=GetGainmapSignatureWithPrefix((const unsigned char *)
@@ -1075,7 +1077,7 @@ static boolean ReadIPTCProfile(j_decompress_ptr jpeg_info)
   magick[10]='\0';
   length-=10;
   if (length <= 10)
-    return(TRUE);
+    return(SkipProfilePayload(jpeg_info,length) != MagickFalse ? TRUE : FALSE);
   if (LocaleCompare(magick,"Photoshop ") != 0)
     {
       /*
@@ -1090,7 +1092,7 @@ static boolean ReadIPTCProfile(j_decompress_ptr jpeg_info)
     Remove the version number.
   */
   if (length <= 15)
-    return(TRUE);
+    return(SkipProfilePayload(jpeg_info,length) != MagickFalse ? TRUE : FALSE);
   for (i=0; i < 4; i++)
     if (GetCharacter(jpeg_info) == EOF)
       break;
@@ -1188,9 +1190,10 @@ static boolean ReadAPPProfiles(j_decompress_ptr jpeg_info)
               SetStringInfoLength(profile,length-i-1);
               status=SetImageProfilePrivate(image,profile,exception);
             }
-          client_info->profiles[marker]=DestroyStringInfo(
-            client_info->profiles[marker]);
         }
+      if (client_info->profiles[marker] != (StringInfo *) NULL)
+        client_info->profiles[marker]=DestroyStringInfo(
+          client_info->profiles[marker]);
     }
   else
     {
@@ -1322,7 +1325,7 @@ static void JPEGSetImageQuality(const struct jpeg_decompress_struct *jpeg_info,
             image->quality=(size_t) i+1;
           if (image->debug != MagickFalse)
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "Quality: %.20g (%s)",(double) i+1,(qvalue <= hash[i]) &&
+              "Quality: %.17g (%s)",(double) i+1,(qvalue <= hash[i]) &&
               (sum <= sums[i]) ? "exact" : "approximate");
           break;
         }
@@ -1371,7 +1374,7 @@ static void JPEGSetImageQuality(const struct jpeg_decompress_struct *jpeg_info,
               image->quality=(size_t) i+1;
             if (image->debug != MagickFalse)
               (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-                "Quality: %.20g (%s)",(double) i+1,(qvalue <= hash[i]) &&
+                "Quality: %.17g (%s)",(double) i+1,(qvalue <= hash[i]) &&
                 (sum <= sums[i]) ? "exact" : "approximate");
             break;
           }
@@ -1424,17 +1427,25 @@ static void JPEGSetImageSamplingFactor(const struct jpeg_decompress_struct *jpeg
     }
     default:
     {
+      size_t
+        length;
+
+      ssize_t
+        i;
+
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Colorspace: %d",
         jpeg_info->out_color_space);
-      (void) FormatLocaleString(sampling_factor,MagickPathExtent,
-        "%dx%d,%dx%d,%dx%d,%dx%d",jpeg_info->comp_info[0].h_samp_factor,
-        jpeg_info->comp_info[0].v_samp_factor,
-        jpeg_info->comp_info[1].h_samp_factor,
-        jpeg_info->comp_info[1].v_samp_factor,
-        jpeg_info->comp_info[2].h_samp_factor,
-        jpeg_info->comp_info[2].v_samp_factor,
-        jpeg_info->comp_info[3].h_samp_factor,
-        jpeg_info->comp_info[3].v_samp_factor);
+      (void) FormatLocaleString(sampling_factor,MagickPathExtent,"%dx%d",
+        jpeg_info->comp_info[0].h_samp_factor,
+        jpeg_info->comp_info[0].v_samp_factor);
+      length=strlen(sampling_factor);
+      for (i=1; (i < (ssize_t) jpeg_info->num_components) && (length < MagickPathExtent); i++)
+      {
+        (void) FormatLocaleString(sampling_factor+length,MagickPathExtent-
+          length,",%dx%d",jpeg_info->comp_info[i].h_samp_factor,
+          jpeg_info->comp_info[i].v_samp_factor);
+         length+=strlen(sampling_factor+length);
+      }
       break;
     }
   }
@@ -1452,7 +1463,7 @@ static JPEGClientInfo *JPEGCleanup(struct jpeg_decompress_struct *jpeg_info,
 
   if (client_info != (JPEGClientInfo *) NULL)
     {
-      for (i=0; i < MaxJPEGProfiles; i++)
+      for (i=0; i <= MaxJPEGProfiles; i++)
       {
         if (client_info->profiles[i] != (StringInfo *) NULL)
           client_info->profiles[i]=DestroyStringInfo(client_info->profiles[i]);
@@ -1463,20 +1474,35 @@ static JPEGClientInfo *JPEGCleanup(struct jpeg_decompress_struct *jpeg_info,
   return(client_info);
 }
 
-static void JPEGDestroyImageProfiles(JPEGClientInfo *client_info)
+static void JPEGSetImageProfiles(JPEGClientInfo *client_info,Image *image,
+  ExceptionInfo *exception)
 {
+  char
+    name[MagickPathExtent];
+
   ssize_t
     i;
 
   StringInfo
     *profile;
 
-  for (i=0; i < MaxJPEGProfiles; i++)
+  /*
+    Attach the generic APPn segments that no dedicated handler claimed (APP1,
+    APP2 and APP13 are handled elsewhere, COM is a property, APP14 is
+    ignored), then release every temporary profile buffer.
+  */
+  for (i=0; i <= MaxJPEGProfiles; i++)
   {
     profile=client_info->profiles[i];
     if (profile == (StringInfo *) NULL)
       continue;
-    client_info->profiles[i]=DestroyStringInfo(client_info->profiles[i]);
+    if ((i > ICC_INDEX) && (i < MaxJPEGProfiles) && (i != IPTC_INDEX) &&
+        (i != 14))
+      {
+        (void) FormatLocaleString(name,MagickPathExtent,"APP%d",(int) i);
+        (void) SetImageProfile(image,name,profile,exception);
+      }
+    client_info->profiles[i]=DestroyStringInfo(profile);
   }
 }
 
@@ -1608,7 +1634,14 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
             ReadAPPProfiles);
       }
   }
-  (void) jpeg_read_header(jpeg_info,TRUE);
+  if (jpeg_read_header(jpeg_info,TRUE) != JPEG_HEADER_OK)
+    {
+      /*
+        A marker handler suspended the decoder: the header is incomplete.
+      */
+      client_info=JPEGCleanup(jpeg_info,client_info);
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    }
 #if defined(MAGICKCORE_UHDR_DELEGATE)
   if ((client_info->uhdr_metadata != MagickFalse) && (*offset == 0) &&
       (GetBlobStreamData(image) != (const unsigned char *) NULL) &&
@@ -1619,7 +1652,11 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
         MagickFalse))
     {
       const char
+        *comment,
         *sampling_factor;
+
+      const StringInfo
+        *profile;
 
       ExceptionInfo
         *uhdr_exception;
@@ -1652,11 +1689,17 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
             uhdr_image->quality=image->quality;
           uhdr_image->resolution=image->resolution;
           uhdr_image->units=image->units;
+          profile=GetImageProfile(image,"iptc");
+          if (profile != (const StringInfo *) NULL)
+            (void) SetImageProfile(uhdr_image,"iptc",profile,uhdr_exception);
           sampling_factor=GetImageProperty(image,"jpeg:sampling-factor",
             exception);
           if (sampling_factor != (const char *) NULL)
             (void) SetImageProperty(uhdr_image,"jpeg:sampling-factor",
               sampling_factor,exception);
+          comment=GetImageProperty(image,"comment",exception);
+          if (comment != (const char *) NULL)
+            (void) SetImageProperty(uhdr_image,"comment",comment,exception);
           InheritException(exception,uhdr_exception);
           uhdr_exception=DestroyExceptionInfo(uhdr_exception);
           client_info=JPEGCleanup(jpeg_info,client_info);
@@ -1717,7 +1760,12 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
           (scale_factor > (jpeg_info->output_height/geometry_info.sigma)))
         scale_factor=jpeg_info->output_height/geometry_info.sigma;
 #if defined(LIBJPEG_TURBO_VERSION_NUMBER) || (JPEG_LIB_VERSION >= 70)
-      jpeg_info->scale_num=(unsigned int) (8.0/scale_factor+0.5);
+      /*
+        Use the smallest scaling factor (M/8) that is not smaller than the
+        size hint.
+      */
+      jpeg_info->scale_num=(unsigned int) ceil(MagickMin(8.0/scale_factor,
+        16.0)-MagickEpsilon);
       if (jpeg_info->scale_num > 16U)
         jpeg_info->scale_num=16U;
       if (jpeg_info->scale_num < 1U)
@@ -1725,12 +1773,13 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       jpeg_info->scale_denom=8U;
 #else
       jpeg_info->scale_num=1U;
-      jpeg_info->scale_denom=(unsigned int) scale_factor;
+      jpeg_info->scale_denom=(scale_factor < 1.0) ? 1U :
+        (unsigned int) scale_factor;  /* a zero denominator divides by zero */
 #endif
       jpeg_calc_output_dimensions(jpeg_info);
       if (image->debug != MagickFalse)
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "Scale factor: %.20g",(double) scale_factor);
+          "Scale factor: %.17g",(double) scale_factor);
     }
 #if (JPEG_LIB_VERSION >= 61) && defined(D_PROGRESSIVE_SUPPORTED)
 #if !defined(LIBJPEG_TURBO_VERSION_NUMBER) && defined(D_LOSSLESS_SUPPORTED)
@@ -1870,14 +1919,14 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
     }
   JPEGSetImageQuality(jpeg_info,image);
   JPEGSetImageSamplingFactor(jpeg_info,image,exception);
-  (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+  (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
     jpeg_info->out_color_space);
   (void) SetImageProperty(image,"jpeg:colorspace",value,exception);
 #if defined(D_ARITH_CODING_SUPPORTED)
   if (jpeg_info->arith_code == TRUE)
     (void) SetImageProperty(image,"jpeg:arithmetic-coding","true",exception);
 #endif
-  JPEGDestroyImageProfiles(client_info);
+  JPEGSetImageProfiles(client_info,image,exception);
   *offset=TellBlob(image);
   if (image_info->ping != MagickFalse)
     {
@@ -1897,7 +1946,7 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       (jpeg_info->output_components != 4))
     {
       client_info=JPEGCleanup(jpeg_info,client_info);
-      ThrowReaderException(CorruptImageError,"ImageTypeNotSupported");
+      ThrowReaderException(ImageError,"ImageTypeNotSupported");
     }
   bytes_per_pixel=((size_t) jpeg_info->data_precision+7)/8;
   memory_info=AcquireVirtualMemory((size_t) image->columns,
@@ -1990,7 +2039,10 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
     */
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     p=jpeg_pixels;
     switch (jpeg_info->output_components)
     {
@@ -2060,7 +2112,10 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       }
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
@@ -2143,7 +2198,11 @@ static MagickBooleanType ReadMPOImages(const ImageInfo *image_info,
 
       if ((buffer[i] != signature[j]) && (buffer[i] != alt_signature[j]))
         {
-          j=0;
+          /*
+            Restart the match, but let this byte begin a new signature (an
+            0xff run such as ff ff d8 ff e0 would otherwise be missed).
+          */
+          j=(buffer[i] == signature[0]) ? 1 : 0;
           continue;
         }
       if (++j != SIGNATURE_SIZE)
@@ -2367,7 +2426,7 @@ ModuleExport size_t RegisterJPEGImage(void)
 */
 ModuleExport void UnregisterJPEGImage(void)
 {
-  (void) UnregisterMagickInfo("PJPG");
+  (void) UnregisterMagickInfo("PJPEG");
   (void) UnregisterMagickInfo("MPO");
   (void) UnregisterMagickInfo("JPS");
   (void) UnregisterMagickInfo("JPG");
@@ -2595,8 +2654,12 @@ static QuantizationTable *GetQuantizationTable(const char *filename,
   table->levels=(unsigned int *) AcquireQuantumMemory(length,
     sizeof(*table->levels));
   if (table->levels == (unsigned int *) NULL)
-    ThrowFatalException(ResourceLimitFatalError,
-      "UnableToAcquireQuantizationTable");
+    {
+      quantization_tables=DestroyXMLTree(quantization_tables);
+      table=DestroyQuantizationTable(table);
+      xml=DestroyString(xml);
+      return(table);
+    }
   for (i=0; i < (ssize_t) (table->width*table->height); i++)
   {
     table->levels[i]=(unsigned int) (InterpretLocaleValue(content,&p)/
@@ -2694,10 +2757,17 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
         int
           marker;
 
-        marker=APP_MARKER+StringToInteger(name+3);
-        for (i=0; i < (ssize_t) length; i+=65533L)
-           jpeg_write_marker(jpeg_info,marker,GetStringInfoDatum(profile)+i,
-             MagickMin((unsigned int) (length-i),65533));
+        marker=StringToInteger(name+3);
+        if ((marker < 0) || (marker > 15))
+          (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
+            "InvalidAPPMarker","`%s'",image->filename);
+        else
+          {
+            marker+=APP_MARKER;
+            for (i=0; i < (ssize_t) length; i+=65533L)
+              jpeg_write_marker(jpeg_info,marker,GetStringInfoDatum(profile)+i,
+                MagickMin((unsigned int) (length-i),65533));
+          }
       }
     else if (LocaleCompare(name,"EXIF") == 0)
       {
@@ -2722,7 +2792,7 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
           length=(size_t) MagickMin((ssize_t) GetStringInfoLength(profile)-i,
             65519L);
           p[12]=(unsigned char) ((i/65519L)+1);
-          p[13]=(unsigned char) (GetStringInfoLength(profile)/65519L+1);
+          p[13]=(unsigned char) ((GetStringInfoLength(profile)+65518L)/65519L);
           (void) memcpy(p+tag_length+3,GetStringInfoDatum(profile)+i,
             length);
           jpeg_write_marker(jpeg_info,ICC_MARKER,GetStringInfoDatum(
@@ -2778,14 +2848,24 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
         ConcatenateStringInfo(xmp_profile,profile);
         GetStringInfoDatum(xmp_profile)[strlen(xmp_namespace)]='\0';
         length=GetStringInfoLength(xmp_profile);
-        for (i=0; i < (ssize_t) length; i+=65533L)
+        if (length > 65533L)
+          {
+            /*
+              Continuation segments would lack the namespace header and
+              produce a corrupt stream (Extended XMP is not supported).
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CoderWarning,"XmpProfileSizeExceedsLimit","`%s'",
+              image->filename);
+          }
+        else
           jpeg_write_marker(jpeg_info,APP_MARKER+1,GetStringInfoDatum(
-            xmp_profile)+i,MagickMin((unsigned int) (length-i),65533));
+            xmp_profile),(unsigned int) length);
         xmp_profile=DestroyStringInfo(xmp_profile);
       }
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "%s profile: %.20g bytes",name,(double) GetStringInfoLength(profile));
+        "%s profile: %.17g bytes",name,(double) GetStringInfoLength(profile));
     name=GetNextImageProfile(image);
   }
   custom_profile=DestroyStringInfo(custom_profile);
@@ -2826,7 +2906,7 @@ static char **SamplingFactorToList(const char *text)
   textlist=(char **) AcquireQuantumMemory((size_t) MAX_COMPONENTS,
     sizeof(*textlist));
   if (textlist == (char **) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+    return((char **) NULL);
   p=text;
   for (i=0; i < (ssize_t) MAX_COMPONENTS; i++)
   {
@@ -2836,7 +2916,15 @@ static char **SamplingFactorToList(const char *text)
     textlist[i]=(char *) AcquireQuantumMemory((size_t) (q-p)+MagickPathExtent,
       sizeof(*textlist[i]));
     if (textlist[i] == (char *) NULL)
-      ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+      {
+        ssize_t
+          j;
+
+        for (j=0; j < i; j++)
+          textlist[j]=DestroyString(textlist[j]);
+        textlist=(char **) RelinquishMagickMemory(textlist);
+        return(textlist);
+      }
     (void) CopyMagickString(textlist[i],p,(size_t) (q-p+1));
     if (*q == '\r')
       q++;
@@ -2968,7 +3056,16 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   JPEGDestinationManager(jpeg_info,image);
   if ((image->columns != (unsigned int) image->columns) ||
       (image->rows != (unsigned int) image->rows))
-    ThrowJPEGWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    {
+      jpeg_destroy_compress(jpeg_info);
+      client_info=(JPEGClientInfo *) RelinquishMagickMemory(client_info);
+      (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
+        "WidthOrHeightExceedsLimit","`%s'",image->filename);
+      (void) CloseBlob(image);
+      if (jps_image != (Image *) NULL)
+        jps_image=DestroyImage(jps_image);
+      return(MagickFalse);
+    }
   jpeg_info->image_width=(unsigned int) image->columns;
   jpeg_info->image_height=(unsigned int) image->rows;
   jpeg_info->input_components=3;
@@ -3045,7 +3142,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
     jpeg_set_colorspace(jpeg_info,JCS_YCCK);
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-      "Image resolution: %.20g,%.20g",image->resolution.x,image->resolution.y);
+      "Image resolution: %.17g,%.17g",image->resolution.x,image->resolution.y);
   if ((image->resolution.x > 0) && (image->resolution.x < (double) SHRT_MAX) &&
       (image->resolution.y > 0) && (image->resolution.y < (double) SHRT_MAX))
     {
@@ -3155,7 +3252,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
       if (image->quality != UndefinedCompressionQuality)
         quality=(int) image->quality;
       if (image->debug != MagickFalse)
-        (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Quality: %.20g",
+        (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Quality: %.17g",
           (double) image->quality);
     }
   else
@@ -3301,7 +3398,6 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
               "  Input sampling-factors=%s",sampling_factor);
         }
     }
-  value=GetImageOption(image_info,"jpeg:sampling-factor");
   if (image_info->sampling_factor != (char *) NULL)
     sampling_factor=image_info->sampling_factor;
   if (sampling_factor == (const char *) NULL)
@@ -3405,11 +3501,11 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
       else
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
           "Storage class: DirectClass");
-      (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Depth: %.20g",
+      (void) LogMagickEvent(CoderEvent,GetMagickModule(),"Depth: %.17g",
         (double) image->depth);
       if (image->colors != 0)
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-          "Number of colors: %.20g",(double) image->colors);
+          "Number of colors: %.17g",(double) image->colors);
       else
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
           "Number of colors: unspecified");
@@ -3496,7 +3592,16 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   memory_info=AcquireVirtualMemory((size_t) image->columns,
     (size_t) (jpeg_info->input_components*bytes_per_pixel));
   if (memory_info == (MemoryInfo *) NULL)
-    ThrowJPEGWriterException(ResourceLimitError,"MemoryAllocationFailed");
+    {
+      jpeg_destroy_compress(jpeg_info);
+      client_info=(JPEGClientInfo *) RelinquishMagickMemory(client_info);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      (void) CloseBlob(image);
+      if (jps_image != (Image *) NULL)
+        jps_image=DestroyImage(jps_image);
+      return(MagickFalse);
+    }
   jpeg_pixels=(JSAMPLE *) GetVirtualMemoryBlob(memory_info);
   if (setjmp(client_info->error_recovery) != 0)
     {
@@ -3510,6 +3615,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
       return(MagickFalse);
     }
   range=GetQuantumRange(jpeg_info->data_precision);
+  status=MagickTrue;  /* earlier steps (extent search, resources) reuse status */
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum

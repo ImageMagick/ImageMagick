@@ -200,9 +200,11 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read parameter block.
   */
-  units=(size_t) ReadBlobByte(image);
+  units=(size_t) ReadBlobByte(image);  /* 0 = millimeters, 1 = inches */
   if (units == 0)
     image->units=PixelsPerCentimeterResolution;
+  else
+    image->units=PixelsPerInchResolution;
   separations=(size_t) ReadBlobByte(image);
   separations_mask=ReadBlobMSBShort(image);
   count=ReadBlob(image,14,buffer);
@@ -222,10 +224,25 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((image->columns < 1) || (image->rows < 1) ||
       (width < MagickEpsilon) || (height < MagickEpsilon))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  /*
+    Only 1 to 4 separations can be decoded, and CMYK needs all four.
+  */
+  if ((separations < 1) || (separations > 4))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if ((image->colorspace == CMYKColorspace) && (separations != 4))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (EOFBlob(image) != MagickFalse)
     ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
   image->resolution.x=1.0*image->columns/width;
   image->resolution.y=1.0*image->rows/height;
+  if (units == 0)
+    {
+      /*
+        Dimensions are in millimeters; convert to pixels per centimeter.
+      */
+      image->resolution.x*=10.0;
+      image->resolution.y*=10.0;
+    }
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);

@@ -1,0 +1,889 @@
+
+
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ImageMagick | MagickWand, C API</title>
+  <meta name="description" content="Discover ImageMagick’s MagickWand API, a simplified C interface for image processing. Learn functions for creating, editing, and converting images with cross-platform support and powerful features.">
+  <link rel="canonical" href="index.html">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0d1117">
+  
+  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com/">
+  <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+
+  <style>
+    :root {
+      --im-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --im-font-mono: 'Fira Code', monospace;
+      --im-primary: #8b5cf6;
+      --im-primary-hover: #7c3aed;
+      --im-accent: #f59e0b;
+      --im-bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--im-font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding-top: 56px; /* Offsets fixed-top navbar cleanly */
+    }
+
+    code, kbd, pre, .font-mono {
+      font-family: var(--im-font-mono) !important;
+    }
+
+    /* Modern Navbar */
+    .im-navbar {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background-color: rgba(15, 23, 42, 0.88) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .nav-link {
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.8);
+      transition: all 0.2s ease;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.375rem;
+    }
+
+    .im-navbar .nav-link:hover,
+    .im-navbar .nav-link.active {
+      color: #ffffff !important;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .form-control {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+
+    .im-navbar .form-control::placeholder {
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .im-navbar .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: var(--im-primary);
+      color: #ffffff;
+      box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.25);
+    }
+
+    .im-brand {
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Hero Section */
+    .im-hero {
+      background: var(--im-bg-gradient);
+      color: #ffffff;
+      padding: 3.5rem 0 3.25rem;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-hero::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      right: -10%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.18) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+    }
+
+    .im-hero-badge {
+      background: rgba(139, 92, 246, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #e9d5ff;
+    }
+
+    .btn-im-primary {
+      background-color: var(--im-primary);
+      border-color: var(--im-primary);
+      color: #ffffff;
+    }
+
+    .btn-im-primary:hover,
+    .btn-im-primary:focus {
+      background-color: var(--im-primary-hover);
+      border-color: var(--im-primary-hover);
+      color: #ffffff;
+    }
+
+    /* Terminal Widget */
+    .terminal-card {
+      background: #090d16;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.75rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.6rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .terminal-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .terminal-body {
+      line-height: 1.65;
+    }
+
+    /* Main Content Readability */
+    .im-main-content {
+      line-height: 1.72;
+      font-size: 1.02rem;
+    }
+
+    .im-main-content h2,
+    .im-main-content h3 {
+      margin-top: 2rem;
+      margin-bottom: 0.85rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    /* Cards & Container */
+    .im-card {
+      border: 1px solid var(--bs-border-color-translucent);
+      border-radius: 0.75rem;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      background: var(--bs-body-bg);
+    }
+
+    .im-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    }
+
+    .im-resource-link {
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .im-resource-link:hover {
+      background-color: rgba(139, 92, 246, 0.1);
+      color: var(--im-primary) !important;
+    }
+
+    /* Back to Top Button */
+    .im-back-to-top {
+      position: fixed;
+      bottom: 1.75rem;
+      right: 1.75rem;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 50%;
+      background-color: var(--im-primary);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(12px);
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease, background-color 0.2s ease;
+      z-index: 1040;
+      cursor: pointer;
+    }
+
+    .im-back-to-top.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .im-back-to-top:hover {
+      background-color: var(--im-primary-hover);
+      transform: translateY(-2px);
+      color: #ffffff;
+    }
+
+    .im-back-to-top:focus-visible {
+      outline: 3px solid rgba(139, 92, 246, 0.5);
+      outline-offset: 2px;
+    }
+
+    /* Footer */
+    .im-footer {
+      margin-top: auto;
+      background: #090d16;
+      color: rgba(255, 255, 255, 0.65);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-footer a {
+      color: rgba(255, 255, 255, 0.78);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .im-footer a:hover {
+      color: #a78bfa;
+    }
+  </style>
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="ImageMagick | MagickWand, C API">
+  <meta property="og:description" content="Discover ImageMagick’s MagickWand API, a simplified C interface for image processing. Learn functions for creating, editing, and converting images with cross-platform support and powerful features.">
+  <meta property="og:image" content="../image/logo.png">
+  <meta property="og:url" content="index.html">
+  <meta property="og:type" content="website">
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ImageMagick",
+    "url": "https://imagemagick.org/magick-wand/",
+    "image": "https://imagemagick.org/image/logo.png",
+    "description": "Discover ImageMagick’s MagickWand API, a simplified C interface for image processing. Learn functions for creating, editing, and converting images with cross-platform support and powerful features.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, Unix",
+    "softwareVersion": "7.1.2-37",
+    "license": "https://imagemagick.org/license/",
+    "offers": {
+      "@type": "Offer",
+      "price": "0.00",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script async src="https://localhost/pagead/js/adsbygoogle.js?client=ca-pub-3129977114552745" crossorigin="anonymous"></script>
+  <script async src="https://localhost/cse.js?cx=8720b81722164487b"></script>
+</head>
+
+<body>
+  <!-- Theme Init -->
+  <script>
+    (function() {
+      const saved = localStorage.getItem('theme') || 'auto';
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = saved === 'auto' ? (systemDark ? 'dark' : 'light') : saved;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    })();
+  </script>
+
+  <!-- Navigation -->
+  <nav class="navbar navbar-expand-lg navbar-dark fixed-top im-navbar">
+    <div class="container-xl">
+      <a class="navbar-brand im-brand" href="../index-2.html">
+        <img src="../image/wand.png" alt="Wand Icon" width="24" height="24" class="d-inline-block align-text-top">
+        ImageMagick
+      </a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#imNavbar" aria-controls="imNavbar" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="imNavbar">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+          <li class="nav-item">
+            <a class="nav-link " href="../download/index.html">Download</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-tools/index.html">Tools</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-processing/index.html">CLI Usage</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../develop/index.html">API &amp; Develop</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" rel="noopener noreferrer" target="_blank" href="https://github.com/ImageMagick/ImageMagick/discussions">Community</a>
+          </li>
+        </ul>
+
+        <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
+          <!-- Search Form -->
+          <form class="d-flex" action="https://imagemagick.org/magick-wand/index.html" role="search">
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="search" placeholder="Search site..." name="q" aria-label="Search">
+              <button class="btn btn-outline-warning" type="submit" name="sa" aria-label="Submit search"><i class="bi bi-search"></i></button>
+            </div>
+          </form>
+
+          <!-- Theme Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
+              <i class="bi bi-circle-half"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/ImageMagick/ImageMagick" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-light d-flex align-items-center gap-1 ms-1">
+            <i class="bi bi-github"></i> <span class="d-none d-xl-inline">GitHub</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Header Block -->
+  <header class="im-hero">
+    <div class="container-xl">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-7">
+          <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="small fw-medium">Latest Stable Release</span>
+          </div>
+          <h1 class="display-5 fw-bold mb-3">MagickWand, C API</h1>
+          <p class="lead text-light opacity-75 mb-4 fs-6">Discover ImageMagick’s MagickWand API, a simplified C interface for image processing. Learn functions for creating, editing, and converting images with cross-platform support and powerful features.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="../download/index.html" class="btn btn-im-primary px-4 py-2 fw-semibold d-flex align-items-center gap-2 shadow">
+              <i class="bi bi-download"></i> Get ImageMagick
+            </a>
+            <a href="../command-line-processing/index.html" class="btn btn-outline-light px-4 py-2 fw-semibold d-flex align-items-center gap-2">
+              <i class="bi bi-terminal"></i> Documentation
+            </a>
+          </div>
+        </div>
+
+        <!-- Terminal Quickstart Preview -->
+        <div class="col-lg-5">
+          <div class="terminal-card">
+            <div class="terminal-header py-2 px-3">
+              <div class="terminal-dot bg-danger"></div>
+              <div class="terminal-dot bg-warning"></div>
+              <div class="terminal-dot bg-success"></div>
+              <span class="small text-secondary font-mono ms-2">quickstart.sh</span>
+            </div>
+            <div class="p-3 text-light font-mono small terminal-body">
+              <div class="text-white-50"># Install via your favorite Package Manager</div>
+              <div class="text-success">$ apt install imagemagick</div>
+              <div class="text-white-50 mt-2"># Convert PNG to WebP with compression</div>
+              <div>$ magick input.png -quality 85 output.webp</div>
+              <div class="text-white-50 mt-2"># Resize image maintaining aspect ratio</div>
+              <div>$ magick input.jpg -resize 800x600^ output.jpg</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Body Content -->
+  <main class="py-5">
+    <div class="container-xl">
+      <div class="row g-5">
+        <!-- Main Column -->
+        <div class="col-lg-8 im-main-content">
+          <div class="magickwand-container">
+  <!-- Quick Jump Navigation -->
+  <div class="card im-card p-3 mb-4 bg-body-tertiary border-0 shadow-sm">
+    <div class="d-flex justify-content-center flex-wrap gap-3 fw-semibold small text-uppercase tracking-wider">
+      <a href="#overview" class="text-decoration-none text-primary"><i class="bi bi-info-circle me-1"></i> Overview &amp; Methods</a>
+      <span class="text-muted">•</span>
+      <a href="#compiling" class="text-decoration-none text-primary"><i class="bi bi-terminal me-1"></i> Compilation</a>
+      <span class="text-muted">•</span>
+      <a href="#examples" class="text-decoration-none text-primary"><i class="bi bi-code-square me-1"></i> Example Programs</a>
+    </div>
+  </div>
+  <!-- Introductory Lead Card -->
+  <div class="card im-card p-4 mb-4 shadow-sm bg-body-tertiary border-0" id="overview">
+    <p class="lead text-body mb-3">
+      The <a href="https://github.com/ImageMagick/ImageMagick/tree/main/MagickWand" class="text-decoration-none" rel="noopener noreferrer" target="_blank">MagickWand API <i class="bi bi-box-arrow-up-right small"></i></a> is the recommended interface between the C programming language and the ImageMagick image processing libraries. Unlike the <a href="https://github.com/ImageMagick/ImageMagick/tree/main/MagickCore" class="text-decoration-none" rel="noopener noreferrer" target="_blank">MagickCore <i class="bi bi-box-arrow-up-right small"></i></a> C API, MagickWand uses only a few opaque types. Accessors are available to set or get important wand properties. A description of the MagickWand public methods can be found on GitHub:
+    </p>
+    <!-- Methods List Grid -->
+    <div class="row g-2 font-mono small">
+      <div class="col-md-6">
+        <ul class="list-unstyled mb-0">
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/MagickWand.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Magick Wand Methods</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/magick-property.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Set or Get Magick Wand Properties</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/magick-image.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Magick Wand Image Methods</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/pixel-iterator.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Pixel Iterator Methods</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/pixel-wand.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Pixel Wand Methods</a></li>
+        </ul>
+      </div>
+      <div class="col-md-6">
+        <ul class="list-unstyled mb-0">
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/drawing-wand.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Image Vector Drawing</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/mogrify.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Command-line Interface</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/wand-view.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Wand View Methods</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://github.com/ImageMagick/ImageMagick/blob/main/MagickWand/deprecate.h" class="text-decoration-none" rel="noopener noreferrer" target="_blank">Deprecated Methods</a></li>
+          <li class="mb-1"><i class="bi bi-chevron-right text-primary me-1"></i> <a href="https://imagemagick.org/exception/" class="text-decoration-none">Error and Warning Codes</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <!-- Compilation Section -->
+  <h2 class="fw-bold border-bottom pb-2 mb-4 mt-5" id="compiling">
+    <a class="anchor text-decoration-none text-body" href="#compiling">Compilation &amp; Configuration</a>
+  </h2>
+  <p>After you write your MagickWand program, compile it like this:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>$ cc `MagickWand-config --cflags --cppflags` -O2 -o wand wand.c `MagickWand-config --ldflags --libs`</code></pre>
+  <p>Set the <code>PKG_CONFIG_PATH</code> environment variable if ImageMagick is not in your default system path:</p>
+  <pre class="p-3 mb-3 rounded bg-body-tertiary border font-mono small"><code>$ export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig</code></pre>
+  <!-- Example Programs Section -->
+  <h2 class="fw-bold border-bottom pb-2 mb-4 mt-5" id="examples">
+    <a class="anchor text-decoration-none text-body" href="#examples">Example Programs</a>
+  </h2>
+  <!-- Example 1: Thumbnail Generator -->
+  <div class="card im-card mb-4 shadow-sm">
+    <div class="card-body">
+      <h5 class="fw-bold text-primary mb-2">1. Basic Thumbnail Generator (<a href="https://imagemagick.org/source/wand.c" class="text-decoration-none">wand.c</a>)</h5>
+      <p class="text-body-secondary small mb-3">It reads an image, creates a thumbnail, and writes the result to disk.</p>
+      <div class="card bg-body-tertiary border overflow-hidden mb-0">
+        <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;" class="p-3">
+          <pre class="mb-0 font-mono small"><code>#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;MagickWand/MagickWand.h&gt;
+int main(int argc,char **argv)
+{
+#define ThrowWandException(wand) \
+{ \
+  char \
+    *description; \
+ \
+  ExceptionType \
+    severity; \
+ \
+  description=MagickGetException(wand,&amp;severity); \
+  (void) fprintf(stderr,"%s %s %lu %s\n",GetMagickModule(),description); \
+  description=(char *) MagickRelinquishMemory(description); \
+  exit(-1); \
+}
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *magick_wand;
+
+  if (argc != 3)
+    {
+      (void) fprintf(stdout,"Usage: %s image thumbnail\n",argv[0]);
+      exit(0);
+    }
+  /*
+    Read an image.
+  */
+  MagickWandGenesis();
+  magick_wand=NewMagickWand();
+  status=MagickReadImage(magick_wand,argv[1]);
+  if (status == MagickFalse)
+    ThrowWandException(magick_wand);
+  /*
+    Turn the images into a thumbnail sequence.
+  */
+  MagickResetIterator(magick_wand);
+  while (MagickNextImage(magick_wand) != MagickFalse)
+    MagickResizeImage(magick_wand,106,80,LanczosFilter,1.0);
+  /*
+    Write the image then destroy it.
+  */
+  status=MagickWriteImages(magick_wand,argv[2],MagickTrue);
+  if (status == MagickFalse)
+    ThrowWandException(magick_wand);
+  magick_wand=DestroyMagickWand(magick_wand);
+  MagickWandTerminus();
+  return(0);
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Example 2: Contrast Enhancement -->
+  <div class="card im-card mb-4 shadow-sm">
+    <div class="card-body">
+      <h5 class="fw-bold text-primary mb-2">2. Pixel-Level Contrast Enhancement (<a href="https://imagemagick.org/source/contrast.c" class="text-decoration-none">contrast.c</a>)</h5>
+      <p class="text-body-secondary small mb-3">It reads an image, applies sigmoidal non-linearity contrast control, and writes the result to disk.</p>
+      <div class="card bg-body-tertiary border overflow-hidden mb-0">
+        <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;" class="p-3">
+          <pre class="mb-0 font-mono small"><code>#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;math.h&gt;
+#include &lt;MagickWand/MagickWand.h&gt;
+int main(int argc,char **argv)
+{
+#define SigmoidalContrast(x) \
+  (QuantumRange*(1.0/(1+exp(10.0*(0.5-QuantumScale*x)))-0.0066928509)*1.0092503)
+#define ThrowWandException(wand) \
+{ \
+  char \
+    *description; \
+ \
+  ExceptionType \
+    severity; \
+ \
+  description=MagickGetException(wand,&amp;severity); \
+  (void) fprintf(stderr,"%s %s %lu %s\n",GetMagickModule(),description); \
+  description=(char *) MagickRelinquishMemory(description); \
+  exit(-1); \
+}
+  long
+    x,
+    y;
+
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *contrast_wand,
+    *image_wand;
+
+  PixelInfo
+    pixel;
+
+  PixelIterator
+    *contrast_iterator,
+    *iterator;
+
+  PixelWand
+    **contrast_pixels,
+    **pixels;
+
+  unsigned long
+    width;
+
+  if (argc != 3)
+    {
+      (void) fprintf(stdout,"Usage: %s image sigmoidal-image\n",argv[0]);
+      exit(0);
+    }
+  /*
+    Read an image.
+  */
+  MagickWandGenesis();
+  image_wand=NewMagickWand();
+  status=MagickReadImage(image_wand,argv[1]);
+  if (status == MagickFalse)
+    ThrowWandException(image_wand);
+  contrast_wand=CloneMagickWand(image_wand);
+  /*
+    Sigmoidal non-linearity contrast control.
+  */
+  iterator=NewPixelIterator(image_wand);
+  contrast_iterator=NewPixelIterator(contrast_wand);
+  if ((iterator == (PixelIterator *) NULL) ||
+      (contrast_iterator == (PixelIterator *) NULL))
+    ThrowWandException(image_wand);
+  for (y=0; y &lt; (long) MagickGetImageHeight(image_wand); y++)
+  {
+    pixels=PixelGetNextIteratorRow(iterator,&amp;width);
+    contrast_pixels=PixelGetNextIteratorRow(contrast_iterator,&amp;width);
+    if ((pixels == (PixelWand **) NULL) ||
+        (contrast_pixels == (PixelWand **) NULL))
+      break;
+    for (x=0; x &lt; (long) width; x++)
+    {
+      PixelGetMagickColor(pixels[x],&amp;pixel);
+      pixel.red=SigmoidalContrast(pixel.red);
+      pixel.green=SigmoidalContrast(pixel.green);
+      pixel.blue=SigmoidalContrast(pixel.blue);
+      pixel.index=SigmoidalContrast(pixel.index);
+      PixelSetPixelColor(contrast_pixels[x],&amp;pixel);
+    }
+    (void) PixelSyncIterator(contrast_iterator);
+  }
+  if (y &lt; (long) MagickGetImageHeight(image_wand))
+    ThrowWandException(image_wand);
+  contrast_iterator=DestroyPixelIterator(contrast_iterator);
+  iterator=DestroyPixelIterator(iterator);
+  image_wand=DestroyMagickWand(image_wand);
+  /*
+    Write the image then destroy it.
+  */
+  status=MagickWriteImages(contrast_wand,argv[2],MagickTrue);
+  if (status == MagickFalse)
+    ThrowWandException(image_wand);
+  contrast_wand=DestroyMagickWand(contrast_wand);
+  MagickWandTerminus();
+  return(0);
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Example 3: Parallel Processing with Wand Views -->
+  <div class="card im-card mb-4 shadow-sm" id="wand-view">
+    <div class="card-body">
+      <h5 class="fw-bold text-primary mb-2">3. Parallel Contrast Enhancement using Wand Views (<a href="https://imagemagick.org/source/wand/sigmoidal-contrast.c" class="text-decoration-none">sigmoidal-contrast.c</a>)</h5>
+      <p class="text-body-secondary small mb-3">
+        Perform the same contrast enhancement while taking advantage of dual or quad-core processing systems by running the algorithm in parallel utilizing wand views (assumes ImageMagick is built with OpenMP support).
+      </p>
+      <div class="card bg-body-tertiary border overflow-hidden mb-0">
+        <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;" class="p-3">
+          <pre class="mb-0 font-mono small"><code>#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;math.h&gt;
+#include &lt;MagickWand/MagickWand.h&gt;
+static MagickBooleanType SigmoidalContrast(WandView *contrast_view,
+  const ssize_t y,const int thread_id,void *context)
+{
+#define SigmoidalContrast(x) \
+  (QuantumRange*(1.0/(1+exp(10.0*(0.5-QuantumScale*x)))-0.0066928509)*1.0092503)
+
+  PixelInfo
+    pixel;
+
+  PixelWand
+    **pixels;
+
+  RectangleInfo
+    extent;
+
+  ssize_t
+    x;
+
+  extent=GetWandViewExtent(contrast_view);
+  pixels=GetWandViewPixels(contrast_view);
+  for (x=0; x &lt; (ssize_t) extent.width; x++)
+  {
+    PixelGetMagickColor(pixels[x],&amp;pixel);
+    pixel.red=SigmoidalContrast(pixel.red);
+    pixel.green=SigmoidalContrast(pixel.green);
+    pixel.blue=SigmoidalContrast(pixel.blue);
+    pixel.index=SigmoidalContrast(pixel.index);
+    PixelSetPixelColor(pixels[x],&amp;pixel);
+  }
+  return(MagickTrue);
+}
+int main(int argc,char **argv)
+{
+#define ThrowWandException(wand) \
+{ \
+  char \
+    *description; \
+ \
+  ExceptionType \
+    severity; \
+ \
+  description=MagickGetException(wand,&amp;severity); \
+  (void) fprintf(stderr,"%s %s %lu %s\n",GetMagickModule(),description); \
+  description=(char *) MagickRelinquishMemory(description); \
+  exit(-1); \
+}
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *contrast_wand;
+
+  PixelInfo
+    pixel;
+
+  WandView
+    *contrast_view;
+
+  if (argc != 3)
+    {
+      (void) fprintf(stdout,"Usage: %s image sigmoidal-image\n",argv[0]);
+      exit(0);
+    }
+  /*
+    Read an image.
+  */
+  MagickWandGenesis();
+  contrast_wand=NewMagickWand();
+  status=MagickReadImage(contrast_wand,argv[1]);
+  if (status == MagickFalse)
+    ThrowWandException(contrast_wand);
+  /*
+    Sigmoidal non-linearity contrast control.
+  */
+  contrast_view=NewWandView(contrast_wand);
+  if (contrast_view == (WandView *) NULL)
+    ThrowWandException(contrast_wand);
+  status=UpdateWandViewIterator(contrast_view,SigmoidalContrast,(void *) NULL);
+  if (status == MagickFalse)
+    ThrowWandException(contrast_wand);
+  contrast_view=DestroyWandView(contrast_view);
+  /*
+    Write the image then destroy it.
+  */
+  status=MagickWriteImages(contrast_wand,argv[2],MagickTrue);
+  if (status == MagickFalse)
+    ThrowWandException(contrast_wand);
+  contrast_wand=DestroyMagickWand(contrast_wand);
+  MagickWandTerminus();
+  return(0);
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Shutdown and Resource Management Notes -->
+  <h3 class="fw-bold mb-3 mt-4">Resource Management &amp; Termination Notes</h3>
+  <div class="card im-card p-4 mb-3 bg-body-tertiary border">
+    <p class="mb-3">
+      <code>MagickWandTerminus()</code> is a function in the ImageMagick library used to clean up and release resources when shutting down an application that uses ImageMagick. This function should be called in the primary thread of the application's process during the shutdown process. It's crucial that this function is invoked only after any threads that are using ImageMagick functions have terminated.
+    </p>
+    <p class="mb-3">
+      ImageMagick might internally use threads via OpenMP (a method for parallel programming). As a result, it's important to ensure that any function calls into ImageMagick have completed before calling <code>MagickWandTerminus()</code>. This prevents issues with OpenMP worker threads accessing resources that are destroyed by this termination function.
+    </p>
+    <p class="mb-0">
+      If OpenMP is being used (starting from version 5.0), the OpenMP implementation itself handles starting and stopping worker threads and allocating and freeing resources using its own methods. This means that after calling <code>MagickWandTerminus()</code>, some OpenMP resources and worker threads might still remain allocated. To address this, the function <code>omp_pause_resource_all(omp_pause_hard)</code> can be invoked. This function, introduced in OpenMP version 5.0, ensures that any resources allocated by OpenMP (such as threads and thread-specific memory) are freed. It's recommended to call this function after <code>MagickWandTerminus()</code> has completed its execution.
+    </p>
+  </div>
+</div>
+
+        </div>
+
+        <!-- Right Sidebar -->
+        <aside class="col-lg-4">
+          <div class="sticky-top" style="top: 84px;">
+            <!-- Sponsor Card -->
+            <div class="card im-card mb-4 overflow-hidden border-0 bg-gradient bg-primary bg-opacity-10">
+              <div class="card-body p-4 text-center">
+                <img src="../image/wizard.jpg" alt="ImageMagick Wizard" class="rounded shadow mb-3 img-fluid" style="max-height: 200px;">
+                <h5 class="fw-bold">Support Open Source</h5>
+                <p class="small text-body-secondary mb-3">Help maintain and sustain ImageMagick development.</p>
+                <iframe src="https://github.com/sponsors/ImageMagick/button" title="Sponsor ImageMagick" height="35" width="114" class="border-0"></iframe>
+              </div>
+            </div>
+
+            <!-- Banner Ad Container -->
+            <div class="text-center px-0 px-md-2 mb-4" style="min-height: 280px;">
+              <ins class="adsbygoogle"
+                   style="display:block"
+                   data-ad-format="auto"
+                   data-ad-client="ca-pub-3129977114552745"
+                   data-full-width-responsive="true"
+                   data-ad-slot="1083537442"></ins>
+              <script>
+                    (adsbygoogle = window.adsbygoogle || []).push({});
+              </script>
+            </div>
+
+            <!-- Quick Links Navigation -->
+            <div class="card im-card p-3 mb-4">
+              <h6 class="fw-bold text-uppercase small text-secondary mb-3 px-2">Resources</h6>
+              <ul class="nav flex-column gap-1 fs-6">
+                <li class="nav-item"><a href="../license/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-file-earmark-text me-2 text-info"></i> Open Source License</a></li>
+                <li class="nav-item"><a href="../security-policy/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-shield-check me-2 text-success"></i> Security Policy</a></li>
+                <li class="nav-item"><a href="../formats/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-filetype-png me-2 text-danger"></i> Supported Formats</a></li>
+                <li class="nav-item"><a href="../porting/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-signpost-split me-2 text-warning"></i> Porting v6 to v7</a></li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- Back to Top Button -->
+  <button type="button" id="backToTopBtn" class="im-back-to-top" aria-label="Back to top" title="Back to top">
+    <i class="bi bi-arrow-up"></i>
+  </button>
+
+  <!-- Footer -->
+  <footer class="im-footer py-5 mt-auto">
+    <div class="container-xl">
+      <div class="row g-4">
+        <div class="col-md-6 col-lg-4">
+          <a class="navbar-brand im-brand mb-2 fs-5" href="../index-2.html">ImageMagick</a>
+          <p class="small text-secondary mb-0">Mastering Digital Image Alchemy. The open-source suite for image creation, conversion, and batch manipulation.</p>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Navigation</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="../download/index.html">Download</a></li>
+            <li><a href="../command-line-tools/index.html">Tools</a></li>
+            <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
+            <li><a href="../sitemap/index.html">Sitemap</a></li>
+          </ul>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Community</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="https://github.com/ImageMagick/ImageMagick/discussions" target="_blank" rel="noopener noreferrer">Discussions</a></li>
+            <li><a href="https://github.com/ImageMagick/ImageMagick/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+            <li><a href="../support/index.html">Sponsor Us</a></li>
+            <li><a href="../cite/index.html">Cite ImageMagick</a></li>
+          </ul>
+        </div>
+        <div class="col-md-6 col-lg-4">
+          <h6 class="text-light fw-bold mb-3">Connect</h6>
+          <div class="d-flex gap-3 fs-5 mb-3">
+            <a href="https://github.com/imagemagick/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i class="bi bi-github"></i></a>
+            <a href="https://x.com/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="X/Twitter"><i class="bi bi-twitter-x"></i></a>
+          </div>
+          <p class="small text-secondary mb-0">
+            <a href="../license/index.html">Copyright © 1999 ImageMagick Studio LLC</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    function setTheme(theme) {
+      localStorage.setItem('theme', theme);
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    }
+
+    (function() {
+      const backToTopBtn = document.getElementById('backToTopBtn');
+      if (!backToTopBtn) return;
+
+      const toggleBackToTop = () => {
+        if (window.scrollY > 320) {
+          backToTopBtn.classList.add('show');
+        } else {
+          backToTopBtn.classList.remove('show');
+        }
+      };
+
+      window.addEventListener('scroll', toggleBackToTop, { passive: true });
+      toggleBackToTop();
+
+      backToTopBtn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+  <div class="visually-hidden">
+    <div class="gcse-search"></div>
+  </div>
+</body>
+
+</html>

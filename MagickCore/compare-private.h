@@ -27,12 +27,12 @@ extern "C" {
 #define DefaultSimilarityThreshold  (-1.0)
 #define MagickSafePSNRRecipicol(x)  ((x)*log10(1.0/MagickEpsilon))
 
-static inline void SetImageCompareBounds(const Image *image,
-  const Image *reconstruct_image,size_t *columns,size_t *rows)
+static inline void SetImageCompareBounds(const Image *image,const Image *reconstruct_image,
+  size_t *columns,size_t *rows)
 {
   const char *artifact = GetImageArtifact(image,"compare:virtual-pixels");
-  MagickBooleanType vp = (artifact != (const char *) NULL) ?
-    IsStringTrue(artifact) : MagickFalse;
+  MagickBooleanType vp = IsStringTrue(artifact);
+
   if (vp == MagickFalse)
     {
       *columns=MagickMin(image->columns,reconstruct_image->columns);

@@ -113,14 +113,15 @@ static inline unsigned char *PopQuantumDoublePixel(QuantumInfo *quantum_info,
   const double pixel,unsigned char *magick_restrict pixels)
 {
   double
-    *p;
+    value;
 
   unsigned char
     quantum[8];
 
   (void) memset(quantum,0,sizeof(quantum));
-  p=(double *) quantum;
-  *p=(double) (pixel*quantum_info->state.inverse_scale+quantum_info->minimum);
+  value=(double) (pixel*quantum_info->state.inverse_scale+
+    quantum_info->minimum);
+  (void) memcpy(quantum,&value,sizeof(value));
   if (quantum_info->endian == LSBEndian)
     {
       *pixels++=quantum[0];
@@ -148,15 +149,15 @@ static inline unsigned char *PopQuantumFloatPixel(QuantumInfo *quantum_info,
   const float pixel,unsigned char *magick_restrict pixels)
 {
   float
-    *p;
+    value;
 
   unsigned char
     quantum[4];
 
   (void) memset(quantum,0,sizeof(quantum));
-  p=(float *) quantum;
-  *p=(float) ((double) pixel*quantum_info->state.inverse_scale+
+  value=(float) ((double) pixel*quantum_info->state.inverse_scale+
     quantum_info->minimum);
+  (void) memcpy(quantum,&value,sizeof(value));
   if (quantum_info->endian == LSBEndian)
     {
       *pixels++=quantum[0];
@@ -169,6 +170,84 @@ static inline unsigned char *PopQuantumFloatPixel(QuantumInfo *quantum_info,
   *pixels++=quantum[2];
   *pixels++=quantum[1];
   *pixels++=quantum[0];
+  return(pixels);
+}
+
+static inline unsigned char *PopQuantumFloat24Pixel(QuantumInfo *quantum_info,
+  const float pixel,unsigned char *magick_restrict pixels)
+{
+  union
+  {
+    unsigned int
+      fixed_point;
+
+    float
+      single_precision;
+  } map;
+
+  double
+    scaled_pixel;
+
+  unsigned int
+    exponent,
+    significand,
+    sign_bit,
+    value;
+
+  scaled_pixel=(double) pixel*quantum_info->state.inverse_scale;
+  if (quantum_info->minimum != 0.0)
+    scaled_pixel+=quantum_info->minimum;
+  map.single_precision=(float) scaled_pixel;
+  sign_bit=(map.fixed_point >> 8) & 0x00800000U;
+  exponent=(map.fixed_point >> 23) & 0xffU;
+  significand=map.fixed_point & 0x007fffffU;
+  /*
+    One sign bit, seven exponent bits (bias 63), and sixteen fraction bits.
+  */
+  if (exponent == 255U)
+    {
+      value=0x007f0000U | (significand >> 7);
+      if ((significand != 0U) && ((value & 0xffffU) == 0U))
+        value|=1U;
+    }
+  else
+    if (exponent <= 64U)
+      {
+        value=0U;
+        if (exponent >= 48U)
+          {
+            unsigned int
+              shift;
+
+            significand|=0x00800000U;
+            shift=72U-exponent;
+            value=(significand+((1U << (shift-1))-1U)+
+              ((significand >> shift) & 1U)) >> shift;
+          }
+      }
+    else
+      {
+        exponent-=64U;
+        significand=(significand+0x3fU+((significand >> 7) & 1U)) >> 7;
+        if (significand == 0x10000U)
+          {
+            significand=0U;
+            exponent++;
+          }
+        value=exponent >= 127U ? 0x007f0000U :
+          (exponent << 16) | significand;
+      }
+  value|=sign_bit;
+  if (quantum_info->endian == LSBEndian)
+    {
+      *pixels++=(unsigned char) value;
+      *pixels++=(unsigned char) (value >> 8);
+      *pixels++=(unsigned char) (value >> 16);
+      return(pixels);
+    }
+  *pixels++=(unsigned char) (value >> 16);
+  *pixels++=(unsigned char) (value >> 8);
+  *pixels++=(unsigned char) value;
   return(pixels);
 }
 
@@ -313,6 +392,27 @@ static void ExportPixelChannel(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float) *p,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      range=GetQuantumRange(quantum_info->depth);
+      for (x=0; x < (ssize_t) number_pixels; x++)
+      {
+        q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(*p,range),q);
+        p+=(ptrdiff_t) GetPixelChannels(image);
+        q+=(ptrdiff_t) quantum_info->pad;
+      }
+      break;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -325,7 +425,13 @@ static void ExportPixelChannel(const Image *image,QuantumInfo *quantum_info,
           }
           break;
         }
-      magick_fallthrough;
+      for (x=0; x < (ssize_t) number_pixels; x++)
+      {
+        q=PopLongLongPixel(quantum_info->endian,ScaleQuantumToLongLong(*p),q);
+        p+=(ptrdiff_t) GetPixelChannels(image);
+        q+=(ptrdiff_t) quantum_info->pad;
+      }
+      break;
     }
     default:
     {
@@ -392,9 +498,9 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
             pixel=(unsigned int) (
-              ScaleQuantumToAny(GetPixelRed(image,p),range) << 22 |
+              ScaleQuantumToAny(GetPixelBlue(image,p),range) << 22 |
               ScaleQuantumToAny(GetPixelGreen(image,p),range) << 12 |
-              ScaleQuantumToAny(GetPixelBlue(image,p),range) << 2);
+              ScaleQuantumToAny(GetPixelRed(image,p),range) << 2);
             q=PopLongPixel(quantum_info->endian,pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
@@ -405,12 +511,12 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),
               range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
@@ -419,11 +525,11 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         p+=(ptrdiff_t) GetPixelChannels(image);
         q+=(ptrdiff_t) quantum_info->pad;
@@ -445,7 +551,7 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               default:
               case 0:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
                   range);
                 break;
               }
@@ -457,7 +563,7 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
                   range);
                 p+=(ptrdiff_t) GetPixelChannels(image);
                 break;
@@ -465,12 +571,14 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
+            if ((x % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
             switch ((x+1) % 3)
             {
               default:
               case 0:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
                   range);
                 break;
               }
@@ -482,7 +590,7 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
                   range);
                 p+=(ptrdiff_t) GetPixelChannels(image);
                 break;
@@ -490,7 +598,8 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
-            q+=(ptrdiff_t) quantum_info->pad;
+            if (((x+1) % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
           }
           for (bit=0; bit < (ssize_t) (3*number_pixels % 2); bit++)
           {
@@ -499,7 +608,7 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               default:
               case 0:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
                   range);
                 break;
               }
@@ -511,7 +620,7 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
               }
               case 2:
               {
-                pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),
+                pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),
                   range);
                 p+=(ptrdiff_t) GetPixelChannels(image);
                 break;
@@ -519,7 +628,8 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
-            q+=(ptrdiff_t) quantum_info->pad;
+            if (((x+bit) % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
           }
           if (bit != 0)
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -529,12 +639,12 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),
               range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
@@ -543,11 +653,11 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         p+=(ptrdiff_t) GetPixelChannels(image);
         q+=(ptrdiff_t) quantum_info->pad;
@@ -599,9 +709,9 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
             q=PopQuantumFloatPixel(quantum_info,(float) GetPixelBlue(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
           }
@@ -620,15 +730,34 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
             q=PopQuantumDoublePixel(quantum_info,(double) GetPixelBlue(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
           }
@@ -641,11 +770,11 @@ static void ExportBGRQuantum(const Image *image,QuantumInfo *quantum_info,
       range=GetQuantumRange(quantum_info->depth);
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(GetPixelRed(image,p),
+        q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(GetPixelBlue(image,p),
           range),q);
         q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(GetPixelGreen(image,p),
           range),q);
-        q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(GetPixelBlue(image,p),
+        q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(GetPixelRed(image,p),
           range),q);
         p+=(ptrdiff_t) GetPixelChannels(image);
         q+=(ptrdiff_t) quantum_info->pad;
@@ -713,9 +842,9 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
             {
               switch (i)
               {
-                case 0: quantum=(size_t) GetPixelRed(image,p); break;
+                case 0: quantum=(size_t) GetPixelBlue(image,p); break;
                 case 1: quantum=(size_t) GetPixelGreen(image,p); break;
-                case 2: quantum=(size_t) GetPixelBlue(image,p); break;
+                case 2: quantum=(size_t) GetPixelRed(image,p); break;
                 case 3: quantum=(size_t) GetPixelAlpha(image,p); break;
               }
               switch (n % 3)
@@ -752,12 +881,12 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),
               range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelAlpha(image,p),
               range);
@@ -769,11 +898,11 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelAlpha(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
@@ -835,9 +964,9 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
             float
               float_pixel;
 
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
             q=PopQuantumFloatPixel(quantum_info,(float) GetPixelBlue(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
             float_pixel=(float) GetPixelAlpha(image,p);
             q=PopQuantumFloatPixel(quantum_info,float_pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -860,6 +989,30 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          float
+            pixel;
+
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            pixel=(float) GetPixelAlpha(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -869,9 +1022,9 @@ static void ExportBGRAQuantum(const Image *image,QuantumInfo *quantum_info,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
             q=PopQuantumDoublePixel(quantum_info,(double) GetPixelBlue(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
             pixel=(double) GetPixelAlpha(image,p);
             q=PopQuantumDoublePixel(quantum_info,pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -960,9 +1113,9 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
             {
               switch (i)
               {
-                case 0: quantum=(size_t) GetPixelRed(image,p); break;
+                case 0: quantum=(size_t) GetPixelBlue(image,p); break;
                 case 1: quantum=(size_t) GetPixelGreen(image,p); break;
-                case 2: quantum=(size_t) GetPixelBlue(image,p); break;
+                case 2: quantum=(size_t) GetPixelRed(image,p); break;
                 case 3: quantum=(size_t) GetPixelOpacity(image,p); break;
               }
               switch (n % 3)
@@ -999,12 +1152,12 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),
               range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
-            pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+            pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
             q=PopQuantumLongPixel(quantum_info,pixel,q);
             pixel=(unsigned int) ScaleQuantumToAny(GetPixelOpacity(image,p),
               range);
@@ -1016,11 +1169,11 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelGreen(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
-        pixel=(unsigned int) ScaleQuantumToAny(GetPixelBlue(image,p),range);
+        pixel=(unsigned int) ScaleQuantumToAny(GetPixelRed(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
         pixel=(unsigned int) ScaleQuantumToAny(GetPixelOpacity(image,p),range);
         q=PopQuantumPixel(quantum_info,pixel,q);
@@ -1082,9 +1235,9 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
             float
               float_pixel;
 
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
-            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
             q=PopQuantumFloatPixel(quantum_info,(float) GetPixelBlue(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelGreen(image,p),q);
+            q=PopQuantumFloatPixel(quantum_info,(float) GetPixelRed(image,p),q);
             float_pixel=(float) GetPixelOpacity(image,p);
             q=PopQuantumFloatPixel(quantum_info,float_pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -1107,6 +1260,30 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          float
+            pixel;
+
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            pixel=(float) GetPixelOpacity(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -1116,9 +1293,9 @@ static void ExportBGROQuantum(const Image *image,QuantumInfo *quantum_info,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
-            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
             q=PopQuantumDoublePixel(quantum_info,(double) GetPixelBlue(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelGreen(image,p),q);
+            q=PopQuantumDoublePixel(quantum_info,(double) GetPixelRed(image,p),q);
             pixel=(double) GetPixelOpacity(image,p);
             q=PopQuantumDoublePixel(quantum_info,pixel,q);
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -1190,6 +1367,14 @@ static void ExportCbYCrYQuantum(const Image *image,QuantumInfo *quantum_info,
     {
       if (quantum_info->pack == MagickFalse)
         {
+          QuantumAny
+            range;
+
+          /*
+            Scale each sample to 10 bits before packing it into its 10-bit
+            field; raw Quantum values overflow into neighboring fields.
+          */
+          range=GetQuantumRange(quantum_info->depth);
           for (x=0; x < (ssize_t) number_pixels; x+=2)
           {
             for (i=0; i < 4; i++)
@@ -1198,17 +1383,20 @@ static void ExportCbYCrYQuantum(const Image *image,QuantumInfo *quantum_info,
               {
                 case 0:
                 {
-                  quantum=(size_t) GetPixelRed(image,p);
+                  quantum=(size_t) ScaleQuantumToAny(GetPixelRed(image,p),
+                    range);
                   break;
                 }
                 case 1:
                 {
-                  quantum=(size_t) GetPixelGreen(image,p);
+                  quantum=(size_t) ScaleQuantumToAny(GetPixelGreen(image,p),
+                    range);
                   break;
                 }
                 case 2:
                 {
-                  quantum=(size_t) GetPixelBlue(image,p);
+                  quantum=(size_t) ScaleQuantumToAny(GetPixelBlue(image,p),
+                    range);
                   break;
                 }
               }
@@ -1388,6 +1576,27 @@ static void ExportCMYKQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlack(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -1556,6 +1765,29 @@ static void ExportCMYKAQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlack(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelAlpha(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -1731,6 +1963,32 @@ static void ExportCMYKOQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          float
+            pixel;
+
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlack(image,p),q);
+            pixel=(float) (GetPixelOpacity(image,p));
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -1908,13 +2166,16 @@ static void ExportGrayQuantum(const Image *image,QuantumInfo *quantum_info,
           }
           if (x < (ssize_t) number_pixels)
             {
+              /*
+                One or two trailing pixels: the first always lands in bits
+                2-11, a second (if present) in bits 12-21.
+              */
               pixel=0U;
-              if (x++ < ((ssize_t) number_pixels-1))
+              if (x < ((ssize_t) number_pixels-1))
                 pixel|=ScaleQuantumToAny(ClampToQuantum(GetPixelLuma(image,p+
                   GetPixelChannels(image))),range) << 12;
-              if (x++ < (ssize_t) number_pixels)
-                pixel|=ScaleQuantumToAny(ClampToQuantum(GetPixelLuma(image,p)),
-                  range) << 2;
+              pixel|=ScaleQuantumToAny(ClampToQuantum(GetPixelLuma(image,p)),
+                range) << 2;
               q=PopLongPixel(quantum_info->endian,pixel,q);
             }
           break;
@@ -2009,6 +2270,24 @@ static void ExportGrayQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            float
+              pixel;
+
+            pixel=(float) GetPixelLuma(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -2078,22 +2357,22 @@ static void ExportGrayAlphaQuantum(const Image *image,QuantumInfo *quantum_info,
       for (x=((ssize_t) number_pixels-3); x > 0; x-=4)
       {
         *q='\0';
-        *q|=(GetPixelLuma(image,p) > threshold ? black : white) << 7;
+        *q|=(GetPixelLuma(image,p) < threshold ? black : white) << 7;
         pixel=(unsigned char) (GetPixelAlpha(image,p) == OpaqueAlpha ?
           0x00 : 0x01);
         *q|=(((int) pixel != 0 ? 0x00 : 0x01) << 6);
         p+=(ptrdiff_t) GetPixelChannels(image);
-        *q|=(GetPixelLuma(image,p) > threshold ? black : white) << 5;
+        *q|=(GetPixelLuma(image,p) < threshold ? black : white) << 5;
         pixel=(unsigned char) (GetPixelAlpha(image,p) == OpaqueAlpha ?
           0x00 : 0x01);
         *q|=(((int) pixel != 0 ? 0x00 : 0x01) << 4);
         p+=(ptrdiff_t) GetPixelChannels(image);
-        *q|=(GetPixelLuma(image,p) > threshold ? black : white) << 3;
+        *q|=(GetPixelLuma(image,p) < threshold ? black : white) << 3;
         pixel=(unsigned char) (GetPixelAlpha(image,p) == OpaqueAlpha ?
           0x00 : 0x01);
         *q|=(((int) pixel != 0 ? 0x00 : 0x01) << 2);
         p+=(ptrdiff_t) GetPixelChannels(image);
-        *q|=(GetPixelLuma(image,p) > threshold ? black : white) << 1;
+        *q|=(GetPixelLuma(image,p) < threshold ? black : white) << 1;
         pixel=(unsigned char) (GetPixelAlpha(image,p) == OpaqueAlpha ?
           0x00 : 0x01);
         *q|=(((int) pixel != 0 ? 0x00 : 0x01) << 0);
@@ -2103,9 +2382,9 @@ static void ExportGrayAlphaQuantum(const Image *image,QuantumInfo *quantum_info,
       if ((number_pixels % 4) != 0)
         {
           *q='\0';
-          for (bit=0; bit <= (ssize_t) (number_pixels % 4); bit+=2)
+          for (bit=0; bit < (ssize_t) (2*(number_pixels % 4)); bit+=2)
           {
-            *q|=(GetPixelLuma(image,p) > threshold ? black : white) <<
+            *q|=(GetPixelLuma(image,p) < threshold ? black : white) <<
               (7-bit);
             pixel=(unsigned char) (GetPixelAlpha(image,p) == OpaqueAlpha ?
               0x00 : 0x01);
@@ -2126,7 +2405,7 @@ static void ExportGrayAlphaQuantum(const Image *image,QuantumInfo *quantum_info,
       {
         pixel=ScaleQuantumToChar(ClampToQuantum(GetPixelLuma(image,p)));
         *q=(((pixel >> 4) & 0xf) << 4);
-        pixel=(unsigned char) (16.0*QuantumScale*(double)
+        pixel=(unsigned char) (15.0*QuantumScale*(double)
           GetPixelAlpha(image,p)+0.5);
         *q|=pixel & 0xf;
         p+=(ptrdiff_t) GetPixelChannels(image);
@@ -2212,6 +2491,26 @@ static void ExportGrayAlphaQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            float
+              pixel;
+
+            pixel=(float) GetPixelLuma(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            pixel=(float) (GetPixelAlpha(image,p));
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -2391,6 +2690,21 @@ static void ExportIndexQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelIndex(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -2473,7 +2787,7 @@ static void ExportIndexAlphaQuantum(const Image *image,
       if ((number_pixels % 4) != 0)
         {
           *q='\0';
-          for (bit=3; bit >= (ssize_t) (4-(number_pixels % 4)); bit-=2)
+          for (bit=3; bit > (ssize_t) (3-2*(ssize_t) (number_pixels % 4)); bit-=2)
           {
             pixel=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
             *q|=((pixel & 0x01) << (unsigned char) (bit+4));
@@ -2495,7 +2809,7 @@ static void ExportIndexAlphaQuantum(const Image *image,
       {
         pixel=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
         *q=((pixel & 0xf) << 4);
-        pixel=(unsigned char) (16.0*QuantumScale*(double)
+        pixel=(unsigned char) (15.0*QuantumScale*(double)
           GetPixelAlpha(image,p)+0.5);
         *q|=((pixel & 0xf) << 0);
         p+=(ptrdiff_t) GetPixelChannels(image);
@@ -2578,6 +2892,26 @@ static void ExportIndexAlphaQuantum(const Image *image,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            float
+              pixel;
+
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelIndex(image,p),q);
+            pixel=(float) GetPixelAlpha(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -2716,6 +3050,21 @@ static void ExportMultispectralQuantum(const Image *image,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+              q=PopQuantumFloat24Pixel(quantum_info,(float) p[i],q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -2830,6 +3179,21 @@ static void ExportOpacityQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelOpacity(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -2971,6 +3335,8 @@ static void ExportRGBQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
+            if ((x % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
             switch ((x+1) % 3)
             {
               default:
@@ -2996,7 +3362,8 @@ static void ExportRGBQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
-            q+=(ptrdiff_t) quantum_info->pad;
+            if (((x+1) % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
           }
           for (bit=0; bit < (ssize_t) (3*number_pixels % 2); bit++)
           {
@@ -3025,7 +3392,8 @@ static void ExportRGBQuantum(const Image *image,QuantumInfo *quantum_info,
             }
             q=PopShortPixel(quantum_info->endian,(unsigned short) (pixel << 4),
               q);
-            q+=(ptrdiff_t) quantum_info->pad;
+            if (((x+bit) % 3) == 2)
+              q+=(ptrdiff_t) quantum_info->pad;
           }
           if (bit != 0)
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -3128,6 +3496,25 @@ static void ExportRGBQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -3368,6 +3755,30 @@ static void ExportRGBAQuantum(const Image *image,QuantumInfo *quantum_info,
         q+=(ptrdiff_t) quantum_info->pad;
       }
       break;
+    }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          float
+            pixel;
+
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            pixel=(float) GetPixelAlpha(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
     }
     case 64:
     {
@@ -3619,6 +4030,30 @@ static void ExportRGBOQuantum(const Image *image,QuantumInfo *quantum_info,
       }
       break;
     }
+    case 24:
+    {
+      if (quantum_info->format == FloatingPointQuantumFormat)
+        {
+          float
+            pixel;
+
+          for (x=0; x < (ssize_t) number_pixels; x++)
+          {
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelRed(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelGreen(image,p),q);
+            q=PopQuantumFloat24Pixel(quantum_info,(float)
+              GetPixelBlue(image,p),q);
+            pixel=(float) GetPixelOpacity(image,p);
+            q=PopQuantumFloat24Pixel(quantum_info,pixel,q);
+            p+=(ptrdiff_t) GetPixelChannels(image);
+            q+=(ptrdiff_t) quantum_info->pad;
+          }
+          break;
+        }
+      magick_fallthrough;
+    }
     case 64:
     {
       if (quantum_info->format == FloatingPointQuantumFormat)
@@ -3721,7 +4156,9 @@ MagickExport size_t ExportQuantumPixels(const Image *image,
         r=GetAuthenticPixelQueue(image);
       else
         r=GetCacheViewAuthenticPixelQueue(image_view);
-      for (x=0; x < (ssize_t) image->columns; x++)
+      if (r == (Quantum *) NULL)
+        return(0);
+      for (x=0; x < (ssize_t) number_pixels; x++)
       {
         ssize_t
           i;
@@ -3731,7 +4168,8 @@ MagickExport size_t ExportQuantumPixels(const Image *image,
         {
           PixelChannel channel = GetPixelChannelChannel(image,i);
           PixelTrait traits = GetPixelChannelTraits(image,channel);
-          if ((traits & UpdatePixelTrait) == 0)
+          if ((channel == AlphaPixelChannel) ||
+              ((traits & UpdatePixelTrait) == 0))
             continue;
           r[i]=ClampToQuantum(Sa*(double) r[i]);
         }
@@ -3750,6 +4188,8 @@ MagickExport size_t ExportQuantumPixels(const Image *image,
         r=GetAuthenticPixelQueue(image);
       else
         r=GetCacheViewAuthenticPixelQueue(image_view);
+      if (r == (Quantum *) NULL)
+        return(0);
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
         quantum=GetPixelRed(image,r);
@@ -3889,7 +4329,7 @@ MagickExport size_t ExportQuantumPixels(const Image *image,
         r=GetAuthenticPixelQueue(image);
       else
         r=GetCacheViewAuthenticPixelQueue(image_view);
-      for (x=0; x < (ssize_t) number_pixels; x++)
+      for (x=0; (r != (Quantum *) NULL) && (x < (ssize_t) number_pixels); x++)
       {
         quantum=GetPixelRed(image,r);
         SetPixelRed(image,GetPixelGreen(image,r),r);

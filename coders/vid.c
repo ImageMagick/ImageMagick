@@ -180,7 +180,19 @@ static Image *ReadVIDImage(const ImageInfo *image_info,ExceptionInfo *exception)
     next_image=ReadImage(read_info,exception);
     CatchException(exception);
     if (next_image == (Image *) NULL)
-      break;
+      continue;  /* skip unreadable files rather than truncating the index */
+    if (GetNextImageInList(next_image) != (Image *) NULL)
+      {
+        Image
+          *frames;
+
+        /*
+          Only the first frame becomes a tile; release the rest, which
+          DestroyImage() below would otherwise leak.
+        */
+        frames=SplitImageList(next_image);
+        frames=DestroyImageList(frames);
+      }
     label=InterpretImageProperties((ImageInfo *) image_info,next_image,
       DefaultTileLabel,exception);
     if (label != (char *) NULL)
@@ -190,7 +202,7 @@ static Image *ReadVIDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     if (IsEventLogging() != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "geometry: %.20gx%.20g",(double) next_image->columns,(double)
+        "geometry: %.17gx%.17g",(double) next_image->columns,(double)
         next_image->rows);
     SetGeometry(next_image,&geometry);
     (void) ParseMetaGeometry(read_info->size,&geometry.x,&geometry.y,
@@ -204,7 +216,7 @@ static Image *ReadVIDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     if (IsEventLogging() != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-        "thumbnail geometry: %.20gx%.20g",(double) next_image->columns,(double)
+        "thumbnail geometry: %.17gx%.17g",(double) next_image->columns,(double)
         next_image->rows);
     AppendImageToList(&images,next_image);
     status=SetImageProgress(images,LoadImagesTag,i,(MagickSizeType)
@@ -264,6 +276,7 @@ ModuleExport size_t RegisterVIDImage(void)
   entry->decoder=(DecodeImageHandler *) ReadVIDImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDImage;
   entry->format_type=ImplicitFormatType;
+  entry->flags^=CoderBlobSupportFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }

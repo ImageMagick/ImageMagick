@@ -109,8 +109,8 @@ static const char
     "  <delegate decode=\"browse\" stealth=\"True\" spawn=\"True\" command=\"" DELEGATE_ESC "xdg-open" DELEGATE_ESC " https://imagemagick.org/; rm " DELEGATE_ESC "%i" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"cdr\" command=\"" DELEGATE_ESC "uniconvertor" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC " " DELEGATE_ESC "%o.svg" DELEGATE_ESC "; mv " DELEGATE_ESC "%o.svg" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"cgm\" command=\"" DELEGATE_ESC "uniconvertor" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC " " DELEGATE_ESC "%o.svg" DELEGATE_ESC "; mv " DELEGATE_ESC "%o.svg" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
-    "  <delegate decode=\"http\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L -o " DELEGATE_ESC "%o" DELEGATE_ESC " " DELEGATE_ESC "http:%M" DELEGATE_ESC "\"/>"
-    "  <delegate decode=\"https\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L -o " DELEGATE_ESC "%o" DELEGATE_ESC " " DELEGATE_ESC "https:%M" DELEGATE_ESC "\"/>"
+    "  <delegate decode=\"http:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L --proto =http,https --proto-redir =http,https -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "http:%M" DELEGATE_ESC "\"/>"
+    "  <delegate decode=\"https:decode\" command=\"" DELEGATE_ESC "curl" DELEGATE_ESC " -s -L --proto =http,https --proto-redir =http,https -o " DELEGATE_ESC "%u.dat" DELEGATE_ESC " " DELEGATE_ESC "https:%M" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"doc\" command=\"" DELEGATE_ESC "soffice" DELEGATE_ESC " --convert-to pdf -outdir `dirname " DELEGATE_ESC "%i" DELEGATE_ESC "` " DELEGATE_ESC "%i" DELEGATE_ESC " 2&gt; " DELEGATE_ESC "%u" DELEGATE_ESC "; mv " DELEGATE_ESC "%i.pdf" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"docx\" command=\"" DELEGATE_ESC "soffice" DELEGATE_ESC " --convert-to pdf -outdir `dirname " DELEGATE_ESC "%i" DELEGATE_ESC "` " DELEGATE_ESC "%i" DELEGATE_ESC " 2&gt; " DELEGATE_ESC "%u" DELEGATE_ESC "; mv " DELEGATE_ESC "%i.pdf" DELEGATE_ESC " " DELEGATE_ESC "%o" DELEGATE_ESC "\"/>"
     "  <delegate decode=\"dng:decode\" command=\"" DELEGATE_ESC "ufraw-batch" DELEGATE_ESC " --silent --create-id=also --out-type=png --out-depth=16 " DELEGATE_ESC "--output=%u.png" DELEGATE_ESC " " DELEGATE_ESC "%i" DELEGATE_ESC "\"/>"
@@ -220,7 +220,7 @@ static LinkedListInfo *AcquireDelegateCache(const char *filename,
     *cache;
 
   cache=NewLinkedList(0);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -357,6 +357,39 @@ MagickPrivate void DelegateComponentTerminus(void)
 %    o exception: return any errors here.
 %
 */
+
+static inline MagickBooleanType IsExecutableToken(const char *token)
+{
+  size_t
+    length = 0;
+
+  if ((token == (const char *) NULL) || (*token == '\0'))
+    return(MagickFalse);
+  if (*token == '-')
+    return(MagickFalse);
+  if (*token == '%')
+    return(MagickFalse);
+  if ((*token == '\'') || (*token == '"'))
+    return(MagickFalse);
+  length=strlen(token);
+  if (length >= 3)
+    {
+      if ((isalpha((int) *token) != 0) && (token[1] == ':') &&
+          ((token[2] == '\\') || (token[2] == '/')))
+        return(MagickTrue);
+    }
+  if (*token == '/')
+    return(MagickTrue);
+  if (length >= 2)
+    {
+      if ((*token == '.') && ((token[1] == '\\') || (token[1] == '/')))
+        return(MagickTrue);
+    }
+  if (isalnum((int) *token))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
 MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
   const MagickBooleanType verbose,const char *command,char *message,
   ExceptionInfo *exception)
@@ -382,7 +415,8 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
   arguments=StringToArgv(command,&number_arguments);
   if (arguments == (char **) NULL)
     return(status);
-  if (*arguments[1] == '\0')
+  if ((number_arguments <= 1) || (arguments[1] == (char *) NULL) ||
+      (*arguments[1] == '\0'))
     {
       for (i=0; i < (ssize_t) number_arguments; i++)
         arguments[i]=DestroyString(arguments[i]);
@@ -391,30 +425,56 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
     }
   rights=ExecutePolicyRights;
   domain=DelegatePolicyDomain;
-  if (IsRightsAuthorized(domain,rights,arguments[1]) == MagickFalse)
-    {
-      errno=EPERM;
-      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
-        "NotAuthorized","`%s'",arguments[1]);
-      for (i=0; i < (ssize_t) number_arguments; i++)
-        arguments[i]=DestroyString(arguments[i]);
-      arguments=(char **) RelinquishMagickMemory(arguments);
-      return(-1);
-    }
+  for (i=1; i < (ssize_t) number_arguments; i++)
+  {
+    if ((i != 1) && (IsExecutableToken(arguments[i]) == MagickFalse))
+      continue;
+    if (IsRightsAuthorized(domain,rights,arguments[i]) == MagickFalse)
+      {
+        ssize_t
+          j;
+
+        errno=EPERM;
+        (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+          "NotAuthorized","`%s'",arguments[i]);
+        for (j=0; j < (ssize_t) number_arguments; j++)
+          arguments[j]=DestroyString(arguments[j]);
+        arguments=(char **) RelinquishMagickMemory(arguments);
+        return(-1);
+      }
+  }
   if (verbose != MagickFalse)
     {
       (void) FormatLocaleFile(stderr,"%s\n",command);
       (void) fflush(stderr);
     }
   sanitize_command=SanitizeString(command);
+  if (sanitize_command == (char *) NULL)
+    {
+      for (i=0; i < (ssize_t) number_arguments; i++)
+        arguments[i]=DestroyString(arguments[i]);
+      arguments=(char **) RelinquishMagickMemory(arguments);
+      return(-1);
+    }
   if (asynchronous != MagickFalse)
-    (void) ConcatenateMagickString(sanitize_command,"&",MagickPathExtent);
+    {
+      /*
+        SanitizeString() allocates strlen()+MagickPathExtent, so there is
+        always room; bounding by MagickPathExtent silently dropped the '&'
+        (running the command synchronously) for long commands.
+      */
+      (void) ConcatenateMagickString(sanitize_command,"&",
+        strlen(sanitize_command)+2);
+    }
   if (message != (char *) NULL)
     *message='\0';
 #if defined(MAGICKCORE_POSIX_SUPPORT)
 #if defined(MAGICKCORE_HAVE_POPEN)
   if ((asynchronous == MagickFalse) && (message !=  (char *) NULL))
     {
+      char
+        buffer[MagickPathExtent];
+
       FILE
         *file;
 
@@ -426,9 +486,21 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
           size_t
             offset = 0;
 
-          while ((offset < MagickPathExtent) &&
-                 (fgets(message+offset,(int) (MagickPathExtent-offset),file) != NULL))
-            offset+=strlen(message);
+          while (fgets(buffer,(int) sizeof(buffer),file) != NULL)
+          {
+            size_t
+              length,
+              count;
+
+            length=strlen(buffer);
+            count=MagickMin(length,MagickPathExtent-offset-1);
+            if (count != 0)
+              {
+                (void) memcpy(message+offset,buffer,count);
+                offset+=count;
+                message[offset]='\0';
+              }
+          }
           status=pclose(file);
         }
     }
@@ -638,14 +710,14 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     {
       WarnNoImageReturn("\"%%%c\"",letter);
       (void) FormatLocaleString(value,MagickPathExtent,
-        "%.20gx%.20g%+.20g%+.20g",(double) image->page.width,(double)
+        "%.17gx%.17g%+.20g%+.20g",(double) image->page.width,(double)
         image->page.height,(double) image->page.x,(double) image->page.y);
       break;
     }
     case 'h': /* Image height (current) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->rows != 0 ? image->rows : image->magick_rows));
       break;
     }
@@ -664,7 +736,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'n': /* Number of images in the list.  */
     {
       if (image != (Image *) NULL)
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
           GetImageListLength(image));
       break;
     }
@@ -677,14 +749,14 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'p': /* Image index in current image list */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         GetImageIndexInList(image));
       break;
     }
     case 'q': /* Quantum depth of image in memory */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         MAGICKCORE_QUANTUM_DEPTH);
       break;
     }
@@ -705,7 +777,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 's': /* Image scene number */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->scene);
       break;
     }
@@ -724,14 +796,14 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'w': /* Image width (current) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->columns != 0 ? image->columns : image->magick_columns));
       break;
     }
     case 'x': /* Image horizontal resolution (with units) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         fabs(image->resolution.x) > MagickEpsilon ? image->resolution.x :
         image->units == PixelsPerCentimeterResolution ? DefaultResolution/2.54 :
         DefaultResolution);
@@ -740,7 +812,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'y': /* Image vertical resolution (with units) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         fabs(image->resolution.y) > MagickEpsilon ? image->resolution.y :
         image->units == PixelsPerCentimeterResolution ? DefaultResolution/2.54 :
         DefaultResolution);
@@ -749,7 +821,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'z': /* Image depth as read in */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         (double) image->depth);
       break;
     }
@@ -786,21 +858,21 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'G': /* Image size as geometry = "%wx%h" */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",
         (double) image->magick_columns,(double) image->magick_rows);
       break;
     }
     case 'H': /* layer canvas height */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         (double) image->page.height);
       break;
     }
     case 'I': /* image iterations for animations */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->iterations);
       break;
     }
@@ -820,28 +892,28 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'P': /* layer canvas page size = "%Wx%H" */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",
         (double) image->page.width,(double) image->page.height);
       break;
     }
     case '~': /* BPG image compression quality */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (100-(image->quality == 0 ? 42 : image->quality))/2);
       break;
     }
     case 'Q': /* image compression quality */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->quality == 0 ? 92 : image->quality));
       break;
     }
     case 'S': /* Number of scenes in image list.  */
     {
       WarnNoImageInfoReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image_info->number_scenes == 0 ? 2147483647 :
          image_info->number_scenes));
       break;
@@ -849,7 +921,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'T': /* image time delay for animations */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->delay);
       break;
     }
@@ -863,7 +935,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
     case 'W': /* layer canvas width */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->page.width);
       break;
     }
@@ -894,7 +966,7 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
       WarnNoImageReturn("\"%%%c\"",letter);
       page=GetImageBoundingBox(image,exception);
       (void) FormatLocaleString(value,MagickPathExtent,
-        "%.20gx%.20g%+.20g%+.20g",(double) page.width,(double) page.height,
+        "%.17gx%.17g%+.20g%+.20g",(double) page.width,(double) page.height,
         (double) page.x,(double) page.y);
       break;
     }
@@ -1132,7 +1204,8 @@ MagickExport char *GetDelegateCommand(const ImageInfo *image_info,Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   delegate_info=GetDelegateInfo(decode,encode,exception);
-  if (delegate_info == (const DelegateInfo *) NULL)
+  if ((delegate_info == (const DelegateInfo *) NULL) ||
+      (delegate_info->commands == (char *) NULL))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),DelegateError,
         "NoTagFound","`%s'",decode ? decode : encode);
@@ -1460,7 +1533,11 @@ MagickExport char **GetDelegateList(const char *pattern,
   *number_delegates=0;
   if (IsDelegateCacheInstantiated(exception) == MagickFalse)
     return((char **) NULL);
-  delegates=(char **) AcquireQuantumMemory((size_t)
+  /*
+    Each delegate can contribute both its decode and its encode tag, so the
+    list needs room for two entries per delegate plus the terminator.
+  */
+  delegates=(char **) AcquireQuantumMemory((size_t) 2*
     GetNumberOfElementsInLinkedList(delegate_cache)+1UL,sizeof(*delegates));
   if (delegates == (char **) NULL)
     return((char **) NULL);
@@ -1473,9 +1550,11 @@ MagickExport char **GetDelegateList(const char *pattern,
 
     delegate_info=(const DelegateInfo *) p->value;
     if ((delegate_info->stealth == MagickFalse) &&
-       (GlobExpression(delegate_info->decode,pattern,MagickFalse) != MagickFalse))
+        (delegate_info->decode != (char *) NULL) &&
+        (GlobExpression(delegate_info->decode,pattern,MagickFalse) != MagickFalse))
       delegates[i++]=ConstantString(delegate_info->decode);
     if ((delegate_info->stealth == MagickFalse) &&
+        (delegate_info->encode != (char *) NULL) &&
         (GlobExpression(delegate_info->encode,pattern,MagickFalse) != MagickFalse))
       delegates[i++]=ConstantString(delegate_info->encode);
     p=p->next;
@@ -1629,22 +1708,21 @@ static MagickBooleanType CopyDelegateFile(const char *source,
   ExceptionInfo *exception)
 {
   int
-    destination_file,
-    source_file;
+    destination_file = -1,
+    source_file = -1;
 
   MagickBooleanType
-    status;
+    status = MagickTrue;
 
   ssize_t
-    count,
-    i;
+    count = 0;
 
   size_t
-    length,
-    quantum;
+    quantum = 0;
 
   struct stat
-    attributes;
+    attributes = { 0 },
+    source_attributes = { 0 };
 
   unsigned char
     *buffer;
@@ -1654,22 +1732,39 @@ static MagickBooleanType CopyDelegateFile(const char *source,
   */
   assert(source != (const char *) NULL);
   assert(destination != (char *) NULL);
-  if (overwrite == MagickFalse)
-    {
-      status=GetPathAttributes(destination,&attributes);
-      if (status != MagickFalse)
-        return(MagickTrue);
-    }
+  if ((overwrite == MagickFalse) &&
+      (GetPathAttributes(destination,&attributes) != MagickFalse))
+    return(MagickTrue);
   if (IsPathAuthorized(WritePolicyRights,destination) == MagickFalse)
     ThrowPolicyException(destination,MagickFalse);
-  destination_file=open_utf8(destination,O_WRONLY | O_BINARY | O_CREAT,S_MODE);
+  if (IsPathAuthorized(ReadPolicyRights,source) == MagickFalse)
+    ThrowPolicyException(source,MagickFalse);
+  destination_file=open_utf8(destination,O_WRONLY | O_CLOEXEC | O_BINARY |
+    O_CREAT | O_NOFOLLOW,S_MODE);
   if (destination_file == -1)
     return(MagickFalse);
-  source_file=open_utf8(source,O_RDONLY | O_BINARY,0);
+  source_file=open_utf8(source,O_RDONLY | O_CLOEXEC | O_BINARY,0);
   if (source_file == -1)
     {
       (void) close_utf8(destination_file);
       return(MagickFalse);
+    }
+  if ((overwrite != MagickFalse) &&
+      (fstat(source_file,&source_attributes) == 0) &&
+      (fstat(destination_file,&attributes) == 0) &&
+      (attributes.st_size > source_attributes.st_size))
+    {
+      /*
+        Discard contents when the destination is larger than the source.
+      */
+      (void) close_utf8(destination_file);
+      destination_file=open_utf8(destination,O_WRONLY | O_CLOEXEC | O_BINARY |
+        O_CREAT | O_NOFOLLOW | O_TRUNC,S_MODE);
+      if (destination_file == -1)
+        {
+          (void) close_utf8(source_file);
+          return(MagickFalse);
+        }
     }
   quantum=(size_t) MagickMaxBufferExtent;
   if ((fstat(source_file,&attributes) == 0) && (attributes.st_size > 0))
@@ -1681,21 +1776,40 @@ static MagickBooleanType CopyDelegateFile(const char *source,
       (void) close_utf8(destination_file);
       return(MagickFalse);
     }
-  length=0;
-  for (i=0; ; i+=(ssize_t) count)
+  while ((count=read(source_file,buffer,quantum)) > 0)
   {
-    count=(ssize_t) read(source_file,buffer,quantum);
-    if (count <= 0)
-      break;
-    length=(size_t) count;
-    count=(ssize_t) write(destination_file,buffer,length);
-    if ((size_t) count != length)
+    ssize_t
+      offset = 0;
+
+    while (offset < count)
+    {
+      ssize_t
+        written;
+
+      written=write(destination_file,buffer+offset,(size_t) (count-offset));
+      if (written < 0)
+        {
+          if (errno == EINTR)
+            continue;
+          status=MagickFalse;
+          break;
+        }
+      if (written == 0)
+        {
+          status=MagickFalse;
+          break;
+        }
+      offset+=written;
+    }
+    if (status == MagickFalse)
       break;
   }
+  if (count < 0)
+    status=MagickFalse;
   (void) close_utf8(destination_file);
   (void) close_utf8(source_file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
-  return(i != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }
 
 MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
@@ -1736,6 +1850,20 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   if ((encode != (const char *) NULL) &&
       (IsRightsAuthorized(DelegatePolicyDomain,rights,encode) == MagickFalse))
     ThrowPolicyException(encode,MagickFalse);
+  /*
+    The delegate reads its input and writes its output through symbolic links
+    (or copies) to the caller's files, so the external program never goes
+    through OpenBlob().  Enforce the path policy here: the input must be
+    readable when decoding and a caller supplied output must be writable when
+    encoding (e.g. the bi-modal delegate in WriteImage()).
+  */
+  if ((decode != (const char *) NULL) && (*image->filename != '\0') &&
+      (IsPathAccessible(image->filename) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,image->filename) == MagickFalse))
+    ThrowPolicyException(image->filename,MagickFalse);
+  if ((encode != (const char *) NULL) && (*image_info->filename != '\0') &&
+      (IsPathAuthorized(WritePolicyRights,image_info->filename) == MagickFalse))
+    ThrowPolicyException(image_info->filename,MagickFalse);
   temporary=(*image->filename == '\0') ? MagickTrue : MagickFalse;
   if ((temporary != MagickFalse) && (AcquireUniqueFilename(image->filename) ==
       MagickFalse))
@@ -1745,7 +1873,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       return(MagickFalse);
     }
   delegate_info=GetDelegateInfo(decode,encode,exception);
-  if (delegate_info == (DelegateInfo *) NULL)
+  if ((delegate_info == (DelegateInfo *) NULL) ||
+      (delegate_info->commands == (char *) NULL))
     {
       if (temporary != MagickFalse)
         (void) RelinquishUniqueFileResource(image->filename);
@@ -1765,7 +1894,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         }
       image_info->temporary=MagickTrue;
     }
-  if ((delegate_info->mode != 0) && (((decode != (const char *) NULL) &&
+  if ((delegate_info->mode != 0) && (delegate_info->decode != (char *) NULL) &&
+      (((decode != (const char *) NULL) &&
         (delegate_info->encode != (char *) NULL)) ||
        ((encode != (const char *) NULL) &&
         (delegate_info->decode != (char *) NULL))))
@@ -1784,6 +1914,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       */
       if (AcquireUniqueFilename(image_info->unique) == MagickFalse)
         {
+          if (temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(image->filename);
           ThrowFileException(exception,FileOpenError,
             "UnableToCreateTemporaryFile",image_info->unique);
           return(MagickFalse);
@@ -1855,21 +1987,15 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   (void) CopyMagickString(input_filename,image->filename,MagickPathExtent);
   for (i=0; commands[i] != (char *) NULL; i++)
   {
-    if (IsPathAuthorized(WritePolicyRights,output_filename) == MagickFalse)
-      {
-        errno=EPERM;
-        (void) ThrowMagickException(exception,GetMagickModule(),PolicyError, \
-          "NotAuthorized","`%s'",output_filename);
-        break;
-      }
     (void) AcquireUniqueSymbolicLink(output_filename,image_info->filename);
     if (AcquireUniqueFilename(image_info->unique) == MagickFalse)
       {
+        status=MagickFalse;
         ThrowFileException(exception,FileOpenError,
           "UnableToCreateTemporaryFile",image_info->unique);
         break;
       }
-    if (LocaleCompare(decode,"SCAN") != 0)
+    if (IsPathAccessible(input_filename) != MagickFalse)
       {
         status=AcquireUniqueSymbolicLink(input_filename,image->filename);
         if (status == MagickFalse)
@@ -1881,13 +2007,14 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
       }
     status=MagickTrue;
     command=InterpretDelegateProperties(image_info,image,commands[i],exception);
-    if (command != (char *) NULL)
+    if (command == (char *) NULL)
+      status=MagickFalse;
+    else
       {
         /*
           Execute delegate.
         */
-        if (ExternalDelegateCommand(delegate_info->spawn,image_info->verbose,
-          command,(char *) NULL,exception) != 0)
+        if (ExternalDelegateCommand(delegate_info->spawn,image_info->verbose,command,(char *) NULL,exception) != 0)
           status=MagickFalse;
         if (delegate_info->spawn != MagickFalse)
           {
@@ -1903,14 +2030,20 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
           }
         command=DestroyString(command);
       }
-    if (LocaleCompare(decode,"SCAN") != 0)
+    if (IsPathAccessible(input_filename) != MagickFalse)
       {
         if (CopyDelegateFile(image->filename,input_filename,MagickFalse,exception) == MagickFalse)
-          (void) RelinquishUniqueFileResource(input_filename);
+          {
+            (void) RelinquishUniqueFileResource(input_filename);
+            status=MagickFalse;
+          }
       }
     if ((strcmp(input_filename,output_filename) != 0) &&
         (CopyDelegateFile(image_info->filename,output_filename,MagickTrue,exception) == MagickFalse))
-      (void) RelinquishUniqueFileResource(output_filename);
+      {
+        (void) RelinquishUniqueFileResource(output_filename);
+        status=MagickFalse;
+      }
     if (image_info->temporary != MagickFalse)
       (void) RelinquishUniqueFileResource(image_info->filename);
     (void) RelinquishUniqueFileResource(image_info->unique);
@@ -2075,7 +2208,7 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
   DelegateInfo
     *delegate_info;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   size_t
@@ -2097,26 +2230,29 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
     /*
       Interpret XML.
     */
+    if (SkipXMLComment(&q) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ConfigureError,"UnterminatedComment","`%s'",filename);
+        status=MagickFalse;
+        break;
+      }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
       break;
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
-        /*
-          Doctype element.
-        */
-        while ((LocaleNCompare(q,"]>",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
-        continue;
-      }
-    if (LocaleNCompare(keyword,"<!--",4) == 0)
-      {
-        /*
-          Comment element.
-        */
-        while ((LocaleNCompare(q,"->",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
+        if (SkipXMLDocType(&q) == MagickFalse)
+          {
+            /*
+              Detect unterminated DOCTYPE.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureError,"UnterminatedDOCTYPE","`%s'",filename);
+            status=MagickFalse;
+            break;
+          }
         continue;
       }
     if (LocaleCompare(keyword,"<include") == 0)
@@ -2133,7 +2269,7 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
           (void) GetNextToken(q,&q,extent,token);
           if (LocaleCompare(keyword,"file") == 0)
             {
-              if (depth > MagickMaxRecursionDepth)
+              if (depth >= MagickMaxRecursionDepth)
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   ConfigureError,"IncludeElementNestedTooDeeply","`%s'",token);
               else
@@ -2153,13 +2289,17 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
                   file_xml=FileToXML(path,~0UL);
                   if (file_xml != (char *) NULL)
                     {
-                      status&=(MagickStatusType) LoadDelegateCache(cache,
-                        file_xml,path,depth+1,exception);
+                      if (LoadDelegateCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                        status=MagickFalse;
                       file_xml=DestroyString(file_xml);
+                      if (status == MagickFalse)
+                        break;
                     }
                 }
             }
         }
+        if (status == MagickFalse)
+          break;
         continue;
       }
     if (LocaleCompare(keyword,"<delegate") == 0)
@@ -2167,6 +2307,14 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         /*
           Delegate element.
         */
+        if (delegate_info != (DelegateInfo *) NULL)
+          {
+            /*
+              Unterminated element: discard it rather than leak it.
+            */
+            (void) DestroyDelegate(delegate_info);
+            delegate_info=(DelegateInfo *) NULL;
+          }
         delegate_info=(DelegateInfo *) AcquireCriticalMemory(
           sizeof(*delegate_info));
         (void) memset(delegate_info,0,sizeof(*delegate_info));
@@ -2178,13 +2326,28 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
     if (delegate_info == (DelegateInfo *) NULL)
       continue;
     if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+        (LocaleCompare(keyword,"</delegate>") == 0))
       {
-        status=AppendValueToLinkedList(cache,delegate_info);
-        if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",
-            delegate_info->commands);
+        if (delegate_info->commands == (char *) NULL)
+          {
+            /*
+              A delegate without a command cannot be invoked; reject it here
+              so no caller hands a NULL command list to StringToList().
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureWarning,"DelegateMissingCommand","`%s'",filename);
+            (void) DestroyDelegate(delegate_info);
+            delegate_info=(DelegateInfo *) NULL;
+            continue;
+          }
+        if (AppendValueToLinkedList(cache,delegate_info) == MagickFalse)
+          {
+            status=MagickFalse;
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ResourceLimitError,"MemoryAllocationFailed","`%s'",
+              delegate_info->commands);
+            (void) DestroyDelegate(delegate_info);
+          }
         delegate_info=(DelegateInfo *) NULL;
         continue;
       }
@@ -2233,6 +2396,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"decode") == 0)
           {
+            if (delegate_info->decode != (char *) NULL)
+              delegate_info->decode=DestroyString(delegate_info->decode);
             delegate_info->decode=ConstantString(token);
             delegate_info->mode=1;
             break;
@@ -2244,6 +2409,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"encode") == 0)
           {
+            if (delegate_info->encode != (char *) NULL)
+              delegate_info->encode=DestroyString(delegate_info->encode);
             delegate_info->encode=ConstantString(token);
             delegate_info->mode=(-1);
             break;
@@ -2286,7 +2453,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         if (LocaleCompare((char *) keyword,"thread-support") == 0)
           {
             delegate_info->thread_support=IsStringTrue(token);
-            if (delegate_info->thread_support == MagickFalse)
+            if ((delegate_info->thread_support == MagickFalse) &&
+                (delegate_info->semaphore == (SemaphoreInfo *) NULL))
               delegate_info->semaphore=AcquireSemaphoreInfo();
             break;
           }
@@ -2296,6 +2464,8 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
         break;
     }
   }
+  if (delegate_info != (DelegateInfo *) NULL)
+    (void) DestroyDelegate(delegate_info);  /* unterminated last element */
   token=(char *) RelinquishMagickMemory(token);
-  return(status != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }

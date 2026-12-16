@@ -155,6 +155,26 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    /*
+      Reject dimensions that need more pixel data than the blob holds, so a
+      tiny file cannot force a huge canvas allocation.
+    */
+    if (GetBlobSize(image) != 0)
+      {
+        MagickOffsetType
+          offset;
+
+        MagickSizeType
+          available;
+
+        offset=TellBlob(image);
+        if (offset < 0)
+          offset=0;
+        available=GetBlobSize(image)-MagickMin(GetBlobSize(image),
+          (MagickSizeType) offset);
+        if ((MagickSizeType) height > ((available/4)/width))
+          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+      }
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -385,7 +405,10 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
     {
       p=GetVirtualPixels(image,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       q=pixels;
       for (x=0; x < (ssize_t) image->columns; x++)
       {
@@ -401,7 +424,10 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
       }
       count=WriteBlob(image,(size_t) (q-pixels),pixels);
       if (count != (ssize_t) (q-pixels))
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       if (image->previous == (Image *) NULL)
         {
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -411,6 +437,8 @@ static MagickBooleanType WriteAAIImage(const ImageInfo *image_info,Image *image,
         }
     }
     pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

@@ -1,0 +1,714 @@
+
+
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ImageMagick | License</title>
+  <meta name="description" content="Discover the ImageMagick License: free, open-source terms for use, reproduction, and distribution. Learn how to apply the license and attribution requirements.">
+  <link rel="canonical" href="index.html">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0d1117">
+  
+  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com/">
+  <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+
+  <style>
+    :root {
+      --im-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --im-font-mono: 'Fira Code', monospace;
+      --im-primary: #8b5cf6;
+      --im-primary-hover: #7c3aed;
+      --im-accent: #f59e0b;
+      --im-bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--im-font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding-top: 56px; /* Offsets fixed-top navbar cleanly */
+    }
+
+    code, kbd, pre, .font-mono {
+      font-family: var(--im-font-mono) !important;
+    }
+
+    /* Modern Navbar */
+    .im-navbar {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background-color: rgba(15, 23, 42, 0.88) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .nav-link {
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.8);
+      transition: all 0.2s ease;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.375rem;
+    }
+
+    .im-navbar .nav-link:hover,
+    .im-navbar .nav-link.active {
+      color: #ffffff !important;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .im-navbar .form-control {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+
+    .im-navbar .form-control::placeholder {
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .im-navbar .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: var(--im-primary);
+      color: #ffffff;
+      box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.25);
+    }
+
+    .im-brand {
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Hero Section */
+    .im-hero {
+      background: var(--im-bg-gradient);
+      color: #ffffff;
+      padding: 3.5rem 0 3.25rem;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-hero::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      right: -10%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.18) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+    }
+
+    .im-hero-badge {
+      background: rgba(139, 92, 246, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #e9d5ff;
+    }
+
+    .btn-im-primary {
+      background-color: var(--im-primary);
+      border-color: var(--im-primary);
+      color: #ffffff;
+    }
+
+    .btn-im-primary:hover,
+    .btn-im-primary:focus {
+      background-color: var(--im-primary-hover);
+      border-color: var(--im-primary-hover);
+      color: #ffffff;
+    }
+
+    /* Terminal Widget */
+    .terminal-card {
+      background: #090d16;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.75rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.6rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .terminal-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .terminal-body {
+      line-height: 1.65;
+    }
+
+    /* Main Content Readability */
+    .im-main-content {
+      line-height: 1.72;
+      font-size: 1.02rem;
+    }
+
+    .im-main-content h2,
+    .im-main-content h3 {
+      margin-top: 2rem;
+      margin-bottom: 0.85rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    /* Cards & Container */
+    .im-card {
+      border: 1px solid var(--bs-border-color-translucent);
+      border-radius: 0.75rem;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      background: var(--bs-body-bg);
+    }
+
+    .im-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    }
+
+    .im-resource-link {
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .im-resource-link:hover {
+      background-color: rgba(139, 92, 246, 0.1);
+      color: var(--im-primary) !important;
+    }
+
+    /* Back to Top Button */
+    .im-back-to-top {
+      position: fixed;
+      bottom: 1.75rem;
+      right: 1.75rem;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 50%;
+      background-color: var(--im-primary);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(12px);
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease, background-color 0.2s ease;
+      z-index: 1040;
+      cursor: pointer;
+    }
+
+    .im-back-to-top.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .im-back-to-top:hover {
+      background-color: var(--im-primary-hover);
+      transform: translateY(-2px);
+      color: #ffffff;
+    }
+
+    .im-back-to-top:focus-visible {
+      outline: 3px solid rgba(139, 92, 246, 0.5);
+      outline-offset: 2px;
+    }
+
+    /* Footer */
+    .im-footer {
+      margin-top: auto;
+      background: #090d16;
+      color: rgba(255, 255, 255, 0.65);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .im-footer a {
+      color: rgba(255, 255, 255, 0.78);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .im-footer a:hover {
+      color: #a78bfa;
+    }
+  </style>
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="ImageMagick | License">
+  <meta property="og:description" content="Discover the ImageMagick License: free, open-source terms for use, reproduction, and distribution. Learn how to apply the license and attribution requirements.">
+  <meta property="og:image" content="../image/logo.png">
+  <meta property="og:url" content="index.html">
+  <meta property="og:type" content="website">
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ImageMagick",
+    "url": "https://imagemagick.org/license/",
+    "image": "https://imagemagick.org/image/logo.png",
+    "description": "Discover the ImageMagick License: free, open-source terms for use, reproduction, and distribution. Learn how to apply the license and attribution requirements.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, Unix",
+    "softwareVersion": "7.1.2-37",
+    "license": "https://imagemagick.org/license/",
+    "offers": {
+      "@type": "Offer",
+      "price": "0.00",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script async src="https://localhost/pagead/js/adsbygoogle.js?client=ca-pub-3129977114552745" crossorigin="anonymous"></script>
+  <script async src="https://localhost/cse.js?cx=8720b81722164487b"></script>
+</head>
+
+<body>
+  <!-- Theme Init -->
+  <script>
+    (function() {
+      const saved = localStorage.getItem('theme') || 'auto';
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = saved === 'auto' ? (systemDark ? 'dark' : 'light') : saved;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    })();
+  </script>
+
+  <!-- Navigation -->
+  <nav class="navbar navbar-expand-lg navbar-dark fixed-top im-navbar">
+    <div class="container-xl">
+      <a class="navbar-brand im-brand" href="../index-2.html">
+        <img src="../image/wand.png" alt="Wand Icon" width="24" height="24" class="d-inline-block align-text-top">
+        ImageMagick
+      </a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#imNavbar" aria-controls="imNavbar" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="imNavbar">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+          <li class="nav-item">
+            <a class="nav-link " href="../download/index.html">Download</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-tools/index.html">Tools</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../command-line-processing/index.html">CLI Usage</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link " href="../develop/index.html">API &amp; Develop</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" rel="noopener noreferrer" target="_blank" href="https://github.com/ImageMagick/ImageMagick/discussions">Community</a>
+          </li>
+        </ul>
+
+        <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
+          <!-- Search Form -->
+          <form class="d-flex" action="https://imagemagick.org/license/index.html" role="search">
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="search" placeholder="Search site..." name="q" aria-label="Search">
+              <button class="btn btn-outline-warning" type="submit" name="sa" aria-label="Submit search"><i class="bi bi-search"></i></button>
+            </div>
+          </form>
+
+          <!-- Theme Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
+              <i class="bi bi-circle-half"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/ImageMagick/ImageMagick" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-light d-flex align-items-center gap-1 ms-1">
+            <i class="bi bi-github"></i> <span class="d-none d-xl-inline">GitHub</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Header Block -->
+  <header class="im-hero">
+    <div class="container-xl">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-7">
+          <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="small fw-medium">Latest Stable Release</span>
+          </div>
+          <h1 class="display-5 fw-bold mb-3">License</h1>
+          <p class="lead text-light opacity-75 mb-4 fs-6">Discover the ImageMagick License: free, open-source terms for use, reproduction, and distribution. Learn how to apply the license and attribution requirements.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="../download/index.html" class="btn btn-im-primary px-4 py-2 fw-semibold d-flex align-items-center gap-2 shadow">
+              <i class="bi bi-download"></i> Get ImageMagick
+            </a>
+            <a href="../command-line-processing/index.html" class="btn btn-outline-light px-4 py-2 fw-semibold d-flex align-items-center gap-2">
+              <i class="bi bi-terminal"></i> Documentation
+            </a>
+          </div>
+        </div>
+
+        <!-- Terminal Quickstart Preview -->
+        <div class="col-lg-5">
+          <div class="terminal-card">
+            <div class="terminal-header py-2 px-3">
+              <div class="terminal-dot bg-danger"></div>
+              <div class="terminal-dot bg-warning"></div>
+              <div class="terminal-dot bg-success"></div>
+              <span class="small text-secondary font-mono ms-2">quickstart.sh</span>
+            </div>
+            <div class="p-3 text-light font-mono small terminal-body">
+              <div class="text-white-50"># Install via your favorite Package Manager</div>
+              <div class="text-success">$ apt install imagemagick</div>
+              <div class="text-white-50 mt-2"># Convert PNG to WebP with compression</div>
+              <div>$ magick input.png -quality 85 output.webp</div>
+              <div class="text-white-50 mt-2"># Resize image maintaining aspect ratio</div>
+              <div>$ magick input.jpg -resize 800x600^ output.jpg</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Body Content -->
+  <main class="py-5">
+    <div class="container-xl">
+      <div class="row g-5">
+        <!-- Main Column -->
+        <div class="col-lg-8 im-main-content">
+          <!-- Page Jump Navigation -->
+<section class="mb-4">
+  <div class="p-3 rounded-3 bg-body-tertiary border text-center">
+    <div class="d-flex flex-wrap justify-content-center gap-2 small">
+      <a href="#summary" class="btn btn-sm btn-outline-secondary">License Summary</a>
+      <a href="#terms" class="btn btn-sm btn-outline-secondary">Terms & Conditions</a>
+      <a href="#apply" class="btn btn-sm btn-outline-secondary">How to Apply</a>
+    </div>
+  </div>
+</section>
+
+<!-- Summary Section -->
+<section id="summary" class="mb-5">
+  <div class="p-4 p-md-5 rounded-3 bg-body-tertiary border mb-4">
+    <h3 class="fw-bold mb-3">License Summary in Simple Terms</h3>
+    <p class="lead mb-0 text-body-secondary">
+      Before diving into the legal text, here is a breakdown of what the ImageMagick license allows, forbids, and requires.
+    </p>
+  </div>
+
+  <div class="row row-cols-1 row-cols-md-2 g-4">
+    <!-- What it allows -->
+    <div class="col">
+      <div class="card im-card p-4 h-100 border-success">
+        <h5 class="fw-bold text-success mb-3"><i class="bi bi-check-circle-fill me-2"></i> What it Allows</h5>
+        <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small text-body-secondary">
+          <li><i class="bi bi-check text-success me-1"></i> Freely download and use software for personal, internal, or commercial purposes.</li>
+          <li><i class="bi bi-check text-success me-1"></i> Use software in packages or distributions you create.</li>
+          <li><i class="bi bi-check text-success me-1"></i> Link against libraries under different licenses (and vice-versa).</li>
+          <li><i class="bi bi-check text-success me-1"></i> Merge code into works under different licenses and extend patent grants.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- What it forbids -->
+    <div class="col">
+      <div class="card im-card p-4 h-100 border-danger">
+        <h5 class="fw-bold text-danger mb-3"><i class="bi bi-x-circle-fill me-2"></i> What it Forbids</h5>
+        <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small text-body-secondary">
+          <li><i class="bi bi-x text-danger me-1"></i> Redistribute any piece of ImageMagick-originated software without proper attribution.</li>
+          <li><i class="bi bi-x text-danger me-1"></i> Use ImageMagick Studio LLC marks to imply endorsement of your distribution.</li>
+          <li><i class="bi bi-x text-danger me-1"></i> Imply that you created the original ImageMagick software.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- What it requires -->
+    <div class="col">
+      <div class="card im-card p-4 h-100 border-primary">
+        <h5 class="fw-bold text-primary mb-3"><i class="bi bi-info-circle-fill me-2"></i> What it Requires</h5>
+        <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small text-body-secondary">
+          <li><i class="bi bi-arrow-right text-primary me-1"></i> Include a copy of the license in any redistribution containing ImageMagick.</li>
+          <li><i class="bi bi-arrow-right text-primary me-1"></i> Provide clear attribution to ImageMagick Studio LLC.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Clarifications -->
+    <div class="col">
+      <div class="card im-card p-4 h-100">
+        <h5 class="fw-bold text-secondary mb-3"><i class="bi bi-lightbulb-fill me-2"></i> Key Clarifications</h5>
+        <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small text-body-secondary">
+          <li><i class="bi bi-dot me-1"></i> Software is freely available without charge.</li>
+          <li><i class="bi bi-dot me-1"></i> Compatible with the GPL v3.</li>
+          <li><i class="bi bi-dot me-1"></i> Source code of modifications is not required to be redistributed.</li>
+          <li><i class="bi bi-dot me-1"></i> Check export classification when exporting software.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Terms and Conditions Section -->
+<section id="terms" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-file-earmark-text-fill fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">Terms and Conditions for Use, Reproduction, and Distribution</h2>
+  </div>
+  <p class="text-body-secondary mb-4">Copyright © 1999 ImageMagick Studio LLC, a non-profit organization dedicated to making software imaging solutions freely available.</p>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">1. Definitions</h5>
+    <div class="small text-body-secondary d-flex flex-column gap-3">
+      <p><strong>License</strong> shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.</p>
+      <p><strong>Licensor</strong> shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.</p>
+      <p><strong>Legal Entity</strong> shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity.</p>
+      <p><strong>You</strong> (or Your) shall mean an individual or Legal Entity exercising permissions granted by this License.</p>
+      <p><strong>Source</strong> form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.</p>
+      <p><strong>Object</strong> form shall mean any form resulting from mechanical transformation or translation of a Source form.</p>
+      <p><strong>Work</strong> shall mean the work of authorship, whether in Source or Object form, made available under the License.</p>
+      <p><strong>Derivative Works</strong> shall mean any work based on (or derived from) the Work.</p>
+      <p><strong>Contribution</strong> shall mean any work of authorship intentionally submitted to Licensor for inclusion in the Work.</p>
+      <p><strong>Contributor</strong> shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received.</p>
+    </div>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">2. Grant of Copyright License</h5>
+    <p class="small text-body-secondary mb-0">
+      Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.
+    </p>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">3. Grant of Patent License</h5>
+    <p class="small text-body-secondary mb-0">
+      Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable patent license to make, use, sell, and import the Work. If You institute patent litigation alleging that the Work constitutes patent infringement, licenses granted to You under this License shall terminate as of the date such litigation is filed.
+    </p>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">4. Redistribution</h5>
+    <p class="small text-body-secondary mb-2">You may reproduce and distribute copies of the Work or Derivative Works thereof, provided that You meet the following conditions:</p>
+    <ol class="small text-body-secondary mb-3 ps-3">
+      <li>Give any other recipients a copy of this License.</li>
+      <li>Cause modified files to carry prominent notices stating that You changed the files.</li>
+      <li>Retain copyright, patent, trademark, and attribution notices in Source form.</li>
+      <li>Include a readable copy of attribution notices within a NOTICE text file or documentation if included.</li>
+    </ol>
+    <p class="small text-body-secondary mb-0">You may add Your own copyright statement and additional or different license terms for your modifications.</p>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">5. Submission of Contributions</h5>
+    <p class="small text-body-secondary mb-0">
+      Unless explicitly stated otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions.
+    </p>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">6. Trademarks</h5>
+    <p class="small text-body-secondary mb-0">
+      This License does not grant permission to use trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work.
+    </p>
+  </div>
+
+  <div class="card im-card p-4 mb-4">
+    <h5 class="fw-bold mb-3">7. Disclaimer of Warranty &amp; 8. Limitation of Liability</h5>
+    <p class="small text-body-secondary mb-2">
+      Unless required by applicable law or agreed to in writing, Licensor provides the Work on an <strong>AS IS BASIS</strong>, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
+    </p>
+    <p class="small text-body-secondary mb-0">
+      In no event shall any Contributor be liable to You for damages, including direct, indirect, special, incidental, or consequential damages arising out of the use or inability to use the Work.
+    </p>
+  </div>
+</section>
+
+<!-- How to Apply Section -->
+<section id="apply" class="mb-5">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <i class="bi bi-code-square fs-3 text-primary"></i>
+    <h2 class="fw-bold mb-0">How to Apply the License to your Work</h2>
+  </div>
+  <p class="text-body-secondary mb-3">
+    To apply the ImageMagick License to your work, attach the following boilerplate notice, replacing the bracketed fields with your own identifying information:
+  </p>
+
+  <div class="card im-card bg-dark text-light p-3">
+    <pre class="overflow-auto small font-mono mb-0" style="max-height: 350px;"><code>   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the ImageMagick License (the "License"); you may not use
+   this file except in compliance with the License.  You may obtain a copy
+   of the License at
+
+     https://imagemagick.org/license/
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+   WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+   License for the specific language governing permissions and limitations
+   under the License.</code></pre>
+  </div>
+</section>
+
+        </div>
+
+        <!-- Right Sidebar -->
+        <aside class="col-lg-4">
+          <div class="sticky-top" style="top: 84px;">
+            <!-- Sponsor Card -->
+            <div class="card im-card mb-4 overflow-hidden border-0 bg-gradient bg-primary bg-opacity-10">
+              <div class="card-body p-4 text-center">
+                <img src="../image/wizard.jpg" alt="ImageMagick Wizard" class="rounded shadow mb-3 img-fluid" style="max-height: 200px;">
+                <h5 class="fw-bold">Support Open Source</h5>
+                <p class="small text-body-secondary mb-3">Help maintain and sustain ImageMagick development.</p>
+                <iframe src="https://github.com/sponsors/ImageMagick/button" title="Sponsor ImageMagick" height="35" width="114" class="border-0"></iframe>
+              </div>
+            </div>
+
+            <!-- Banner Ad Container -->
+            <div class="text-center px-0 px-md-2 mb-4" style="min-height: 280px;">
+              <ins class="adsbygoogle"
+                   style="display:block"
+                   data-ad-format="auto"
+                   data-ad-client="ca-pub-3129977114552745"
+                   data-full-width-responsive="true"
+                   data-ad-slot="1083537442"></ins>
+              <script>
+                    (adsbygoogle = window.adsbygoogle || []).push({});
+              </script>
+            </div>
+
+            <!-- Quick Links Navigation -->
+            <div class="card im-card p-3 mb-4">
+              <h6 class="fw-bold text-uppercase small text-secondary mb-3 px-2">Resources</h6>
+              <ul class="nav flex-column gap-1 fs-6">
+                <li class="nav-item"><a href="index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-file-earmark-text me-2 text-info"></i> Open Source License</a></li>
+                <li class="nav-item"><a href="../security-policy/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-shield-check me-2 text-success"></i> Security Policy</a></li>
+                <li class="nav-item"><a href="../formats/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-filetype-png me-2 text-danger"></i> Supported Formats</a></li>
+                <li class="nav-item"><a href="../porting/index.html" class="nav-link im-resource-link p-2 rounded text-body-secondary"><i class="bi bi-signpost-split me-2 text-warning"></i> Porting v6 to v7</a></li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- Back to Top Button -->
+  <button type="button" id="backToTopBtn" class="im-back-to-top" aria-label="Back to top" title="Back to top">
+    <i class="bi bi-arrow-up"></i>
+  </button>
+
+  <!-- Footer -->
+  <footer class="im-footer py-5 mt-auto">
+    <div class="container-xl">
+      <div class="row g-4">
+        <div class="col-md-6 col-lg-4">
+          <a class="navbar-brand im-brand mb-2 fs-5" href="../index-2.html">ImageMagick</a>
+          <p class="small text-secondary mb-0">Mastering Digital Image Alchemy. The open-source suite for image creation, conversion, and batch manipulation.</p>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Navigation</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="../download/index.html">Download</a></li>
+            <li><a href="../command-line-tools/index.html">Tools</a></li>
+            <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
+            <li><a href="../sitemap/index.html">Sitemap</a></li>
+          </ul>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <h6 class="text-light fw-bold mb-3">Community</h6>
+          <ul class="list-unstyled small d-flex flex-column gap-2">
+            <li><a href="https://github.com/ImageMagick/ImageMagick/discussions" target="_blank" rel="noopener noreferrer">Discussions</a></li>
+            <li><a href="https://github.com/ImageMagick/ImageMagick/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+            <li><a href="../support/index.html">Sponsor Us</a></li>
+            <li><a href="../cite/index.html">Cite ImageMagick</a></li>
+          </ul>
+        </div>
+        <div class="col-md-6 col-lg-4">
+          <h6 class="text-light fw-bold mb-3">Connect</h6>
+          <div class="d-flex gap-3 fs-5 mb-3">
+            <a href="https://github.com/imagemagick/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i class="bi bi-github"></i></a>
+            <a href="https://x.com/imagemagick" target="_blank" rel="noopener noreferrer" aria-label="X/Twitter"><i class="bi bi-twitter-x"></i></a>
+          </div>
+          <p class="small text-secondary mb-0">
+            <a href="index.html">Copyright © 1999 ImageMagick Studio LLC</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    function setTheme(theme) {
+      localStorage.setItem('theme', theme);
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
+      document.documentElement.setAttribute('data-bs-theme', applied);
+    }
+
+    (function() {
+      const backToTopBtn = document.getElementById('backToTopBtn');
+      if (!backToTopBtn) return;
+
+      const toggleBackToTop = () => {
+        if (window.scrollY > 320) {
+          backToTopBtn.classList.add('show');
+        } else {
+          backToTopBtn.classList.remove('show');
+        }
+      };
+
+      window.addEventListener('scroll', toggleBackToTop, { passive: true });
+      toggleBackToTop();
+
+      backToTopBtn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+  <div class="visually-hidden">
+    <div class="gcse-search"></div>
+  </div>
+</body>
+
+</html>

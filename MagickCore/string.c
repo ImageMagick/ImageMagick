@@ -42,6 +42,7 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
+#include "MagickCore/client.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/image-private.h"
@@ -464,7 +465,7 @@ MagickExport MagickBooleanType ConcatenateString(
     source_length;
 
   assert(destination != (char **) NULL);
-  if (source == (const char *) NULL)
+  if ((source == (const char *) NULL) || (*source == '\0'))
     return(MagickTrue);
   if (*destination == (char *) NULL)
     {
@@ -483,8 +484,7 @@ MagickExport MagickBooleanType ConcatenateString(
     OverAllocateMemory(length+MagickPathExtent),sizeof(**destination));
   if (*destination == (char *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"UnableToConcatenateString");
-  if (source_length != 0)
-    (void) memcpy((*destination)+destination_length,source,source_length);
+  (void) memcpy((*destination)+destination_length,source,source_length);
   (*destination)[length]='\0';
   return(MagickTrue);
 }
@@ -589,7 +589,7 @@ MagickExport StringInfo *ConfigureFileToStringInfo(const char *filename)
     *map;
 
   assert(filename != (const char *) NULL);
-  file=open_utf8(filename,O_RDONLY | O_BINARY,0);
+  file=open_utf8(filename,O_RDONLY | O_CLOEXEC | O_BINARY,0);
   if (file == -1)
     return((StringInfo *) NULL);
   offset=(MagickOffsetType) lseek(file,0,SEEK_END);
@@ -625,14 +625,10 @@ MagickExport StringInfo *ConfigureFileToStringInfo(const char *filename)
       (void) lseek(file,0,SEEK_SET);
       for (i=0; i < length; i+=(size_t) count)
       {
-        count=read(file,string+i,(size_t) MagickMin(length-i,(size_t)
+        count=MagickRead(file,string+i,(size_t) MagickMin(length-i,(size_t)
           MagickMaxBufferExtent));
         if (count <= 0)
-          {
-            count=0;
-            if (errno != EINTR)
-              break;
-          }
+          break;
       }
       if (i < length)
         {
@@ -717,8 +713,8 @@ MagickExport char *ConstantString(const char *source)
 %
 %  The format of the CopyMagickString method is:
 %
-%      size_t CopyMagickString(const char *magick_restrict destination,
-%        char *magick_restrict source,const size_t length)
+%      size_t CopyMagickString(char *magick_restrict destination,
+%        const char *magick_restrict source,const size_t length)
 %
 %  A description of each parameter follows:
 %
@@ -1056,8 +1052,9 @@ MagickExport StringInfo *FileToStringInfo(const char *filename,
 %
 %  The format of the FormatMagickSize method is:
 %
-%      ssize_t FormatMagickSize(const MagickSizeType size,const char *suffix,
-%        const size_t length,char *format)
+%      ssize_t FormatMagickSize(const MagickSizeType size,
+%        const MagickBooleanType bi,const char *suffix,const size_t length,
+%        char *format)
 %
 %  A description of each parameter follows:
 %
@@ -1112,9 +1109,9 @@ MagickExport ssize_t FormatMagickSize(const MagickSizeType size,
   if (strstr(format,"e+") == (char *) NULL)
     {
       if (suffix == (const char *) NULL)
-        count=FormatLocaleString(format,length,"%.20g%s",extent,units[0]);
+        count=FormatLocaleString(format,length,"%.17g%s",extent,units[0]);
       else
-        count=FormatLocaleString(format,length,"%.20g%s%s",extent,units[0],
+        count=FormatLocaleString(format,length,"%.17g%s%s",extent,units[0],
           suffix);
       return(count);
     }
@@ -1506,7 +1503,7 @@ MagickExport void PrintStringInfo(FILE *file,const char *id,
   for (i=0; i < string_info->length; i++)
     if ((p[i] < 32) && (isspace((int)p[i]) == 0))
       break;
-  (void) FormatLocaleFile(file,"%s(%.20g):\n",id,(double) string_info->length);
+  (void) FormatLocaleFile(file,"%s(%.17g):\n",id,(double) string_info->length);
   if (i == string_info->length)
    {
      for (i = 0; i < string_info->length; i++)
@@ -1586,7 +1583,54 @@ MagickExport void ResetStringInfo(StringInfo *string_info)
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   S a n t i z e S t r i n g                                                 %
+%   S a n i t i z e S t r i n g F o r I d e n t i f i e r                     %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  SanitizeStringForIdentifier() returns a new string suitable for use as a C
+%  identifier.  Invalid characters are replaced with underscores.  An empty
+%  source string becomes a single underscore.
+%
+%  Free the sanitized string with DestroyString().
+%
+%  The format of the SanitizeStringForIdentifier method is:
+%
+%      char *SanitizeStringForIdentifier(const char *source)
+%
+%  A description of each parameter follows:
+%
+%    o source: A character string.
+%
+*/
+MagickExport char *SanitizeStringForIdentifier(const char *source)
+{
+  char
+    *p,
+    *sanitize_source;
+
+  static const char
+    letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_",
+    digits[] = "0123456789";
+
+  assert(source != (const char *) NULL);
+  sanitize_source=AcquireString(*source == '\0' ? "_" : source);
+  if (strchr(letters,(int) ((unsigned char) *sanitize_source)) == (char *) NULL)
+    *sanitize_source='_';
+  for (p=sanitize_source+1; *p != '\0'; p++)
+    if ((strchr(letters,(int) ((unsigned char) *p)) == (char *) NULL) &&
+        (strchr(digits,(int) ((unsigned char) *p)) == (char *) NULL))
+      *p='_';
+  return(sanitize_source);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   S a n i t i z e S t r i n g                                             %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -1776,7 +1820,7 @@ MagickExport void SetStringInfoName(StringInfo *string_info,const char *name)
   assert(string_info != (StringInfo *) NULL);
   assert(string_info->signature == MagickCoreSignature);
   assert(name != (const char *) NULL);
-  string_info->name=ConstantString(name);
+  (void) CloneString(&string_info->name,name);
 }
 
 /*
@@ -1808,7 +1852,7 @@ MagickExport void SetStringInfoPath(StringInfo *string_info,const char *path)
   assert(string_info != (StringInfo *) NULL);
   assert(string_info->signature == MagickCoreSignature);
   assert(path != (const char *) NULL);
-  string_info->path=ConstantString(path);
+  (void) CloneString(&string_info->path,path);
 }
 
 /*
@@ -1878,13 +1922,21 @@ MagickExport char *StringInfoToDigest(const StringInfo *signature)
   char
     *digest;
 
+  const StringInfo
+    *digest_info;
+
   SignatureInfo
     *signature_info;
 
+  assert(signature != (const StringInfo *) NULL);
+  assert(signature->signature == MagickCoreSignature);
   signature_info=AcquireSignatureInfo();
   UpdateSignature(signature_info,signature);
   FinalizeSignature(signature_info);
-  digest=StringInfoToHexString(GetSignatureDigest(signature_info));
+  digest=(char *) NULL;
+  digest_info=GetSignatureDigest(signature_info);
+  if (digest_info != (const StringInfo *) NULL)
+    digest=StringInfoToHexString(digest_info);
   signature_info=DestroySignatureInfo(signature_info);
   return(digest);
 }
@@ -1931,6 +1983,8 @@ MagickExport char *StringInfoToHexString(const StringInfo *string_info)
   unsigned char
     hex_digits[16];
 
+  assert(string_info != (const StringInfo *) NULL);
+  assert(string_info->signature == MagickCoreSignature);
   length=string_info->length;
   if (~length < MagickPathExtent)
     ThrowFatalException(ResourceLimitFatalError,"UnableToAcquireString");
@@ -1996,6 +2050,8 @@ MagickExport char *StringInfoToString(const StringInfo *string_info)
   size_t
     length;
 
+  assert(string_info != (const StringInfo *) NULL);
+  assert(string_info->signature == MagickCoreSignature);
   string=(char *) NULL;
   length=string_info->length;
   if (~length >= (MagickPathExtent-1))
@@ -2003,7 +2059,8 @@ MagickExport char *StringInfoToString(const StringInfo *string_info)
       sizeof(*string));
   if (string == (char *) NULL)
     return((char *) NULL);
-  (void) memcpy(string,(char *) string_info->datum,length*sizeof(*string));
+  if (length != 0)
+    (void) memcpy(string,(char *) string_info->datum,length*sizeof(*string));
   string[length]='\0';
   return(string);
 }
@@ -2048,60 +2105,151 @@ MagickExport char **StringToArgv(const char *text,int *argc)
     **argv;
 
   const char
-    *p,
-    *q;
+    *p = text;
 
   ssize_t
     i;
 
-  *argc=0;
-  if (text == (char *) NULL)
-    return((char **) NULL);
   /*
     Determine the number of arguments.
   */
-  for (p=text; *p != '\0'; )
+  *argc=0;
+  if (text == (const char *) NULL)
+    return((char **) NULL);
+  while (*p != '\0')
   {
-    while (isspace((int) ((unsigned char) *p)) != 0)
+    /*
+      Skip whitespace and backtick delimiters.
+    */
+    while ((isspace((int) ((unsigned char) *p)) != 0) || (*p == '`'))
       p++;
     if (*p == '\0')
       break;
     (*argc)++;
-    if (*p == '"')
-      for (p++; (*p != '"') && (*p != '\0'); p++) ;
-    if (*p == '\'')
-      for (p++; (*p != '\'') && (*p != '\0'); p++) ;
-    while ((isspace((int) ((unsigned char) *p)) == 0) && (*p != '\0'))
+    /*
+      Shell operators are returned as individual arguments.
+    */
+    if ((*p == '&') && (*(p+1) == '&'))
+      {
+        p+=2;
+        continue;
+      }
+    if ((*p == '|') && (*(p+1) == '|'))
+      {
+        p+=2;
+        continue;
+      }
+    if ((*p == ';') || (*p == '&') || (*p == '|'))
+      {
+        p++;
+        continue;
+      }
+    /*
+      Consume one argument.
+    */
+    while ((*p != '\0') &&
+           (isspace((int) ((unsigned char) *p)) == 0) &&
+           (*p != '`') && (*p != ';') && (*p != '&') && (*p != '|'))
+    {
+      if (*p == '\\')
+        {
+          p++;  /* Skip the escape character */
+          if (*p != '\0')
+            p++;  /* Skip the escaped character */
+          continue;
+        }
+      if ((*p == '"') || (*p == '\''))
+        {
+          const char quote = (*p++);
+          while ((*p != quote) && (*p != '\0'))
+          {
+            if ((quote == '"') && (*p == '\\'))
+              {
+                p++;
+                if (*p != '\0')
+                  p++;
+                continue;
+              }
+            p++;
+          }
+        if (*p == quote)
+          p++;
+        continue;
+      }
       p++;
+    }
   }
+  /*
+    Instantiate argv.
+  */
   (*argc)++;
   argv=(char **) AcquireQuantumMemory((size_t) *argc+1UL,sizeof(*argv));
   if (argv == (char **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"UnableToConvertStringToARGV");
   /*
-    Convert string to an ASCII list.
+    Convert the string to an ASCII argument list.
   */
-  argv[0]=AcquireString("magick");
+  argv[0]=AcquireString(GetClientName());
   p=text;
   for (i=1; i < (ssize_t) *argc; i++)
   {
-    while (isspace((int) ((unsigned char) *p)) != 0)
+    const char
+      *q;
+
+    size_t
+      length = 0;
+
+    /*
+      Skip whitespace and backtick delimiters.
+    */
+    while ((isspace((int) ((unsigned char) *p)) != 0) || (*p == '`'))
       p++;
     q=p;
-    if (*q == '"')
-      {
-        p++;
-        for (q++; (*q != '"') && (*q != '\0'); q++) ;
-      }
+    if ((*q == '&') && (*(q+1) == '&'))
+      q+=2;
     else
-      if (*q == '\'')
-        {
-          p++;
-          for (q++; (*q != '\'') && (*q != '\0'); q++) ;
-        }
+      if ((*q == '|') && (*(q+1) == '|'))
+        q+=2;
       else
-        while ((isspace((int) ((unsigned char) *q)) == 0) && (*q != '\0'))
+        if ((*q == ';') || (*q == '&') || (*q == '|'))
           q++;
+        else
+          {
+            while ((*q != '\0') &&
+                   (isspace((int) ((unsigned char) *q)) == 0) &&
+                   (*q != '`') && (*q != ';') && (*q != '&') && (*q != '|'))
+            {
+              if (*q == '\\')
+                {
+                  q++;
+                  if (*q != '\0')
+                    q++;
+                  continue;
+                }
+              if ((*q == '"') || (*q == '\''))
+                {
+                  const char quote = (*q++);
+                  while ((*q != quote) && (*q != '\0'))
+                  {
+                    if ((quote == '"') && (*q == '\\'))
+                      {
+                        q++;
+                        if (*q != '\0')
+                          q++;
+                        continue;
+                      }
+                    q++;
+                  }
+                  if (*q == quote)
+                    q++;
+                  continue;
+                }
+              q++;
+            }
+          }
+    /*
+      Allocate buffer matching at least the raw substring size + safety padding.
+    */
     argv[i]=(char *) AcquireQuantumMemory((size_t) (q-p)+MagickPathExtent,
       sizeof(**argv));
     if (argv[i] == (char *) NULL)
@@ -2112,11 +2260,47 @@ MagickExport char **StringToArgv(const char *text,int *argc)
         ThrowFatalException(ResourceLimitFatalError,
           "UnableToConvertStringToARGV");
       }
-    (void) memcpy(argv[i],p,(size_t) (q-p));
-    argv[i][q-p]='\0';
-    p=q;
-    while ((isspace((int) ((unsigned char) *p)) == 0) && (*p != '\0'))
-      p++;
+    /*
+      Copy data while unescaping and stripping quotes incrementally.
+    */
+    if (((p != q) && ((*p == ';') || (*p == '&') || (*p == '|'))))
+      {
+        while (p < q)
+          argv[i][length++]=(*p++);
+      }
+    else
+      {
+        while (p < q)
+        {
+          if (*p == '\\')
+            {
+              p++;  /* Skip '\\' */
+              if (p < q)
+                argv[i][length++]=(*p++);
+              continue;
+            }
+          if ((*p == '"') || (*p == '\''))
+            {
+              const char quote = *p++; /* Skip open quote */
+              while ((p < q) && (*p != quote))
+              {
+                if ((quote == '"') && (*p == '\\'))
+                  {
+                    p++;  /* Skip inner '\\' */
+                    if (p < q)
+                      argv[i][length++]=(*p++);
+                    continue;
+                  }
+                argv[i][length++]=(*p++);
+              }
+            if ((p < q) && (*p == quote))
+              p++;  /* Skip close quote */
+            continue;
+          }
+          argv[i][length++]=(*p++);
+        }
+      }
+    argv[i][length]='\0';
   }
   argv[i]=(char *) NULL;
   return(argv);
@@ -2145,7 +2329,7 @@ MagickExport char **StringToArgv(const char *text,int *argc)
 %
 %  The format of the StringToArrayOfDoubles method is:
 %
-%     double *StringToArrayOfDoubles(const char *string,size_t *count,
+%     double *StringToArrayOfDoubles(const char *string,ssize_t *count,
 %       ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
@@ -2216,7 +2400,11 @@ MagickExport double *StringToArrayOfDoubles(const char *string,ssize_t *count,
   {
     array[i++]=StringToDouble(p,&q);
     p=q;
-    while ((isspace((int) ((unsigned char) *p)) != 0) || (*p == ','))
+    while (isspace((int) ((unsigned char) *p)) != 0)
+      p++;
+    if (*p == ',')
+      p++;
+    while (isspace((int) ((unsigned char) *p)) != 0)
       p++;
   }
   return(array);
@@ -2339,9 +2527,9 @@ MagickExport char **StringToList(const char *text)
 %  string at each carriage return discovered.  The list is converted to HEX
 %  characters if any control characters are discovered within the text string.
 %
-%  The format of the StringToList method is:
+%  The format of the StringToStrings method is:
 %
-%      char **StringToList(const char *text,size_t *lines)
+%      char **StringToStrings(const char *text,size_t *count)
 %
 %  A description of each parameter follows:
 %
@@ -2389,7 +2577,7 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
       textlist=(char **) AcquireQuantumMemory((size_t) lines+1UL,
         sizeof(*textlist));
       if (textlist == (char **) NULL)
-        ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+        return((char **) NULL);
       p=text;
       for (i=0; i < (ssize_t) lines; i++)
       {
@@ -2399,7 +2587,15 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
         textlist[i]=(char *) AcquireQuantumMemory((size_t) (q-p)+1,
           sizeof(**textlist));
         if (textlist[i] == (char *) NULL)
-          ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+          {
+            ssize_t
+              j;
+
+            for (j=0; j < i; j++)
+              textlist[j]=DestroyString(textlist[j]);
+            textlist=(char **) RelinquishMagickMemory(textlist);
+            return((char **) NULL);
+          }
         (void) memcpy(textlist[i],p,(size_t) (q-p));
         textlist[i][q-p]='\0';
         if (*q == '\r')
@@ -2425,38 +2621,46 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
       textlist=(char **) AcquireQuantumMemory((size_t) lines+1UL,
         sizeof(*textlist));
       if (textlist == (char **) NULL)
-        ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+        return((char **) NULL);
       p=text;
       for (i=0; i < (ssize_t) lines; i++)
       {
         size_t
+          chunk,
           length;
 
         textlist[i]=(char *) AcquireQuantumMemory(2UL*MagickPathExtent,
           sizeof(**textlist));
         if (textlist[i] == (char *) NULL)
-          ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+          {
+            for (j=0; j < i; j++)
+              textlist[j]=DestroyString(textlist[j]);
+            textlist=(char **) RelinquishMagickMemory(textlist);
+            return((char **) NULL);
+          }
         (void) FormatLocaleString(textlist[i],MagickPathExtent,"0x%08lx: ",
-          (long) (CharsPerLine*i));
+          (unsigned long) (CharsPerLine*i));
         q=textlist[i]+strlen(textlist[i]);
         length=strlen(p);
-        for (j=1; j <= (ssize_t) MagickMin(length,CharsPerLine); j++)
+        chunk=MagickMin(length,CharsPerLine);
+        for (j=0; j < (ssize_t) chunk; j++)
         {
-          (void) FormatLocaleString(hex_string,MagickPathExtent,"%02x",*(p+j));
+          (void) FormatLocaleString(hex_string,MagickPathExtent,"%02x",
+            (unsigned int) ((unsigned char) p[j]));
           (void) CopyMagickString(q,hex_string,MagickPathExtent);
           q+=(ptrdiff_t) 2;
-          if ((j % 0x04) == 0)
+          if (((j+1) % 0x04) == 0)
             *q++=' ';
         }
-        for ( ; j <= CharsPerLine; j++)
+        for ( ; j < CharsPerLine; j++)
         {
           *q++=' ';
           *q++=' ';
-          if ((j % 0x04) == 0)
+          if (((j+1) % 0x04) == 0)
             *q++=' ';
         }
         *q++=' ';
-        for (j=1; j <= (ssize_t) MagickMin(length,CharsPerLine); j++)
+        for (j=0; j < (ssize_t) chunk; j++)
         {
           if (isprint((int) ((unsigned char) *p)) != 0)
             *q++=(*p);
@@ -2465,10 +2669,22 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
           p++;
         }
         *q='\0';
-        textlist[i]=(char *) ResizeQuantumMemory(textlist[i],(size_t) (q-
-          textlist[i]+1),sizeof(**textlist));
-        if (textlist[i] == (char *) NULL)
-          ThrowFatalException(ResourceLimitFatalError,"UnableToConvertText");
+        {
+          char
+            *resized;
+
+          resized=(char *) ResizeQuantumMemory(textlist[i],(size_t) (q-
+            textlist[i]+1),sizeof(**textlist));
+          if (resized == (char *) NULL)
+            {
+              textlist[i]=(char *) NULL;
+              for (j=0; j < i; j++)
+                textlist[j]=DestroyString(textlist[j]);
+              textlist=(char **) RelinquishMagickMemory(textlist);
+              return((char **) NULL);
+            }
+          textlist[i]=resized;
+        }
       }
     }
   if (count != (size_t *) NULL)
@@ -2552,8 +2768,6 @@ MagickExport size_t StripMagickString(char *message)
   if (*message == '\0')
     return(0);
   length=strlen(message);
-  if (length == 1)
-    return(1);
   p=message;
   while (isspace((int) ((unsigned char) *p)) != 0)
     p++;
@@ -2565,12 +2779,18 @@ MagickExport size_t StripMagickString(char *message)
   if (q > p)
     if ((*q == '\'') || (*q == '"'))
       q--;
-  (void) memmove(message,p,(size_t) (q-p+1));
-  message[q-p+1]='\0';
+  if (q < p)
+    {
+      *message='\0';
+      return(0);
+    }
+  length=(size_t) (q-p+1);
+  (void) memmove(message,p,length);
+  message[length]='\0';
   for (p=message; *p != '\0'; p++)
     if (*p == '\n')
       *p=' ';
-  return((size_t) (q-p+1));
+  return(length);
 }
 
 /*
@@ -2621,21 +2841,27 @@ MagickExport MagickBooleanType SubstituteString(char **string,
   ssize_t
     offset;
 
+  assert(string != (char **) NULL);
+  assert(*string != (char *) NULL);
+  assert(search != (const char *) NULL);
+  assert(replace != (const char *) NULL);
+  if (*search == '\0')
+    return(MagickFalse);
   status=MagickFalse;
-  search_extent=0,
-  replace_extent=0;
-  for (p=strchr(*string,*search); p != (char *) NULL; p=strchr(p+1,*search))
+  search_extent=strlen(search);
+  replace_extent=strlen(replace);
+  p=strchr(*string,*search);
+  while (p != (char *) NULL)
   {
-    if (search_extent == 0)
-      search_extent=strlen(search);
     if (strncmp(p,search,search_extent) != 0)
-      continue;
+      {
+        p=strchr(p+1,*search);
+        continue;
+      }
     /*
       We found a match.
     */
     status=MagickTrue;
-    if (replace_extent == 0)
-      replace_extent=strlen(replace);
     if (replace_extent > search_extent)
       {
         /*
@@ -2655,8 +2881,9 @@ MagickExport MagickBooleanType SubstituteString(char **string,
     if (search_extent != replace_extent)
       (void) memmove(p+replace_extent,p+search_extent,
         strlen(p+search_extent)+1);
-    (void) memcpy(p,replace,replace_extent);
-    p+=(ptrdiff_t) replace_extent-1;
+    if (replace_extent != 0)
+      (void) memcpy(p,replace,replace_extent);
+    p=strchr(p+replace_extent,*search);
   }
   return(status);
 }

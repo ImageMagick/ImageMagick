@@ -43,7 +43,7 @@
 % This module provides not only a general morphology function, and the ability
 % to apply more advanced or iterative morphologies, but also functions for the
 % generation of many different types of kernel arrays from user supplied
-% arguments. Prehaps even the generation of a kernel from a small image.
+% arguments. Perhaps even the generation of a kernel from a small image.
 */
 
 /*
@@ -289,9 +289,9 @@ static KernelInfo *ParseKernelArray(const char *kernel_string)
       /* Offset Handling and Checks */
       if ( args.xi  < 0.0 || args.psi < 0.0 )
         return(DestroyKernelInfo(kernel));
-      kernel->x = ((flags & XValue)!=0) ? (ssize_t)args.xi
+      kernel->x = ((flags & XValue)!=0) ? CastDoubleToSsizeT(args.xi)
                                         : (ssize_t) (kernel->width-1)/2;
-      kernel->y = ((flags & YValue)!=0) ? (ssize_t)args.psi
+      kernel->y = ((flags & YValue)!=0) ? CastDoubleToSsizeT(args.psi)
                                         : (ssize_t) (kernel->height-1)/2;
       if ( kernel->x >= (ssize_t) kernel->width ||
            kernel->y >= (ssize_t) kernel->height )
@@ -457,9 +457,9 @@ static KernelInfo *ParseKernelName(const char *kernel_string,
       if ( args.sigma < 1.0 )          /* if height too small */
         args.sigma = args.rho;         /* then  height = width */
       if ( (flags & XValue) == 0 )     /* center offset if not defined */
-        args.xi = (double)(((ssize_t)args.rho-1)/2);
+        args.xi = (double)((CastDoubleToSsizeT(args.rho)-1)/2);
       if ( (flags & YValue) == 0 )
-        args.psi = (double)(((ssize_t)args.sigma-1)/2);
+        args.psi = (double)((CastDoubleToSsizeT(args.sigma)-1)/2);
       break;
     /* Distance Kernel Defaults */
     case ChebyshevKernel:
@@ -536,6 +536,8 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
           {
             if (kernel != (KernelInfo *) NULL)
               kernel=DestroyKernelInfo(kernel);
+            if (kernel_cache != (char *) NULL)
+              kernel_cache=DestroyString(kernel_cache);
             return((KernelInfo *) NULL);
           }
 
@@ -602,7 +604,7 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %       NOTE: that the 'radius' is optional, but if provided can limit (clip)
 %       the final size of the resulting kernel to a square 2*radius+1 in size.
 %       The radius should be at least 2 times that of the sigma value, or
-%       sever clipping and aliasing may result.  If not given or set to 0 the
+%       severe clipping and aliasing may result.  If not given or set to 0 the
 %       radius will be determined so as to produce the best minimal error
 %       result, which is usually much larger than is normally needed.
 %
@@ -788,7 +790,7 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %      the default FreiChen (type 0) kernel.  As such  FreiChen:45  will look
 %      like a  Sobel:45  but with 'sqrt(2)' instead of '2' values.
 %
-%      WARNING: The above was layed out as per
+%      WARNING: The above was laid out as per
 %          http://www.math.tau.ac.il/~turkel/notes/edge_detectors.pdf
 %      But rotated 90 degrees so direction is from left rather than the top.
 %      I have yet to find any secondary confirmation of the above. The only
@@ -816,7 +818,7 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %    Disk:[{radius}[,{scale}]]
 %       Generate a binary disk, thresholded at the radius given, the radius
 %       may be a float-point value. Final Kernel size is floor(radius)*2+1
-%       square. A radius of 5.3 is the default.
+%       square. The default is a radius of approximately 4.3 (a 9x9 kernel).
 %
 %       NOTE: That a low radii Disk kernels produce the same results as
 %       many of the previously defined kernels, but differ greatly at larger
@@ -1050,7 +1052,8 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
           AcquireAlignedMemory(1,sizeof(*kernel->values)));
         if (kernel->values == (MagickRealType *) NULL)
           return(DestroyKernelInfo(kernel));
-        kernel->maximum = kernel->values[0] = args->rho;
+        kernel->values[0] = args->rho;
+        CalcKernelMetaData(kernel);  /* ranges, minimum and maximum */
         break;
       }
       break;
@@ -1168,7 +1171,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         ** It generates a gaussian 3 times the width, and compresses it into
         ** the expected range.  This produces a closer normalization of the
         ** resulting kernel, especially for very low sigma values.
-        ** As such while wierd it is prefered.
+        ** As such while weird it is preferred.
         **
         ** I am told this method originally came from Photoshop.
         **
@@ -1323,12 +1326,22 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         /* set all kernel values within diamond area to scale given */
         for ( i=0, v=0; v < (ssize_t)kernel->height; v++)
           {
-            size_t
-              alpha = order_f / ( fact((size_t) v) * fact(kernel->height-(size_t) v-1) );
+            /* Each binomial coefficient fits in a size_t, but their product
+            ** times order_f did not (orders >= 18 on 64-bit, >= 11 on 32-bit).
+            ** Form the product in floating point instead.
+            */
+            const double
+              alpha = (double) (order_f / ( fact((size_t) v) *
+                fact(kernel->height-(size_t) v-1) ));
 
             for ( u=0; u < (ssize_t)kernel->width; u++, i++)
-              kernel->positive_range += kernel->values[i] = (double)
-                (alpha * order_f / ( fact((size_t) u) * fact(kernel->height-(size_t) u-1) ));
+              {
+                const double
+                  beta = (double) (order_f / ( fact((size_t) u) *
+                    fact(kernel->width-(size_t) u-1) ));
+
+                kernel->positive_range += kernel->values[i] = alpha*beta;
+              }
           }
         kernel->minimum = 1.0;
         kernel->maximum = kernel->values[kernel->x+kernel->y*(ssize_t) kernel->width];
@@ -1340,7 +1353,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       Convolution Kernels - Well Known Named Constant Kernels
     */
     case LaplacianKernel:
-      { switch ( (int) args->rho ) {
+      { switch ( CastDoubleToInt(args->rho) ) {
           case 0:
           default: /* laplacian square filter -- default */
             kernel=ParseKernelArray("3: -1,-1,-1  -1,8,-1  -1,-1,-1");
@@ -1426,7 +1439,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       /* Direction is set to be left to right positive */
       /* http://www.math.tau.ac.il/~turkel/notes/edge_detectors.pdf -- RIGHT? */
       /* http://ltswww.epfl.ch/~courstiv/exos_labos/sol3.pdf -- WRONG? */
-      { switch ( (int) args->rho ) {
+      { switch ( CastDoubleToInt(args->rho) ) {
           default:
           case 0:
             kernel=ParseKernelArray("3: 1,0,-1  2,0,-2  1,0,-1");
@@ -1586,8 +1599,8 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             if ((args->xi < 0.0) || (args->xi  >= (double) kernel->width) ||
                 (args->psi < 0.0) || (args->psi >= (double) kernel->height))
               return(DestroyKernelInfo(kernel));    /* invalid args given */
-            kernel->x = (ssize_t) args->xi;
-            kernel->y = (ssize_t) args->psi;
+            kernel->x = CastDoubleToSsizeT(args->xi);
+            kernel->y = CastDoubleToSsizeT(args->psi);
             scale = 1.0;
           }
         if (AcquireKernelValues(kernel) == MagickFalse)
@@ -1625,7 +1638,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
       case DiskKernel:
         {
           ssize_t
-            limit = (ssize_t)(args->rho*args->rho);
+            limit = CastDoubleToSsizeT(args->rho*args->rho);
 
           if (args->rho < 0.4)           /* default radius approx 4.3 */
             kernel->width = kernel->height = 9L, limit = 18L;
@@ -1691,20 +1704,22 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         {
           ssize_t
             limit1,
-            limit2,
+            limit2;
+
+          double
             scale;
 
           if (args->rho < args->sigma)
             {
               kernel->width = CastDoubleToSizeT(args->sigma)*2+1;
-              limit1 = (ssize_t)(args->rho*args->rho);
-              limit2 = (ssize_t)(args->sigma*args->sigma);
+              limit1 = CastDoubleToSsizeT(args->rho*args->rho);
+              limit2 = CastDoubleToSsizeT(args->sigma*args->sigma);
             }
           else
             {
               kernel->width = CastDoubleToSizeT(args->rho)*2+1;
-              limit1 = (ssize_t)(args->sigma*args->sigma);
-              limit2 = (ssize_t)(args->rho*args->rho);
+              limit1 = CastDoubleToSsizeT(args->sigma*args->sigma);
+              limit2 = CastDoubleToSsizeT(args->rho*args->rho);
             }
           if ( limit2 <= 0 )
             kernel->width = 7L, limit1 = 7L, limit2 = 11L;
@@ -1715,7 +1730,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             return(DestroyKernelInfo(kernel));
 
           /* set a ring of points of 'scale' ( 0.0 for PeaksKernel ) */
-          scale = (ssize_t) (( type == PeaksKernel) ? 0.0 : args->xi);
+          scale = ( type == PeaksKernel) ? 0.0 : args->xi;
           for ( i=0, v= -kernel->y; v <= (ssize_t)kernel->y; v++)
             for ( u=-kernel->x; u <= (ssize_t)kernel->x; u++, i++)
               { ssize_t radius=u*u+v*v;
@@ -1753,7 +1768,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case DiagonalsKernel:
         {
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               { KernelInfo
@@ -1785,7 +1800,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case LineEndsKernel:
         { /* Kernels for finding the end of thin lines */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               /* set of kernels to find all end of lines */
@@ -1815,7 +1830,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case LineJunctionsKernel:
         { /* kernels for finding the junctions of multiple lines */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 0:
             default:
               /* set of kernels to find all line junctions */
@@ -1851,7 +1866,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         { /* Ridges - Ridge finding kernels */
           KernelInfo
             *new_kernel;
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 1:
             default:
               kernel=ParseKernelArray("3x1:0,1,0");
@@ -1935,7 +1950,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
         }
       case SkeletonKernel:
         {
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             case 1:
             default:
               /* Traditional Skeleton...
@@ -1994,7 +2009,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
           ** Note kernels do not specify the origin pixel, allowing them
           ** to be used for both thickening and thinning operations.
           */
-          switch ( (int) args->rho ) {
+          switch ( CastDoubleToInt(args->rho) ) {
             /* SE for 4-connected thinning */
             case 41: /* SE_4_1 */
               kernel=ParseKernelArray("3: -,-,1  0,-,1  -,-,1");
@@ -2155,6 +2170,8 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
     default:
       {
         /* No-Op Kernel - Basically just a single pixel on its own */
+        if (kernel != (KernelInfo *) NULL)
+          kernel=DestroyKernelInfo(kernel);  /* do not leak the base kernel */
         kernel=ParseKernelArray("1:1");
         if (kernel == (KernelInfo *) NULL)
           return(kernel);
@@ -2203,6 +2220,9 @@ MagickExport KernelInfo *CloneKernelInfo(const KernelInfo *kernel)
   if (new_kernel == (KernelInfo *) NULL)
     return(new_kernel);
   *new_kernel=(*kernel); /* copy values in structure */
+  new_kernel->values=(MagickRealType *) NULL;
+  new_kernel->next=(KernelInfo *) NULL;  /* must not alias the original list,
+    otherwise DestroyKernelInfo() below would free the caller's kernels */
 
   /* replace the values with a copy of the values */
   if (AcquireKernelValues(new_kernel) == MagickFalse)
@@ -2465,6 +2485,8 @@ static void CalcKernelMetaData(KernelInfo *kernel)
   kernel->negative_range = kernel->positive_range = 0.0;
   for (i=0; i < (kernel->width*kernel->height); i++)
     {
+      if (IsNaN(kernel->values[i]))
+        continue;   /* 'nan' marks a value that is not part of the kernel */
       if ( fabs(kernel->values[i]) < MagickEpsilon )
         kernel->values[i] = 0.0;
       ( kernel->values[i] < 0)
@@ -2615,7 +2637,9 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "InvalidOption","`%s'","not a primitive morphology method");
-      break;
+      morphology_view=DestroyCacheView(morphology_view);
+      image_view=DestroyCacheView(image_view);
+      return(-1);
     }
   }
   changed=0;
@@ -2777,7 +2801,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
       for (j=0; j < (ssize_t) GetOpenMPMaximumThreads(); j++)
         changed+=changes[j];
       changes=(size_t *) RelinquishMagickMemory(changes);
-      return(status ? (ssize_t) (changed/GetImageChannels(image)) : 0);
+      return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
     }
   /*
     Normal handling of horizontal or rectangular kernels (row by row).
@@ -2874,7 +2898,6 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             break;
           }
           case DilateMorphology:
-          case ErodeIntensityMorphology:
           {
             pixel=0.0;
             break;
@@ -3065,7 +3088,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
               Select pixel with minimum intensity within kernel neighbourhood.
 
               The kernel is not reflected for this operation.
+
+              Start above any possible intensity: a neighbourhood of pure
+              white has intensity == QuantumRange (give or take rounding) and
+              would otherwise never be selected, yielding black.
             */
+            minimum=MagickMaximumValue;
             k=kernel->values;
             for (v=0; v < (ssize_t) kernel->height; v++)
             {
@@ -3093,8 +3121,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             /*
               Select pixel with maximum intensity within kernel neighbourhood.
 
-              The kernel is not reflected for this operation.
+              The kernel is reflected for this operation.
+
+              Start below any possible intensity (mirrors the Erode case), so
+              an all-black neighbourhood still selects a real neighbour.
             */
+            maximum=(-MagickMaximumValue);
             k=(&kernel->values[kernel->width*kernel->height-1]);
             for (v=0; v < (ssize_t) kernel->height; v++)
             {
@@ -3165,6 +3197,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         }
         if (quantum_pixels != (const Quantum *) NULL)
           {
+            /*
+              Count the change too, otherwise intensity methods always
+              report 0 changes and iterations=-1 stops after one pass.
+            */
+            if (quantum_pixels[i] != p[center+i])
+              changes[id]++;
             SetPixelChannel(morphology_image,channel,quantum_pixels[i],q);
             continue;
           }
@@ -3551,7 +3589,13 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
               }
               pixels+=(image->columns-1)*GetPixelChannels(image);
             }
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
+            /*
+              Reflected kernel element for u=offset.x+1 on the origin row is
+              width*y+x-1 (same as the Distance case above); starting at
+              width*(y+1)-1 applied the wrong weights to the right-hand
+              neighbours.
+            */
+            k=(&kernel->values[(ssize_t) kernel->width*kernel->y+kernel->x-1]);
             pixels=q;
             for (u=offset.x+1; u < (ssize_t) kernel->width; u++)
             {
@@ -3610,9 +3654,6 @@ MagickPrivate Image *MorphologyApply(const Image *image,
   const KernelInfo *kernel, const CompositeOperator compose,const double bias,
   ExceptionInfo *exception)
 {
-  CompositeOperator
-    curr_compose;
-
   Image
     *curr_image,    /* Image we are working with or iterating */
     *work_image,    /* secondary image for primitive iteration */
@@ -3672,8 +3713,6 @@ MagickPrivate Image *MorphologyApply(const Image *image,
 
   /* initialise for cleanup */
   curr_image = (Image *) image;
-  curr_compose = image->compose;
-  (void) curr_compose;
   work_image = save_image = rslt_image = (Image *) NULL;
   reflected_kernel = (KernelInfo *) NULL;
 
@@ -3729,8 +3768,8 @@ MagickPrivate Image *MorphologyApply(const Image *image,
       changed=MorphologyPrimitiveDirect(rslt_image,method,kernel,exception);
 
       if (verbose != MagickFalse)
-        (void) (void) FormatLocaleFile(stderr,
-          "%s:%.20g.%.20g #%.20g => Changed %.20g\n",
+        (void) FormatLocaleFile(stderr,
+          "%s:%.17g.%.17g #%.17g => Changed %.17g\n",
           CommandOptionToMnemonic(MagickMorphologyOptions, method),
           1.0,0.0,1.0, (double) changed);
 
@@ -3878,11 +3917,11 @@ MagickPrivate Image *MorphologyApply(const Image *image,
         /* Extra information for debugging compound operations */
         if (verbose != MagickFalse) {
           if ( stage_limit > 1 )
-            (void) FormatLocaleString(v_info,MagickPathExtent,"%s:%.20g.%.20g -> ",
+            (void) FormatLocaleString(v_info,MagickPathExtent,"%s:%.17g.%.17g -> ",
              CommandOptionToMnemonic(MagickMorphologyOptions,method),(double)
              method_loop,(double) stage_loop);
           else if ( primitive != method )
-            (void) FormatLocaleString(v_info, MagickPathExtent, "%s:%.20g -> ",
+            (void) FormatLocaleString(v_info, MagickPathExtent, "%s:%.17g -> ",
               CommandOptionToMnemonic(MagickMorphologyOptions, method),(double)
               method_loop);
           else
@@ -3913,8 +3952,8 @@ MagickPrivate Image *MorphologyApply(const Image *image,
           if (verbose != MagickFalse) {
             if ( kernel_loop > 1 )
               (void) FormatLocaleFile(stderr, "\n"); /* add end-of-line from previous */
-            (void) (void) FormatLocaleFile(stderr,
-              "%s%s%s:%.20g.%.20g #%.20g => Changed %.20g",
+            (void) FormatLocaleFile(stderr,
+              "%s%s%s:%.17g.%.17g #%.17g => Changed %.17g",
               v_info,CommandOptionToMnemonic(MagickMorphologyOptions,
               primitive),(this_kernel == rflt_kernel ) ? "*" : "",
               (double) (method_loop+kernel_loop-1),(double) kernel_number,
@@ -3936,7 +3975,7 @@ MagickPrivate Image *MorphologyApply(const Image *image,
         } /* End Loop 4: Iterate the kernel with primitive */
 
         if (verbose != MagickFalse && kernel_changed != (size_t)changed)
-          (void) FormatLocaleFile(stderr, "   Total %.20g",(double) kernel_changed);
+          (void) FormatLocaleFile(stderr, "   Total %.17g",(double) kernel_changed);
         if (verbose != MagickFalse && stage_loop < stage_limit)
           (void) FormatLocaleFile(stderr, "\n"); /* add end-of-line before looping */
 
@@ -4156,7 +4195,12 @@ MagickExport Image *MorphologyImage(const Image *image,
           if ( curr_kernel == kernel )
             curr_kernel = CloneKernelInfo(kernel);
           if (curr_kernel == (KernelInfo *) NULL)
-            return((Image *) NULL);
+            {
+              (void) ThrowMagickException(exception,GetMagickModule(),
+                ResourceLimitError,"MemoryAllocationFailed","`%s'",
+                image->filename);
+              return((Image *) NULL);
+            }
           ScaleGeometryKernelInfo(curr_kernel, artifact);
         }
       }
@@ -4312,7 +4356,8 @@ static void RotateKernelInfo(KernelInfo *kernel, double angle)
           kernel->angle = fmod(kernel->angle+45.0, 360.0);
         }
       else
-        perror("Unable to rotate non-3x3 kernel by 45 degrees");
+        (void) FormatLocaleFile(stderr,
+          "Unable to rotate non-3x3 kernel by 45 degrees\n");
     }
   if ( 45.0 < fmod(angle, 180.0)  && fmod(angle,180.0) <= 135.0 )
     {
@@ -4365,7 +4410,8 @@ static void RotateKernelInfo(KernelInfo *kernel, double angle)
           kernel->angle = fmod(kernel->angle+90.0, 360.0);
         }
       else
-        perror("Unable to rotate a non-square, non-linear kernel 90 degrees");
+        (void) FormatLocaleFile(stderr,
+          "Unable to rotate a non-square, non-linear kernel 90 degrees\n");
     }
   if ( 135.0 < angle && angle <= 225.0 )
     {
@@ -4576,6 +4622,12 @@ MagickExport void ScaleKernelInfo(KernelInfo *kernel,
   else
     neg_scale = pos_scale;
 
+  /* guard against division by zero (for example an all-zero kernel) */
+  if ( fabs(pos_scale) < MagickEpsilon )
+    pos_scale = 1.0;
+  if ( fabs(neg_scale) < MagickEpsilon )
+    neg_scale = 1.0;
+
   /* finalize scaling_factor for positive and negative components */
   pos_scale = scaling_factor/pos_scale;
   neg_scale = scaling_factor/neg_scale;
@@ -4592,14 +4644,14 @@ MagickExport void ScaleKernelInfo(KernelInfo *kernel,
   kernel->minimum *= (kernel->minimum >= 0.0) ? pos_scale : neg_scale;
 
   /* swap kernel settings if user's scaling factor is negative */
-  if ( scaling_factor < MagickEpsilon ) {
+  if ( scaling_factor < 0.0 ) {  /* tiny positive factors must not swap */
     double t;
     t = kernel->positive_range;
     kernel->positive_range = kernel->negative_range;
     kernel->negative_range = t;
     t = kernel->maximum;
     kernel->maximum = kernel->minimum;
-    kernel->minimum = 1;
+    kernel->minimum = t;
   }
 
   return;
@@ -4716,7 +4768,16 @@ MagickExport void UnityAddKernelInfo(KernelInfo *kernel,
     UnityAddKernelInfo(kernel->next, scale);
 
   /* Add the scaled unity kernel to the existing kernel */
-  kernel->values[kernel->x+kernel->y*(ssize_t) kernel->width] += scale;
+  {
+    MagickRealType
+      *origin;
+
+    origin=(&kernel->values[kernel->x+kernel->y*(ssize_t) kernel->width]);
+    if (IsNaN(*origin))
+      *origin=(MagickRealType) scale;  /* origin was not part of the kernel */
+    else
+      *origin+=(MagickRealType) scale;
+  }
   CalcKernelMetaData(kernel);  /* recalculate the meta-data */
 
   return;

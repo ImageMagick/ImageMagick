@@ -101,12 +101,22 @@
 #include "librsvg/rsvg-cairo.h"
 #include "librsvg/librsvg-features.h"
 #endif
+#if defined(LIBRSVG_CHECK_VERSION)
+#if LIBRSVG_CHECK_VERSION(2,46,0)
+#define MagickRSVGHaveReadStream  1
+#endif
+#if LIBRSVG_CHECK_VERSION(2,52,0)
+#define MagickRSVGHaveRenderDocument  1
+#endif
+#endif
 #endif
 
 /*
   Define declarations.
 */
 #define DefaultSVGDensity  96.0
+#define DefaultRSVGDensity  90.0  /* librsvg default, used when no DPI is set */
+#define DefaultRSVGFontSize  12.0  /* librsvg default font size in pixels */
 
 /*
   Typedef declarations.
@@ -141,7 +151,7 @@ typedef struct _SVGInfo
   Image
     *image;
 
-  const ImageInfo
+  ImageInfo
     *image_info;
 
   AffineMatrix
@@ -186,6 +196,10 @@ typedef struct _SVGInfo
 
   ssize_t
     svgDepth;
+
+  size_t
+    text_glyphs,
+    max_text_glyphs;
 } SVGInfo;
 
 /*
@@ -195,9 +209,6 @@ typedef struct _SVGInfo
 static SemaphoreInfo
   *rsvg_semaphore = (SemaphoreInfo *) NULL;
 #endif
-
-static SplayTreeInfo
-  *svg_tree = (SplayTreeInfo *) NULL;
 
 /*
   Static declarations.
@@ -303,6 +314,16 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
   /*
     Our best hope for compliance with the SVG standard.
   */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,"svg:decode") == MagickFalse)
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        "svg:decode");
+      return((Image *) NULL);
+    }
   delegate_info=GetDelegateInfo("svg:decode",(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     return((Image *) NULL);
@@ -312,14 +333,14 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
   (void) FormatLocaleString(output_filename,MagickPathExtent,"%s.png",unique);
   (void) RelinquishUniqueFileResource(unique);
   density=AcquireString("");
-  (void) FormatLocaleString(density,MagickPathExtent,"%.20g",
+  (void) FormatLocaleString(density,MagickPathExtent,"%.17g",
     sqrt(image->resolution.x*image->resolution.y));
   (void) FormatLocaleString(background,MagickPathExtent,
-    "rgb(%.20g%%,%.20g%%,%.20g%%)",
+    "rgb(%.17g%%,%.17g%%,%.17g%%)",
     100.0*QuantumScale*image->background_color.red,
     100.0*QuantumScale*image->background_color.green,
     100.0*QuantumScale*image->background_color.blue);
-  (void) FormatLocaleString(opacity,MagickPathExtent,"%.20g",QuantumScale*
+  (void) FormatLocaleString(opacity,MagickPathExtent,"%.17g",QuantumScale*
     image->background_color.alpha);
   (void) FormatLocaleString(command,MagickPathExtent,
     GetDelegateCommands(delegate_info),input_filename,output_filename,density,
@@ -340,7 +361,7 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
       read_info=CloneImageInfo(image_info);
       (void) CopyMagickString(read_info->filename,output_filename,
         MagickPathExtent);
-      svg_image=ReadImage(read_info,exception);
+      svg_image=ReadImageWithoutPostProcessing(read_info,exception);
       read_info=DestroyImageInfo(read_info);
       if (svg_image != (Image *) NULL)
         {
@@ -361,6 +382,181 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
 }
 
 #if defined(MAGICKCORE_RSVG_DELEGATE)
+#if defined(MAGICKCORE_CAIRO_DELEGATE)
+#if defined(MagickRSVGHaveRenderDocument)
+static MagickBooleanType RSVGLengthToPixels(const RsvgLength *length,
+  const double dpi,double *pixels)
+{
+  switch (length->unit)
+  {
+    case RSVG_UNIT_PX:
+    {
+      *pixels=length->length;
+      break;
+    }
+    case RSVG_UNIT_IN:
+    {
+      *pixels=length->length*dpi;
+      break;
+    }
+    case RSVG_UNIT_CM:
+    {
+      *pixels=length->length*dpi/2.54;
+      break;
+    }
+    case RSVG_UNIT_MM:
+    {
+      *pixels=length->length*dpi/25.4;
+      break;
+    }
+    case RSVG_UNIT_PT:
+    {
+      *pixels=length->length*dpi/72.0;
+      break;
+    }
+    case RSVG_UNIT_PC:
+    {
+      *pixels=length->length*dpi/6.0;
+      break;
+    }
+    /*
+      librsvg does not expose the font size of the root element, assume its
+      default.
+    */
+    case RSVG_UNIT_EM:
+    {
+      *pixels=length->length*DefaultRSVGFontSize;
+      break;
+    }
+    case RSVG_UNIT_EX:
+#if LIBRSVG_CHECK_VERSION(2,58,0)
+    case RSVG_UNIT_CH:
+#endif
+    {
+      *pixels=length->length*DefaultRSVGFontSize/2.0;
+      break;
+    }
+    default:
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+#endif
+static MagickBooleanType GetRSVGIntrinsicSize(RsvgHandle *svg_handle,
+  double dpi_x,double dpi_y,double *width,double *height)
+{
+#if defined(MagickRSVGHaveRenderDocument)
+  gboolean
+    has_height,
+    has_viewbox,
+    has_width,
+    status;
+
+  RsvgLength
+    height_length,
+    width_length;
+
+  RsvgRectangle
+    ink_rect,
+    logical_rect,
+    viewbox,
+    viewport;
+
+  /*
+    The natural size of the document as computed by the deprecated
+    rsvg_handle_get_dimensions(): the width and height of the <svg> element,
+    the viewBox for percentage units, or else the extents of the drawing,
+    rounded to whole pixels.
+  */
+  *width=0.0;
+  *height=0.0;
+  if ((fabs(dpi_x) < MagickEpsilon) || (fabs(dpi_y) < MagickEpsilon))
+    dpi_x=dpi_y=0.0;
+  if (dpi_x <= 0.0)
+    dpi_x=DefaultRSVGDensity;
+  if (dpi_y <= 0.0)
+    dpi_y=DefaultRSVGDensity;
+  status=rsvg_handle_get_intrinsic_size_in_pixels(svg_handle,width,height);
+  if (status == FALSE)
+    {
+      (void) memset(&viewbox,0,sizeof(viewbox));
+      rsvg_handle_get_intrinsic_dimensions(svg_handle,&has_width,&width_length,
+        &has_height,&height_length,&has_viewbox,&viewbox);
+      /*
+        A missing width or height defaults to 100%; older librsvg versions
+        leave the length unset in that case.
+      */
+      if (has_width == FALSE)
+        {
+          width_length.length=1.0;
+          width_length.unit=RSVG_UNIT_PERCENT;
+        }
+      if (has_height == FALSE)
+        {
+          height_length.length=1.0;
+          height_length.unit=RSVG_UNIT_PERCENT;
+        }
+      if ((has_viewbox != FALSE) &&
+          ((width_length.unit == RSVG_UNIT_PERCENT) ||
+           (height_length.unit == RSVG_UNIT_PERCENT)))
+        {
+          status=TRUE;
+          if ((fabs(viewbox.width) <= DBL_EPSILON) ||
+              (fabs(viewbox.height) <= DBL_EPSILON))
+            *width=*height=0.0;
+          else if ((width_length.unit == RSVG_UNIT_PERCENT) &&
+                   (height_length.unit == RSVG_UNIT_PERCENT))
+            {
+              *width=viewbox.width;
+              *height=viewbox.height;
+            }
+          else if (height_length.unit == RSVG_UNIT_PERCENT)
+            {
+              if (RSVGLengthToPixels(&width_length,dpi_x,width) == MagickFalse)
+                status=FALSE;
+              *height=(*width)*viewbox.height/viewbox.width;
+            }
+          else
+            {
+              if (RSVGLengthToPixels(&height_length,dpi_y,height) == MagickFalse)
+                status=FALSE;
+              *width=(*height)*viewbox.width/viewbox.height;
+            }
+        }
+    }
+  if (status == FALSE)
+    {
+      viewport.x=0.0;
+      viewport.y=0.0;
+      viewport.width=1.0;
+      viewport.height=1.0;
+      if (rsvg_handle_get_geometry_for_layer(svg_handle,(const char *) NULL,
+            &viewport,&ink_rect,&logical_rect,(GError **) NULL) == FALSE)
+        return(MagickFalse);
+      *width=ink_rect.width;
+      *height=ink_rect.height;
+    }
+  *width=round(*width);
+  *height=round(*height);
+  if ((!(*width >= 0.0)) || (!(*height >= 0.0)) ||
+      (*width > (double) INT_MAX) || (*height > (double) INT_MAX))
+    return(MagickFalse);
+  return(MagickTrue);
+#else
+  RsvgDimensionData
+    dimension_info;
+
+  (void) dpi_x;
+  (void) dpi_y;
+  rsvg_handle_get_dimensions(svg_handle,&dimension_info);
+  *width=(double) dimension_info.width;
+  *height=(double) dimension_info.height;
+  return(MagickTrue);
+#endif
+}
+
+#endif
 static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -377,19 +573,26 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
   MemoryInfo
     *pixel_info;
 
-  RsvgDimensionData
-    dimension_info;
+  double
+    dimension_height,
+    dimension_width,
+    intrinsic_height,
+    intrinsic_width;
 
   unsigned char
     *p,
     *pixels;
-
 #else
   GdkPixbuf
     *pixel_buffer;
 
   const guchar
     *p;
+#endif
+
+#if defined(MagickRSVGHaveReadStream)
+  GInputStream
+    *stream;
 #endif
 
   GError
@@ -442,6 +645,38 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
   if ((fabs(image->resolution.x) > MagickEpsilon) &&
       (fabs(image->resolution.y) > MagickEpsilon))
     rsvg_handle_set_dpi_x_y(svg_handle,image->resolution.x,image->resolution.y);
+#if defined(MagickRSVGHaveReadStream)
+  stream=g_memory_input_stream_new();
+  while ((n=ReadBlob(image,MagickMaxBufferExtent-1,buffer)) > 0)
+  {
+    guchar
+      *chunk;
+
+    chunk=(guchar *) g_try_malloc((gsize) n);
+    if (chunk == (guchar *) NULL)
+      {
+        buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+        g_object_unref(stream);
+        g_object_unref(svg_handle);
+        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+      }
+    (void) memcpy(chunk,buffer,(size_t) n);
+    g_memory_input_stream_add_data(G_MEMORY_INPUT_STREAM(stream),chunk,
+      (gssize) n,g_free);
+  }
+  buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+  error=(GError *) NULL;
+  if (rsvg_handle_read_stream_sync(svg_handle,stream,(GCancellable *) NULL,
+      &error) == FALSE)
+    {
+      if (error != (GError *) NULL)
+        g_error_free(error);
+      g_object_unref(stream);
+      g_object_unref(svg_handle);
+      ThrowReaderException(CorruptImageError,"UnableToReadImageData");
+    }
+  g_object_unref(stream);
+#else
   while ((n=ReadBlob(image,MagickMaxBufferExtent-1,buffer)) != 0)
   {
     buffer[n]='\0';
@@ -462,18 +697,23 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
       g_object_unref(svg_handle);
       ThrowReaderException(CorruptImageError,"UnableToReadImageData");
     }
+#endif
 #if defined(MAGICKCORE_CAIRO_DELEGATE)
   apply_density=MagickTrue;
-  rsvg_handle_get_dimensions(svg_handle,&dimension_info);
-  if ((dimension_info.width == 0) || (dimension_info.height == 0))
+  if ((GetRSVGIntrinsicSize(svg_handle,image->resolution.x,
+       image->resolution.y,&intrinsic_width,&intrinsic_height) == MagickFalse) ||
+      (ceil(intrinsic_width) <= 0.0) || (ceil(intrinsic_height) <= 0.0))
     {
       g_object_unref(svg_handle);
       ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
     }
+  dimension_width=ceil(intrinsic_width);
+  dimension_height=ceil(intrinsic_height);
   if ((image->resolution.x > 0.0) && (image->resolution.y > 0.0))
     {
-      RsvgDimensionData
-        dpi_dimension_info;
+      double
+        dpi_height,
+        dpi_width;
 
       /*
         We should not apply the density when the internal 'factor' is 'i'.
@@ -481,9 +721,10 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
       */
       rsvg_handle_set_dpi_x_y(svg_handle,image->resolution.x*256,
         image->resolution.y*256);
-      rsvg_handle_get_dimensions(svg_handle,&dpi_dimension_info);
-      if ((fabs((double) dpi_dimension_info.width-dimension_info.width) >= MagickEpsilon) ||
-          (fabs((double) dpi_dimension_info.height-dimension_info.height) >= MagickEpsilon))
+      if ((GetRSVGIntrinsicSize(svg_handle,image->resolution.x*256,
+           image->resolution.y*256,&dpi_width,&dpi_height) != MagickFalse) &&
+          ((fabs(ceil(dpi_width)-dimension_width) >= MagickEpsilon) ||
+           (fabs(ceil(dpi_height)-dimension_height) >= MagickEpsilon)))
         apply_density=MagickFalse;
       rsvg_handle_set_dpi_x_y(svg_handle,image->resolution.x,
         image->resolution.y);
@@ -495,9 +736,9 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
       if ((image->columns != 0) || (image->rows != 0))
         {
           image->resolution.x=DefaultSVGDensity*image->columns/
-            dimension_info.width;
+            dimension_width;
           image->resolution.y=DefaultSVGDensity*image->rows/
-            dimension_info.height;
+            dimension_height;
           if (fabs(image->resolution.x) < MagickEpsilon)
             image->resolution.x=image->resolution.y;
           else
@@ -511,20 +752,26 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
     }
   if (apply_density != MagickFalse)
     {
-      image->columns=(size_t) (image->resolution.x*dimension_info.width/
+      image->columns=(size_t) (image->resolution.x*dimension_width/
         DefaultSVGDensity);
-      image->rows=(size_t) (image->resolution.y*dimension_info.height/
+      image->rows=(size_t) (image->resolution.y*dimension_height/
         DefaultSVGDensity);
     }
   else
     {
-      image->columns=(size_t) dimension_info.width;
-      image->rows=(size_t) dimension_info.height;
+      image->columns=(size_t) dimension_width;
+      image->rows=(size_t) dimension_height;
     }
   pixel_info=(MemoryInfo *) NULL;
 #else
+#if LIBRSVG_CHECK_VERSION(2,59,0)
+  pixel_buffer=rsvg_handle_get_pixbuf_and_error(svg_handle,(GError **) NULL);
+#else
   pixel_buffer=rsvg_handle_get_pixbuf(svg_handle);
-  rsvg_handle_free(svg_handle);
+#endif
+  g_object_unref(svg_handle);
+  if (pixel_buffer == (GdkPixbuf *) NULL)
+    ThrowReaderException(CorruptImageError,"UnableToReadImageData");
   image->columns=gdk_pixbuf_get_width(pixel_buffer);
   image->rows=gdk_pixbuf_get_height(pixel_buffer);
 #endif
@@ -546,8 +793,9 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
         {
 #if !defined(MAGICKCORE_CAIRO_DELEGATE)
           g_object_unref(G_OBJECT(pixel_buffer));
-#endif
+#else
           g_object_unref(svg_handle);
+#endif
           ThrowReaderException(MissingDelegateError,
             "NoDecodeDelegateForThisImageFormat");
         }
@@ -587,7 +835,25 @@ static Image *RenderRSVGImage(const ImageInfo *image_info,Image *image,
       if (apply_density != MagickFalse)
         cairo_scale(cairo_image,image->resolution.x/DefaultSVGDensity,
           image->resolution.y/DefaultSVGDensity);
+#if defined(MagickRSVGHaveRenderDocument)
+      {
+        RsvgRectangle
+          viewport;
+
+        viewport.x=0.0;
+        viewport.y=0.0;
+        viewport.width=intrinsic_width;
+        viewport.height=intrinsic_height;
+        error=(GError *) NULL;
+        if (rsvg_handle_render_document(svg_handle,cairo_image,&viewport,&error) == FALSE)
+          {
+            if (error != (GError *) NULL)
+              g_error_free(error);
+          }
+      }
+#else
       rsvg_handle_render_cairo(svg_handle,cairo_image);
+#endif
       cairo_destroy(cairo_image);
       cairo_surface_destroy(cairo_surface);
       g_object_unref(svg_handle);
@@ -927,6 +1193,102 @@ static inline char *SVGEscapeString(const char* value)
   return(escaped_value);
 }
 
+static inline MagickBooleanType SVGIsNumberSeparator(const int c)
+{
+  return(((c == '\0') || (c == ',') || (isspace(c) != 0)) ? MagickTrue :
+    MagickFalse);
+}
+
+static char *SVGSanitizeNumberList(const char *value,
+  const MagickBooleanType allow_percent)
+{
+  char
+    *sanitized;
+
+  const char
+    *p,
+    *start;
+
+  size_t
+    extent,
+    length;
+
+  /*
+    Reduce an SVG "points" (or similar) attribute to a clean list of numbers.
+  */
+  if (value == (const char *) NULL)
+    return(AcquireString(""));
+  extent=2*strlen(value)+2;  /* each token may gain a leading separator */
+  sanitized=(char *) AcquireQuantumMemory(extent,sizeof(*sanitized));
+  if (sanitized == (char *) NULL)
+    return(AcquireString(""));
+  *sanitized='\0';
+  length=0;
+  p=value;
+  for ( ; ; )
+  {
+    size_t
+      digits;
+
+    while ((SVGIsNumberSeparator((int) ((unsigned char) *p)) != MagickFalse) &&
+           (*p != '\0'))
+      p++;
+    if (*p == '\0')
+      break;
+    start=p;
+    if ((*p == '+') || (*p == '-'))
+      p++;
+    digits=0;
+    while (isdigit((int) ((unsigned char) *p)) != 0)
+    {
+      p++;
+      digits++;
+    }
+    if (*p == '.')
+      {
+        p++;
+        while (isdigit((int) ((unsigned char) *p)) != 0)
+        {
+          p++;
+          digits++;
+        }
+      }
+    if (digits == 0)
+      break;
+    if ((*p == 'e') || (*p == 'E'))
+      {
+        const char
+          *exponent;
+
+        exponent=p+1;
+        if ((*exponent == '+') || (*exponent == '-'))
+          exponent++;
+        if (isdigit((int) ((unsigned char) *exponent)) == 0)
+          break;
+        while (isdigit((int) ((unsigned char) *exponent)) != 0)
+          exponent++;
+        p=exponent;
+      }
+    if ((allow_percent != MagickFalse) && (*p == '%'))
+      p++;
+    /*
+      A number must be followed by a separator, the end of the string, or the
+      sign / decimal point that begins the next number ("10-5", "1.5.5").
+    */
+    if ((SVGIsNumberSeparator((int) ((unsigned char) *p)) == MagickFalse) &&
+        (*p != '-') && (*p != '+') && (*p != '.'))
+      break;
+    if ((length+(size_t) (p-start)+2) > extent)
+      break;
+    if (length != 0)
+      sanitized[length++]=' ';
+    (void) memcpy(sanitized+length,start,(size_t) (p-start));
+    length+=(size_t) (p-start);
+    sanitized[length]='\0';
+  }
+  return(sanitized);
+}
+
 static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
   const char *style)
 {
@@ -1049,12 +1411,11 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
               font_size[MagickPathExtent],
               font_style[MagickPathExtent];
 
-            if (MagickSscanf(value,"%2048s %2048s %2048s",font_style,font_size,
-                  font_family) != 3)
+            if (MagickSscanf(value,"%2048s %2048s %2048s",font_style,font_size,font_family) != 3)
               break;
             if (GetUserSpaceCoordinateValue(svg_info,0,font_style) == 0)
               (void) FormatLocaleFile(svg_info->file,"font-style \"%s\"\n",
-                style);
+                font_style);
             else
               if (MagickSscanf(value,"%2048s %2048s",font_size,font_family) != 2)
                 break;
@@ -1149,7 +1510,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
         if (LocaleCompare(keyword,"shape-rendering") == 0)
           {
             (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-              LocaleCompare(value,"crispEdges") == 0);
+              LocaleCompare(value,"crispEdges") != 0);
             break;
           }
         if (LocaleCompare(keyword,"stop-color") == 0)
@@ -1165,7 +1526,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
                 break;
               }
             if (LocaleCompare(value,"#000000ff") == 0)
-              (void) FormatLocaleFile(svg_info->file,"fill '#000000'\n");
+              (void) FormatLocaleFile(svg_info->file,"stroke '#000000'\n");
             else
               (void) FormatLocaleFile(svg_info->file,
                 "stroke \"%s\"\n",value);
@@ -1173,7 +1534,7 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
           }
         if (LocaleCompare(keyword,"stroke-dasharray") == 0)
           {
-            (void) FormatLocaleFile(svg_info->file,"stroke-dasharray %s\n",
+            (void) FormatLocaleFile(svg_info->file,"stroke-dasharray \"%s\"\n",
               value);
             break;
           }
@@ -1261,6 +1622,83 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
   tokens=(char **) RelinquishMagickMemory(tokens);
 }
 
+static size_t GetSVGMaxTextGlyphs(const ImageInfo *image_info)
+{
+#define SVGMaxTextGlyphs  65536
+
+  char
+    *policy;
+
+  const char
+    *option;
+
+  size_t
+    ceiling,
+    limit;
+
+  /*
+    SVG text budget.
+
+  */
+  ceiling=(size_t) MAGICK_SSIZE_MAX;
+  limit=SVGMaxTextGlyphs;
+  policy=GetPolicyValue("system:max-text-glyphs");
+  if (policy != (char *) NULL)
+    {
+      if (LocaleCompare(policy,"unlimited") != 0)
+        ceiling=StringToSizeType(policy,100.0);
+      limit=MagickMin(limit,ceiling);
+      policy=DestroyString(policy);
+    }
+  option=GetImageOption(image_info,"svg:max-text-glyphs");
+  if (option != (const char *) NULL)
+    {
+      if (LocaleCompare(option,"unlimited") == 0)
+        limit=(size_t) MAGICK_SSIZE_MAX;
+      else
+        limit=StringToSizeType(option,100.0);
+    }
+  return(MagickMin(limit,ceiling));
+}
+
+static void SVGWriteText(xmlParserCtxtPtr parser,SVGInfo *svg_info,
+  const double x,const double y)
+{
+  char
+    *text;
+
+  const unsigned char
+    *p;
+
+  size_t
+    glyphs;
+
+  /*
+    Count UTF-8 code points (libxml2 always delivers UTF-8) and charge them
+    against the per-document budget before emitting the MVG primitive.
+  */
+  glyphs=0;
+  for (p=(const unsigned char *) svg_info->text; *p != '\0'; p++)
+    if ((*p & 0xc0) != 0x80)
+      glyphs++;
+  if ((glyphs > svg_info->max_text_glyphs) ||
+      (svg_info->text_glyphs > (svg_info->max_text_glyphs-glyphs)))
+    {
+      (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
+        ResourceLimitError,"SVGTextGlyphLimitExceeded",
+        "`%.20g' (raise with -define svg:max-text-glyphs)",(double)
+        svg_info->max_text_glyphs);
+      *svg_info->text='\0';
+      xmlStopParser(parser);
+      return;
+    }
+  svg_info->text_glyphs+=glyphs;
+  text=EscapeString(svg_info->text,'\"');
+  (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",x,y,text);
+  text=DestroyString(text);
+  *svg_info->text='\0';
+}
+
 static void SVGStartElement(void *context,const xmlChar *name,
   const xmlChar **attributes)
 {
@@ -1278,6 +1716,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
     background[MagickPathExtent],
     id[MagickPathExtent],
     *next_token,
+    *style,
     token[MagickPathExtent],
     **tokens,
     *units;
@@ -1320,10 +1759,12 @@ static void SVGStartElement(void *context,const xmlChar *name,
     {
       (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",name);
+      xmlStopParser((xmlParserCtxtPtr) context);
       return;
     }
   svg_info->scale[svg_info->n]=svg_info->scale[svg_info->n-1];
   color=AcquireString("none");
+  style=(char *) NULL;
   units=AcquireString("userSpaceOnUse");
   *id='\0';
   *token='\0';
@@ -1637,7 +2078,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           (void) FormatLocaleFile(svg_info->file,"fill-opacity 1\n");
           (void) FormatLocaleFile(svg_info->file,"stroke \"none\"\n");
           (void) FormatLocaleFile(svg_info->file,"stroke-width 1\n");
-          (void) FormatLocaleFile(svg_info->file,"stroke-opacity 0\n");
+          (void) FormatLocaleFile(svg_info->file,"stroke-opacity 1\n");
           (void) FormatLocaleFile(svg_info->file,"fill-rule nonzero\n");
           break;
         }
@@ -1665,16 +2106,8 @@ static void SVGStartElement(void *context,const xmlChar *name,
       if (LocaleCompare((const char *) name,"tspan") == 0)
         {
           if (*svg_info->text != '\0')
-            {
-              char
-                *text;
-
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->text_offset.x,svg_info->text_offset.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
-            }
+            SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+              svg_info->text_offset.x,svg_info->text_offset.y);
           PushGraphicContext(id);
           break;
         }
@@ -2188,7 +2621,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           if (LocaleCompare(keyword,"shape-rendering") == 0)
             {
               (void) FormatLocaleFile(svg_info->file,"stroke-antialias %d\n",
-                LocaleCompare(value,"crispEdges") == 0);
+                LocaleCompare(value,"crispEdges") != 0);
               break;
             }
           if (LocaleCompare(keyword,"stop-color") == 0)
@@ -2209,7 +2642,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
             }
           if (LocaleCompare(keyword,"stroke-dasharray") == 0)
             {
-              (void) FormatLocaleFile(svg_info->file,"stroke-dasharray %s\n",
+              (void) FormatLocaleFile(svg_info->file,"stroke-dasharray \"%s\"\n",
                 value);
               break;
             }
@@ -2251,7 +2684,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
             }
           if (LocaleCompare(keyword,"style") == 0)
             {
-              SVGProcessStyleElement(svg_info,name,value);
+              (void) CloneString(&style,value);
               break;
             }
           break;
@@ -2558,6 +2991,11 @@ static void SVGStartElement(void *context,const xmlChar *name,
       }
       value=DestroyString(value);
     }
+  if (style != (char *) NULL)
+    {
+      SVGProcessStyleElement(svg_info,name,style);
+      style=DestroyString(style);
+    }
   if (LocaleCompare((const char *) name,"svg") == 0)
     {
       if (parser->encoding != (const xmlChar *) NULL)
@@ -2580,7 +3018,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           svg_info->height=0;
           if (svg_info->bounds.height >= MagickEpsilon)
             svg_info->height=CastDoubleToSizeT(svg_info->bounds.height+0.5);
-          (void) FormatLocaleFile(svg_info->file,"viewbox 0 0 %.20g %.20g\n",
+          (void) FormatLocaleFile(svg_info->file,"viewbox 0 0 %.17g %.17g\n",
             (double) svg_info->width,(double) svg_info->height);
           sx=MagickSafeReciprocal(svg_info->view_box.width)*svg_info->width;
           sy=MagickSafeReciprocal(svg_info->view_box.height)*svg_info->height;
@@ -2712,9 +3150,6 @@ static void SVGEndElement(void *context,const xmlChar *name)
     {
       if (LocaleCompare((const char *) name,"image") == 0)
         {
-          char
-            thread_filename[MagickPathExtent];
-
           Image
             *image = (Image *) NULL;
 
@@ -2727,30 +3162,23 @@ static void SVGEndElement(void *context,const xmlChar *name)
               (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
               break;
             }
-          GetMagickThreadFilename(svg_info->url,thread_filename);
-          if (GetValueFromSplayTree(svg_tree,thread_filename) != (const char *) NULL)
-            {
-              image_info=DestroyImageInfo(image_info);
-              (void) ThrowMagickException(svg_info->exception,GetMagickModule(),
-                DrawError,"VectorGraphicsNestedTooDeeply","`%s'",svg_info->url);
-              break;
-            }
-          (void) AddValueToSplayTree(svg_tree,ConstantString(thread_filename),
-            (void *) 1);
           (void) CopyMagickString(image_info->filename,svg_info->url,
             MagickPathExtent);
+          image_info->coder_depth=svg_info->image_info->coder_depth;
           if (LocaleNCompare(image_info->filename,"data:",5) == 0)
-            image=ReadInlineImage(image_info,svg_info->url,svg_info->exception);
+            image=StrictReadInlineImage(image_info,svg_info->url,
+              svg_info->exception);
           else
             image=StrictReadImage(image_info,svg_info->exception);
+          svg_info->image_info->coder_depth=image_info->coder_depth;
           image_info=DestroyImageInfo(image_info);
           if (image != (Image *) NULL)
             image=DestroyImage(image);
-          (void) DeleteNodeFromSplayTree(svg_tree,thread_filename);
           (void) FormatLocaleFile(svg_info->file,
             "image Over %g,%g %g,%g \"%s\"\n",svg_info->bounds.x,
             svg_info->bounds.y,svg_info->bounds.width,svg_info->bounds.height,
             svg_info->url);
+          svg_info->url=DestroyString(svg_info->url);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -2795,21 +3223,35 @@ static void SVGEndElement(void *context,const xmlChar *name)
       if (LocaleCompare((const char *) name,"path") == 0)
         {
           (void) FormatLocaleFile(svg_info->file,"path \"%s\"\n",
-            svg_info->vertices);
+            svg_info->vertices != (char *) NULL ? svg_info->vertices : "");
+          if (svg_info->vertices != (char *) NULL)
+            svg_info->vertices=DestroyString(svg_info->vertices);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
       if (LocaleCompare((const char *) name,"polygon") == 0)
         {
-          (void) FormatLocaleFile(svg_info->file,"polygon %s\n",
-            svg_info->vertices);
+          char
+            *points;
+
+          points=SVGSanitizeNumberList(svg_info->vertices,MagickFalse);
+          (void) FormatLocaleFile(svg_info->file,"polygon %s\n",points);
+          points=DestroyString(points);
+          if (svg_info->vertices != (char *) NULL)
+            svg_info->vertices=DestroyString(svg_info->vertices);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
       if (LocaleCompare((const char *) name,"polyline") == 0)
         {
-          (void) FormatLocaleFile(svg_info->file,"polyline %s\n",
-            svg_info->vertices);
+          char
+            *points;
+
+          points=SVGSanitizeNumberList(svg_info->vertices,MagickFalse);
+          (void) FormatLocaleFile(svg_info->file,"polyline %s\n",points);
+          points=DestroyString(points);
+          if (svg_info->vertices != (char *) NULL)
+            svg_info->vertices=DestroyString(svg_info->vertices);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -2860,9 +3302,21 @@ static void SVGEndElement(void *context,const xmlChar *name)
     {
       if (LocaleCompare((const char *) name,"stop") == 0)
         {
+          char
+            *offset;
+
+          /*
+            The offset is emitted unquoted: validate it as a number.
+          */
+          offset=SVGSanitizeNumberList(svg_info->offset,MagickTrue);
+          if (strchr(offset,' ') != (char *) NULL)
+            *strchr(offset,' ')='\0';
           (void) FormatLocaleFile(svg_info->file,"stop-color \"%s\" %s\n",
-            svg_info->stop_color,svg_info->offset == (char *) NULL ? "100%" :
-            svg_info->offset);
+            svg_info->stop_color != (char *) NULL ? svg_info->stop_color :
+            "none",*offset == '\0' ? "100%" : offset);
+          offset=DestroyString(offset);
+          if (svg_info->offset != (char *) NULL)
+            svg_info->offset=DestroyString(svg_info->offset);
           break;
         }
       if (LocaleCompare((char *) name,"style") == 0)
@@ -2889,8 +3343,19 @@ static void SVGEndElement(void *context,const xmlChar *name)
           {
             keyword=(char *) tokens[j];
             value=(char *) tokens[j+1];
-            (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
-              *keyword == '.' ? keyword+1 : keyword);
+            {
+              char
+                *escaped_class;
+
+              /*
+                CSS selectors are raw document text: escape before quoting.
+              */
+              escaped_class=SVGEscapeString(*keyword == '.' ? keyword+1 :
+                keyword);
+              (void) FormatLocaleFile(svg_info->file,"push class \"%s\"\n",
+                escaped_class);
+              escaped_class=DestroyString(escaped_class);
+            }
             SVGProcessStyleElement(svg_info,name,value);
             (void) FormatLocaleFile(svg_info->file,"pop class\n");
           }
@@ -2919,15 +3384,9 @@ static void SVGEndElement(void *context,const xmlChar *name)
         {
           if (*svg_info->text != '\0')
             {
-              char
-                *text;
-
               SVGStripString(MagickTrue,svg_info->text);
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->text_offset.x,svg_info->text_offset.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
+              SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+                svg_info->text_offset.x,svg_info->text_offset.y);
             }
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
@@ -2935,16 +3394,8 @@ static void SVGEndElement(void *context,const xmlChar *name)
       if (LocaleCompare((const char *) name,"tspan") == 0)
         {
           if (*svg_info->text != '\0')
-            {
-              char
-                *text;
-
-              text=EscapeString(svg_info->text,'\"');
-              (void) FormatLocaleFile(svg_info->file,"text %g,%g \"%s\"\n",
-                svg_info->bounds.x,svg_info->bounds.y,text);
-              text=DestroyString(text);
-              *svg_info->text='\0';
-            }
+            SVGWriteText((xmlParserCtxtPtr) context,svg_info,
+              svg_info->bounds.x,svg_info->bounds.y);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -2966,8 +3417,9 @@ static void SVGEndElement(void *context,const xmlChar *name)
           if ((svg_info->bounds.x != 0.0) || (svg_info->bounds.y != 0.0))
             (void) FormatLocaleFile(svg_info->file,"translate %g,%g\n",
               svg_info->bounds.x,svg_info->bounds.y);
-          (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
-            svg_info->url);
+          if (svg_info->url != (char *) NULL)
+            (void) FormatLocaleFile(svg_info->file,"use \"url(%s)\"\n",
+              svg_info->url);
           (void) FormatLocaleFile(svg_info->file,"pop graphic-context\n");
           break;
         }
@@ -2997,7 +3449,7 @@ static void SVGCharacters(void *context,const xmlChar *c,int length)
     Receiving some characters from the parser.
   */
   (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-    "  SAX.characters(%s,%.20g)",c,(double) length);
+    "  SAX.characters(%s,%.17g)",c,(double) length);
   parser=(xmlParserCtxtPtr) context;
   svg_info=(SVGInfo *) parser->_private;
   text=(char *) AcquireQuantumMemory((size_t) length+1,sizeof(*text));
@@ -3173,15 +3625,18 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (svg_info == (SVGInfo *) NULL)
     {
       (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   svg_info->file=file;
   svg_info->exception=exception;
   svg_info->image=image;
-  svg_info->image_info=image_info;
+  svg_info->image_info=(ImageInfo *) image_info;
   svg_info->bounds.width=(double) image->columns;
   svg_info->bounds.height=(double) image->rows;
   svg_info->svgDepth=0;
+  svg_info->text_glyphs=0;
+  svg_info->max_text_glyphs=GetSVGMaxTextGlyphs(image_info);
   if (image_info->size != (char *) NULL)
     (void) CloneString(&svg_info->size,image_info->size);
   if (image->debug != MagickFalse)
@@ -3242,6 +3697,7 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (parser == (xmlParserCtxtPtr) NULL)
     {
       svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
       (void) RelinquishUniqueFileResource(filename);
       image=DestroyImage(image);
       return((Image *) NULL);
@@ -3256,7 +3712,12 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
   if (image->debug != MagickFalse)
     (void) LogMagickEvent(CoderEvent,GetMagickModule(),"end SAX");
   if (fseek(file,0,SEEK_SET) != 0)
-    ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    {
+      svg_info=DestroySVGInfo(svg_info);
+      (void) fclose(file);
+      (void) RelinquishUniqueFileResource(filename);
+      ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
+    }
   (void) CloseBlob(image);
   image->columns=svg_info->width;
   image->rows=svg_info->height;
@@ -3285,8 +3746,9 @@ static Image *RenderMSVGImage(const ImageInfo *image_info,Image *image,
       read_info->file=file;
       (void) FormatLocaleString(read_info->filename,MagickPathExtent,"mvg:%s",
         filename);
-      image=ReadImage(read_info,exception);
+      image=ReadImageWithoutPostProcessing(read_info,exception);
       read_info=DestroyImageInfo(read_info);
+      (void) fclose(file);  /* the MVG reader treats a caller FILE as exempt */
       if (image != (Image *) NULL)
         (void) CopyMagickString(image->filename,image_info->filename,
           MagickPathExtent);
@@ -3427,9 +3889,6 @@ ModuleExport size_t RegisterSVGImage(void)
   MagickInfo
     *entry;
 
-  if (svg_tree == (SplayTreeInfo *) NULL)
-    svg_tree=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,
-      (void *(*)(void *)) NULL);
   *version='\0';
 #if defined(LIBXML_DOTTED_VERSION)
   (void) CopyMagickString(version,"XML " LIBXML_DOTTED_VERSION,
@@ -3510,8 +3969,6 @@ ModuleExport void UnregisterSVGImage(void)
   (void) UnregisterMagickInfo("RSVG");
 #endif
   (void) UnregisterMagickInfo("MSVG");
-  if (svg_tree != (SplayTreeInfo *) NULL)
-    svg_tree=DestroySplayTree(svg_tree);
 }
 
 /*
@@ -3601,6 +4058,72 @@ static void AffineToTransform(Image *image,AffineMatrix *affine)
   (void) WriteBlobString(image,transform);
 }
 
+static char *EscapeSVGAttributeValue(const char *string)
+{
+  char
+    *destination;
+
+  const unsigned char
+    *p;
+
+  size_t
+    length;
+
+  /*
+    XML encode text written into SVG attribute/style value contexts.
+  */
+  if (string == (const char *) NULL)
+    return(AcquireString(""));
+  length=strlen(string);
+  destination=(char *) AcquireQuantumMemory(6UL*length+1UL,
+    sizeof(*destination));
+  if (destination == (char *) NULL)
+    return(AcquireString(""));
+  *destination='\0';
+  for (p=(const unsigned char *) string; *p != '\0'; p++)
+  {
+    switch (*p)
+    {
+      case '&':
+      {
+        (void) ConcatenateMagickString(destination,"&amp;",6UL*length+1UL);
+        break;
+      }
+      case '<':
+      {
+        (void) ConcatenateMagickString(destination,"&lt;",6UL*length+1UL);
+        break;
+      }
+      case '>':
+      {
+        (void) ConcatenateMagickString(destination,"&gt;",6UL*length+1UL);
+        break;
+      }
+      case '"':
+      {
+        (void) ConcatenateMagickString(destination,"&quot;",6UL*length+1UL);
+        break;
+      }
+      case '\'':
+      {
+        (void) ConcatenateMagickString(destination,"&apos;",6UL*length+1UL);
+        break;
+      }
+      default:
+      {
+        char
+          c[2];
+
+        c[0]=(char) *p;
+        c[1]='\0';
+        (void) ConcatenateMagickString(destination,c,6UL*length+1UL);
+        break;
+      }
+    }
+  }
+  return(destination);
+}
+
 static MagickBooleanType IsPoint(const char *point)
 {
   char
@@ -3624,6 +4147,7 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     at_bitmap
       *trace;
 
+
     at_fitting_opts_type
       *fitting_options;
 
@@ -3632,6 +4156,9 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
 
     at_splines_type
       *splines;
+
+    at_spline_writer
+      *handler;
 
     const Quantum
       *p;
@@ -3672,9 +4199,10 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     }
     splines=at_splines_new_full(trace,fitting_options,NULL,NULL,NULL,NULL,NULL,
       NULL);
-    at_splines_write(at_output_get_handler_by_suffix((char *) "svg"),
-      GetBlobFileHandle(image),image->filename,output_options,splines,NULL,
-      NULL);
+    handler=at_output_get_handler_by_suffix("svg");
+    if (handler != NULL)
+      at_splines_write(handler,GetBlobFileHandle(image),image->filename,output_options,splines,
+        NULL,NULL);
     /*
       Free resources.
     */
@@ -3702,7 +4230,8 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
 
     size_t
       blob_length,
-      encode_length;
+      encode_length,
+      length;
 
     ssize_t
       i;
@@ -3716,6 +4245,11 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
         /*
           Trace SVG with tracing delegate.
         */
+        /*
+          The tracing delegate writes the output itself; release the blob
+          that WriteSVGImage() opened so its file handle is not leaked.
+        */
+        (void) CloseBlob(image);
         image_info=AcquireImageInfo();
         (void) CopyMagickString(image_info->magick,"TRACE",MagickPathExtent);
         (void) FormatLocaleString(filename,MagickPathExtent,"trace:%s",
@@ -3735,15 +4269,18 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
       "<svg version=\"1.1\" id=\"Layer_1\" "
       "xmlns=\"http://www.w3.org/2000/svg\" "
       "xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"0px\" y=\"0px\" "
-      "width=\"%.20gpx\" height=\"%.20gpx\" viewBox=\"0 0 %.20g %.20g\" "
-      "enable-background=\"new 0 0 %.20g %.20g\" xml:space=\"preserve\">",
+      "width=\"%.17gpx\" height=\"%.17gpx\" viewBox=\"0 0 %.17g %.17g\" "
+      "enable-background=\"new 0 0 %.17g %.17g\" xml:space=\"preserve\">",
       (double) image->columns,(double) image->rows,
       (double) image->columns,(double) image->rows,
       (double) image->columns,(double) image->rows);
     (void) WriteBlobString(image,message);
     clone_image=CloneImage(image,0,0,MagickTrue,exception);
     if (clone_image == (Image *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     image_info=AcquireImageInfo();
     (void) CopyMagickString(image_info->magick,"PNG",MagickPathExtent);
     blob_length=2048;
@@ -3752,22 +4289,38 @@ static MagickBooleanType TraceSVGImage(Image *image,ExceptionInfo *exception)
     clone_image=DestroyImage(clone_image);
     image_info=DestroyImageInfo(image_info);
     if (blob == (unsigned char *) NULL)
-      return(MagickFalse);
+      {
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     encode_length=0;
     base64=Base64Encode(blob,blob_length,&encode_length);
     blob=(unsigned char *) RelinquishMagickMemory(blob);
+    if (base64 == (char *) NULL)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        (void) CloseBlob(image);
+        return(MagickFalse);
+      }
     (void) FormatLocaleString(message,MagickPathExtent,
-      "  <image id=\"image%.20g\" width=\"%.20g\" height=\"%.20g\" "
-      "x=\"%.20g\" y=\"%.20g\"\n    xlink:href=\"data:image/png;base64,",
+      "  <image id=\"image%.17g\" width=\"%.17g\" height=\"%.17g\" "
+      "x=\"%.17g\" y=\"%.17g\"\n    xlink:href=\"data:image/png;base64,",
       (double) image->scene,(double) image->columns,(double) image->rows,
       (double) image->page.x,(double) image->page.y);
     (void) WriteBlobString(image,message);
     p=base64;
-    for (i=(ssize_t) encode_length; i > 0; i-=76)
+    for (i=(ssize_t) encode_length; i > 0; i-=(ssize_t) length)
     {
-      (void) FormatLocaleString(message,MagickPathExtent,"%.76s",p);
-      (void) WriteBlobString(image,message);
-      p+=(ptrdiff_t) 76;
+      length=(size_t) i;
+      if (length > 76)
+        length=76;
+      if (WriteBlob(image,length,(const unsigned char *) p) != (ssize_t) length)
+        {
+          status=MagickFalse;
+          break;
+        }
+      p+=(ptrdiff_t) length;
       if (i > 76)
         (void) WriteBlobString(image,"\n");
     }
@@ -3790,6 +4343,7 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
     affine;
 
   char
+    *escaped_token,
     keyword[MagickPathExtent],
     message[MagickPathExtent],
     name[MagickPathExtent],
@@ -3861,7 +4415,7 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
   (void) WriteBlobString(image,
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
   (void) FormatLocaleString(message,MagickPathExtent,
-    "<svg width=\"%.20g\" height=\"%.20g\" xmlns=\"http://www.w3.org/2000/svg\">\n",
+    "<svg width=\"%.17g\" height=\"%.17g\" xmlns=\"http://www.w3.org/2000/svg\">\n",
     (double) image->columns,(double) image->rows);
   (void) WriteBlobString(image,message);
   /*
@@ -3873,6 +4427,8 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
   if (primitive_info == (PrimitiveInfo *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   GetAffineMatrix(&affine);
+  *name='\0';
+  *type='\0';
   token=AcquireString(value);
   extent=strlen(token)+MagickPathExtent;
   active=MagickFalse;
@@ -3897,7 +4453,9 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
             active=MagickFalse;
           }
         (void) WriteBlobString(image,"<desc>");
-        (void) WriteBlobString(image,keyword+1);
+        escaped_token=EscapeSVGAttributeValue(keyword+1);
+        (void) WriteBlobString(image,escaped_token);
+        escaped_token=DestroyString(escaped_token);
         for ( ; (*q != '\n') && (*q != '\0'); q++)
           switch (*q)
           {
@@ -3980,24 +4538,30 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("clip-path",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "clip-path:url(#%s);",token);
+              "clip-path:url(#%s);",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("clip-rule",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"clip-rule:%s;",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("clip-units",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "clipPathUnits=%s;",token);
+              "clipPathUnits=%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4025,8 +4589,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("decorate",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "text-decoration:%s;",token);
+              "text-decoration:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4050,64 +4616,80 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("fill",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"fill:%s;",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("fill-rule",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "fill-rule:%s;",token);
+              "fill-rule:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("fill-opacity",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "fill-opacity:%s;",token);
+              "fill-opacity:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("font-family",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "font-family:%s;",token);
+              "font-family:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("font-stretch",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "font-stretch:%s;",token);
+              "font-stretch:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("font-style",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "font-style:%s;",token);
+              "font-style:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("font-size",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "font-size:%s;",token);
+              "font-size:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("font-weight",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "font-weight:%s;",token);
+              "font-weight:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4125,16 +4707,20 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("text-align",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "text-align %s ",token);
+              "text-align %s ",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("text-anchor",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "text-anchor %s ",token);
+              "text-anchor %s ",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4159,8 +4745,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("kerning",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"kerning:%s;",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
           }
         break;
@@ -4171,8 +4759,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("letter-spacing",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "letter-spacing:%s;",token);
+              "letter-spacing:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4190,8 +4780,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("opacity",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"opacity %s ",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4245,8 +4837,14 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
               {
                 n--;
                 if (n < 0)
-                  ThrowWriterException(DrawError,
-                    "UnbalancedGraphicContextPushPop");
+                  {
+                    token=DestroyString(token);
+                    if (primitive_info != (PrimitiveInfo *) NULL)
+                      primitive_info=(PrimitiveInfo *)
+                        RelinquishMagickMemory(primitive_info);
+                    ThrowWriterException(DrawError,
+                      "UnbalancedGraphicContextPushPop");
+                  }
                 (void) WriteBlobString(image,"</g>\n");
               }
             if (LocaleCompare("pattern",token) == 0)
@@ -4273,8 +4871,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
             if (LocaleCompare("clip-path",token) == 0)
               {
                 (void) GetNextToken(q,&q,extent,token);
+                escaped_token=EscapeSVGAttributeValue(token);
                 (void) FormatLocaleString(message,MagickPathExtent,
-                  "<clipPath id=\"%s\">\n",token);
+                  "<clipPath id=\"%s\">\n",escaped_token);
+                escaped_token=DestroyString(escaped_token);
                 (void) WriteBlobString(image,message);
                 break;
               }
@@ -4286,9 +4886,13 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
             if (LocaleCompare("gradient",token) == 0)
               {
                 (void) GetNextToken(q,&q,extent,token);
-                (void) CopyMagickString(name,token,MagickPathExtent);
+                escaped_token=EscapeSVGAttributeValue(token);
+                (void) CopyMagickString(name,escaped_token,MagickPathExtent);
+                escaped_token=DestroyString(escaped_token);
                 (void) GetNextToken(q,&q,extent,token);
-                (void) CopyMagickString(type,token,MagickPathExtent);
+                escaped_token=EscapeSVGAttributeValue(token);
+                (void) CopyMagickString(type,escaped_token,MagickPathExtent);
+                escaped_token=DestroyString(escaped_token);
                 (void) GetNextToken(q,&q,extent,token);
                 svg_info.segment.x1=StringToDouble(token,&next_token);
                 svg_info.element.cx=StringToDouble(token,&next_token);
@@ -4334,8 +4938,14 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
               {
                 n++;
                 if (n == MagickMaxRecursionDepth)
-                  ThrowWriterException(DrawError,
-                    "VectorGraphicsNestedTooDeeply");
+                  {
+                    token=DestroyString(token);
+                    if (primitive_info != (PrimitiveInfo *) NULL)
+                      primitive_info=(PrimitiveInfo *)
+                        RelinquishMagickMemory(primitive_info);
+                    ThrowWriterException(DrawError,
+                      "VectorGraphicsNestedTooDeeply");
+                  }
                 if (active)
                   {
                     AffineToTransform(image,&affine);
@@ -4347,7 +4957,9 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
             if (LocaleCompare("pattern",token) == 0)
               {
                 (void) GetNextToken(q,&q,extent,token);
-                (void) CopyMagickString(name,token,MagickPathExtent);
+                escaped_token=EscapeSVGAttributeValue(token);
+                (void) CopyMagickString(name,escaped_token,MagickPathExtent);
+                escaped_token=DestroyString(escaped_token);
                 (void) GetNextToken(q,&q,extent,token);
                 svg_info.bounds.x=StringToDouble(token,&next_token);
                 (void) GetNextToken(q,&q,extent,token);
@@ -4396,8 +5008,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("rotate",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"rotate(%s) ",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4420,16 +5034,20 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("skewX",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"skewX(%s) ",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("skewY",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"skewY(%s) ",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4439,26 +5057,35 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
               color[MagickPathExtent];
 
             (void) GetNextToken(q,&q,extent,token);
-            (void) CopyMagickString(color,token,MagickPathExtent);
+            escaped_token=EscapeSVGAttributeValue(token);
+            (void) CopyMagickString(color,escaped_token,MagickPathExtent);
+            escaped_token=DestroyString(escaped_token);
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "  <stop offset=\"%s\" stop-color=\"%s\" />\n",token,color);
+              "  <stop offset=\"%s\" stop-color=\"%s\" />\n",escaped_token,
+              color);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,"stroke:%s;",
-              token);
+              escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-antialias",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-antialias:%s;",token);
+              "stroke-antialias:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4477,64 +5104,80 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
                 for (j=0; j < k; j++)
                 {
                   (void) GetNextToken(q,&q,extent,token);
+                  escaped_token=EscapeSVGAttributeValue(token);
                   (void) FormatLocaleString(message,MagickPathExtent,"%s ",
-                    token);
+                    escaped_token);
+                  escaped_token=DestroyString(escaped_token);
                   (void) WriteBlobString(image,message);
                 }
                 (void) WriteBlobString(image,";");
                 break;
               }
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-dasharray:%s;",token);
+              "stroke-dasharray:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-dashoffset",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-dashoffset:%s;",token);
+              "stroke-dashoffset:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-linecap",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-linecap:%s;",token);
+              "stroke-linecap:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-linejoin",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-linejoin:%s;",token);
+              "stroke-linejoin:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-miterlimit",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-miterlimit:%s;",token);
+              "stroke-miterlimit:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-opacity",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-opacity:%s;",token);
+              "stroke-opacity:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
         if (LocaleCompare("stroke-width",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "stroke-width:%s;",token);
+              "stroke-width:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             continue;
           }
@@ -4552,8 +5195,10 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (LocaleCompare("text-antialias",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
+            escaped_token=EscapeSVGAttributeValue(token);
             (void) FormatLocaleString(message,MagickPathExtent,
-              "text-antialias:%s;",token);
+              "text-antialias:%s;",escaped_token);
+            escaped_token=DestroyString(escaped_token);
             (void) WriteBlobString(image,message);
             break;
           }
@@ -4848,8 +5493,8 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
         if (i > ((ssize_t) number_points-(ssize_t) quantum-1))
           {
             number_points+=(size_t) quantum;
-            primitive_info=(PrimitiveInfo *) ResizeQuantumMemory(primitive_info,
-              number_points,sizeof(*primitive_info));
+            primitive_info=(PrimitiveInfo *) ResizeQuantumMemory(
+              primitive_info,number_points,sizeof(*primitive_info));
             if (primitive_info == (PrimitiveInfo *) NULL)
               {
                 (void) ThrowMagickException(exception,GetMagickModule(),
@@ -4859,7 +5504,9 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
               }
           }
         (void) WriteBlobString(image,"  <path d=\"");
-        (void) WriteBlobString(image,token);
+        escaped_token=EscapeSVGAttributeValue(token);
+        (void) WriteBlobString(image,escaped_token);
+        escaped_token=DestroyString(escaped_token);
         (void) WriteBlobString(image,"\"/>\n");
         break;
       }
@@ -4915,11 +5562,13 @@ static MagickBooleanType WriteSVGImage(const ImageInfo *image_info,Image *image,
             break;
           }
         (void) GetNextToken(q,&q,extent,token);
+        escaped_token=EscapeSVGAttributeValue(token);
         (void) FormatLocaleString(message,MagickPathExtent,
           "  <image x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" "
           "href=\"%s\"/>\n",primitive_info[j].point.x,
           primitive_info[j].point.y,primitive_info[j+1].point.x,
-          primitive_info[j+1].point.y,token);
+          primitive_info[j+1].point.y,escaped_token);
+        escaped_token=DestroyString(escaped_token);
         (void) WriteBlobString(image,message);
         break;
       }

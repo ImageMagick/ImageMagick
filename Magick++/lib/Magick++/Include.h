@@ -31,6 +31,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <cstddef>
 
 //
 // Include ImageMagick headers into namespace "MagickCore". If
@@ -1217,6 +1218,7 @@ namespace Magick
   using MagickCore::GlobExpression;
   using MagickCore::GravityAdjustGeometry;
   using MagickCore::GrayscaleImage;
+  using MagickCore::GuidedFilterImage;
   using MagickCore::HaldClutImage;
   using MagickCore::HoughLineImage;
   using MagickCore::ImageToBlob;

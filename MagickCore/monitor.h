@@ -39,7 +39,9 @@ static inline MagickBooleanType QuantumTick(const MagickOffsetType offset,
 {
   if (span <= 100)
     return(MagickTrue);
-  if (offset == (MagickOffsetType) (span-1))
+  if (offset < 0)
+    return(MagickFalse);
+  if ((MagickSizeType) offset >= (span-1))
     return(MagickTrue);
   if ((offset % (MagickOffsetType) (span/100)) == 0)
     return(MagickTrue);

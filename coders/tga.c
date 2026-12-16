@@ -154,6 +154,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     flip_x = MagickFalse,
     flip_y = MagickFalse,
+    skip = MagickFalse,
     status;
 
   PixelInfo
@@ -165,8 +166,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   size_t
     base,
-    flag,
-    skip;
+    flag;
 
   ssize_t
     count,
@@ -180,6 +180,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
     tga_info;
 
   unsigned char
+    bits,
     j,
     k,
     pixels[4],
@@ -205,6 +206,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read TGA header information.
   */
+  (void) memset(&tga_info,0,sizeof(tga_info));
   count=ReadBlob(image,1,&tga_info.id_length);
   tga_info.colormap_type=(unsigned char) ReadBlobByte(image);
   tga_info.image_type=(TGAImageType) ReadBlobByte(image);
@@ -233,11 +235,19 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((((tga_info.bits_per_pixel < 1) || (tga_info.bits_per_pixel >= 17)) &&
        (tga_info.bits_per_pixel != 24) && (tga_info.bits_per_pixel != 32)))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if ((tga_info.width == 0) || (tga_info.height == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if (((tga_info.image_type == TGAColormap) ||
+       (tga_info.image_type == TGARLEColormap)) &&
+      (tga_info.colormap_length == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   /*
     Initialize image structure.
   */
   image->columns=tga_info.width;
   image->rows=tga_info.height;
+  image->page.x=(ssize_t) tga_info.x_origin;
+  image->page.y=(ssize_t) tga_info.y_origin;
   if ((tga_info.image_type != TGAMonochrome) &&
       (tga_info.image_type != TGARLEMonochrome))
     {
@@ -267,23 +277,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (tga_info.image_type == TGARLERGB))
     image->compression=RLECompression;
   if (image->storage_class == PseudoClass)
-    {
-      if (tga_info.colormap_type != 0)
-        image->colors=tga_info.colormap_index+tga_info.colormap_length;
-      else
-        {
-          size_t
-            one;
-
-          one=1;
-          image->colors=one << tga_info.bits_per_pixel;
-          if ((MagickSizeType) image->colors > GetBlobSize(image))
-            ThrowReaderException(CorruptImageError,
-              "InsufficientImageDataInFile");
-          if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
-            ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        }
-    }
+    image->colors=(size_t) tga_info.colormap_index+tga_info.colormap_length;
   if (tga_info.id_length != 0)
     {
       char
@@ -347,17 +341,64 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(image);
     }
+  {
+    MagickOffsetType
+      position;
+
+    MagickSizeType
+      blob_size,
+      pixel_bytes,
+      pixel_count,
+      remaining;
+
+    /*
+      Reject a file that is far too small to hold the pixel data promised by
+      its header before a large pixel cache is allocated for it.
+    */
+    blob_size=GetBlobSize(image);
+    position=TellBlob(image);
+    if ((blob_size != 0) && (position >= 0) &&
+        ((MagickSizeType) position <= blob_size))
+      {
+        remaining=blob_size-(MagickSizeType) position;
+        pixel_count=(MagickSizeType) tga_info.width*tga_info.height;
+        if ((tga_info.image_type == TGARLEColormap) ||
+            (tga_info.image_type == TGARLERGB) ||
+            (tga_info.image_type == TGARLEMonochrome))
+          pixel_bytes=pixel_count/128;  /* a packet covers <= 128 pixels */
+        else
+          if (tga_info.bits_per_pixel == 1)
+            pixel_bytes=(MagickSizeType) tga_info.height*
+              (((MagickSizeType) tga_info.width+7)/8);
+          else
+            pixel_bytes=pixel_count*((tga_info.bits_per_pixel == 32) ? 4 :
+              (tga_info.bits_per_pixel == 24) ? 3 :
+              ((tga_info.bits_per_pixel == 15) ||
+               (tga_info.bits_per_pixel == 16)) ? 2 : 1);
+        if (pixel_bytes > remaining)
+          ThrowReaderException(CorruptImageError,
+            "InsufficientImageDataInFile");
+      }
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
   GetPixelInfo(image,&pixel);
-  if (tga_info.colormap_type != 0)
+  if ((tga_info.colormap_type != 0) && (image->storage_class != PseudoClass))
+    {
+      /*
+        The image does not use its colormap; skip over it so that the pixel
+        data is read from the right place.
+      */
+      if (DiscardBlobBytes(image,(MagickSizeType) tga_info.colormap_length*
+          (((MagickSizeType) tga_info.colormap_size+7)/8)) == MagickFalse)
+        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+    }
+  if (image->storage_class == PseudoClass)
     {
       /*
         Read TGA raster colormap.
       */
-      if (image->colors < tga_info.colormap_index)
-        image->colors=tga_info.colormap_index;
       if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
         ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
       for (i=0; i < (ssize_t) tga_info.colormap_index; i++)
@@ -435,6 +476,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
   base=0;
   flag=0;
   skip=MagickFalse;
+  bits=0;
   index=0;
   runlength=0;
   offset=0;
@@ -461,7 +503,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
           if (runlength != 0)
             {
               runlength--;
-              skip=flag != 0;
+              skip=flag != 0 ? MagickTrue : MagickFalse;
             }
           else
             {
@@ -484,16 +526,19 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (ReadBlob(image,1,pixels) != 1)
                   ThrowReaderException(CorruptImageError,
                     "UnableToReadImageData");
-                index=(Quantum) pixels[0];
+                bits=pixels[0];
               }
             else
-              index=(Quantum) ((size_t) index << 1);
-            if (tga_info.colormap_type != 0)
-              pixel=image->colormap[(ssize_t) ConstrainColormapIndex(image,
-                ((unsigned char) index) & 0x80 ? 1 : 0,exception)];
+              bits=(unsigned char) (bits << 1);
+            if (image->storage_class == PseudoClass)
+              {
+                index=(Quantum) ConstrainColormapIndex(image,(bits & 0x80) != 0 ? 1 : 0,
+                  exception);
+                pixel=image->colormap[(ssize_t) index];
+              }
             else
               {
-                pixel.red=(MagickRealType) (((unsigned char) index) & 0x80 ?
+                pixel.red=(MagickRealType) ((bits & 0x80) != 0 ?
                   QuantumRange : 0);
                 pixel.green=pixel.red;
                 pixel.blue=pixel.red;
@@ -508,14 +553,15 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
             */
             if (ReadBlob(image,1,pixels) != 1)
               ThrowReaderException(CorruptImageError,"UnableToReadImageData");
-            index=(Quantum) pixels[0];
-            if (tga_info.colormap_type != 0)
-              pixel=image->colormap[(ssize_t) ConstrainColormapIndex(image,
-                (ssize_t) index,exception)];
+            if (image->storage_class == PseudoClass)
+              {
+                index=(Quantum) ConstrainColormapIndex(image,(ssize_t) pixels[0],
+                  exception);
+                pixel=image->colormap[(ssize_t) index];
+              }
             else
               {
-                pixel.red=(MagickRealType) ScaleCharToQuantum((unsigned char)
-                  index);
+                pixel.red=(MagickRealType) ScaleCharToQuantum(pixels[0]);
                 pixel.green=pixel.red;
                 pixel.blue=pixel.red;
               }
@@ -544,8 +590,11 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
               pixel.alpha=(MagickRealType) ((k & 0x80) == 0 ? (Quantum)
                 TransparentAlpha : (Quantum) OpaqueAlpha);
             if (image->storage_class == PseudoClass)
-              index=(Quantum) ConstrainColormapIndex(image,((ssize_t) k << 8)+
-                j,exception);
+              {
+                index=(Quantum) ConstrainColormapIndex(image,((ssize_t) k << 8)+j,
+                  exception);
+                pixel=image->colormap[(ssize_t) index];
+              }
             break;
           }
           case 24:
@@ -574,8 +623,6 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
             break;
           }
         }
-      if (status == MagickFalse)
-        ThrowReaderException(CorruptImageError,"UnableToReadImageData");
       if (image->storage_class == PseudoClass)
         SetPixelIndex(image,index,q);
       SetPixelRed(image,ClampToQuantum(pixel.red),q);
@@ -632,19 +679,32 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
           char
             buffer[325];
 
-          (void) ReadBlob(image,41,buffer);
-          buffer[41]='\0';
-          (void) SetImageProperty(image,"tga:author",buffer,exception);
-          (void) ReadBlob(image,324,buffer);
-          buffer[324]='\0';
-          (void) SetImageProperty(image,"tga:comment",buffer,exception);
+          int
+            attribute_type;
+
+          (void) memset(buffer,0,sizeof(buffer));
+          if (ReadBlob(image,41,buffer) == 41)
+            {
+              buffer[41]='\0';
+              (void) SetImageProperty(image,"tga:author",buffer,exception);
+            }
+          (void) memset(buffer,0,sizeof(buffer));
+          if (ReadBlob(image,324,buffer) == 324)
+            {
+              buffer[324]='\0';
+              (void) SetImageProperty(image,"tga:comment",buffer,exception);
+            }
           (void) DiscardBlobBytes(image,59);
-          (void) ReadBlob(image,41,buffer);
-          buffer[41]='\0';
-          (void) SetImageProperty(image,"tga:software",buffer,exception);
+          (void) memset(buffer,0,sizeof(buffer));
+          if (ReadBlob(image,41,buffer) == 41)
+            {
+              buffer[41]='\0';
+              (void) SetImageProperty(image,"tga:software",buffer,exception);
+            }
           (void) DiscardBlobBytes(image,27);
+          attribute_type=ReadBlobByte(image);
           if (((image->alpha_trait & BlendPixelTrait) != 0) &&
-              (ReadBlobByte(image) != 3))
+              (attribute_type >= 0) && (attribute_type != 3))
             image->alpha_trait=UndefinedPixelTrait;
         }
     }
@@ -763,19 +823,18 @@ ModuleExport void UnregisterTGAImage(void)
 %    o image:  The image.
 %
 */
-static inline void WriteTGAPixel(Image *image,TGAImageType image_type,
-  const Quantum *p,const QuantumAny range,const double midpoint)
+static inline unsigned char *WriteTGAPixel(Image *image,TGAImageType image_type,
+  const Quantum *p,const QuantumAny range,const double midpoint,
+  const MagickBooleanType depth_5,unsigned char *q)
 {
   if (image_type == TGAColormap || image_type == TGARLEColormap)
-    (void) WriteBlobByte(image,(unsigned char) ((ssize_t)
-       GetPixelIndex(image,p)));
+    *q++=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
   else
     {
       if (image_type == TGAMonochrome || image_type == TGARLEMonochrome)
-        (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
-          GetPixelLuma(image,p))));
+        *q++=ScaleQuantumToChar(ClampToQuantum(GetPixelLuma(image,p)));
       else
-        if (image->depth == 5)
+        if (depth_5 != MagickFalse)
           {
             unsigned char
               green,
@@ -785,26 +844,23 @@ static inline void WriteTGAPixel(Image *image,TGAImageType image_type,
               range);
             value=((unsigned char) ScaleQuantumToAny(GetPixelBlue(image,p),
               range)) | ((green & 0x07) << 5);
-            (void) WriteBlobByte(image,value);
+            *q++=value;
             value=(((image->alpha_trait != UndefinedPixelTrait) &&
               ((double) GetPixelAlpha(image,p) > midpoint)) ? 0x80 : 0) |
               ((unsigned char) ScaleQuantumToAny(GetPixelRed(image,p),range) <<
               2) | ((green & 0x18) >> 3);
-            (void) WriteBlobByte(image,value);
+            *q++=value;
           }
         else
           {
-            (void) WriteBlobByte(image,ScaleQuantumToChar(
-              GetPixelBlue(image,p)));
-            (void) WriteBlobByte(image,ScaleQuantumToChar(
-              GetPixelGreen(image,p)));
-            (void) WriteBlobByte(image,ScaleQuantumToChar(
-              GetPixelRed(image,p)));
+            *q++=ScaleQuantumToChar(GetPixelBlue(image,p));
+            *q++=ScaleQuantumToChar(GetPixelGreen(image,p));
+            *q++=ScaleQuantumToChar(GetPixelRed(image,p));
             if (image->alpha_trait != UndefinedPixelTrait)
-              (void) WriteBlobByte(image,ScaleQuantumToChar(
-                GetPixelAlpha(image,p)));
+              *q++=ScaleQuantumToChar(GetPixelAlpha(image,p));
           }
     }
+  return(q);
 }
 
 static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
@@ -824,6 +880,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
     *p;
 
   MagickBooleanType
+    depth_5,
     status;
 
   QuantumAny
@@ -844,6 +901,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
     tga_info;
 
   unsigned char
+    *pixels,
     *q;
 
   /*
@@ -871,6 +929,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
   if (image_info->compression != UndefinedCompression)
     compression=image_info->compression;
   range=GetQuantumRange(5UL);
+  depth_5=(image_info->depth == 5) ? MagickTrue : MagickFalse;
   tga_info.id_length=0;
   comment=GetImageProperty(image,"comment",exception);
   if (comment != (const char *) NULL)
@@ -880,7 +939,11 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
   tga_info.colormap_length=0;
   tga_info.colormap_size=0;
   tga_info.x_origin=0;
+  if ((image->page.x > 0) && (image->page.x <= MAGICK_USHORT_MAX))
+    tga_info.x_origin=(unsigned short) image->page.x;
   tga_info.y_origin=0;
+  if ((image->page.y > 0) && (image->page.y <= MAGICK_USHORT_MAX))
+    tga_info.y_origin=(unsigned short) image->page.y;
   tga_info.width=(unsigned short) image->columns;
   tga_info.height=(unsigned short) image->rows;
   tga_info.bits_per_pixel=8;
@@ -899,7 +962,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
           Full color TGA raster.
         */
         tga_info.image_type=compression == RLECompression ? TGARLERGB : TGARGB;
-        if (image_info->depth == 5)
+        if (depth_5 != MagickFalse)
           {
             tga_info.bits_per_pixel=16;
             if (image->alpha_trait != UndefinedPixelTrait)
@@ -924,7 +987,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
           TGAColormap;
         tga_info.colormap_type=1;
         tga_info.colormap_length=(unsigned short) image->colors;
-        if (image_info->depth == 5)
+        if (depth_5 != MagickFalse)
           tga_info.colormap_size=16;
         else
           if (image->alpha_trait != UndefinedPixelTrait)
@@ -953,8 +1016,6 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
     default:
       break;
   }
-  if ((image->columns > 65535) || (image->rows > 65535))
-    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
   /*
     Write TGA header.
   */
@@ -989,7 +1050,7 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
       q=targa_colormap;
       for (i=0; i < (ssize_t) image->colors; i++)
       {
-        if (image_info->depth == 5)
+        if (depth_5 != MagickFalse)
           {
             green=(unsigned char) ScaleQuantumToAny(ClampToQuantum(
               image->colormap[i].green),range);
@@ -1016,6 +1077,10 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
   /*
     Convert MIFF to TGA raster pixels.
   */
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,
+    (compression == RLECompression ? 5 : 4)*sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   base=0;
   offset=0;
   channels=GetPixelChannels(image);
@@ -1023,7 +1088,11 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
   {
     p=GetVirtualPixels(image,0,offset,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
+    q=pixels;
     if (compression == RLECompression)
       {
         x=0;
@@ -1073,11 +1142,12 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
             {
               if (count > 0)
                 {
-                  (void) WriteBlobByte(image,(unsigned char) (--count));
+                  *q++=(unsigned char) (--count);
                   while (count >= 0)
                   {
-                    WriteTGAPixel(image,tga_info.image_type,p-
-                      ((count+1)*(ssize_t) channels),range,midpoint);
+                    q=WriteTGAPixel(image,tga_info.image_type,p-
+                      ((count+1)*(ssize_t) channels),range,midpoint,
+                      depth_5,q);
                     count--;
                   }
                   count=0;
@@ -1085,8 +1155,9 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
             }
           if (i >= 3)
             {
-              (void) WriteBlobByte(image,(unsigned char) ((i-1) | 0x80));
-              WriteTGAPixel(image,tga_info.image_type,p,range,midpoint);
+              *q++=(unsigned char) ((i-1) | 0x80);
+              q=WriteTGAPixel(image,tga_info.image_type,p,range,midpoint,
+                depth_5,q);
               p+=(ptrdiff_t) (i*(ssize_t) channels);
             }
           x+=i;
@@ -1095,8 +1166,15 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
     else
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        WriteTGAPixel(image,tga_info.image_type,p,range,midpoint);
+        q=WriteTGAPixel(image,tga_info.image_type,p,range,midpoint,depth_5,
+          q);
         p+=(ptrdiff_t) channels;
+      }
+    count=WriteBlob(image,(size_t) (q-pixels),pixels);
+    if (count != (ssize_t) (q-pixels))
+      {
+        status=MagickFalse;
+        break;
       }
      if (((unsigned char) (tga_info.attributes & 0xc0) >> 6) == 2)
        offset+=2;
@@ -1115,11 +1193,12 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
           break;
       }
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   /*
     Optional footer.
   */
   option=GetImageOption(image_info,"tga:write-footer");
-  if (IsStringTrue(option) != MagickFalse)
+  if ((status != MagickFalse) && (IsStringTrue(option) != MagickFalse))
     {
       WriteBlobLong(image,0);
       WriteBlobLong(image,0);

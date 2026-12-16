@@ -42,6 +42,7 @@
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
 #include "MagickCore/delegate.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
@@ -159,7 +160,7 @@ static const char *GetIntermediateFormat(const ImageInfo *image_info)
 {
   const char
     *option;
- 
+
   option=GetImageOption(image_info,"video:intermediate-format");
   if (LocaleCompare(option,"pam") == 0)
     return(intermediate_formats[0]);
@@ -175,6 +176,9 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
 {
   const DelegateInfo
     *delegate_info;
+
+  const char
+    *delegate_name;
 
   Image
     *image,
@@ -205,16 +209,36 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
       return((Image *) NULL);
     }
   (void) CloseBlob(image);
-  (void) DestroyImageList(image);
+  image=DestroyImageList(image);
   /*
     Convert VIDEO to PAM with delegate.
   */
   images=(Image *) NULL;
   read_info=CloneImageInfo(image_info);
-  delegate_info=GetDelegateInfo("video:decode",(char *) NULL,exception);
+  delegate_name="video:decode";
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
-    delegate_info=GetDelegateInfo("mpeg:decode",(char *) NULL,exception);  /* legacy */
-  if (delegate_info != (const DelegateInfo *) NULL)
+    {
+      delegate_name="mpeg:decode";  /* legacy */
+      delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
+    }
+  if ((delegate_info != (const DelegateInfo *) NULL) &&
+      (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse))
+    {
+      /*
+        The delegate is run directly rather than through InvokeDelegate(), so
+        enforce the delegate policy on its name here.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      read_info=DestroyImageInfo(read_info);
+      return((Image *) NULL);
+    }
+  if (delegate_info == (const DelegateInfo *) NULL)
+    (void) ThrowMagickException(exception,GetMagickModule(),MissingDelegateError,
+      "DelegateLibrarySupportNotBuiltIn","`%s' (video decoder)",
+      image_info->magick);
+  else
     {
       char
         command[MagickPathExtent],
@@ -254,7 +278,7 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
       (void) FormatLocaleString(command,MagickPathExtent,
         " -vcodec %s",intermediate_format);
       (void) ConcatenateMagickString(options,command,MagickPathExtent);
-      AcquireUniqueFilename(read_info->unique);
+      (void) AcquireUniqueFilename(read_info->unique);
       (void) AcquireUniqueSymbolicLink(image_info->filename,
         read_info->filename);
       (void) FormatLocaleString(command,MagickPathExtent,
@@ -270,7 +294,7 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
             MagickPathExtent);
           (void) CopyMagickString(read_info->filename,read_info->unique,
             MagickPathExtent);
-          images=ReadImage(read_info,exception);
+          images=ReadImageWithoutPostProcessing(read_info,exception);
         }
       else
         if (*message != '\0')
@@ -278,12 +302,39 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,
             "VideoDelegateFailed","`%s'",message);
       (void) RelinquishUniqueFileResource(read_info->unique);
       if (images != (Image *) NULL)
-        for (next=images; next != (Image *) NULL; next=next->next)
         {
-          (void) CopyMagickString(next->filename,image_info->filename,
-            MagickPathExtent);
-          (void) CopyMagickString(next->magick,image_info->magick,
-            MagickPathExtent);
+          if (image_info->number_scenes != 0)
+            {
+              Image
+                *clone_image;
+
+              ssize_t
+                i;
+
+              /*
+                Add place holder images to meet the subimage specification requirement.
+              */
+              if (AcquireMagickResource(ListLengthResource,image_info->scene) == MagickFalse)
+                {
+                  (void) ThrowMagickException(exception,GetMagickModule(),
+                    ResourceLimitError,"ListLengthExceedsLimit","`%s'",
+                    image_info->filename);
+                  images=DestroyImageList(images);
+                  read_info=DestroyImageInfo(read_info);
+                  return((Image *) NULL);
+                }
+              for (i=0; i < (ssize_t) image_info->scene; i++)
+              {
+                clone_image=CloneImage(images,1,1,MagickTrue,exception);
+                if (clone_image != (Image *) NULL)
+                  PrependImageToList(&images,clone_image);
+              }
+            }
+          for (next=images; next != (Image *) NULL; next=next->next)
+          {
+            (void) CopyMagickString(next->filename,image_info->filename,MagickPathExtent);
+            (void) CopyMagickString(next->magick,image_info->magick,MagickPathExtent);
+          }
         }
     }
   read_info=DestroyImageInfo(read_info);
@@ -320,12 +371,12 @@ ModuleExport size_t RegisterVIDEOImage(void)
 
   entry=AcquireMagickInfo("VIDEO","3GP","Media Container");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","3G2","Media Container");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","APNG","Animated Portable Network Graphics");
@@ -333,82 +384,76 @@ ModuleExport size_t RegisterVIDEOImage(void)
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
   entry->magick=(IsImageFormatHandler *) IsPNG;
   entry->mime_type=ConstantString("image/apng");
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","AVI","Microsoft Audio/Visual Interleaved");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
-  entry->mime_type=ConstantString("image/avif-sequence");
-  entry->flags^=CoderBlobSupportFlag;
+  entry->mime_type=ConstantString("video/x-msvideo");
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","FLV","Flash Video Stream");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","MKV","Multimedia Container");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
-  entry=AcquireMagickInfo("VIDEO","MOV","MPEG Video Stream");
+  entry=AcquireMagickInfo("VIDEO","MOV","Apple QuickTime Movie");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","MPEG","MPEG Video Stream");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
   entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","MPG","MPEG Video Stream");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
   entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
-  entry=AcquireMagickInfo("VIDEO","MP4","VIDEO-4 Video Stream");
+  entry=AcquireMagickInfo("VIDEO","MP4","MPEG-4 Video Stream");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","M2V","MPEG Video Stream");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
   entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
-  entry=AcquireMagickInfo("VIDEO","M4V","Raw VIDEO-4 Video");
+  entry=AcquireMagickInfo("VIDEO","M4V","Raw MPEG-4 Video");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","WEBM","Open Web Media");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("VIDEO","WMV","Windows Media Video");
   entry->decoder=(DecodeImageHandler *) ReadVIDEOImage;
   entry->encoder=(EncodeImageHandler *) WriteVIDEOImage;
-  entry->magick=(IsImageFormatHandler *) IsVIDEO;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
@@ -426,9 +471,9 @@ ModuleExport size_t RegisterVIDEOImage(void)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  UnregisterVIDEOImage() removes format registrations made by the
-%  BIM module from the list of supported formats.
+%  VIDEO module from the list of supported formats.
 %
-%  The format of the UnregisterBIMImage method is:
+%  The format of the UnregisterVIDEOImage method is:
 %
 %      UnregisterVIDEOImage(void)
 %
@@ -486,9 +531,11 @@ static MagickBooleanType CopyDelegateFile(const char *source,
     destination_file,
     source_file;
 
+  MagickBooleanType
+    status;
+
   size_t
     i,
-    length,
     quantum;
 
   ssize_t
@@ -507,17 +554,32 @@ static MagickBooleanType CopyDelegateFile(const char *source,
   */
   if (IsPathAuthorized(WritePolicyRights,destination) == MagickFalse)
     ThrowPolicyException(destination,MagickFalse);
-  if (strcmp(destination,"-") == 0)
-    destination_file=fileno(stdout);
-  else
-    destination_file=open_utf8(destination,O_WRONLY | O_BINARY | O_CREAT |
-      O_TRUNC,S_MODE);
-  if (destination_file == -1)
-    return(MagickFalse);
-  source_file=open_utf8(source,O_RDONLY | O_BINARY,0);
+  /*
+    Open the source first so a missing source never truncates an existing
+    destination.
+  */
+  source_file=open_utf8(source,O_RDONLY | O_CLOEXEC | O_BINARY,0);
   if (source_file == -1)
     {
-      (void) close_utf8(destination_file);
+      (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+        "UnableToOpenFile","`%s'",source);
+      return(MagickFalse);
+    }
+  if (strcmp(destination,"-") == 0)
+    {
+      destination_file=fileno(stdout);
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__OS2__)
+      (void) setmode(destination_file,O_BINARY);
+#endif
+    }
+  else
+    destination_file=open_utf8(destination,O_WRONLY | O_CLOEXEC | O_BINARY |
+      O_CREAT | O_TRUNC,S_MODE);
+  if (destination_file == -1)
+    {
+      (void) close_utf8(source_file);
+      (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+        "UnableToOpenFile","`%s'",destination);
       return(MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
@@ -528,25 +590,54 @@ static MagickBooleanType CopyDelegateFile(const char *source,
   if (buffer == (unsigned char *) NULL)
     {
       (void) close_utf8(source_file);
-      (void) close_utf8(destination_file);
+      if (strcmp(destination,"-") != 0)
+        (void) close_utf8(destination_file);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",source);
       return(MagickFalse);
     }
-  length=0;
-  for (i=0; ; i+=(size_t) count)
+  status=MagickTrue;
+  i=0;
+  for ( ; ; )
   {
+    size_t
+      offset;
+
     count=(ssize_t) read(source_file,buffer,quantum);
-    if (count <= 0)
+    if (count == 0)
       break;
-    length=(size_t) count;
-    count=(ssize_t) write(destination_file,buffer,length);
-    if ((size_t) count != length)
+    if (count < 0)
+      {
+        status=MagickFalse;
+        break;
+      }
+    for (offset=0; offset < (size_t) count; )
+    {
+      ssize_t
+        written;
+
+      written=(ssize_t) write(destination_file,buffer+offset,
+        (size_t) count-offset);
+      if (written <= 0)
+        {
+          status=MagickFalse;
+          break;
+        }
+      offset+=(size_t) written;
+    }
+    if (status == MagickFalse)
       break;
+    i+=(size_t) count;
   }
   if (strcmp(destination,"-") != 0)
-    (void) close_utf8(destination_file);
+    if (close_utf8(destination_file) != 0)
+      status=MagickFalse;
   (void) close_utf8(source_file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
-  return(i != 0 ? MagickTrue : MagickFalse);
+  if (status == MagickFalse)
+    (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+      "UnableToWriteFile","`%s'",destination);
+  return((status != MagickFalse) && (i != 0) ? MagickTrue : MagickFalse);
 }
 
 static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
@@ -557,6 +648,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
     filename[MagickPathExtent];
 
   const char
+    *delegate_name,
     *intermediate_format;
 
   const DelegateInfo
@@ -607,9 +699,16 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
   clone_images=CloneImageList(image,exception);
   if (clone_images == (Image *) NULL)
     return(MagickFalse);
+  *basename='\0';
   file=AcquireUniqueFileResource(basename);
-  if (file != -1)
-    file=close_utf8(file)-1;
+  if (file == -1)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+        "UnableToCreateTemporaryFile","`%s'",image->filename);
+      clone_images=DestroyImageList(clone_images);
+      return(MagickFalse);
+    }
+  (void) close_utf8(file);
   (void) FormatLocaleString(clone_images->filename,MagickPathExtent,"%s",
     basename);
   count=0;
@@ -643,12 +742,12 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
           Image
             *frame;
 
-          (void) FormatLocaleString(p->filename,MagickPathExtent,"%s%.20g.%s",
+          (void) FormatLocaleString(p->filename,MagickPathExtent,"%s%.17g.%s",
             basename,(double) p->scene,intermediate_format);
-          (void) FormatLocaleString(filename,MagickPathExtent,"%s%.20g.%s",
+          (void) FormatLocaleString(filename,MagickPathExtent,"%s%.17g.%s",
             basename,(double) p->scene,intermediate_format);
           (void) FormatLocaleString(previous_image,MagickPathExtent,
-            "%s%.20g.%s",basename,(double) p->scene,intermediate_format);
+            "%s%.17g.%s",basename,(double) p->scene,intermediate_format);
           frame=CloneImage(p,0,0,MagickTrue,exception);
           if (frame == (Image *) NULL)
             break;
@@ -664,7 +763,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
         }
         default:
         {
-          (void) FormatLocaleString(filename,MagickPathExtent,"%s%.20g.%s",
+          (void) FormatLocaleString(filename,MagickPathExtent,"%s%.17g.%s",
             basename,(double) p->scene,intermediate_format);
           if (length > 0)
             status=BlobToFile(filename,blob,length,exception);
@@ -675,14 +774,16 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
         {
           if (status != MagickFalse)
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "%.20g. Wrote %s file for scene %.20g:",(double) i,
+              "%.17g. Wrote %s file for scene %.17g:",(double) i,
               intermediate_format,(double) p->scene);
           else
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-              "%.20g. Failed to write %s file for scene %.20g:",(double) i,
+              "%.17g. Failed to write %s file for scene %.17g:",(double) i,
               intermediate_format,(double) p->scene);
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),"%s",filename);
         }
+      if (status == MagickFalse)
+        break;
     }
     p->scene=scene;
     if (blob != (unsigned char *) NULL)
@@ -693,9 +794,36 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
   /*
     Convert PAM to VIDEO.
   */
-  delegate_info=GetDelegateInfo((char *) NULL,"video:encode",exception);
+  delegate_name="video:encode";
+  delegate_info=GetDelegateInfo((char *) NULL,delegate_name,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
-    delegate_info=GetDelegateInfo((char *) NULL,"mpeg:encode",exception);  /* legacy */
+    {
+      delegate_name="mpeg:encode";  /* legacy */
+      delegate_info=GetDelegateInfo((char *) NULL,delegate_name,exception);
+    }
+  if (status == MagickFalse)
+    delegate_info=(const DelegateInfo *) NULL;
+  else
+    if (delegate_info == (const DelegateInfo *) NULL)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          MissingDelegateError,"DelegateLibrarySupportNotBuiltIn",
+          "`%s' (video encoder)",image_info->magick);
+        status=MagickFalse;
+      }
+    else
+      if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,
+          delegate_name) == MagickFalse)
+        {
+          /*
+            The delegate is run directly rather than through InvokeDelegate(),
+            so enforce the delegate policy on its name here.
+          */
+          (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+            "NotAuthorized","`%s'",delegate_name);
+          delegate_info=(const DelegateInfo *) NULL;
+          status=MagickFalse;
+        }
   if (delegate_info != (const DelegateInfo *) NULL)
     {
       char
@@ -729,12 +857,12 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
           if (time_per_frame > 0.0)
             {
               (void) FormatLocaleString(command,MagickPathExtent,
-                " -filter:v \"setpts=(25*%.20g)*PTS\" -r 1/%.20g",
+                " -filter:v \"setpts=(25*%.17g)*PTS\" -r 1/%.17g",
                 time_per_frame,time_per_frame);
               (void) ConcatenateMagickString(options,command,MagickPathExtent);
             }
         }
-      AcquireUniqueFilename(write_info->unique);
+      (void) AcquireUniqueFilename(write_info->unique);
       (void) FormatLocaleString(command,MagickPathExtent,
         GetDelegateCommands(delegate_info),basename,intermediate_format,
         options,write_info->unique,image_info->magick);
@@ -769,7 +897,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
       length_of_delay_loop=(ssize_t) MagickMax((1.0*delay+1.0)/3.0,1.0);
     for (i=0; i < length_of_delay_loop; i++)
     {
-      (void) FormatLocaleString(p->filename,MagickPathExtent,"%s%.20g.%s",
+      (void) FormatLocaleString(p->filename,MagickPathExtent,"%s%.17g.%s",
         basename,(double) count++,intermediate_format);
       (void) RelinquishUniqueFileResource(p->filename);
     }

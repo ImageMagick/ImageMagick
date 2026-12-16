@@ -101,7 +101,7 @@
   Define declarations.
 */
 #if defined(MAGICKCORE_LCMS_DELEGATE)
-#if defined(LCMS_VERSION) && (LCMS_VERSION < 2000)
+#if !defined(LCMS_VERSION) || (LCMS_VERSION < 2000)
 #define cmsUInt32Number  DWORD
 #endif
 #endif
@@ -132,18 +132,14 @@
 %
 */
 
-typedef char
-  *(*CloneKeyFunc)(const char *),
-  *(*CloneValueFunc)(const char *);
-
 static inline void *ClonePropertyKey(void *key)
 {
-  return((void *) ((CloneKeyFunc) ConstantString)((const char *) key));
+  return((void *) ConstantString((const char *) key));
 }
 
 static inline void *ClonePropertyValue(void *value)
 {
-  return((void *) ((CloneValueFunc) ConstantString)((const char *) value));
+  return((void *) ConstantString((const char *) value));
 }
 
 MagickExport MagickBooleanType CloneImageProperties(Image *image,
@@ -255,6 +251,7 @@ MagickExport MagickBooleanType DefineImageProperty(Image *image,
     *p;
 
   assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   assert(property != (const char *) NULL);
   (void) CopyMagickString(key,property,MagickPathExtent-1);
   for (p=key; *p != '\0'; p++)
@@ -298,7 +295,8 @@ MagickExport MagickBooleanType DeleteImageProperty(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image->properties == (void *) NULL)
+  if ((image->properties == (void *) NULL) ||
+      (property == (const char *) NULL))
     return(MagickFalse);
   return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->properties,property));
 }
@@ -434,7 +432,7 @@ static char
   *TraceSVGClippath(const unsigned char *,size_t,const size_t,
     const size_t);
 
-static void GetIPTCProperty(const Image *image,const char *key,
+static MagickBooleanType GetIPTCProperty(const Image *image,const char *key,
   ExceptionInfo *exception)
 {
   char
@@ -455,12 +453,15 @@ static void GetIPTCProperty(const Image *image,const char *key,
   if (profile == (StringInfo *) NULL)
     profile=GetImageProfile(image,"8bim");
   if (profile == (StringInfo *) NULL)
-    return;
-  count=MagickSscanf(key,"IPTC:%ld:%ld",&dataset,&record);
+    return(MagickFalse);
+  if (strlen(key) <= 5)
+    return(MagickFalse);
+  count=MagickSscanf(key+5,"%ld:%ld",&dataset,&record);  /* prefix is
+    matched case-insensitively by the caller */
   if (count != 2)
-    return;
+    return(MagickFalse);
   attribute=(char *) NULL;
-  for (i=0; i < (ssize_t) GetStringInfoLength(profile)-5; )
+  for (i=0; i < (ssize_t) GetStringInfoLength(profile)-4; )
   {
     const unsigned char *p = GetStringInfoDatum(profile)+i;
   
@@ -497,18 +498,19 @@ static void GetIPTCProperty(const Image *image,const char *key,
     /*
       Advance past this record header + data.
     */
-    i+=(((size_t) p[3] << 8) | (size_t) p[4])+5;
+    i+=(ssize_t) ((((size_t) p[3] << 8) | (size_t) p[4])+5);
   }
   if ((attribute == (char *) NULL) || (*attribute == ';'))
     {
       if (attribute != (char *) NULL)
         attribute=DestroyString(attribute);
-      return;
+      return(MagickFalse);
     }
   attribute[strlen(attribute)-1]='\0';
   (void) SetImageProperty((Image *) image,key,(const char *) attribute,
     exception);
   attribute=DestroyString(attribute);
+  return(MagickTrue);
 }
 
 static inline int ReadPropertyByte(const unsigned char **p,size_t *length)
@@ -521,6 +523,17 @@ static inline int ReadPropertyByte(const unsigned char **p,size_t *length)
   c=(int) (*(*p)++);
   (*length)--;
   return(c);
+}
+
+static inline void SkipPropertyBytes(const unsigned char **p,size_t *length,
+  const size_t count)
+{
+  size_t
+    skip;
+
+  skip=(count < *length) ? count : *length;
+  *p+=skip;
+  *length-=skip;
 }
 
 static inline signed int ReadPropertyMSBLong(const unsigned char **p,
@@ -601,7 +614,7 @@ static inline signed short ReadPropertyMSBShort(const unsigned char **p,
   return(quantum.signed_value);
 }
 
-static void Get8BIMProperty(const Image *image,const char *key,
+static MagickBooleanType Get8BIMProperty(const Image *image,const char *key,
   ExceptionInfo *exception)
 {
   char
@@ -638,11 +651,14 @@ static void Get8BIMProperty(const Image *image,const char *key,
   */
   profile=GetImageProfile(image,"8bim");
   if (profile == (StringInfo *) NULL)
-    return;
-  count=(ssize_t) MagickSscanf(key,"8BIM:%ld,%ld:%1024[^\n]\n%1024[^\n]",
-    &start,&stop,name,format);
+    return(MagickFalse);
+  if (strlen(key) <= 5)
+    return(MagickFalse);
+  count=(ssize_t) MagickSscanf(key+5,"%ld,%ld:%1024[^\n]\n%1024[^\n]",
+    &start,&stop,name,format);  /* prefix is matched case-insensitively by
+    the caller */
   if ((count != 2) && (count != 3) && (count != 4))
-    return;
+    return(MagickFalse);
   if (count < 4)
     (void) CopyMagickString(format,"SVG",MagickPathExtent);
   if (count < 3)
@@ -674,7 +690,15 @@ static void Get8BIMProperty(const Image *image,const char *key,
     if (resource != (char *) NULL)
       resource=DestroyString(resource);
     count=(ssize_t) ReadPropertyByte(&info,&length);
-    if ((count != 0) && ((size_t) count <= length))
+    if ((count < 0) || ((size_t) count > length))
+      {
+        /*
+          Truncated Pascal resource name: nothing sane follows.
+        */
+        length=0;
+        continue;
+      }
+    if (count != 0)
       {
         if (~((size_t) count) >= (MagickPathExtent-1))
           resource=(char *) AcquireQuantumMemory((size_t) count+
@@ -685,6 +709,8 @@ static void Get8BIMProperty(const Image *image,const char *key,
               resource[i]=(char) ReadPropertyByte(&info,&length);
             resource[count]='\0';
           }
+        else
+          SkipPropertyBytes(&info,&length,(size_t) count);  /* stay aligned */
       }
     if ((count & 0x01) == 0)
       (void) ReadPropertyByte(&info,&length);
@@ -757,6 +783,7 @@ static void Get8BIMProperty(const Image *image,const char *key,
     macroman_resource=DestroyString(macroman_resource);
   if (resource != (char *) NULL)
     resource=DestroyString(resource);
+  return(status);
 }
 
 static inline signed int ReadPropertySignedLong(const EndianType endian,
@@ -857,8 +884,50 @@ static inline unsigned short ReadPropertyUnsignedShort(const EndianType endian,
   return(value & 0xffff);
 }
 
-static void GetEXIFProperty(const Image *image,const char *property,
-  ExceptionInfo *exception)
+static inline float ReadPropertyFloat(const EndianType endian,
+  const unsigned char *buffer)
+{
+  float
+    value;
+
+  unsigned int
+    bits;
+
+  bits=ReadPropertyUnsignedLong(endian,buffer);
+  (void) memcpy(&value,&bits,sizeof(value));
+  return(value);
+}
+
+static inline double ReadPropertyDouble(const EndianType endian,
+  const unsigned char *buffer)
+{
+  double
+    value;
+
+  MagickSizeType
+    bits;
+
+  unsigned int
+    high,
+    low;
+
+  if (endian == LSBEndian)
+    {
+      low=ReadPropertyUnsignedLong(endian,buffer);
+      high=ReadPropertyUnsignedLong(endian,buffer+4);
+    }
+  else
+    {
+      high=ReadPropertyUnsignedLong(endian,buffer);
+      low=ReadPropertyUnsignedLong(endian,buffer+4);
+    }
+  bits=((MagickSizeType) high << 32) | (MagickSizeType) low;
+  (void) memcpy(&value,&bits,sizeof(value));
+  return(value);
+}
+
+static MagickBooleanType GetEXIFProperty(const Image *image,
+  const char *property,ExceptionInfo *exception)
 {
 #define MaxDirectoryStack  16
 #define EXIF_DELIMITER  "\n"
@@ -882,7 +951,7 @@ static void GetEXIFProperty(const Image *image,const char *property,
 #define TAG_GPS_OFFSET  0x8825
 #define TAG_INTEROP_OFFSET  0xa005
 
-#define EXIFGPSFractions(format,arg1,arg2,arg3,arg4,arg5,arg6) \
+#define EXIFGPSFractions(fmt,arg1,arg2,arg3,arg4,arg5,arg6) \
 { \
    size_t \
      extent = 0; \
@@ -896,16 +965,26 @@ static void GetEXIFProperty(const Image *image,const char *property,
        extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
          extent,", "); \
      extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
-       extent,format,(arg1),(arg2),(arg3),(arg4),(arg5),(arg6)); \
+       extent,fmt,(arg1),(arg2),(arg3),(arg4),(arg5),(arg6)); \
      if (extent >= (MagickPathExtent-1)) \
-       extent=MagickPathExtent-1; \
+       { \
+         extent=MagickPathExtent-1; \
+         break; \
+       } \
    } \
    buffer[extent]='\0'; \
    value=AcquireString(buffer); \
 }
 
-#define EXIFMultipleValues(format,arg) \
+/*
+  The multi-value macros walk the entry with the cursor "cp" (advanced by the
+  size of one component), so every component prints its own value.
+*/
+#define EXIFMultipleValues(fmt,arg) \
 { \
+   const unsigned char \
+     *cp = p; \
+ \
    size_t \
      extent = 0; \
  \
@@ -918,16 +997,23 @@ static void GetEXIFProperty(const Image *image,const char *property,
        extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
          extent,", "); \
      extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
-       extent,format,arg); \
+       extent,fmt,arg); \
      if (extent >= (MagickPathExtent-1)) \
-       extent=MagickPathExtent-1; \
+       { \
+         extent=MagickPathExtent-1; \
+         break; \
+       } \
+     cp+=tag_bytes[format]; \
    } \
    buffer[extent]='\0'; \
    value=AcquireString(buffer); \
 }
 
-#define EXIFMultipleFractions(format,arg1,arg2) \
+#define EXIFMultipleFractions(fmt,arg1,arg2) \
 { \
+   const unsigned char \
+     *cp = p; \
+ \
    size_t \
      extent = 0; \
  \
@@ -937,12 +1023,16 @@ static void GetEXIFProperty(const Image *image,const char *property,
    for ( ; component < components; component++) \
    { \
      if (component != 0) \
-       extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent-\
+       extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
          extent,", "); \
      extent+=(size_t) FormatLocaleString(buffer+extent,MagickPathExtent- \
-       extent,format,(arg1),(arg2)); \
+       extent,fmt,(arg1),(arg2)); \
      if (extent >= (MagickPathExtent-1)) \
-       extent=MagickPathExtent-1; \
+       { \
+         extent=MagickPathExtent-1; \
+         break; \
+       } \
+     cp+=tag_bytes[format]; \
    } \
    buffer[extent]='\0'; \
    value=AcquireString(buffer); \
@@ -1310,13 +1400,13 @@ static void GetEXIFProperty(const Image *image,const char *property,
   */
   profile=GetImageProfile(image,"exif");
   if (profile == (const StringInfo *) NULL)
-    return;
+    return(MagickFalse);
   if ((property == (const char *) NULL) || (*property == '\0'))
-    return;
+    return(MagickFalse);
   while (isspace((int) ((unsigned char) *property)) != 0)
     property++;
   if (strlen(property) <= 5)
-    return;
+    return(MagickFalse);
   all=0;
   tag=(~0UL);
   switch (*(property+5))
@@ -1352,7 +1442,7 @@ static void GetEXIFProperty(const Image *image,const char *property,
       property+=6;
       n=strlen(property);
       if (n != 4)
-        return;
+        return(MagickFalse);
       /*
         Parse tag specification as a hex number.
       */
@@ -1372,7 +1462,7 @@ static void GetEXIFProperty(const Image *image,const char *property,
               if ((c >= 'a') && (c <= 'f'))
                 tag|=(size_t) (c-('a'-10));
               else
-                return;
+                return(MagickFalse);
         }
       } while (*property != '\0');
       break;
@@ -1396,10 +1486,10 @@ static void GetEXIFProperty(const Image *image,const char *property,
     }
   }
   if (tag == (~0UL))
-    return;
+    return(MagickFalse);
   length=GetStringInfoLength(profile);
   if (length < 6)
-    return;
+    return(MagickFalse);
   exif=GetStringInfoDatum(profile);
   while (length != 0)
   {
@@ -1418,7 +1508,7 @@ static void GetEXIFProperty(const Image *image,const char *property,
     break;
   }
   if (length < 16)
-    return;
+    return(MagickFalse);
   id=(ssize_t) ReadPropertySignedShort(LSBEndian,exif);
   endian=LSBEndian;
   if (id == 0x4949)
@@ -1427,15 +1517,15 @@ static void GetEXIFProperty(const Image *image,const char *property,
     if (id == 0x4D4D)
       endian=MSBEndian;
     else
-      return;
+      return(MagickFalse);
   if (ReadPropertyUnsignedShort(endian,exif+2) != 0x002a)
-    return;
+    return(MagickFalse);
   /*
     This the offset to the first IFD.
   */
   offset=(ssize_t) ReadPropertySignedLong(endian,exif+4);
   if ((offset < 0) || (size_t) offset >= length)
-    return;
+    return(MagickFalse);
   /*
     Set the pointer to the first IFD and follow it were it leads.
   */
@@ -1492,8 +1582,9 @@ static void GetEXIFProperty(const Image *image,const char *property,
       components=(ssize_t) ReadPropertySignedLong(endian,q+4);
       if (components < 0)
         break;  /* corrupt EXIF */
-      number_bytes=components*(ssize_t) tag_bytes[format];
-      if (number_bytes < components)
+      number_bytes=(ssize_t) ((size_t) components*(size_t) tag_bytes[format]);
+      if ((number_bytes < 0) || ((size_t) number_bytes/
+          (size_t) tag_bytes[format] != (size_t) components))
         break;  /* prevent overflow */
       if (number_bytes <= 4)
         p=q+8;
@@ -1508,10 +1599,8 @@ static void GetEXIFProperty(const Image *image,const char *property,
           dir_offset=(ssize_t) ReadPropertySignedLong(endian,q+8);
           if ((dir_offset < 0) || (size_t) dir_offset >= length)
             continue;
-          if (((size_t) dir_offset+(size_t) number_bytes) < (size_t) dir_offset)
-            continue;  /* prevent overflow */
-          if ((size_t) (dir_offset+(ssize_t) number_bytes) > length)
-            continue;
+          if ((size_t) number_bytes > (length-(size_t) dir_offset))
+            continue;  /* out of bounds (also prevents overflow) */
           p=(unsigned char *) (exif+dir_offset);
         }
       if ((all != 0) || (tag == (size_t) tag_value))
@@ -1546,29 +1635,29 @@ static void GetEXIFProperty(const Image *image,const char *property,
             }
             case EXIF_FMT_SBYTE:
             {
-              EXIFMultipleValues("%.20g",(double) (*(signed char *) p));
+              EXIFMultipleValues("%.17g",(double) (*(const signed char *) cp));
               break;
             }
             case EXIF_FMT_SSHORT:
             {
-              EXIFMultipleValues("%hd",ReadPropertySignedShort(endian,p));
+              EXIFMultipleValues("%hd",ReadPropertySignedShort(endian,cp));
               break;
             }
             case EXIF_FMT_USHORT:
             {
-              EXIFMultipleValues("%hu",ReadPropertyUnsignedShort(endian,p));
+              EXIFMultipleValues("%hu",ReadPropertyUnsignedShort(endian,cp));
               break;
             }
             case EXIF_FMT_ULONG:
             {
-              EXIFMultipleValues("%.20g",(double)
-                ReadPropertyUnsignedLong(endian,p));
+              EXIFMultipleValues("%.17g",(double)
+                ReadPropertyUnsignedLong(endian,cp));
               break;
             }
             case EXIF_FMT_SLONG:
             {
-              EXIFMultipleValues("%.20g",(double)
-                ReadPropertySignedLong(endian,p));
+              EXIFMultipleValues("%.17g",(double)
+                ReadPropertySignedLong(endian,cp));
               break;
             }
             case EXIF_FMT_URATIONAL:
@@ -1579,7 +1668,7 @@ static void GetEXIFProperty(const Image *image,const char *property,
                   if (number_bytes < 24)
                     break;  /* reads three rationals */
                   components=1;
-                  EXIFGPSFractions("%.20g/%.20g,%.20g/%.20g,%.20g/%.20g",
+                  EXIFGPSFractions("%.17g/%.17g,%.17g/%.17g,%.17g/%.17g",
                     (double) ReadPropertyUnsignedLong(endian,p),
                     (double) ReadPropertyUnsignedLong(endian,p+4),
                     (double) ReadPropertyUnsignedLong(endian,p+8),
@@ -1588,28 +1677,27 @@ static void GetEXIFProperty(const Image *image,const char *property,
                     (double) ReadPropertyUnsignedLong(endian,p+20));
                   break;
                 }
-              EXIFMultipleFractions("%.20g/%.20g",(double)
-                ReadPropertyUnsignedLong(endian,p),(double)
-                ReadPropertyUnsignedLong(endian,p+4));
+              EXIFMultipleFractions("%.17g/%.17g",(double)
+                ReadPropertyUnsignedLong(endian,cp),(double)
+                ReadPropertyUnsignedLong(endian,cp+4));
               break;
             }
             case EXIF_FMT_SRATIONAL:
             {
-              EXIFMultipleFractions("%.20g/%.20g",(double)
-                ReadPropertySignedLong(endian,p),(double)
-                ReadPropertySignedLong(endian,p+4));
+              EXIFMultipleFractions("%.17g/%.17g",(double)
+                ReadPropertySignedLong(endian,cp),(double)
+                ReadPropertySignedLong(endian,cp+4));
               break;
             }
             case EXIF_FMT_SINGLE:
             {
-              EXIFMultipleValues("%.20g",(double)
-                ReadPropertySignedLong(endian,p));
+              EXIFMultipleValues("%.9g",(double)
+                ReadPropertyFloat(endian,cp));
               break;
             }
             case EXIF_FMT_DOUBLE:
             {
-              EXIFMultipleValues("%.20g",(double)
-                ReadPropertySignedLong(endian,p));
+              EXIFMultipleValues("%.17g",ReadPropertyDouble(endian,cp));
               break;
             }
             case EXIF_FMT_STRING:
@@ -1741,10 +1829,12 @@ static void GetEXIFProperty(const Image *image,const char *property,
     }
   } while (level > 0);
   exif_resources=DestroySplayTree(exif_resources);
+  return(MagickTrue);
 }
 
 #if defined(MAGICKCORE_LCMS_DELEGATE)
-static void GetICCProperty(const Image *image,ExceptionInfo *exception)
+static MagickBooleanType GetICCProperty(const Image *image,
+  ExceptionInfo *exception)
 {
 
   const StringInfo
@@ -1760,12 +1850,12 @@ static void GetICCProperty(const Image *image,ExceptionInfo *exception)
   if (profile == (StringInfo *) NULL)
     profile=GetImageProfile(image,"icm");
   if (profile == (StringInfo *) NULL)
-    return;
+    return(MagickFalse);
   if (GetStringInfoLength(profile) < 128)
-    return;  /* minimum ICC profile length */
+    return(MagickFalse);  /* minimum ICC profile length */
   icc_profile=cmsOpenProfileFromMem(GetStringInfoDatum(profile),
     (cmsUInt32Number) GetStringInfoLength(profile));
-  if (icc_profile != (cmsHPROFILE *) NULL)
+  if (icc_profile != (cmsHPROFILE) NULL)
     {
 #if defined(LCMS_VERSION) && (LCMS_VERSION < 2000)
       const char
@@ -1830,6 +1920,7 @@ static void GetICCProperty(const Image *image,ExceptionInfo *exception)
 #endif
       (void) cmsCloseProfile(icc_profile);
     }
+  return(MagickTrue);
 }
 #endif
 
@@ -1846,22 +1937,35 @@ static MagickBooleanType SkipXMPValue(const char *value)
   return(MagickTrue);
 }
 
-static void GetXMPProperty(const Image *image,const char *property)
+static void AddXMPProperty(const Image *image,const char *name,
+  const char *value)
+{
+  char
+    *data,
+    *key;
+
+  key=ConstantString(name);
+  data=ConstantString(value);
+  if (AddValueToSplayTree((SplayTreeInfo *) image->properties,key,data) ==
+      MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+}
+
+static MagickBooleanType GetXMPProperty(const Image *image,const char *property,
+ ExceptionInfo *exception)
 {
   char
     *xmp_profile;
 
   const char
-    *content;
+    *content,
+    *p;
 
   const StringInfo
     *profile;
-
-  ExceptionInfo
-    *exception;
-
-  const char
-    *p;
 
   XMLTreeInfo
     *child,
@@ -1872,24 +1976,29 @@ static void GetXMPProperty(const Image *image,const char *property)
 
   profile=GetImageProfile(image,"xmp");
   if (profile == (StringInfo *) NULL)
-    return;
+    return(MagickFalse);
   if (GetStringInfoLength(profile) < 17)
-    return;
+    return(MagickFalse);
   if ((property == (const char *) NULL) || (*property == '\0'))
-    return;
+    return(MagickFalse);
   xmp_profile=StringInfoToString(profile);
   if (xmp_profile == (char *) NULL)
-    return;
+    return(MagickFalse);
   for (p=xmp_profile; *p != '\0'; p++)
-    if ((*p == '<') && (*(p+1) == 'x'))
+    if ((*p == '<') &&
+        ((LocaleNCompare(p,"<x:xmpmeta",10) == 0) ||
+         (LocaleNCompare(p,"<rdf:RDF",8) == 0)))
       break;
-  exception=AcquireExceptionInfo();
+  if (*p == '\0')
+    p=xmp_profile;
   xmp=NewXMLTree((char *) p,exception);
   xmp_profile=DestroyString(xmp_profile);
-  exception=DestroyExceptionInfo(exception);
   if (xmp == (XMLTreeInfo *) NULL)
-    return;
-  rdf=GetXMLTreeChild(xmp,"rdf:RDF");
+    return(MagickFalse);
+  if (LocaleCompare(GetXMLTreeTag(xmp),"rdf:RDF") == 0)
+    rdf=xmp;
+  else
+    rdf=GetXMLTreeChild(xmp,"rdf:RDF");
   if (rdf != (XMLTreeInfo *) NULL)
     {
       if (image->properties == (void *) NULL)
@@ -1918,8 +2027,7 @@ static void GetXMPProperty(const Image *image,const char *property)
               if ((xmp_namespace_length <= 2) ||
                   (*(xmp_namespace+(xmp_namespace_length-2)) != ':') ||
                   (*(xmp_namespace+(xmp_namespace_length-1)) != '*'))
-                (void) AddValueToSplayTree((SplayTreeInfo *) image->properties,
-                 ConstantString(xmp_namespace),ConstantString(content));
+                AddXMPProperty(image,xmp_namespace,content);
               xmp_namespace=DestroyString(xmp_namespace);
             }
           while (child != (XMLTreeInfo *) NULL)
@@ -1933,9 +2041,7 @@ static void GetXMPProperty(const Image *image,const char *property)
                 if ((xmp_namespace_length <= 2) ||
                     (*(xmp_namespace+(xmp_namespace_length-2)) != ':') ||
                     (*(xmp_namespace+(xmp_namespace_length-1)) != '*'))
-                  (void) AddValueToSplayTree((SplayTreeInfo *)
-                    image->properties,ConstantString(xmp_namespace),
-                    ConstantString(content));
+                  AddXMPProperty(image,xmp_namespace,content);
                 xmp_namespace=DestroyString(xmp_namespace);
               }
             child=GetXMLTreeSibling(child);
@@ -1946,6 +2052,7 @@ static void GetXMPProperty(const Image *image,const char *property)
       }
     }
   xmp=DestroyXMLTree(xmp);
+  return(MagickTrue);
 }
 
 static char *TracePSClippath(const unsigned char *blob,size_t length)
@@ -2008,7 +2115,11 @@ static char *TracePSClippath(const unsigned char *blob,size_t length)
   (void) memset(last,0,sizeof(last));
   knot_count=0;
   in_subpath=MagickFalse;
-  while (length > 0)
+  /*
+    Path records are always 26 bytes (2-byte selector + 24-byte payload); a
+    truncated trailing record would otherwise emit bogus (-1,-1) knots.
+  */
+  while (length >= 26)
   {
     selector=(ssize_t) ReadPropertyMSBShort(&blob,&length);
     switch (selector)
@@ -2018,16 +2129,16 @@ static char *TracePSClippath(const unsigned char *blob,size_t length)
       {
         if (knot_count != 0)
           {
-            blob+=24;
-            length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+            SkipPropertyBytes(&blob,&length,24);
             break;
           }
         /*
           Expected subpath length record.
         */
         knot_count=(ssize_t) ReadPropertyMSBShort(&blob,&length);
-        blob+=22;
-        length=(size_t) ((ssize_t) length-MagickMin(22,(ssize_t) length));
+        if (knot_count < 0)
+          knot_count=0;
+        SkipPropertyBytes(&blob,&length,22);
         break;
       }
       case 1:
@@ -2040,8 +2151,7 @@ static char *TracePSClippath(const unsigned char *blob,size_t length)
             /*
               Unexpected subpath knot
             */
-            blob+=24;
-            length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+            SkipPropertyBytes(&blob,&length,24);
             break;
           }
         /*
@@ -2131,8 +2241,7 @@ static char *TracePSClippath(const unsigned char *blob,size_t length)
       case 8:
       default:
       {
-        blob+=24;
-        length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+        SkipPropertyBytes(&blob,&length,24);
         break;
       }
     }
@@ -2195,7 +2304,7 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
   (void) FormatLocaleString(message,MagickPathExtent,(
     "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n"
     "<svg xmlns=\"http://www.w3.org/2000/svg\""
-    " width=\"%.20g\" height=\"%.20g\">\n"
+    " width=\"%.17g\" height=\"%.17g\">\n"
     "<g>\n"
     "<path fill-rule=\"evenodd\" style=\"fill:#000000;stroke:#000000;"
     "stroke-width:0;shape-rendering:crispEdges\" d=\"\n"),(double) columns,
@@ -2206,7 +2315,7 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
   (void) memset(last,0,sizeof(last));
   knot_count=0;
   in_subpath=MagickFalse;
-  while (length != 0)
+  while (length >= 26)  /* whole 26-byte path records only */
   {
     selector=(ssize_t) ReadPropertyMSBShort(&blob,&length);
     switch (selector)
@@ -2216,16 +2325,16 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
       {
         if (knot_count != 0)
           {
-            blob+=24;
-            length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+            SkipPropertyBytes(&blob,&length,24);
             break;
           }
         /*
           Expected subpath length record.
         */
         knot_count=(ssize_t) ReadPropertyMSBShort(&blob,&length);
-        blob+=22;
-        length=(size_t) ((ssize_t) length-MagickMin(22,(ssize_t) length));
+        if (knot_count < 0)
+          knot_count=0;
+        SkipPropertyBytes(&blob,&length,22);
         break;
       }
       case 1:
@@ -2238,8 +2347,7 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
             /*
               Unexpected subpath knot.
             */
-            blob+=24;
-            length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+            SkipPropertyBytes(&blob,&length,24);
             break;
           }
         /*
@@ -2287,8 +2395,7 @@ static char *TraceSVGClippath(const unsigned char *blob,size_t length,
       case 8:
       default:
       {
-        blob+=24;
-        length=(size_t) ((ssize_t) length-MagickMin(24,(ssize_t) length));
+        SkipPropertyBytes(&blob,&length,24);
         break;
       }
     }
@@ -2343,7 +2450,7 @@ MagickExport const char *GetImageProperty(const Image *image,
     {
       if (LocaleNCompare("8bim:",property,5) == 0)
         {
-          Get8BIMProperty(image,property,exception);
+          (void) Get8BIMProperty(image,property,exception);
           break;
         }
       break;
@@ -2353,7 +2460,7 @@ MagickExport const char *GetImageProperty(const Image *image,
     {
       if (LocaleNCompare("exif:",property,5) == 0)
         {
-          GetEXIFProperty(image,property,exception);
+          (void) GetEXIFProperty(image,property,exception);
           break;
         }
       break;
@@ -2365,13 +2472,13 @@ MagickExport const char *GetImageProperty(const Image *image,
           (LocaleNCompare("icm:",property,4) == 0))
         {
 #if defined(MAGICKCORE_LCMS_DELEGATE)
-          GetICCProperty(image,exception);
+          (void) GetICCProperty(image,exception);
 #endif
           break;
         }
       if (LocaleNCompare("iptc:",property,5) == 0)
         {
-          GetIPTCProperty(image,property,exception);
+          (void) GetIPTCProperty(image,property,exception);
           break;
         }
       break;
@@ -2381,7 +2488,7 @@ MagickExport const char *GetImageProperty(const Image *image,
     {
       if (LocaleNCompare("xmp:",property,4) == 0)
         {
-          GetXMPProperty(image,property);
+          (void) GetXMPProperty(image,property,exception);
           break;
         }
       break;
@@ -2571,14 +2678,14 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     {
       WarnNoImageReturn("\"%%%c\"",letter);
       (void) FormatLocaleString(value,MagickPathExtent,
-        "%.20gx%.20g%+.20g%+.20g",(double) image->page.width,(double)
+        "%.17gx%.17g%+.20g%+.20g",(double) image->page.width,(double)
         image->page.height,(double) image->page.x,(double) image->page.y);
       break;
     }
     case 'h': /* Image height (current) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->rows != 0 ? image->rows : image->magick_rows));
       break;
     }
@@ -2594,7 +2701,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
         FUTURE: ensure this does not generate the formatted comment!
       */
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         GetNumberColors(image,(FILE *) NULL,exception));
       break;
     }
@@ -2615,7 +2722,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'n': /* Number of images in the list.  */
     {
       if ( image != (Image *) NULL )
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
           GetImageListLength(image));
       else
         string="0";    /* no images or scenes */
@@ -2630,14 +2737,14 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'p': /* Image index in current image list */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         GetImageIndexInList(image));
       break;
     }
     case 'q': /* Quantum depth of image in memory */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         MAGICKCORE_QUANTUM_DEPTH);
       break;
     }
@@ -2659,16 +2766,16 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     {
 #if 0  /* this seems non-sensical -- simplifying */
       if (image_info->number_scenes != 0)
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
           image_info->scene);
       else if (image != (Image *) NULL)
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
           image->scene);
       else
           string="0";
 #else
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->scene);
 #endif
       break;
@@ -2690,14 +2797,14 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'w': /* Image width (current) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->columns != 0 ? image->columns : image->magick_columns));
       break;
     }
     case 'x': /* Image horizontal resolution (with units) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         fabs(image->resolution.x) > MagickEpsilon ? image->resolution.x :
         image->units == PixelsPerCentimeterResolution ? DefaultResolution/2.54 :
         DefaultResolution);
@@ -2706,7 +2813,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'y': /* Image vertical resolution (with units) */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         fabs(image->resolution.y) > MagickEpsilon ? image->resolution.y :
         image->units == PixelsPerCentimeterResolution ? DefaultResolution/2.54 :
         DefaultResolution);
@@ -2715,7 +2822,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'z': /* Image depth as read in */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->depth);
       break;
     }
@@ -2729,10 +2836,10 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'B':  /* image size read in - in bytes */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->extent);
       if (image->extent == 0)
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
           GetBlobSize(image));
       break;
     }
@@ -2753,14 +2860,14 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'G': /* Image size as geometry = "%wx%h" */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",(double)
         image->magick_columns,(double) image->magick_rows);
       break;
     }
     case 'H': /* layer canvas height */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->page.height);
       break;
     }
@@ -2773,7 +2880,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'N': /* Number of images in the list.  */
     {
       if ((image != (Image *) NULL) && (image->next == (Image *) NULL))
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g\n",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g\n",(double)
           GetImageListLength(image));
       else
         string="";
@@ -2789,14 +2896,14 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'P': /* layer canvas page size = "%Wx%H" */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",(double)
         image->page.width,(double) image->page.height);
       break;
     }
     case 'Q': /* image compression quality */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image->quality == 0 ? 92 : image->quality));
       break;
     }
@@ -2807,12 +2914,12 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
       if (image_info->number_scenes == 0)
          string="2147483647";
       else if ( image != (Image *) NULL )
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
                 image_info->scene+image_info->number_scenes);
       else
         string="0";
 #else
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         (image_info->number_scenes == 0 ? 2147483647 :
          image_info->number_scenes));
 #endif
@@ -2821,7 +2928,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'T': /* image time delay for animations */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->delay);
       break;
     }
@@ -2835,7 +2942,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
     case 'W': /* layer canvas width */
     {
       WarnNoImageReturn("\"%%%c\"",letter);
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         image->page.width);
       break;
     }
@@ -2866,7 +2973,7 @@ static const char *GetMagickPropertyLetter(ImageInfo *image_info,
       WarnNoImageReturn("\"%%%c\"",letter);
       page=GetImageBoundingBox(image,exception);
       (void) FormatLocaleString(value,MagickPathExtent,
-        "%.20gx%.20g%+.20g%+.20g",(double) page.width,(double) page.height,
+        "%.17gx%.17g%+.20g%+.20g",(double) page.width,(double) page.height,
         (double) page.x,(double)page.y);
       break;
     }
@@ -2940,7 +3047,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("bit-depth",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             GetImageDepth(image,exception));
           break;
         }
@@ -2976,7 +3083,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
           image->colors=GetNumberColors(image,(FILE *) NULL,exception);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             image->colors);
           break;
         }
@@ -3051,6 +3158,11 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
           convex_hull=GetImageConvexHull(image,&number_points,exception);
           if (convex_hull == (PointInfo *) NULL)
             break;
+          if (number_points == 0)
+            {
+              convex_hull=(PointInfo *) RelinquishMagickMemory(convex_hull);
+              break;
+            }
           points=AcquireString("");
           extreme=convex_hull[0];  /* top */
           for (n=0; n < (ssize_t) number_points; n++)
@@ -3135,7 +3247,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("depth",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             image->depth);
           break;
         }
@@ -3188,7 +3300,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("height",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
             image->magick_rows != 0 ? (double) image->magick_rows : 256.0);
           break;
         }
@@ -3276,6 +3388,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
           const MagickInfo
             *magick_info;
 
+          WarnNoImageReturn("\"%%[%s]\"",property);
           magick_info=GetMagickInfo(image->magick,exception);
           if ((magick_info != (const MagickInfo *) NULL) &&
               (GetMagickMimeType(magick_info) != (const char *) NULL))
@@ -3326,7 +3439,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
           (void) SetImageProperty(image,"minimum-bounding-box",points,
             exception);
           points=DestroyString(points);
-          string=GetImageProperty(image,property,exception);
+          string=GetImageProperty(image,"minimum-bounding-box",exception);
           break;
         }
       break;
@@ -3360,7 +3473,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("page",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",
             (double) image->page.width,(double) image->page.height);
           break;
         }
@@ -3378,7 +3491,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
                 page = { 0, 0, 0, 0 };
 
               (void) ParseAbsoluteGeometry(papersize,&page);
-              (void) FormatLocaleString(value,MagickPathExtent,"%.20gx%.20g",
+              (void) FormatLocaleString(value,MagickPathExtent,"%.17gx%.17g",
                 (double) page.width,(double) page.height);
               papersize=DestroyString(papersize);
             }
@@ -3388,10 +3501,6 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("profile:icc",property) == 0 ||
           LocaleCompare("profile:icm",property) == 0)
         {
-#if !defined(LCMS_VERSION) || (LCMS_VERSION < 2000)
-#define cmsUInt32Number  DWORD
-#endif
-
           const StringInfo
             *profile;
 
@@ -3404,7 +3513,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
             break;
           icc_profile=cmsOpenProfileFromMem(GetStringInfoDatum(profile),
             (cmsUInt32Number) GetStringInfoLength(profile));
-          if (icc_profile != (cmsHPROFILE *) NULL)
+          if (icc_profile != (cmsHPROFILE) NULL)
             {
 #if defined(LCMS_VERSION) && (LCMS_VERSION < 2000)
               string=cmsTakeProductName(icc_profile);
@@ -3414,7 +3523,8 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
 #endif
               (void) cmsCloseProfile(icc_profile);
             }
-      }
+          break;
+        }
 #endif
       if (LocaleCompare("printsize.x",property) == 0)
         {
@@ -3460,7 +3570,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("quality",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             image->quality);
           break;
         }
@@ -3490,11 +3600,11 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
         {
           WarnNoImageInfoReturn("\"%%[%s]\"",property);
           if (image_info->number_scenes != 0)
-            (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+            (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
               image_info->scene);
           else {
             WarnNoImageReturn("\"%%[%s]\"",property);
-            (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+            (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
               image->scene);
           }
           break;
@@ -3503,7 +3613,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
         {
           /* FUTURE: equivalent to %n? */
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             GetImageListLength(image));
           break;
         }
@@ -3582,7 +3692,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
       if (LocaleCompare("width",property) == 0)
         {
           WarnNoImageReturn("\"%%[%s]\"",property);
-          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
             (image->magick_columns != 0 ? image->magick_columns : 256));
           break;
         }
@@ -3610,6 +3720,7 @@ MagickExport const char *GetMagickProperty(ImageInfo *image_info,
   return((char *) NULL);
 }
 #undef WarnNoImageReturn
+#undef WarnNoImageInfoReturn
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -3702,12 +3813,24 @@ MagickExport const char *GetNextImageProperty(const Image *image)
 MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
   const char *embed_text,ExceptionInfo *exception)
 {
+/*
+  The buffer holds extent+MagickPathExtent bytes.  The write offset is kept
+  explicitly across a resize (the old code re-derived it with strlen(), which
+  silently relied on the text being NUL terminated at the cursor), growth is
+  geometric, and every write is bounded by the space actually left.
+*/
+#define InterpretTextRoom() \
+  (extent+MagickPathExtent-(size_t) (q-interpret_text))
+
 #define ExtendInterpretText(string_length) \
 { \
-  size_t length=(string_length); \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
+  size_t \
+    length=(string_length), \
+    used=(size_t) (q-interpret_text); \
+ \
+  if ((used+length+1) >= extent) \
     { \
-      extent+=length; \
+      extent=MagickMax(2*extent,used+length+1); \
       interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
         MagickPathExtent,sizeof(*interpret_text)); \
       if (interpret_text == (char *) NULL) \
@@ -3715,45 +3838,24 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
           status=MagickFalse; \
           goto cleanup; \
         } \
-      q=interpret_text+strlen(interpret_text); \
-   } \
+      q=interpret_text+used; \
+    } \
 }
 
 #define AppendKeyValue2Text(key,value)\
 { \
-  size_t length=strlen(key)+strlen(value)+2; \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
-    { \
-      extent+=length; \
-      interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
-        MagickPathExtent,sizeof(*interpret_text)); \
-      if (interpret_text == (char *) NULL) \
-        { \
-          status=MagickFalse; \
-          goto cleanup; \
-        } \
-      q=interpret_text+strlen(interpret_text); \
-     } \
-   q+=(ptrdiff_t) FormatLocaleString(q,extent,"%s=%s\n",(key),(value)); \
+  ExtendInterpretText(strlen(key)+strlen(value)+2); \
+  q+=(ptrdiff_t) FormatLocaleString(q,InterpretTextRoom(),"%s=%s\n",(key), \
+    (value)); \
 }
 
 #define AppendString2Text(string) \
 { \
-  size_t length = strlen((string)); \
-  if ((size_t) (q-interpret_text+(ssize_t) length+1) >= extent) \
-    { \
-      extent+=length; \
-      interpret_text=(char *) ResizeQuantumMemory(interpret_text,extent+ \
-        MagickPathExtent,sizeof(*interpret_text)); \
-      if (interpret_text == (char *) NULL) \
-        { \
-          status=MagickFalse; \
-          goto cleanup; \
-        } \
-      q=interpret_text+strlen(interpret_text); \
-    } \
-  (void) CopyMagickString(q,(string),extent); \
-  q+=(ptrdiff_t) length; \
+  size_t string_extent = strlen((string)); \
+ \
+  ExtendInterpretText(string_extent); \
+  (void) CopyMagickString(q,(string),InterpretTextRoom()); \
+  q+=(ptrdiff_t) string_extent; \
 }
 
   char
@@ -3797,7 +3899,15 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
       /*
         Handle a '@' replace string from file.
       */
-      interpret_text=FileToString(p,~0UL,exception);
+      if (IsRightsAuthorized(PathPolicyDomain,ReadPolicyRights,p) ==
+          MagickFalse)
+        {
+          errno=EPERM;
+          (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+            "NotAuthorized","`%s'",p);
+          return(ConstantString(""));
+        }
+      interpret_text=FileToString(p+1,~0UL,exception);
       if (interpret_text != (char *) NULL)
         return(interpret_text);
     }
@@ -3827,7 +3937,7 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
       status=MagickFalse;
       goto cleanup;
     }
-  extent=MagickPathExtent;                  /* allocated space in string */
+  extent=strlen(embed_text);  /* AcquireString() added MagickPathExtent */
   number=MagickFalse;                       /* is last char a number? */
   for (q=interpret_text; *p!='\0'; number=isdigit((int) ((unsigned char) *p)) ? MagickTrue : MagickFalse,p++)
   {
@@ -3966,10 +4076,13 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
       depth=1;
       if (*p == ']')
         {
+          /*
+            An empty "%[]" is an unknown property, like any other: warn and
+            keep interpreting rather than discarding the whole string.
+          */
           (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
             "UnknownImageProperty","\"%%[]\"");
-          status=MagickFalse;
-          goto cleanup;
+          continue;
         }
       for (offset=0; offset < (MagickPathExtent-1L) && (*p != '\0'); )
       {
@@ -4205,7 +4318,7 @@ MagickExport char *InterpretImageProperties(ImageInfo *image_info,Image *image,
             {
               ResetImagePropertyIterator(property_image);
               while ((key=GetNextImageProperty(property_image)) != (const char *) NULL)
-                if (GlobExpression(key,pattern,MagickTrue) != MagickFalse)
+                if (GlobExpression(key,pattern+9,MagickTrue) != MagickFalse)
                   {
                     string=GetImageProperty(property_image,key,exception);
                     if (string != (const char *) NULL)
@@ -4335,7 +4448,8 @@ MagickExport char *RemoveImageProperty(Image *image,const char *property)
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image->properties == (void *) NULL)
+  if ((image->properties == (void *) NULL) ||
+      (property == (const char *) NULL))
     return((char *) NULL);
   value=(char *) RemoveNodeFromSplayTree((SplayTreeInfo *) image->properties,
     property);
@@ -4426,6 +4540,16 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((property == (const char *) NULL) || (*property == '\0'))
+    {
+      /*
+        A NULL or empty key cannot be stored (strlen() and the splay-tree
+        string compare would dereference NULL).
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+        "SetReadOnlyProperty","`%s'","(null)");
+      return(MagickFalse);
+    }
   if (image->properties == (void *) NULL)
     image->properties=NewSplayTree(CompareSplayTreeString,
       RelinquishMagickMemory,RelinquishMagickMemory);  /* create splay-tree */
@@ -4534,24 +4658,34 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
           GeometryInfo
             geometry_info;
 
+          ssize_t
+            delay,
+            ticks_per_second;
+
           flags=ParseGeometry(value,&geometry_info);
+          delay=CastDoubleToSsizeT(floor(geometry_info.rho+0.5));
+          if (delay < 0)
+            delay=0;
           if ((flags & GreaterValue) != 0)
             {
-              if (image->delay > (size_t) floor(geometry_info.rho+0.5))
-                image->delay=(size_t) floor(geometry_info.rho+0.5);
+              if (image->delay > (size_t) delay)
+                image->delay=(size_t) delay;
             }
           else
             if ((flags & LessValue) != 0)
               {
-                if ((double) image->delay < floor(geometry_info.rho+0.5))
-                  image->delay=(size_t) CastDoubleToSsizeT(floor(
-                    geometry_info.sigma+0.5));
+                if (image->delay < (size_t) delay)
+                  image->delay=(size_t) delay;
               }
             else
-              image->delay=(size_t) floor(geometry_info.rho+0.5);
+              image->delay=(size_t) delay;
           if ((flags & SigmaValue) != 0)
-            image->ticks_per_second=CastDoubleToSsizeT(floor(
-              geometry_info.sigma+0.5));
+            {
+              ticks_per_second=CastDoubleToSsizeT(floor(
+                geometry_info.sigma+0.5));
+              if (ticks_per_second > 0)
+                image->ticks_per_second=ticks_per_second;
+            }
           return(MagickTrue);
         }
       if (LocaleCompare("delay_units",property) == 0)
@@ -4722,7 +4856,6 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
       if ((LocaleCompare("magick",property) == 0) ||
           (LocaleCompare("max",property) == 0) ||
           (LocaleCompare("mean",property) == 0) ||
-          (LocaleCompare("min",property) == 0) ||
           (LocaleCompare("min",property) == 0))
         {
           (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
@@ -4872,8 +5005,20 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
 #endif
   }
   /* Default: not an attribute, add as a property */
-  status=AddValueToSplayTree((SplayTreeInfo *) image->properties,
-    ConstantString(property),ConstantString(value));
+  {
+    char
+      *data,
+      *key;
+
+    key=ConstantString(property);
+    data=ConstantString(value);
+    status=AddValueToSplayTree((SplayTreeInfo *) image->properties,key,data);
+    if (status == MagickFalse)
+      {
+        key=DestroyString(key);
+        data=DestroyString(data);
+      }
+  }
   /* FUTURE: error if status is bad? */
   return(status);
 }

@@ -50,6 +50,7 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
 #include "MagickCore/delegate.h"
 #include "MagickCore/delegate-private.h"
 #include "MagickCore/draw.h"
@@ -66,6 +67,7 @@
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/nt-base-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/pixel-accessor.h"
@@ -410,7 +412,7 @@ static void ReadPSInfo(const ImageInfo *image_info,Image *image,PSInfo *ps_info,
           Note spot names.
         */
         (void) FormatLocaleString(property,MagickPathExtent,
-          "pdf:SpotColor-%.20g",(double) spotcolor++);
+          "pdf:SpotColor-%.17g",(double) spotcolor++);
         i=0;
         for (c=PeekMagickByteBuffer(&buffer); c != EOF; c=PeekMagickByteBuffer(&buffer))
         {
@@ -440,8 +442,8 @@ static void ReadPSInfo(const ImageInfo *image_info,Image *image,PSInfo *ps_info,
         */
         if (SkipMagickByteBufferUntilNewline(&buffer) != MagickFalse)
           {
-            ps_info->icc_profile=AcquireProfileStringInfo("icc",MagickPathExtent,
-              exception);
+            ps_info->icc_profile=AcquireProfileStringInfo("icc",
+              MagickPathExtent,exception);
             if (ps_info->icc_profile != (StringInfo*) NULL)
               {
                 datum=GetStringInfoDatum(ps_info->icc_profile);
@@ -454,7 +456,7 @@ static void ReadPSInfo(const ImageInfo *image_info,Image *image,PSInfo *ps_info,
                     }
                   datum[i]=(unsigned char) c;
                 }
-                SetStringInfoLength(ps_info->icc_profile,(size_t) i+1);
+                SetStringInfoLength(ps_info->icc_profile,(size_t) i);
               }
           }
         continue;
@@ -483,7 +485,7 @@ static void ReadPSInfo(const ImageInfo *image_info,Image *image,PSInfo *ps_info,
           {
             ps_info->photoshop_profile=AcquireProfileStringInfo("8bim",
               length+1U,exception);
-            if (ps_info->icc_profile != (StringInfo*) NULL)
+            if (ps_info->photoshop_profile != (StringInfo*) NULL)
               {
                 q=GetStringInfoDatum(ps_info->photoshop_profile);
                 while (extent > 0)
@@ -580,6 +582,9 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   const DelegateInfo
     *delegate_info;
+
+  const char
+    *delegate_name;
 
   GeometryInfo
     geometry_info;
@@ -745,7 +750,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) CopyMagickString(command,"/setpagedevice {pop} bind 1 index where {"
     "dup wcheck {3 1 roll put} {pop def} ifelse} {def} ifelse\n",
     MagickPathExtent);
-  count=write(file,command,(unsigned int) strlen(command));
+  count=MagickWrite(file,command,(unsigned int) strlen(command));
   if (image_info->page == (char *) NULL)
     {
       char
@@ -753,7 +758,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
       (void) FormatLocaleString(translate_geometry,MagickPathExtent,
         "%g %g translate\n",-info.bounds.x1,-info.bounds.y1);
-      count=write(file,translate_geometry,(unsigned int)
+      count=MagickWrite(file,translate_geometry,(unsigned int)
         strlen(translate_geometry));
     }
   (void) count;
@@ -762,12 +767,26 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
     Render Postscript with the Ghostscript delegate.
   */
   if (image_info->monochrome != MagickFalse)
-    delegate_info=GetDelegateInfo("ps:mono",(char *) NULL,exception);
+    delegate_name="ps:mono";
   else
     if (info.cmyk != MagickFalse)
-      delegate_info=GetDelegateInfo("ps:cmyk",(char *) NULL,exception);
+      delegate_name="ps:cmyk";
     else
-      delegate_info=GetDelegateInfo("ps:alpha",(char *) NULL,exception);
+      delegate_name="ps:alpha";
+  /*
+    Ghostscript is run directly (or in-process via libgs) rather than through
+    InvokeDelegate(), so enforce the delegate policy on its name here.
+  */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      (void) RelinquishUniqueFileResource(postscript_filename);
+      CleanupPSInfo(&info);
+      image=DestroyImageList(image);
+      return((Image *) NULL);
+    }
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
       (void) RelinquishUniqueFileResource(postscript_filename);
@@ -784,7 +803,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       if (image_info->ping != MagickFalse)
         (void) FormatLocaleString(density,MagickPathExtent,"2.0x2.0");
       else
-        (void) FormatLocaleString(options,MagickPathExtent,"-g%.20gx%.20g ",
+        (void) FormatLocaleString(options,MagickPathExtent,"-g%.17gx%.17g ",
           (double) page.width,(double) page.height);
     }
   read_info=CloneImageInfo(image_info);
@@ -794,8 +813,8 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       char
         pages[MagickPathExtent];
 
-      (void) FormatLocaleString(pages,MagickPathExtent,"-dFirstPage=%.20g "
-        "-dLastPage=%.20g ",(double) read_info->scene+1,(double)
+      (void) FormatLocaleString(pages,MagickPathExtent,"-dFirstPage=%.17g "
+        "-dLastPage=%.17g ",(double) read_info->scene+1,(double)
         (read_info->scene+read_info->number_scenes));
       (void) ConcatenateMagickString(options,pages,MagickPathExtent);
       read_info->number_scenes=0;
@@ -813,7 +832,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) CopyMagickString(filename,read_info->filename,MagickPathExtent);
   (void) AcquireUniqueFilename(filename);
   (void) RelinquishUniqueFileResource(filename);
-  (void) ConcatenateMagickString(filename,"%d",MagickPathExtent);
+  ConcatenateMagickString(filename,"%d",MagickPathExtent);
   (void) FormatLocaleString(command,MagickPathExtent,
     GetDelegateCommands(delegate_info),
     read_info->antialias != MagickFalse ? 4 : 1,
@@ -824,8 +843,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   *message='\0';
   status=InvokeGhostscriptDelegate(read_info->verbose,command,message,
     exception);
-  (void) InterpretImageFilename(image_info,image,filename,1,
-    read_info->filename,exception);
+  (void) AppendImageFilenameScene(filename,1,read_info->filename);
   if ((status == MagickFalse) ||
       (IsGhostscriptRendered(read_info->filename) == MagickFalse))
     {
@@ -839,8 +857,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (status == MagickFalse)
     for (i=1; ; i++)
     {
-      (void) InterpretImageFilename(image_info,image,filename,(int) i,
-        read_info->filename,exception);
+      (void) AppendImageFilenameScene(filename,(int) i,read_info->filename);
       if (IsGhostscriptRendered(read_info->filename) == MagickFalse)
         break;
       (void) RelinquishUniqueFileResource(read_info->filename);
@@ -848,13 +865,12 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   else
     for (i=1; ; i++)
     {
-      (void) InterpretImageFilename(image_info,image,filename,(int) i,
-        read_info->filename,exception);
+      (void) AppendImageFilenameScene(filename,(int) i,read_info->filename);
       if (IsGhostscriptRendered(read_info->filename) == MagickFalse)
         break;
       read_info->blob=NULL;
       read_info->length=0;
-      next=ReadImage(read_info,exception);
+      next=ReadImageWithoutPostProcessing(read_info,exception);
       (void) RelinquishUniqueFileResource(read_info->filename);
       if (next == (Image *) NULL)
         break;
@@ -897,6 +913,8 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       /*
         Add place holder images to meet the subimage specification requirement.
       */
+      if (AcquireMagickResource(ListLengthResource,image_info->scene) == MagickFalse)
+        ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
       for (i=0; i < (ssize_t) image_info->scene; i++)
       {
         clone_image=CloneImage(postscript_image,1,1,MagickTrue,exception);
@@ -1592,14 +1610,14 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
         resolution.y=(double) ((size_t) (100.0*2.54*resolution.y+0.5)/100.0);
       }
     SetGeometry(image,&geometry);
-    (void) FormatLocaleString(page_geometry,MagickPathExtent,"%.20gx%.20g",
+    (void) FormatLocaleString(page_geometry,MagickPathExtent,"%.17gx%.17g",
       (double) image->columns,(double) image->rows);
     if (image_info->page != (char *) NULL)
       (void) CopyMagickString(page_geometry,image_info->page,MagickPathExtent);
     else
       if ((image->page.width != 0) && (image->page.height != 0))
         (void) FormatLocaleString(page_geometry,MagickPathExtent,
-          "%.20gx%.20g%+.20g%+.20g",(double) image->page.width,(double)
+          "%.17gx%.17g%+.20g%+.20g",(double) image->page.width,(double)
           image->page.height,(double) image->page.x,(double) image->page.y);
       else
         if ((image->gravity != UndefinedGravity) &&
@@ -1663,7 +1681,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
         else
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%%%%BoundingBox: %.20g %.20g %.20g %.20g\n",ceil(bounds.x1-0.5),
+              "%%%%BoundingBox: %.17g %.17g %.17g %.17g\n",ceil(bounds.x1-0.5),
               ceil(bounds.y1-0.5),floor(bounds.x2+0.5),floor(bounds.y2+0.5));
             (void) WriteBlobString(image,buffer);
             (void) FormatLocaleString(buffer,MagickPathExtent,
@@ -1678,7 +1696,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
               Embed Photoshop profile.
             */
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%%BeginPhotoshop: %.20g",(double) GetStringInfoLength(profile));
+              "%%BeginPhotoshop: %.17g",(double) GetStringInfoLength(profile));
             (void) WriteBlobString(image,buffer);
             for (i=0; i < (ssize_t) GetStringInfoLength(profile); i++)
             {
@@ -1707,7 +1725,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
             (void) WriteBlobString(image,"%%Orientation: Portrait\n");
             (void) WriteBlobString(image,"%%PageOrder: Ascend\n");
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%%%%Pages: %.20g\n",image_info->adjoin != MagickFalse ?
+              "%%%%Pages: %.17g\n",image_info->adjoin != MagickFalse ?
               (double) number_scenes : 1.0);
             (void) WriteBlobString(image,buffer);
           }
@@ -1731,7 +1749,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
               Dump image as bitmap.
             */
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%%%%BeginPreview: %.20g %.20g %.20g %.20g\n%%  ",(double)
+              "%%%%BeginPreview: %.17g %.17g %.17g %.17g\n%%  ",(double)
               preview_image->columns,(double) preview_image->rows,1.0,
               (double) ((((preview_image->columns+7) >> 3)*preview_image->rows+
               35)/36));
@@ -1817,11 +1835,11 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
         (void) WriteBlobString(image,"} bind def\n");
         (void) WriteBlobString(image,"%%EndProlog\n");
       }
-    (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Page:  1 %.20g\n",
+    (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Page:  1 %.17g\n",
       (double) (page++));
     (void) WriteBlobString(image,buffer);
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "%%%%PageBoundingBox: %.20g %.20g %.20g %.20g\n",(double) geometry.x,
+      "%%%%PageBoundingBox: %.17g %.17g %.17g %.17g\n",(double) geometry.x,
       (double) geometry.y,geometry.x+(double) geometry.width,geometry.y+(double)
       (geometry.height+text_size));
     (void) WriteBlobString(image,buffer);
@@ -1843,7 +1861,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
       Output image data.
     */
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "%.20g %.20g\n%g %g\n%g\n",(double) geometry.x,(double) geometry.y,
+      "%.17g %.17g\n%g %g\n%g\n",(double) geometry.x,(double) geometry.y,
       scale.x,scale.y,pointsize);
     (void) WriteBlobString(image,buffer);
     labels=(char **) NULL;
@@ -1854,8 +1872,12 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
       {
         for (i=0; labels[i] != (char *) NULL; i++)
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"%s \n",
-            labels[i]);
+          char
+            *escape;
+
+          escape=EscapeParenthesis(labels[i],510,exception);
+          (void) FormatLocaleString(buffer,MagickPathExtent,"%s \n",escape);
+          escape=DestroyString(escape);
           (void) WriteBlobString(image,buffer);
           labels[i]=DestroyString(labels[i]);
         }
@@ -1875,7 +1897,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
               Dump image as grayscale.
             */
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%.20g %.20g\n1\n1\n1\n8\n",(double) image->columns,(double)
+              "%.17g %.17g\n1\n1\n1\n8\n",(double) image->columns,(double)
               image->rows);
             (void) WriteBlobString(image,buffer);
             q=pixels;
@@ -1920,7 +1942,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
               Dump image as bitmap.
             */
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "%.20g %.20g\n1\n1\n1\n1\n",(double) image->columns,(double)
+              "%.17g %.17g\n1\n1\n1\n1\n",(double) image->columns,(double)
               image->rows);
             (void) WriteBlobString(image,buffer);
             q=pixels;
@@ -1989,7 +2011,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
             Dump DirectClass image.
           */
           (void) FormatLocaleString(buffer,MagickPathExtent,
-            "%.20g %.20g\n0\n%d\n",(double) image->columns,(double) image->rows,
+            "%.17g %.17g\n0\n%d\n",(double) image->columns,(double) image->rows,
             compression == RLECompression ? 1 : 0);
           (void) WriteBlobString(image,buffer);
           switch (compression)
@@ -2116,14 +2138,14 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
             Dump PseudoClass image.
           */
           (void) FormatLocaleString(buffer,MagickPathExtent,
-            "%.20g %.20g\n%d\n%d\n0\n",(double) image->columns,(double)
+            "%.17g %.17g\n%d\n%d\n0\n",(double) image->columns,(double)
             image->rows,image->storage_class == PseudoClass ? 1 : 0,
             compression == RLECompression ? 1 : 0);
           (void) WriteBlobString(image,buffer);
           /*
             Dump number of colors and colormap.
           */
-          (void) FormatLocaleString(buffer,MagickPathExtent,"%.20g\n",(double)
+          (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g\n",(double)
             image->colors);
           (void) WriteBlobString(image,buffer);
           for (i=0; i < (ssize_t) image->colors; i++)
@@ -2256,7 +2278,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
   if (page > 2)
     {
       (void) FormatLocaleString(buffer,MagickPathExtent,
-        "%%%%BoundingBox: %.20g %.20g %.20g %.20g\n",ceil(bounds.x1-0.5),
+        "%%%%BoundingBox: %.17g %.17g %.17g %.17g\n",ceil(bounds.x1-0.5),
         ceil(bounds.y1-0.5),floor(bounds.x2-0.5),floor(bounds.y2-0.5));
       (void) WriteBlobString(image,buffer);
       (void) FormatLocaleString(buffer,MagickPathExtent,

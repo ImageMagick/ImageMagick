@@ -121,6 +121,44 @@ static int
 
 static void
   SplaySplayTree(SplayTreeInfo *,const void *);
+
+/* The caller holds the tree semaphore. */
+static NodeInfo *DetachRootFromSplayTree(SplayTreeInfo *splay_tree)
+{
+  NodeInfo
+    *left,
+    *node,
+    *right;
+
+  node=splay_tree->root;
+  left=node->left;
+  right=node->right;
+  if (splay_tree->next == node->key)
+    {
+      NodeInfo
+        *successor;
+
+      successor=right;
+      if (successor != (NodeInfo *) NULL)
+        while (successor->left != (NodeInfo *) NULL)
+          successor=successor->left;
+      splay_tree->next=successor != (NodeInfo *) NULL ?
+        successor->key : (void *) NULL;
+    }
+  splay_tree->root=right;
+  if (left != (NodeInfo *) NULL)
+    {
+      splay_tree->root=left;
+      if (right != (NodeInfo *) NULL)
+        {
+          while (left->right != (NodeInfo *) NULL)
+            left=left->right;
+          left->right=right;
+        }
+    }
+  splay_tree->nodes--;
+  return(node);
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -134,7 +172,7 @@ static void
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  AddValueToSplayTree() adds the given key and value to the splay-tree.  Both
-%  key and value are used as is, without coping or cloning.  It returns
+%  key and value are used as is, without copying or cloning.  It returns
 %  MagickTrue on success, otherwise MagickFalse.
 %
 %  The format of the AddValueToSplayTree method is:
@@ -160,6 +198,10 @@ MagickExport MagickBooleanType AddValueToSplayTree(SplayTreeInfo *splay_tree,
   NodeInfo
     *node;
 
+  assert(splay_tree != (SplayTreeInfo *) NULL);
+  assert(splay_tree->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   LockSemaphoreInfo(splay_tree->semaphore);
   SplaySplayTree(splay_tree,key);
   compare=0;
@@ -172,15 +214,30 @@ MagickExport MagickBooleanType AddValueToSplayTree(SplayTreeInfo *splay_tree,
           ((splay_tree->root->key < key) ? -1 : 0);
       if (compare == 0)
         {
+          if (splay_tree->relinquish_key != (void *(*)(void *)) NULL)
+            {
+              if ((key != (const void *) NULL) &&
+                  (key != splay_tree->root->key))
+                {
+                  /*
+                    The new key is released and the existing one kept, so
+                    drop the splay cache that still points at the new key.
+                  */
+                  splay_tree->key=(void *) NULL;
+                  (void) splay_tree->relinquish_key((void *) key);
+                }
+            }
+          else
+            {
+              if (splay_tree->next == splay_tree->root->key)
+                splay_tree->next=(void *) key;
+              splay_tree->root->key=(void *) key;
+            }
           if ((splay_tree->relinquish_value != (void *(*)(void *)) NULL) &&
-              (splay_tree->root->value != (void *) NULL))
+              (splay_tree->root->value != (void *) NULL) &&
+              (splay_tree->root->value != value))
             splay_tree->root->value=splay_tree->relinquish_value(
               splay_tree->root->value);
-          if ((splay_tree->relinquish_key != (void *(*)(void *)) NULL) &&
-              (splay_tree->root->key != (void *) NULL))
-            splay_tree->root->key=splay_tree->relinquish_key(
-              splay_tree->root->key);
-          splay_tree->root->key=(void *) key;
           splay_tree->root->value=(void *) value;
           UnlockSemaphoreInfo(splay_tree->semaphore);
           return(MagickTrue);
@@ -517,10 +574,6 @@ MagickExport MagickBooleanType DeleteNodeByValueFromSplayTree(
         int
           compare;
 
-        NodeInfo
-          *left,
-          *right;
-
         void
           *key;
 
@@ -540,31 +593,14 @@ MagickExport MagickBooleanType DeleteNodeByValueFromSplayTree(
             UnlockSemaphoreInfo(splay_tree->semaphore);
             return(MagickFalse);
           }
-        left=splay_tree->root->left;
-        right=splay_tree->root->right;
+        node=DetachRootFromSplayTree(splay_tree);
         if ((splay_tree->relinquish_value != (void *(*)(void *)) NULL) &&
-            (splay_tree->root->value != (void *) NULL))
-          splay_tree->root->value=splay_tree->relinquish_value(
-            splay_tree->root->value);
+            (node->value != (void *) NULL))
+          node->value=splay_tree->relinquish_value(node->value);
         if ((splay_tree->relinquish_key != (void *(*)(void *)) NULL) &&
-            (splay_tree->root->key != (void *) NULL))
-          splay_tree->root->key=splay_tree->relinquish_key(
-            splay_tree->root->key);
-        splay_tree->root=(NodeInfo *) RelinquishMagickMemory(splay_tree->root);
-        splay_tree->nodes--;
-        if (left == (NodeInfo *) NULL)
-          {
-            splay_tree->root=right;
-            UnlockSemaphoreInfo(splay_tree->semaphore);
-            return(MagickTrue);
-          }
-        splay_tree->root=left;
-        if (right != (NodeInfo *) NULL)
-          {
-            while (left->right != (NodeInfo *) NULL)
-              left=left->right;
-            left->right=right;
-          }
+            (node->key != (void *) NULL))
+          node->key=splay_tree->relinquish_key(node->key);
+        node=(NodeInfo *) RelinquishMagickMemory(node);
         UnlockSemaphoreInfo(splay_tree->semaphore);
         return(MagickTrue);
       }
@@ -607,16 +643,18 @@ MagickExport MagickBooleanType DeleteNodeFromSplayTree(
     compare;
 
   NodeInfo
-    *left,
-    *right;
+    *node;
 
   assert(splay_tree != (SplayTreeInfo *) NULL);
   assert(splay_tree->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
-  if (splay_tree->root == (NodeInfo *) NULL)
-    return(MagickFalse);
   LockSemaphoreInfo(splay_tree->semaphore);
+  if (splay_tree->root == (NodeInfo *) NULL)
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return(MagickFalse);
+    }
   SplaySplayTree(splay_tree,key);
   splay_tree->key=(void *) NULL;
   if (splay_tree->compare != (int (*)(const void *,const void *)) NULL)
@@ -629,30 +667,14 @@ MagickExport MagickBooleanType DeleteNodeFromSplayTree(
       UnlockSemaphoreInfo(splay_tree->semaphore);
       return(MagickFalse);
     }
-  left=splay_tree->root->left;
-  right=splay_tree->root->right;
+  node=DetachRootFromSplayTree(splay_tree);
   if ((splay_tree->relinquish_value != (void *(*)(void *)) NULL) &&
-      (splay_tree->root->value != (void *) NULL))
-    splay_tree->root->value=splay_tree->relinquish_value(
-      splay_tree->root->value);
+      (node->value != (void *) NULL))
+    node->value=splay_tree->relinquish_value(node->value);
   if ((splay_tree->relinquish_key != (void *(*)(void *)) NULL) &&
-      (splay_tree->root->key != (void *) NULL))
-    splay_tree->root->key=splay_tree->relinquish_key(splay_tree->root->key);
-  splay_tree->root=(NodeInfo *) RelinquishMagickMemory(splay_tree->root);
-  splay_tree->nodes--;
-  if (left == (NodeInfo *) NULL)
-    {
-      splay_tree->root=right;
-      UnlockSemaphoreInfo(splay_tree->semaphore);
-      return(MagickTrue);
-    }
-  splay_tree->root=left;
-  if (right != (NodeInfo *) NULL)
-    {
-      while (left->right != (NodeInfo *) NULL)
-        left=left->right;
-      left->right=right;
-    }
+      (node->key != (void *) NULL))
+    node->key=splay_tree->relinquish_key(node->key);
+  node=(NodeInfo *) RelinquishMagickMemory(node);
   UnlockSemaphoreInfo(splay_tree->semaphore);
   return(MagickTrue);
 }
@@ -686,6 +708,10 @@ MagickExport SplayTreeInfo *DestroySplayTree(SplayTreeInfo *splay_tree)
     *node,
     *pend;
 
+  assert(splay_tree != (SplayTreeInfo *) NULL);
+  assert(splay_tree->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   LockSemaphoreInfo(splay_tree->semaphore);
   if (splay_tree->root != (NodeInfo *) NULL)
     {
@@ -776,10 +802,13 @@ MagickExport const void *GetNextKeyInSplayTree(SplayTreeInfo *splay_tree)
   assert(splay_tree->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+  LockSemaphoreInfo(splay_tree->semaphore);
   if ((splay_tree->root == (NodeInfo *) NULL) ||
       (splay_tree->next == (void *) NULL))
-    return((void *) NULL);
-  LockSemaphoreInfo(splay_tree->semaphore);
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return((void *) NULL);
+    }
   SplaySplayTree(splay_tree,splay_tree->next);
   splay_tree->next=(void *) NULL;
   node=splay_tree->root->right;
@@ -830,10 +859,13 @@ MagickExport const void *GetNextValueInSplayTree(SplayTreeInfo *splay_tree)
   assert(splay_tree->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+  LockSemaphoreInfo(splay_tree->semaphore);
   if ((splay_tree->root == (NodeInfo *) NULL) ||
       (splay_tree->next == (void *) NULL))
-    return((void *) NULL);
-  LockSemaphoreInfo(splay_tree->semaphore);
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return((void *) NULL);
+    }
   SplaySplayTree(splay_tree,splay_tree->next);
   splay_tree->next=(void *) NULL;
   node=splay_tree->root->right;
@@ -929,9 +961,12 @@ MagickExport const void *GetValueFromSplayTree(SplayTreeInfo *splay_tree,
   assert(splay_tree->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
-  if (splay_tree->root == (NodeInfo *) NULL)
-    return((void *) NULL);
   LockSemaphoreInfo(splay_tree->semaphore);
+  if (splay_tree->root == (NodeInfo *) NULL)
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return((void *) NULL);
+    }
   SplaySplayTree(splay_tree,key);
   if (splay_tree->compare != (int (*)(const void *,const void *)) NULL)
     compare=splay_tree->compare(splay_tree->root->key,key);
@@ -1198,9 +1233,12 @@ MagickExport void *RemoveNodeByValueFromSplayTree(SplayTreeInfo *splay_tree,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   key=(void *) NULL;
-  if (splay_tree->root == (NodeInfo *) NULL)
-    return(key);
   LockSemaphoreInfo(splay_tree->semaphore);
+  if (splay_tree->root == (NodeInfo *) NULL)
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return(key);
+    }
   next=(NodeInfo *) GetFirstSplayTreeNode(splay_tree);
   while (next != (NodeInfo *) NULL)
   {
@@ -1218,10 +1256,6 @@ MagickExport void *RemoveNodeByValueFromSplayTree(SplayTreeInfo *splay_tree,
         int
           compare;
 
-        NodeInfo
-          *left,
-          *right;
-
         /*
           We found the node that matches the value; now remove it.
         */
@@ -1238,27 +1272,11 @@ MagickExport void *RemoveNodeByValueFromSplayTree(SplayTreeInfo *splay_tree,
             UnlockSemaphoreInfo(splay_tree->semaphore);
             return(key);
           }
-        left=splay_tree->root->left;
-        right=splay_tree->root->right;
+        node=DetachRootFromSplayTree(splay_tree);
         if ((splay_tree->relinquish_value != (void *(*)(void *)) NULL) &&
-            (splay_tree->root->value != (void *) NULL))
-          splay_tree->root->value=splay_tree->relinquish_value(
-            splay_tree->root->value);
-        splay_tree->root=(NodeInfo *) RelinquishMagickMemory(splay_tree->root);
-        splay_tree->nodes--;
-        if (left == (NodeInfo *) NULL)
-          {
-            splay_tree->root=right;
-            UnlockSemaphoreInfo(splay_tree->semaphore);
-            return(key);
-          }
-        splay_tree->root=left;
-        if (right != (NodeInfo *) NULL)
-          {
-            while (left->right != (NodeInfo *) NULL)
-              left=left->right;
-            left->right=right;
-          }
+            (node->value != (void *) NULL))
+          node->value=splay_tree->relinquish_value(node->value);
+        node=(NodeInfo *) RelinquishMagickMemory(node);
         UnlockSemaphoreInfo(splay_tree->semaphore);
         return(key);
       }
@@ -1299,8 +1317,7 @@ MagickExport void *RemoveNodeFromSplayTree(SplayTreeInfo *splay_tree,
     compare;
 
   NodeInfo
-    *left,
-    *right;
+    *node;
 
   void
     *value;
@@ -1310,9 +1327,12 @@ MagickExport void *RemoveNodeFromSplayTree(SplayTreeInfo *splay_tree,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   value=(void *) NULL;
-  if (splay_tree->root == (NodeInfo *) NULL)
-    return(value);
   LockSemaphoreInfo(splay_tree->semaphore);
+  if (splay_tree->root == (NodeInfo *) NULL)
+    {
+      UnlockSemaphoreInfo(splay_tree->semaphore);
+      return(value);
+    }
   SplaySplayTree(splay_tree,key);
   splay_tree->key=(void *) NULL;
   if (splay_tree->compare != (int (*)(const void *,const void *)) NULL)
@@ -1325,27 +1345,12 @@ MagickExport void *RemoveNodeFromSplayTree(SplayTreeInfo *splay_tree,
       UnlockSemaphoreInfo(splay_tree->semaphore);
       return(value);
     }
-  left=splay_tree->root->left;
-  right=splay_tree->root->right;
-  value=splay_tree->root->value;
+  node=DetachRootFromSplayTree(splay_tree);
+  value=node->value;
   if ((splay_tree->relinquish_key != (void *(*)(void *)) NULL) &&
-      (splay_tree->root->key != (void *) NULL))
-    splay_tree->root->key=splay_tree->relinquish_key(splay_tree->root->key);
-  splay_tree->root=(NodeInfo *) RelinquishMagickMemory(splay_tree->root);
-  splay_tree->nodes--;
-  if (left == (NodeInfo *) NULL)
-    {
-      splay_tree->root=right;
-      UnlockSemaphoreInfo(splay_tree->semaphore);
-      return(value);
-    }
-  splay_tree->root=left;
-  if (right != (NodeInfo *) NULL)
-    {
-      while (left->right != (NodeInfo *) NULL)
-        left=left->right;
-      left->right=right;
-    }
+      (node->key != (void *) NULL))
+    node->key=splay_tree->relinquish_key(node->key);
+  node=(NodeInfo *) RelinquishMagickMemory(node);
   UnlockSemaphoreInfo(splay_tree->semaphore);
   return(value);
 }
