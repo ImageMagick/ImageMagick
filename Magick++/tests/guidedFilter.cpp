@@ -59,6 +59,21 @@ static double value( const Image &image_, const ssize_t x_, const ssize_t y_,
   return QuantumScale * static_cast<double>( p[channel_] );
 }
 
+static bool channelsEqual( const Image &a_, const Image &b_,
+                           const int channel_ )
+{
+  if ( a_.columns() != b_.columns() || a_.rows() != b_.rows() )
+    return false;
+  for ( ssize_t y = 0; y < static_cast<ssize_t>( a_.rows() ); y++ )
+    for ( ssize_t x = 0; x < static_cast<ssize_t>( a_.columns() ); x++ )
+      {
+        const Quantum pixel = a_.getConstPixels( x, y, 1, 1 )[channel_];
+        if ( pixel != b_.getConstPixels( x, y, 1, 1 )[channel_] )
+          return false;
+      }
+  return true;
+}
+
 static double maxDifference( const Image &a_, const Image &b_,
                              const int channel_ )
 {
@@ -148,8 +163,8 @@ int main( int /*argc*/, char **argv )
       // Channel variant changes only the selected channel.
       Image channel = original;
       channel.guidedFilterChannel( RedChannel, 4.0, 0.05 );
-      if ( ( maxDifference( original, channel, 1 ) != 0.0 ) ||
-           ( maxDifference( original, channel, 2 ) != 0.0 ) ||
+      if ( ( !channelsEqual( original, channel, 1 ) ) ||
+           ( !channelsEqual( original, channel, 2 ) ) ||
            ( maxDifference( original, channel, 0 ) < 0.01 ) )
         {
           cout << "Line: " << __LINE__ << "  channel variant failed" << endl;
