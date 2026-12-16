@@ -120,7 +120,14 @@ With Strawberry Perl (recommended):
 5. You may also need the Visual C++ Redistributable Package. See the
    instructions on ImageMagick's binary release web page.
 
-6. Install PerlMagick:
+6. The ImageMagick Windows binaries may be built with 64-bit channel masks, in
+   which case PerlMagick must be compiled as C++. Makefile.PL detects this from
+   the installed headers and uses g++, included with Strawberry Perl, instead
+   of gcc. To select the compiler yourself:
+
+       perl Makefile.PL CC=g++ LD=g++
+
+7. Install PerlMagick:
 
        cpan -i Image::Magick
 

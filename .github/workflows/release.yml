@@ -771,10 +771,11 @@ jobs:
           PKG_CONFIG: pkg-config --static
         run: |
           openmp_prefix=$(brew --prefix libomp)
+          cp "$openmp_prefix/lib/libomp.a" /tmp/dependencies/lib/
           export CFLAGS="-O3"
           export CXXFLAGS="$CFLAGS"
           export CPPFLAGS="-I/tmp/dependencies/include -Xpreprocessor -fopenmp -I$openmp_prefix/include"
-          export LDFLAGS="-L/tmp/dependencies/lib -L$openmp_prefix/lib -Wl,-rpath,$openmp_prefix/lib"
+          export LDFLAGS="-L/tmp/dependencies/lib"
           export LIBS="-lomp"
           ./configure --prefix=/usr --disable-installed --disable-shared --enable-static --without-modules --without-magick-plus-plus --without-perl --without-x --with-rsvg --with-quantum-depth=${{matrix.quantum}} --enable-hdri=${{matrix.hdri}}
 
