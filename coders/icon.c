@@ -493,29 +493,13 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
               "   bpp    = %.17g",(double) bits_per_pixel);
           }
-      /*
-        Only palettized rasters (<= 16 bpp) carry per-pixel colormap indexes.
-      */
-      image->storage_class=DirectClass;
-      image->colors=0;
-      if (bits_per_pixel <= 16U)
+      if ((number_colors != 0) || (bits_per_pixel <= 16U))
         {
           image->storage_class=PseudoClass;
           image->colors=number_colors;
           if ((image->colors == 0) || (image->colors > 256))
             image->colors=one << bits_per_pixel;
         }
-      else
-        if (number_colors != 0)
-          {
-            if ((4*number_colors) > GetBlobSize(image))
-              ThrowICONReaderException(CorruptImageError,
-                "InsufficientImageDataInFile");
-            if (DiscardBlobBytes(image,(MagickSizeType) (4*number_colors)) ==
-                MagickFalse)
-              ThrowICONReaderException(CorruptImageError,
-                "InsufficientImageDataInFile");
-          }
       if (image->storage_class == PseudoClass)
         {
           ssize_t
@@ -772,8 +756,6 @@ static Image *ReadICONImage(const ImageInfo *image_info,
         }
         if ((image_info->ping == MagickFalse) && (bits_per_pixel <= 16))
           (void) SyncImage(image,exception);
-        if (bits_per_pixel > 16)
-          image->storage_class=DirectClass;  /* never export an unset index */
         if (bits_per_pixel != 32)
           {
             /*
@@ -1207,8 +1189,13 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             images=DestroyImageList(images);
             return(MagickFalse);
           }
-        directory->icons[scene]->width=0;
-        directory->icons[scene]->height=0;
+        /*
+          Dimensions are stored in a single byte, 0 represents 256 (or larger).
+        */
+        directory->icons[scene]->width=(unsigned char)
+          (frame->columns < 256 ? frame->columns : 0);
+        directory->icons[scene]->height=(unsigned char)
+          (frame->rows < 256 ? frame->rows : 0);
         directory->icons[scene]->colors=0;
         directory->icons[scene]->reserved=0;
         directory->icons[scene]->planes=1;
@@ -1479,11 +1466,8 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             icon_colormap=(unsigned char *) AcquireQuantumMemory((size_t) 1UL
               << bits_per_pixel,4UL*sizeof(*icon_colormap));
             if (icon_colormap == (unsigned char *) NULL)
-              {
-                pixels=(unsigned char *) RelinquishMagickMemory(pixels);
-                ThrowICONWriterException(ResourceLimitError,
-                  "MemoryAllocationFailed");
-              }
+              ThrowICONWriterException(ResourceLimitError,
+                "MemoryAllocationFailed");
             q=icon_colormap;
             for (i=0; i < (ssize_t) frame->colors; i++)
             {
