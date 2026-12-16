@@ -1467,6 +1467,9 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
     if ((image->number_meta_channels != 0) &&
         (image->storage_class != PseudoClass))
       quantum_type=MultispectralQuantum;
+    if ((image->compression != RLECompression) &&
+        (GetQuantumExtent(image,quantum_info,quantum_type) > (packet_size*image->columns)))
+      ThrowMIFFException(CorruptImageError,"ImproperImageHeader");
     status=MagickTrue;
     GetPixelInfo(image,&pixel);
 #if defined(MAGICKCORE_BZLIB_DELEGATE)
