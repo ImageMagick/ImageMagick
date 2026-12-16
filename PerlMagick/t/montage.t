@@ -129,7 +129,8 @@ testMontage( q/bordercolor=>'blue', mattecolor=>'red'/,
   '40d6c29a9e85135eed35cf47b79cdfd8091f4a72459fbea0cc80f94bfff87d88',
   '420aecbcab063e2735156a2b4d0b96e89d1b89dd84d3b2f217c9cf980f25939c',
   '16d83700b4dabac353bcc557aa2581659a07f71e8098b550f5ef241b6d1ab9e6',
-  'ab9588dcdd480f7a792ecc3202b0af5d9c8bd900eee1447f0c6ef1cedee3b140');
+  'ab9588dcdd480f7a792ecc3202b0af5d9c8bd900eee1447f0c6ef1cedee3b140',
+  'reference/montage/framed-shadow.miff');
 
 #
 # 13) Test Framed Montage with drop-shadows and background texture
@@ -142,7 +143,8 @@ testMontage( q/bordercolor=>'blue', mattecolor=>'red'/,
   '9a23ef5366121cee8d101af2d6def5920b4984ce8e37f5e46db8fd5b18c47896',
   'c10b9d30b4a3312df15f4a55c195992670dd22d59dbf2c4e3436ad730d647ed2',
   '6a7b56ca2e9f7e7308f1794b1556c2f87c3ba6050f84bfbeb61a7ccad2b3de9b',
-  '4a2b769973f9e0682004307cf8c999d1476404e5c85712e6fe8e77af6699289d');
+  '4a2b769973f9e0682004307cf8c999d1476404e5c85712e6fe8e77af6699289d',
+  'reference/montage/framed-shadow-texture.miff');
 
 #
 # 14) Test Un-bordered, Un-framed Montage

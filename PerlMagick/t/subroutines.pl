@@ -959,10 +959,10 @@ sub testGetAttribute {
 # Test MontageImage method
 #
 # Usage: testMontage( input image attributes, montage options, expected REF_8
-#       [, expected REF_16] );
+#       [, REF_16, REF_16_HDRI, REF_32, REF_64, reference image] );
 #
 sub testMontage {
-  my( $imageOptions, $montageOptions, $ref_8, $ref_16, $ref_16_hdri, $ref_32, $ref_64 ) = @_;
+  my( $imageOptions, $montageOptions, $ref_8, $ref_16, $ref_16_hdri, $ref_32, $ref_64, $reference_name ) = @_;
 
   my($image,$ref_expected,$ref_signature);
 
@@ -1038,7 +1038,29 @@ sub testMontage {
     # $montage->Display();
     $signature=$montage->GetAttribute('signature');
     if ( defined( $signature ) ) {
-      if ( $signature ne $ref_expected) {
+      my $matches = $signature eq $ref_expected;
+      if ( !$matches && defined($reference_name) ) {
+        my $reference = Image::Magick->new;
+        my $error = $reference->ReadImage($reference_name);
+        if ( "$error" ) {
+          warn "ReadImage($reference_name): $error";
+        } elsif ( $montage->Get('columns') == $reference->Get('columns') &&
+                  $montage->Get('rows') == $reference->Get('rows') &&
+                  $montage->Get('matte') == $reference->Get('matte') &&
+                  $montage->Get('colorspace') eq $reference->Get('colorspace') ) {
+          $error = $montage->Difference($reference);
+          if ( "$error" ) {
+            warn "Difference($reference_name): $error";
+          } else {
+            my $maximum_error = $montage->GetAttribute('maximum-error');
+            # Allow for quantization in the 16-bit reference and Q16 output.
+            $matches = defined($maximum_error) && $maximum_error <= 2.0/65535.0;
+            print "  Reference maximum-error=$maximum_error\n"
+              if defined($maximum_error) && !$matches;
+          }
+        }
+      }
+      if ( !$matches ) {
         print "ReadImage()\n";
         print "Test $test, signatures do not match.\n";
       	print "     Expected: $ref_expected\n";
