@@ -9689,28 +9689,28 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
       if (image->units == PixelsPerInchResolution)
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_METER;
-          ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT((100.0*
-            image->resolution.x)/2.54);
-          ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT((100.0*
-            image->resolution.y+0.5)/2.54);
+          ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
+            image->resolution.x/2.54+0.5);
+          ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
+            image->resolution.y/2.54+0.5);
         }
 
       else if (image->units == PixelsPerCentimeterResolution)
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_METER;
           ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
-            image->resolution.x);
+            image->resolution.x+0.5);
           ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
-            image->resolution.y);
+            image->resolution.y+0.5);
         }
 
       else
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_UNKNOWN;
           ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(
-            image->resolution.x);
+            image->resolution.x+0.5);
           ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(
-            image->resolution.y);
+            image->resolution.y+0.5);
         }
 
       if (logging != MagickFalse)
