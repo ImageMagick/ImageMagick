@@ -50,6 +50,7 @@ tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 
 TESTS_TESTS = \
+  tests/cli-bmp.tap \
   tests/cli-colorspace.tap \
   tests/cli-distort.tap \
   tests/cli-exif.tap \
