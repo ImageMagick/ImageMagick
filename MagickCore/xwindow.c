@@ -5637,7 +5637,7 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
         window->shared_memory=MagickFalse;
       else
         {
-          length=(size_t) (ximage->bytes_per_line*ximage->height);
+          length=(size_t) ximage->bytes_per_line*(size_t) ximage->height;
           if (CheckOverflowException(length,ximage->bytes_per_line,ximage->height))
             window->shared_memory=MagickFalse;
         }
@@ -5750,18 +5750,19 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
       if (ximage->format == XYBitmap)
         {
           ximage->data=(char *) AcquireQuantumMemory((size_t)
-            ximage->bytes_per_line,(size_t) (ximage->depth*ximage->height));
+            ximage->bytes_per_line,(size_t) ximage->depth*(size_t)
+            ximage->height);
           if (ximage->data != (char *) NULL)
-            (void) memset(ximage->data,0,(size_t)
-              (ximage->bytes_per_line*ximage->depth*ximage->height));
+            (void) memset(ximage->data,0,(size_t) ximage->bytes_per_line*
+              (size_t) ximage->depth*(size_t) ximage->height);
         }
       else
         {
           ximage->data=(char *) AcquireQuantumMemory((size_t)
             ximage->bytes_per_line,(size_t) ximage->height);
           if (ximage->data != (char *) NULL)
-            (void) memset(ximage->data,0,(size_t)
-              (ximage->bytes_per_line*ximage->height));
+            (void) memset(ximage->data,0,(size_t) ximage->bytes_per_line*
+              (size_t) ximage->height);
         }
     }
   if (ximage->data == (char *) NULL)
@@ -5841,8 +5842,8 @@ MagickPrivate MagickBooleanType XMakeImage(Display *display,
               Allocate matte image pixel data.
             */
             matte_image->data=(char *) malloc((size_t)
-              (matte_image->bytes_per_line*matte_image->depth*
-              matte_image->height));
+              matte_image->bytes_per_line*(size_t) matte_image->depth*
+              (size_t) matte_image->height);
             if (matte_image->data == (char *) NULL)
               {
                 XDestroyImage(matte_image);
