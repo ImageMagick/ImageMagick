@@ -1,0 +1,66 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for PCX coder.
+#  Regression tests for ICON coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# Write a 1x1 DIB-backed icon: $1=bits per pixel (octal escape), $2=biClrUsed
+# (octal escape), $3=color table, raster, and mask bytes (octal escapes).
+write_icon()
+{
+  printf '\000\000\001\000\001\000\001\001\000\000\001\000'"$1"'\000' && \
+  printf '\100\000\000\000\026\000\000\000' && \
+  printf '\050\000\000\000\001\000\000\000\002\000\000\000\001\000'"$1"'\000' && \
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' && \
+  printf "$2"'\000\000\000\000\000\000\000' && \
+  printf "$3"
+}
+
+# A 32-bit raster with a color table must not be returned as PseudoClass: its
+# pixel indexes are never set. The color table must be skipped, not decoded.
+write_icon '\040' '\002' \
+  '\104\125\146\000\104\125\146\000\060\061\062\200\000\000\000\000' \
+  > icon_bpp32_out.ico
+class=`${MAGICK} icon_bpp32_out.ico -depth 8 \
+  -format '%r %[hex:u.p{0,0}]' info:-`
+[ "X$class" = "XDirectClass sRGB Alpha 32313080" ] && echo "ok" || echo "not ok"
+
+# Likewise for a 24-bit raster.
+write_icon '\030' '\002' \
+  '\104\125\146\000\104\125\146\000\060\061\062\000\000\000\000\000' \
+  > icon_bpp24_out.ico
+class=`${MAGICK} icon_bpp24_out.ico -depth 8 \
+  -format '%r %[hex:u.p{0,0}]' info:-`
+[ "X$class" = "XDirectClass sRGB Alpha 323130FF" ] && echo "ok" || echo "not ok"
+
+# A palettized raster still resolves its pixels through the color table.
+write_icon '\010' '\002' \
+  '\104\125\146\000\021\042\063\000\001\000\000\000\000\000\000\000' \
+  > icon_bpp8_out.ico
+color=`${MAGICK} icon_bpp8_out.ico -depth 8 \
+  -format '%[hex:u.p{0,0}]' info:-`
+[ "X$color" = "X332211FF" ] && echo "ok" || echo "not ok"
+
+# A color table that extends past the end of the file is rejected.
+write_icon '\040' '\060' \
+  '\104\125\146\000\104\125\146\000\060\061\062\200\000\000\000\000' \
+  > icon_truncated_out.ico
+${MAGICK} icon_truncated_out.ico null: 2>/dev/null && echo "not ok" || echo "ok"
+:

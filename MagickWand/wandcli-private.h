@@ -61,6 +61,12 @@ extern "C" {
 #define CLIWandExceptArgReturn(severity,tag,option,arg) \
   { CLIWandExceptionArg(severity,tag,option,arg); return; }
 
+/*
+  True if a double parsed from a command-line argument is NaN, negative, or too
+  large to convert to a size or count.
+*/
+#define CLIInvalidSizeArg(value)  ((IsNaN(value) != 0) || ((value) < 0.0) || \
+   ((value) > (double) MAGICK_SSIZE_MAX))
 
 
 /* Define how options should be processed */
