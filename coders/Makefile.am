@@ -77,6 +77,11 @@ MAGICKCORE_PNG_MODULES = coders/png.la
 MAGICKCORE_PNG_SRCS = coders/png.c
 endif
 
+if THORVG_DELEGATE
+MAGICKCORE_THORVG_MODULES = coders/lottie.la
+MAGICKCORE_THORVG_SRCS = coders/lottie.c
+endif
+
 if TIFF_DELEGATE
 MAGICKCORE_TIFF_MODULES = coders/ept.la coders/tiff.la
 MAGICKCORE_TIFF_SRCS = coders/ept.c coders/tiff.c
@@ -224,6 +229,7 @@ MAGICKCORE_CODER_SRCS = \
 	coders/label.c \
 	coders/label.h \
 	coders/mac.c \
+	coders/lottie.h \
 	coders/mac.h \
 	coders/magick.c \
 	coders/magick.h \
@@ -403,6 +409,7 @@ MAGICKCORE_CODER_SRCS = \
 	$(MAGICKCORE_JP2_SRCS) \
 	$(MAGICKCORE_JXL_SRCS) \
 	$(MAGICKCORE_PNG_SRCS) \
+	$(MAGICKCORE_THORVG_SRCS) \
 	$(MAGICKCORE_TIFF_SRCS) \
 	$(MAGICKCORE_UHDR_SRCS) \
 	$(MAGICKCORE_WEBP_SRCS) \
@@ -475,6 +482,7 @@ CODERS_NOINST_HDRS = \
 	coders/jxl.h \
 	coders/kernel.h \
 	coders/label.h \
+	coders/lottie.h \
 	coders/mac.h \
 	coders/magick.h \
 	coders/map.h \
@@ -702,6 +710,7 @@ coders_LTLIBRARIES = \
 	$(MAGICKCORE_JP2_MODULES) \
 	$(MAGICKCORE_JXL_MODULES) \
 	$(MAGICKCORE_PNG_MODULES) \
+	$(MAGICKCORE_THORVG_MODULES) \
 	$(MAGICKCORE_TIFF_MODULES) \
 	$(MAGICKCORE_UHDR_MODULES) \
 	$(MAGICKCORE_WEBP_MODULES) \
@@ -1070,6 +1079,12 @@ coders_label_la_SOURCES    = coders/label.c
 coders_label_la_CPPFLAGS   = $(MAGICK_CODER_CPPFLAGS)
 coders_label_la_LDFLAGS    = $(MODULECOMMONFLAGS)
 coders_label_la_LIBADD     = $(MAGICKCORE_LIBS) $(MATH_LIBS)
+
+# LOTTIE coder module
+coders_lottie_la_SOURCES   = coders/lottie.c
+coders_lottie_la_CPPFLAGS  = $(MAGICK_CODER_CPPFLAGS) $(THORVG_CFLAGS)
+coders_lottie_la_LDFLAGS   = $(MODULECOMMONFLAGS)
+coders_lottie_la_LIBADD    = $(MAGICKCORE_LIBS) $(THORVG_LIBS) $(ZIP_LIBS) $(MATH_LIBS)
 
 # MAC coder module
 coders_mac_la_SOURCES      = coders/mac.c

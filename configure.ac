@@ -2897,6 +2897,62 @@ AC_SUBST([TIFF_LIBS])
 dnl ===========================================================================
 
 #
+# Check for the ThorVG delegate library (renders LOTTIE, also requires ZIP).
+#
+AC_ARG_WITH([thorvg],
+    [AS_HELP_STRING([--without-thorvg],
+                    [disable ThorVG support])],
+    [with_thorvg=$withval],
+    [with_thorvg='yes'])
+
+if test "$with_thorvg" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-thorvg=$with_thorvg "
+fi
+
+have_thorvg='no'
+THORVG_CFLAGS=""
+THORVG_LIBS=""
+THORVG_PKG=""
+if test "x$with_thorvg" = "xyes" && test "$have_zip" = 'yes'; then
+  AC_MSG_RESULT([-------------------------------------------------------------])
+  PKG_CHECK_MODULES([THORVG],[thorvg-1 >= 1.0.0],[have_thorvg=yes],[have_thorvg=no])
+  AC_MSG_RESULT([])
+fi
+
+if test "$have_thorvg" = 'yes'; then
+  # The C bindings are an optional part of ThorVG (meson -Dbindings=capi).
+  AC_MSG_CHECKING([whether ThorVG has C bindings])
+  thorvg_save_CFLAGS="$CFLAGS"
+  thorvg_save_LIBS="$LIBS"
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+  LIBS="$THORVG_LIBS $LIBS"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <thorvg_capi.h>]],
+      [[Tvg_Animation animation;
+        (void) tvg_engine_init(0);
+        animation=tvg_animation_new();
+        (void) tvg_animation_del(animation);
+        (void) tvg_engine_term();]])],
+    [have_thorvg='yes'],[have_thorvg='no'])
+  AC_MSG_RESULT([$have_thorvg])
+  CFLAGS="$thorvg_save_CFLAGS"
+  LIBS="$thorvg_save_LIBS"
+fi
+
+if test "$have_thorvg" = 'yes'; then
+  AC_DEFINE([THORVG_DELEGATE],[1],[Define if you have ThorVG library])
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+else
+  THORVG_CFLAGS=""
+  THORVG_LIBS=""
+fi
+
+AM_CONDITIONAL([THORVG_DELEGATE],[test "$have_thorvg" = 'yes'])
+AC_SUBST([THORVG_CFLAGS])
+AC_SUBST([THORVG_LIBS])
+
+dnl ===========================================================================
+
+#
 # Check for google libultrahdr delegate library
 #
 AC_ARG_WITH([uhdr],
@@ -4184,6 +4240,9 @@ fi
 if test "$have_rsvg"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES rsvg"
 fi
+if test "$have_thorvg" = 'yes' ; then
+   MAGICK_DELEGATES="$MAGICK_DELEGATES thorvg"
+fi
 if test "$have_tiff"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES tiff"
 fi
@@ -4268,7 +4327,7 @@ fi
 if test "$build_modules" != 'no'; then
     MAGICK_DEP_LIBS="$USER_LIBS $LCMS_LIBS $DMR_LIBS $FREETYPE_LIBS $RAQM_LIBS $LQR_LIBS $FFTW_LIBS $XML_LIBS $FLIF_LIBS $FONTCONFIG_LIBS $XEXT_LIBS $IPC_LIBS $X11_LIBS $XT_LIBS $BZLIB_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS"
 else
-    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $UHDR_LIBS"
+    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $THORVG_LIBS $UHDR_LIBS"
 fi
 MAGICK_EXTRA_DEP_LIBS="$GOMP_LIBS"
 AC_SUBST([MAGICK_DEP_LIBS])
@@ -4468,6 +4527,7 @@ Delegate library configuration:
   RAQM              --with-raqm=$with_raqm			$have_raqm
   RAW               --with-raw=$with_raw			$have_raw
   RSVG              --with-rsvg=$with_rsvg			$have_rsvg
+  THORVG            --with-thorvg=$with_thorvg			$have_thorvg
   TIFF              --with-tiff=$with_tiff			$have_tiff
   UHDR              --with-uhdr=$with_uhdr			$have_uhdr
   WEBP              --with-webp=$with_webp			$have_webp
