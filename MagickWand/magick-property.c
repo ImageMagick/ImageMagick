@@ -745,15 +745,16 @@ WandExport unsigned char *MagickGetImageProfile(MagickWand *wand,
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
+  assert(length != (size_t *) NULL);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  *length=0;  /* defined on every return path, including errors */
   if (wand->images == (Image *) NULL)
     {
       (void) ThrowMagickException(wand->exception,GetMagickModule(),WandError,
         "ContainsNoImages","`%s'",wand->name);
       return((unsigned char *) NULL);
     }
-  *length=0;
   if (wand->images->profiles == (SplayTreeInfo *) NULL)
     return((unsigned char *) NULL);
   profile=GetImageProfile(wand->images,name);
@@ -1834,22 +1835,26 @@ WandExport unsigned char *MagickRemoveImageProfile(MagickWand *wand,
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
+  assert(length != (size_t *) NULL);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  *length=0;  /* defined on every return path, including errors */
   if (wand->images == (Image *) NULL)
     {
       (void) ThrowMagickException(wand->exception,GetMagickModule(),WandError,
         "ContainsNoImages","`%s'",wand->name);
       return((unsigned char *) NULL);
     }
-  *length=0;
   profile=RemoveImageProfile(wand->images,name);
   if (profile == (StringInfo *) NULL)
     return((unsigned char *) NULL);
   datum=(unsigned char *) AcquireQuantumMemory(GetStringInfoLength(profile),
     sizeof(*datum));
   if (datum == (unsigned char *) NULL)
-    return((unsigned char *) NULL);
+    {
+      profile=DestroyStringInfo(profile);  /* detached: we own it */
+      return((unsigned char *) NULL);
+    }
   (void) memcpy(datum,GetStringInfoDatum(profile),
     GetStringInfoLength(profile));
   *length=GetStringInfoLength(profile);

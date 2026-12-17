@@ -133,7 +133,10 @@ static inline void FormatSanitizedDelegateOption(char *string,
     *sanitized_option;
 
   magick_unreferenced(non_windows_format);
+  *string='\0';
   sanitized_option=SanitizeDelegateString(option);
+  if (sanitized_option == (char *) NULL)
+    return;
   (void) FormatLocaleString(string,length,windows_format,sanitized_option);
   sanitized_option=DestroyString(sanitized_option);
 }
@@ -146,7 +149,10 @@ static inline void FormatSanitizedDelegateOption(char *string,
     *sanitized_option;
 
   magick_unreferenced(windows_format);
+  *string='\0';
   sanitized_option=SanitizeDelegateString(option);
+  if (sanitized_option == (char *) NULL)
+    return;
   (void) FormatLocaleString(string,length,non_windows_format,sanitized_option);
   sanitized_option=DestroyString(sanitized_option);
 }

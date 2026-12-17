@@ -384,6 +384,9 @@ MagickExport MagickBooleanType BlobToFile(char *filename,const void *blob,
   assert(blob != (const void *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",filename);
+  if ((*filename != '\0') &&
+      (IsPathAuthorized(WritePolicyRights,filename) == MagickFalse))
+    ThrowPolicyException(filename,MagickFalse);
   if (*filename == '\0')
     file=AcquireUniqueFileResource(filename);
   else
@@ -904,6 +907,7 @@ MagickExport Image *CustomStreamToImage(const ImageInfo *image_info,
               count=(ssize_t) write(file,(const char *) blob,(size_t) count);
           }
           (void) fclose(blob_info->file);
+          blob_info->file=(FILE *) NULL;
           (void) FormatLocaleString(clone_info->filename,MagickPathExtent,
             "%s:%s",blob_info->magick,unique);
           image=ReadImage(clone_info,exception);
@@ -927,6 +931,8 @@ MagickExport Image *CustomStreamToImage(const ImageInfo *image_info,
               }
             }
         }
+      else
+        (void) close_utf8(file);
       clone_info=DestroyImageInfo(clone_info);
       blob=(unsigned char *) RelinquishMagickMemory(blob);
       (void) RelinquishUniqueFileResource(unique);
@@ -1522,7 +1528,7 @@ MagickExport void *FileToBlob(const char *filename,const size_t extent,
       */
       offset=(MagickOffsetType) lseek(file,0,SEEK_SET);
       quantum=(size_t) MagickMaxBufferExtent;
-      if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+      if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
         quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
       blob=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*blob));
       for (i=0; blob != (unsigned char *) NULL; i+=(size_t) count)
@@ -1720,7 +1726,7 @@ MagickExport MagickBooleanType FileToImage(Image *image,const char *filename,
       ThrowPolicyException(filename,MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   blob=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*blob));
   if (blob == (unsigned char *) NULL)
@@ -1969,7 +1975,7 @@ MagickExport MagickSizeType GetBlobSize(const Image *image)
       file_descriptor=fileno(blob_info->file_info.file);
       if (file_descriptor == -1)
         break;
-      if (fstat(file_descriptor,&blob_info->properties) == 0)
+      if (fstat_utf8(file_descriptor,&blob_info->properties) == 0)
         extent=(MagickSizeType) blob_info->properties.st_size;
       break;
     }
@@ -2210,9 +2216,12 @@ MagickExport void *ImageToBlob(const ImageInfo *image_info,
                 "%s:%s",image->magick,unique);
               status=WriteImage(blob_info,image,exception);
               (void) fclose(blob_info->file);
+              blob_info->file=(FILE *) NULL;
               if (status != MagickFalse)
                 blob=FileToBlob(unique,MAGICK_SIZE_MAX,length,exception);
             }
+          else
+            (void) close_utf8(file);
           (void) RelinquishUniqueFileResource(unique);
         }
     }
@@ -2368,7 +2377,10 @@ MagickExport void ImageToCustomStream(const ImageInfo *image_info,Image *image,
               }
             }
           (void) fclose(clone_info->file);
+          clone_info->file=(FILE *) NULL;
         }
+      else
+        (void) close_utf8(file);
       blob=(unsigned char *) RelinquishMagickMemory(blob);
       (void) RelinquishUniqueFileResource(unique);
     }
@@ -2435,6 +2447,9 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
   assert(filename != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",filename);
+  if ((*filename != '\0') &&
+      (IsPathAuthorized(WritePolicyRights,filename) == MagickFalse))
+    ThrowPolicyException(filename,MagickFalse);
   if (*filename == '\0')
     file=AcquireUniqueFileResource(filename);
   else
@@ -2448,7 +2463,7 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
       return(MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   buffer=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*buffer));
   if (buffer == (unsigned char *) NULL)
@@ -2478,8 +2493,9 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   if ((file == -1) || (i < length))
     {
-      if (file != -1)
-        file=close_utf8(file);
+      /*
+        The descriptor was already closed above.
+      */
       ThrowFileException(exception,BlobError,"UnableToWriteBlob",filename);
       return(MagickFalse);
     }
@@ -2625,9 +2641,12 @@ MagickExport void *ImagesToBlob(const ImageInfo *image_info,Image *images,
                 images->magick,unique);
               status=WriteImages(blob_info,images,filename,exception);
               (void) fclose(blob_info->file);
+              blob_info->file=(FILE *) NULL;
               if (status != MagickFalse)
                 blob=FileToBlob(unique,MAGICK_SIZE_MAX,length,exception);
             }
+          else
+            (void) close_utf8(file);
           (void) RelinquishUniqueFileResource(unique);
         }
     }
@@ -2775,7 +2794,10 @@ MagickExport void ImagesToCustomStream(const ImageInfo *image_info,
               }
             }
           (void) fclose(clone_info->file);
+          clone_info->file=(FILE *) NULL;
         }
+      else
+        (void) close_utf8(file);
       blob=(unsigned char *) RelinquishMagickMemory(blob);
       (void) RelinquishUniqueFileResource(unique);
     }
@@ -2901,7 +2923,7 @@ MagickExport MagickBooleanType InjectImageBlob(const ImageInfo *image_info,
       return(MagickFalse);
     }
   quantum=(size_t) MagickMaxBufferExtent;
-  if ((fstat(file,&file_stats) == 0) && (file_stats.st_size > 0))
+  if ((fstat_utf8(file,&file_stats) == 0) && (file_stats.st_size > 0))
     quantum=(size_t) MagickMin(file_stats.st_size,MagickMaxBufferExtent);
   buffer=(unsigned char *) AcquireQuantumMemory(quantum,sizeof(*buffer));
   if (buffer == (unsigned char *) NULL)
@@ -3532,8 +3554,13 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
           ThrowFileException(exception,BlobError,"UnableToOpenBlob",filename);
           return(MagickFalse);
         }
+      /*
+        For FIFO, we own the stream: do not mark it exempt.
+      */
       blob_info->type=FileStream;
-      blob_info->exempt=MagickTrue;
+      blob_info->exempt=MagickFalse;
+      blob_info->status=0;
+      blob_info->error_number=0;
       return(SetStreamBuffering(image_info,blob_info));
     }
 #endif
@@ -3593,6 +3620,11 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
             unsigned char
               magick[3];
 
+            /*
+              Take the file identity from the open descriptor, not the path,
+              so the properties describe the file actually being read.
+            */
+            (void) fstat_utf8(file,&blob_info->properties);
             blob_info->type=FileStream;
             (void) SetStreamBuffering(image_info,blob_info);
             (void) memset(magick,0,sizeof(magick));
@@ -6138,7 +6170,8 @@ MagickExport ssize_t WriteBlob(Image *image,const size_t length,
       if (extent >= blob_info->extent)
         {
           extent+=blob_info->quantum+length;
-          blob_info->quantum<<=1;
+          if (blob_info->quantum <= (MAGICK_SIZE_MAX >> 1))
+            blob_info->quantum<<=1;
           if (SetBlobExtent(image,extent) == MagickFalse)
             return(0);
         }

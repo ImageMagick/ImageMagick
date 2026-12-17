@@ -1189,8 +1189,13 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             images=DestroyImageList(images);
             return(MagickFalse);
           }
-        directory->icons[scene]->width=0;
-        directory->icons[scene]->height=0;
+        /*
+          Dimensions are stored in a single byte, 0 represents 256 (or larger).
+        */
+        directory->icons[scene]->width=(unsigned char)
+          (frame->columns < 256 ? frame->columns : 0);
+        directory->icons[scene]->height=(unsigned char)
+          (frame->rows < 256 ? frame->rows : 0);
         directory->icons[scene]->colors=0;
         directory->icons[scene]->reserved=0;
         directory->icons[scene]->planes=1;

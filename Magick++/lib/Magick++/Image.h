@@ -985,6 +985,23 @@ namespace Magick
     void gaussianBlurChannel(const ChannelType channel_,const double radius_,
       const double sigma_);
 
+    // Guided image filter (He, Sun, and Tang), an edge-preserving smoothing
+    // filter.  'radius_' is the box window radius in pixels, 'epsilon_' the
+    // regularization in normalized [0,1] intensity units squared (larger
+    // values smooth more), and 'subsampling_' the fast guided filter factor
+    // (1 = exact).  Without 'guide_' the image guides itself; a guide must
+    // have the same dimensions.  Select the guidance mode with
+    // artifact("guided-filter:mode","channel|gray|color").
+    void guidedFilter(const double radius_,const double epsilon_=0.01,
+      const size_t subsampling_=1);
+    void guidedFilter(const Image &guide_,const double radius_,
+      const double epsilon_=0.01,const size_t subsampling_=1);
+    void guidedFilterChannel(const ChannelType channel_,const double radius_,
+      const double epsilon_=0.01,const size_t subsampling_=1);
+    void guidedFilterChannel(const ChannelType channel_,const Image &guide_,
+      const double radius_,const double epsilon_=0.01,
+      const size_t subsampling_=1);
+
     // Transfers read-only pixels from the image to the pixel cache as
     // defined by the specified region.
     const Quantum *getConstPixels(const ::ssize_t x_, const ::ssize_t y_,

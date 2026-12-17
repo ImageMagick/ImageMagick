@@ -468,6 +468,10 @@ MagickExport void ResetImageArtifactIterator(const Image *image)
 MagickExport MagickBooleanType SetImageArtifact(Image *image,
   const char *artifact,const char *value)
 {
+  char
+    *data,
+    *key;
+
   MagickBooleanType
     status;
 
@@ -494,7 +498,13 @@ MagickExport MagickBooleanType SetImageArtifact(Image *image,
   /*
     Add artifact to splay-tree.
   */
-  status=AddValueToSplayTree((SplayTreeInfo *) image->artifacts,
-    ConstantString(artifact),ConstantString(value));
+  key=ConstantString(artifact);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image->artifacts,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
   return(status);
 }

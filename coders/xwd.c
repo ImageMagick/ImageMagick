@@ -323,6 +323,8 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (((header.bitmap_pad % 8) != 0) || (header.bitmap_pad > 32))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   length=(size_t) (header.header_size-sz_XWDheader);
+  if ((GetBlobSize(image) != 0) && ((MagickSizeType) length > GetBlobSize(image)))
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   comment=(char *) AcquireQuantumMemory(length+1,sizeof(*comment));
   if (comment == (char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
@@ -372,6 +374,27 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ximage=(XImage *) RelinquishMagickMemory(ximage);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
+  if (ximage->bytes_per_line != 0)
+    {
+      size_t
+        min_bytes_per_line;
+
+      /*
+        XGetPixel() trusts bytes_per_line; a value too small for the
+        declared width makes it read past the end of the pixel buffer.
+      */
+      if (ximage->format == ZPixmap)
+        min_bytes_per_line=((size_t) ximage->width*(size_t)
+          ximage->bits_per_pixel+7)/8;
+      else
+        min_bytes_per_line=((size_t) ximage->width+(size_t) ximage->xoffset+
+          7)/8;
+      if ((size_t) ximage->bytes_per_line < min_bytes_per_line)
+        {
+          ximage=(XImage *) RelinquishMagickMemory(ximage);
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        }
+    }
   x_status=XInitImage(ximage);
   if (x_status == 0)
     {
@@ -389,8 +412,13 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
         color;
 
       length=(size_t) header.ncolors;
-      if (length > ((~0UL)/sizeof(*colors)))
-        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+      if ((length > ((~0UL)/sizeof(*colors))) ||
+          ((GetBlobSize(image) != 0) && (((MagickSizeType) length*
+            sz_XWDColor) > GetBlobSize(image))))
+        {
+          ximage=(XImage *) RelinquishMagickMemory(ximage);
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        }
       colors=(XColor *) AcquireQuantumMemory(length,sizeof(*colors));
       if (colors == (XColor *) NULL)
         {
