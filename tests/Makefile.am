@@ -54,6 +54,7 @@ TESTS_TESTS = \
   tests/cli-distort.tap \
   tests/cli-exif.tap \
   tests/cli-heic.tap \
+  tests/cli-icon.tap \
   tests/cli-mogrify.tap \
   tests/cli-pcx.tap \
   tests/cli-pipe.tap \
