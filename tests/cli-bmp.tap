@@ -1,0 +1,51 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the BMP and DIB coders.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# The headers store whole pixels per meter: the density is rounded to the
+# nearest one, not truncated.
+for format in bmp dib
+do
+  # 72 pixels per inch is 2834.65 pixels per meter, stored as 2835.
+  ${MAGICK} -size 1x1 xc:white -units PixelsPerInch -density 72 \
+    ${format}:bmp_density_out.${format} &&
+    actual=$(${MAGICK} ${format}:bmp_density_out.${format} \
+      -format '%[resolution.x]x%[resolution.y]' info:) &&
+    [ "$actual" = "28.35x28.35" ] && echo "ok" || {
+      echo "not ok"
+      echo "# ${format}: expected '28.35x28.35', got '$actual'"
+    }
+
+  # A density read from a file is unchanged when the file is saved again.
+  ${MAGICK} -size 1x1 xc:white -units PixelsPerCentimeter -density 157.48 \
+    ${format}:bmp_density_out.${format} &&
+    ${MAGICK} ${format}:bmp_density_out.${format} \
+      ${format}:bmp_density_copy.${format} &&
+    actual=$(${MAGICK} ${format}:bmp_density_copy.${format} \
+      -format '%[resolution.x]x%[resolution.y]' info:) &&
+    [ "$actual" = "157.48x157.48" ] && echo "ok" || {
+      echo "not ok"
+      echo "# ${format}: expected '157.48x157.48', got '$actual'"
+    }
+
+  rm -f bmp_density_out.${format} bmp_density_copy.${format}
+done
+:
