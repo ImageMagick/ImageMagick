@@ -703,12 +703,15 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
         else
           if (jxl_status != JXL_DEC_ERROR)
             break;
+        /*
+          The decoded pixels can use a different profile than the original.
+        */
 #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
         jxl_status=JxlDecoderGetICCProfileSize(jxl_info,
-          JXL_COLOR_PROFILE_TARGET_ORIGINAL,&profile_size);
+          JXL_COLOR_PROFILE_TARGET_DATA,&profile_size);
 #else
         jxl_status=JxlDecoderGetICCProfileSize(jxl_info,&pixel_format,
-          JXL_COLOR_PROFILE_TARGET_ORIGINAL,&profile_size);
+          JXL_COLOR_PROFILE_TARGET_DATA,&profile_size);
 #endif
         if (jxl_status != JXL_DEC_SUCCESS)
           break;
@@ -717,11 +720,11 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
           {
   #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
             jxl_status=JxlDecoderGetColorAsICCProfile(jxl_info,
-              JXL_COLOR_PROFILE_TARGET_ORIGINAL,GetStringInfoDatum(profile),
+              JXL_COLOR_PROFILE_TARGET_DATA,GetStringInfoDatum(profile),
               profile_size);
 #else
             jxl_status=JxlDecoderGetColorAsICCProfile(jxl_info,&pixel_format,
-              JXL_COLOR_PROFILE_TARGET_ORIGINAL,GetStringInfoDatum(profile),
+              JXL_COLOR_PROFILE_TARGET_DATA,GetStringInfoDatum(profile),
               profile_size);
 #endif
             if (jxl_status == JXL_DEC_SUCCESS)
@@ -1350,8 +1353,7 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     }
   if (distance == 0.0)
     basic_info.uses_original_profile=JXL_TRUE;
-  if ((distance == 0.0) || (IsRGBColorspace(image->colorspace) == MagickFalse))
-    icc_profile=GetImageProfile(image,"icc");
+  icc_profile=GetImageProfile(image,"icc");
   if ((image_info->adjoin != MagickFalse) &&
       (GetNextImageInList(image) != (Image *) NULL))
     {

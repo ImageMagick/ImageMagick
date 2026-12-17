@@ -5198,7 +5198,8 @@ MagickExport Image *SpreadImage(const Image *image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,spread_image,image->rows,key == ~0UL)
+    magick_number_threads_capped(image,spread_image,image->rows,key == ~0UL, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
