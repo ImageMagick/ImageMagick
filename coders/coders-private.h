@@ -36,8 +36,7 @@ extern ModuleExport size_t \
 extern ModuleExport void \
   Unregister ## coder ## Image(void);
 
-static inline ImageType IdentifyImageCoderType(const Image *image,
-  ExceptionInfo *exception)
+static inline ImageType IdentifyImageCoderType(const Image *image,ExceptionInfo *exception)
 {
   const char
     *value;
@@ -48,8 +47,7 @@ static inline ImageType IdentifyImageCoderType(const Image *image,
   return(IdentifyImageType(image,exception));
 }
 
-static inline ImageType IdentifyImageCoderGrayType(const Image *image,
-  ExceptionInfo *exception)
+static inline ImageType IdentifyImageCoderGrayType(const Image *image,ExceptionInfo *exception)
 {
   const char
     *value;
@@ -60,8 +58,7 @@ static inline ImageType IdentifyImageCoderGrayType(const Image *image,
   return(IdentifyImageGray(image,exception));
 }
 
-static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,
-  ExceptionInfo *exception)
+static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,ExceptionInfo *exception)
 {
   ImageType
     type;
@@ -70,8 +67,7 @@ static inline MagickBooleanType IdentifyImageCoderGray(const Image *image,
   return(IsGrayImageType(type));
 }
 
-static inline MagickBooleanType SetImageCoderGray(Image *image,
-  ExceptionInfo *exception)
+static inline MagickBooleanType SetImageCoderGray(Image *image,ExceptionInfo *exception)
 {
   ImageType
     type;

@@ -937,9 +937,14 @@ static inline void SetPixelMagentaTraits(Image *image,const PixelTrait traits)
 }
 
 static inline void SetPixelMeta(const Image *magick_restrict image,
-  const Quantum red,Quantum *magick_restrict pixel)
+  const Quantum meta,Quantum *magick_restrict pixel)
 {
-  pixel[image->channel_map[MetaPixelChannels].offset]=red;
+  /*
+    Without a meta channel its map offset is 0, so an unguarded write would
+    silently overwrite the red/gray channel.
+  */
+  if (image->channel_map[MetaPixelChannels].traits != UndefinedPixelTrait)
+    pixel[image->channel_map[MetaPixelChannels].offset]=meta;
 }
 
 static inline void SetPixelMetaTraits(Image *image,const PixelTrait traits)

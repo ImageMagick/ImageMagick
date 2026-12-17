@@ -18,6 +18,8 @@
 #ifndef MAGICKWAND_MAGICK_CLI_H
 #define MAGICKWAND_MAGICK_CLI_H
 
+#include "MagickWand/wandcli.h"  /* MagickCLI; makes this header self-contained */
+
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif

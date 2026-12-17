@@ -45,6 +45,7 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/annotate.h"
 #include "MagickCore/annotate-private.h"
+#include "MagickCore/artifact.h"
 #include "MagickCore/attribute.h"
 #include "MagickCore/cache-private.h"
 #include "MagickCore/cache-view.h"
@@ -69,11 +70,13 @@
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/property.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/statistic.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/string-private.h"
 #include "MagickCore/token.h"
 #include "MagickCore/token-private.h"
 #include "MagickCore/transform.h"
@@ -227,6 +230,88 @@ MagickPrivate void AnnotateComponentTerminus(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static size_t GetMaxTextGlyphs(const Image *image)
+{
+#define MagickMaxTextGlyphs  32768
+  char
+    *policy;
+
+  const char
+    *option;
+
+  size_t
+    ceiling,
+    limit;
+
+  /*
+    Text glyph budget.
+  */
+  ceiling=(size_t) MAGICK_SSIZE_MAX;
+  limit=MagickMaxTextGlyphs;
+  policy=GetPolicyValue("system:max-text-glyphs");
+  if (policy != (char *) NULL)
+    {
+      if (LocaleCompare(policy,"unlimited") != 0)
+        ceiling=StringToSizeType(policy,100.0);
+      limit=ceiling;
+      policy=DestroyString(policy);
+    }
+  option=(const char *) NULL;
+  if (image != (const Image *) NULL)
+    option=GetImageArtifact(image,"text:max-glyphs");
+  if (option != (const char *) NULL)
+    {
+      if (LocaleCompare(option,"unlimited") == 0)
+        limit=(size_t) MAGICK_SSIZE_MAX;
+      else
+        limit=StringToSizeType(option,100.0);
+    }
+  return(MagickMin(limit,ceiling));
+}
+
+static size_t CountTextGlyphs(const char *text,const size_t limit)
+{
+  const char
+    *p;
+
+  size_t
+    count;
+
+  /*
+    Count code points the way RenderFreetype() will see them.
+  */
+  count=0;
+  for (p=text; GetUTFCode(p) > 0; p+=(ptrdiff_t) GetUTFOctets(p))
+    if (++count > limit)
+      return(count);
+  if (GetUTFCode(p) < 0)
+    {
+      count=0;
+      for (p=text; *p != '\0'; p++)
+        if (++count > limit)
+          break;
+    }
+  return(count);
+}
+
+static MagickBooleanType IsTextWithinGlyphLimit(const Image *image,
+  const char *text,ExceptionInfo *exception)
+{
+  size_t
+    limit;
+
+  if (text == (const char *) NULL)
+    return(MagickTrue);
+  limit=GetMaxTextGlyphs(image);
+  if (CountTextGlyphs(text,limit) <= limit)
+    return(MagickTrue);
+  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+    "TextGlyphLimitExceeded","`%.20g' (raise with -define text:max-glyphs)",
+    (double) limit);
+  return(MagickFalse);
+}
+
 MagickExport MagickBooleanType AnnotateImage(Image *image,
   const DrawInfo *draw_info,ExceptionInfo *exception)
 {
@@ -276,6 +361,8 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     return(MagickFalse);
   if (*draw_info->text == '\0')
     return(MagickTrue);
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   text=annotate->text;
   annotate->text=(char *) NULL;
@@ -345,7 +432,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
       (void) GetTypeMetrics(image,annotate,&metrics,exception);
     height=CastDoubleToSizeT(metrics.ascent-metrics.descent+0.5);
     if (height == 0)
-      height=(size_t) draw_info->pointsize;
+      height=CastDoubleToSizeT(draw_info->pointsize);
     height=CastDoubleToSizeT(floor((double) height+
       draw_info->interline_spacing+0.5));
     switch (annotate->gravity)
@@ -808,6 +895,8 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
         "LabelExpected","`%s'",image->filename);
       return(MagickFalse);
     }
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->text=DestroyString(annotate_info->text);
   /*
@@ -829,9 +918,9 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
   annotate_info->text=textlist[0];
   status=GetTypeMetrics(image,annotate_info,&extent,exception);
   *metrics=extent;
-  height=(count*(size_t) (metrics->ascent-metrics->descent+
-    0.5)+(count-1)*draw_info->interline_spacing);
-  size=(MagickSizeType) fabs(height);
+  height=((double) count*(double) CastDoubleToSizeT(metrics->ascent-
+    metrics->descent+0.5)+(double) (count-1)*draw_info->interline_spacing);
+  size=(MagickSizeType) CastDoubleToSizeT(fabs(height));
   if (AcquireMagickResource(HeightResource,size) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -848,7 +937,7 @@ MagickExport MagickBooleanType GetMultilineTypeMetrics(Image *image,
           break;
         if (extent.width > metrics->width)
           *metrics=extent;
-        size=(MagickSizeType) fabs(extent.width);
+        size=(MagickSizeType) CastDoubleToSizeT(fabs(extent.width));
         if (AcquireMagickResource(WidthResource,size) == MagickFalse)
           {
             (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
@@ -935,6 +1024,9 @@ MagickExport MagickBooleanType GetTypeMetrics(Image *image,
   assert(draw_info != (DrawInfo *) NULL);
   assert(draw_info->text != (char *) NULL);
   assert(draw_info->signature == MagickCoreSignature);
+  (void) memset(metrics,0,sizeof(*metrics));
+  if (IsTextWithinGlyphLimit(image,draw_info->text,exception) == MagickFalse)
+    return(MagickFalse);
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   annotate_info->render=MagickFalse;
   annotate_info->direction=UndefinedDirection;
@@ -1743,6 +1835,20 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
         image_info=DestroyImageInfo(image_info);
      }
   /*
+    Authorize the path that is actually opened: the font name checked above
+    may carry a face index (e.g. @font.ttf[1]) and the font file may be a
+    symbolic link, which only IsPathAuthorized() evaluates.
+  */
+  if ((draw_info->font != (char *) NULL) &&
+      ((args.pathname == (char *) NULL) ||
+       (IsPathAuthorized(ReadPolicyRights,args.pathname) == MagickFalse)))
+    {
+      FreetypeDone(memory,library,(FT_StreamRec *) NULL);
+      if (args.pathname != (char *) NULL)
+        args.pathname=DestroyString(args.pathname);
+      ThrowPolicyException(draw_info->font,MagickFalse);
+    }
+  /*
     Configure streaming interface.
   */
   stream=(FT_StreamRec *) AcquireCriticalMemory(sizeof(*stream));
@@ -1766,7 +1872,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     }
   args.pathname=DestroyString(args.pathname);
   if ((draw_info->metrics != (char *) NULL) &&
-      (IsPathAccessible(draw_info->metrics) != MagickFalse))
+      (IsPathAccessible(draw_info->metrics) != MagickFalse) &&
+      (IsPathAuthorized(ReadPolicyRights,draw_info->metrics) != MagickFalse))
     (void) FT_Attach_File(face,draw_info->metrics);
   encoding_type=FT_ENCODING_UNICODE;
   ft_status=FT_Select_Charmap(face,encoding_type);
@@ -1840,9 +1947,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
       if ((geometry_flags & SigmaValue) != 0)
         resolution.y=geometry_info.sigma;
     }
-  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) (64.0*draw_info->pointsize),
-    (FT_F26Dot6) (64.0*draw_info->pointsize),(FT_UInt) resolution.x,
-    (FT_UInt) resolution.y);
+  ft_status=FT_Set_Char_Size(face,(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_F26Dot6) CastDoubleToInt(64.0*
+    draw_info->pointsize),(FT_UInt) CastDoubleToUInt(resolution.x),(FT_UInt)
+    CastDoubleToUInt(resolution.y));
   if (ft_status != 0)
     {
       (void) FT_Done_Face(face);
@@ -1925,10 +2033,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
   affine.yy=65536L;
   if (draw_info->render != MagickFalse)
     {
-      affine.xx=(FT_Fixed) (65536L*draw_info->affine.sx+0.5);
-      affine.yx=(FT_Fixed) (-65536L*draw_info->affine.rx+0.5);
-      affine.xy=(FT_Fixed) (-65536L*draw_info->affine.ry+0.5);
-      affine.yy=(FT_Fixed) (65536L*draw_info->affine.sy+0.5);
+      affine.xx=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sx+0.5);
+      affine.yx=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.rx+0.5);
+      affine.xy=(FT_Fixed) CastDoubleToInt(-65536.0*draw_info->affine.ry+0.5);
+      affine.yy=(FT_Fixed) CastDoubleToInt(65536.0*draw_info->affine.sy+0.5);
     }
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   if (annotate_info->dash_pattern != (double *) NULL)
@@ -1978,7 +2086,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     if (glyph.id == 0)
       glyph.id=missing_glyph_id;
     if ((glyph.id != 0) && (last_glyph_id != 0))
-      origin.x+=(FT_Pos) (64.0*draw_info->kerning);
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*draw_info->kerning);
     glyph.origin=origin;
     glyph.origin.x+=(FT_Pos) grapheme[i].x_offset;
     glyph.origin.y+=(FT_Pos) grapheme[i].y_offset;
@@ -2174,7 +2282,8 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     if ((fabs(draw_info->interword_spacing) >= MagickEpsilon) &&
         (IsUTFSpace(GetUTFCode(p+grapheme[i].cluster)) != MagickFalse) &&
         (IsUTFSpace((int) code) == MagickFalse))
-      origin.x+=(FT_Pos) (64.0*draw_info->interword_spacing);
+      origin.x+=(FT_Pos) CastDoubleToInt(64.0*
+        draw_info->interword_spacing);
     else
       if (i == last_character)
         origin.x+=MagickMax((FT_Pos) grapheme[i].x_advance,bounds.xMax);
@@ -2424,7 +2533,7 @@ static MagickBooleanType RenderPostscript(Image *image,
         crop_info;
 
       crop_info=GetImageBoundingBox(annotate_image,exception);
-      crop_info.height=(size_t) ((resolution.y/DefaultResolution)*
+      crop_info.height=CastDoubleToSizeT((resolution.y/DefaultResolution)*
         ExpandAffine(&draw_info->affine)*draw_info->pointsize+0.5);
       crop_info.y=CastDoubleToSsizeT(ceil((resolution.y/DefaultResolution)*
         extent.y/8.0-0.5));
@@ -2512,8 +2621,8 @@ static MagickBooleanType RenderPostscript(Image *image,
       }
       annotate_view=DestroyCacheView(annotate_view);
       (void) CompositeImage(image,annotate_image,OverCompositeOp,MagickTrue,
-        (ssize_t) ceil(offset->x-0.5),(ssize_t) ceil(offset->y-(metrics->ascent+
-        metrics->descent)-0.5),exception);
+        CastDoubleToSsizeT(ceil(offset->x-0.5)),CastDoubleToSsizeT(ceil(
+        offset->y-(metrics->ascent+metrics->descent)-0.5)),exception);
     }
   annotate_image=DestroyImage(annotate_image);
   return(MagickTrue);

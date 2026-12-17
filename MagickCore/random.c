@@ -65,7 +65,31 @@
 #include "MagickCore/utility.h"
 #include "MagickCore/utility-private.h"
 #if defined(MAGICKCORE_HAVE_GETENTROPY)
-#include <sys/random.h>
+/*
+  getentropy() is declared in <sys/random.h> on Linux/glibc, macOS and
+  Solaris, but only in <unistd.h> on OpenBSD, NetBSD and some others; include
+  <sys/random.h> only when it is known to exist.
+*/
+#  if defined(__has_include)
+#    if __has_include(<sys/random.h>)
+#      include <sys/random.h>
+#    endif
+#  elif defined(__linux__) || defined(__APPLE__) || defined(__sun)
+#    include <sys/random.h>
+#  endif
+#  if defined(MAGICKCORE_HAVE_UNISTD_H) || \
+      (!defined(MAGICKCORE_WINDOWS_SUPPORT) && !defined(_MSC_VER))
+#    include <unistd.h>
+#  endif
+#endif
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT) && defined(__APPLE__)
+#  include <TargetConditionals.h>
+#endif
+#if !defined(O_CLOEXEC)
+#  define O_CLOEXEC  0
+#endif
+#if !defined(O_BINARY)
+#  define O_BINARY  0
 #endif
 /*
   Define declarations.
@@ -118,14 +142,19 @@ struct _RandomInfo
 /*
   External declarations.
 */
-#if defined(__APPLE__) && !defined(TARGET_OS_IPHONE)
-#include <crt_externs.h>
-#define environ (*_NSGetEnviron())
-#endif
-
 #if !defined(MAGICKCORE_WINDOWS_SUPPORT)
+#  if defined(__APPLE__) && (!defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE)
+/*
+  On macOS, environ is not directly linkable from a dylib or bundle; use the
+  accessor.  TARGET_OS_IPHONE is defined as 0 on macOS once
+  <TargetConditionals.h> is included, so test its value, not its existence.
+*/
+#    include <crt_externs.h>
+#    define environ (*_NSGetEnviron())
+#  else
 extern char
   **environ;
+#  endif
 #endif
 
 /*
@@ -212,15 +241,19 @@ MagickExport RandomInfo *AcquireRandomInfo(void)
   SetStringInfo(random_info->nonce,nonce);
   nonce=DestroyStringInfo(nonce);
   /*
-    Seed random reservoir with entropic data.
+    Seed random reservoir with entropic data.  Start a fresh digest (rather
+    than appending to an already-finalized one) chained over the nonce.
   */
   entropy=GenerateEntropicChaos(random_info);
   if (entropy == (StringInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  InitializeSignature(random_info->signature_info);
+  UpdateSignature(random_info->signature_info,random_info->nonce);
   UpdateSignature(random_info->signature_info,entropy);
   FinalizeSignature(random_info->signature_info);
   SetStringInfo(random_info->reservoir,GetSignatureDigest(
     random_info->signature_info));
+  ResetStringInfo(entropy);
   entropy=DestroyStringInfo(entropy);
   /*
     Seed pseudo random number generator.
@@ -293,10 +326,20 @@ MagickExport RandomInfo *DestroyRandomInfo(RandomInfo *random_info)
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   LockSemaphoreInfo(random_info->semaphore);
+  /*
+    Wipe key material before releasing it.
+  */
   if (random_info->reservoir != (StringInfo *) NULL)
-    random_info->reservoir=DestroyStringInfo(random_info->reservoir);
+    {
+      ResetStringInfo(random_info->reservoir);
+      random_info->reservoir=DestroyStringInfo(random_info->reservoir);
+    }
   if (random_info->nonce != (StringInfo *) NULL)
-    random_info->nonce=DestroyStringInfo(random_info->nonce);
+    {
+      ResetStringInfo(random_info->nonce);
+      random_info->nonce=DestroyStringInfo(random_info->nonce);
+    }
+  random_info->i=0;
   if (random_info->signature_info != (SignatureInfo *) NULL)
     random_info->signature_info=DestroySignatureInfo(
       random_info->signature_info);
@@ -501,8 +544,9 @@ static StringInfo *GenerateEntropicChaos(RandomInfo *random_info)
     struct tms
       timer;
 
-    (void) times(&timer);
-    nanoseconds=timer.tms_utime+timer.tms_stime;
+    (void) memset(&timer,0,sizeof(timer));
+    if (times(&timer) != (clock_t) -1)
+      nanoseconds=(time_t) (timer.tms_utime+timer.tms_stime);
   }
 #endif
   SetStringInfoLength(chaos,sizeof(nanoseconds));
@@ -777,12 +821,16 @@ MagickExport unsigned long GetRandomSecretKey(const RandomInfo *random_info)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  GetRandomValue() return a non-negative double-precision floating-point
-%  value uniformly distributed over the interval [0.0, 1.0) with a 2 to the
-%  128th-1 period (not cryptographically strong).
+%  value uniformly distributed over the interval [0.0, 1.0), drawn from the
+%  SHA-256 counter-mode reservoir (see SetRandomKey()).
 %
 %  The format of the GetRandomValue method is:
 %
-%      double GetRandomValue(void)
+%      double GetRandomValue(RandomInfo *random_info)
+%
+%  A description of each parameter follows:
+%
+%    o random_info: the random info.
 %
 */
 MagickExport double GetRandomValue(RandomInfo *random_info)

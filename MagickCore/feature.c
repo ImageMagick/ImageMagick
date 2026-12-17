@@ -2302,6 +2302,9 @@ MagickExport Image *MeanShiftImage(const Image *image,const size_t width,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if (((double) width > sqrt((double) MAGICK_SSIZE_MAX)) ||
+      ((double) height > sqrt((double) MAGICK_SSIZE_MAX)))
+    ThrowImageException(OptionError,"InvalidArgument");
   mean_image=CloneImage(image,0,0,MagickTrue,exception);
   if (mean_image == (Image *) NULL)
     return((Image *) NULL);

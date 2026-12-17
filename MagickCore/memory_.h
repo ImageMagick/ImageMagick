@@ -19,6 +19,9 @@
 #define MAGICKCORE_MEMORY_H
 
 #include <errno.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef _WIN64
 #  if !defined(SSIZE_MAX)
@@ -89,8 +92,8 @@ extern MagickExport void
   SetMagickMemoryMethods(AcquireMemoryHandler,ResizeMemoryHandler,
     DestroyMemoryHandler);
 
-static inline MagickBooleanType HeapOverflowSanityCheck(
-  const size_t count,const size_t quantum)
+static inline MagickBooleanType HeapOverflowSanityCheck(const size_t count,
+  const size_t quantum)
 {
   if ((count == 0) || (quantum == 0))
     return(MagickTrue);
@@ -105,6 +108,8 @@ static inline MagickBooleanType HeapOverflowSanityCheck(
 static inline MagickBooleanType HeapOverflowSanityCheckGetSize(
   const size_t count,const size_t quantum,size_t *const extent)
 {
+  if (extent != NULL)
+    *extent=0;  /* never leave the caller with an uninitialized extent */
   if ((count == 0) || (quantum == 0))
     return(MagickTrue);
   if (count > (MAGICK_SIZE_MAX/quantum))
