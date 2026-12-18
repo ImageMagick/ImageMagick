@@ -1877,6 +1877,41 @@ static MagickBooleanType Riemersma(Image *image,CacheView *image_view,
   MagickBooleanType
     status;
 
+  ssize_t
+    extent,
+    x,
+    y;
+
+  /*
+    A curve of this level visits every cell of a square whose side is 2^level
+    and leaves the cursor on a neighboring corner.  The curve is sized to the
+    longer image dimension, so for an elongated image most of these squares
+    lie entirely outside it and visiting them cell by cell costs time
+    quadratic in that dimension.  Cells outside the image are never dithered,
+    so skip such a square and just advance the cursor to where the traversal
+    would have left it.
+  */
+  extent=(ssize_t) (((size_t) 1 << level)-1);
+  x=cube_info->x;
+  y=cube_info->y;
+  if ((direction == EastGravity) || (direction == SouthGravity))
+    {
+      x-=extent;
+      y-=extent;
+    }
+  if ((x >= (ssize_t) image->columns) || (y >= (ssize_t) image->rows) ||
+      ((x+extent) < 0) || ((y+extent) < 0))
+    {
+      switch (direction)
+      {
+        case WestGravity: cube_info->y+=extent; break;
+        case EastGravity: cube_info->y-=extent; break;
+        case NorthGravity: cube_info->x+=extent; break;
+        case SouthGravity: cube_info->x-=extent; break;
+        default: break;
+      }
+      return(MagickTrue);
+    }
   status=MagickTrue;
   if (level == 1)
     switch (direction)

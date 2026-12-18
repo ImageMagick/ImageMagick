@@ -158,6 +158,10 @@
 
   <!-- Disallow stdin and stdout image I/O. -->
   <!-- <policy domain="path" rights="none" pattern="-"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stdin"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stdout"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stderr"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/fd/*"/> -->
 
   <!-- Prevent access to sensitive system locations. -->
   <!-- <policy domain="path" rights="none" pattern="/etc/*"/> -->

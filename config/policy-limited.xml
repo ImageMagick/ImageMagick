@@ -104,6 +104,9 @@
 
   <!-- Optional: disable stdin/stdout image processing ("-"). -->
   <!-- <policy domain="path" rights="none" pattern="-"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stdin"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stdout"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/dev/stderr"/> -->
 
   <!-- Prevent access to sensitive system configuration files. -->
   <policy domain="path" rights="none" pattern="/etc/*"/>
@@ -112,6 +115,8 @@
   <policy domain="path" rights="none" pattern="/sys/*"/>
   <!-- Prevent reads from inherited file descriptors (fd:N). -->
   <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
+  <!-- Prevent the same access through the descriptor device nodes. -->
+  <policy domain="path" rights="none" pattern="/dev/fd/*"/>
 
   <!-- Prevent indirect file reads using @filename syntax. -->
   <policy domain="path" rights="none" pattern="@*"/>
