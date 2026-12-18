@@ -1623,26 +1623,91 @@ static MagickBooleanType IsQualifier (FxInfo * pfx)
   return MagickFalse;
 }
 
-static MagickBooleanType ParseISO860(const char* text,struct tm* tp)
+static MagickBooleanType ParseISO860(const char* text,fxFltType* seconds)
 {
+  /* Converts an ISO 8601 date-time such as "2025-03-04T17:47:00+00:00" to
+     seconds since the Unix epoch. A "Z" or "+hh:mm" / "-hh:mm" suffix gives
+     the offset from UTC; without one, the date-time is local time.
+  */
+  const char
+    *p;
+
   int
-    year,
-    month,
     day,
     hour,
+    length = 0,
     min,
-    sec;
+    month,
+    offset_hour = 0,
+    offset_min = 0,
+    sec,
+    year;
 
-  memset(tp,0,sizeof(struct tm));
-  if (MagickSscanf(text,"%d-%d-%dT%d:%d:%d",&year,&month,&day,&hour,&min,&sec) != 6)
+  long
+    days,
+    era,
+    y;
+
+  unsigned long
+    day_of_era,
+    day_of_year,
+    year_of_era;
+
+  if (MagickSscanf(text,"%d-%d-%dT%d:%d:%d%n",&year,&month,&day,&hour,&min,
+      &sec,&length) != 6)
     return(MagickFalse);
-  tp->tm_year=year-1900;
-  tp->tm_mon=month-1;
-  tp->tm_mday=day;
-  tp->tm_hour=hour;
-  tp->tm_min=min;
-  tp->tm_sec=sec;
-  tp->tm_isdst=-1;
+  p=text+length;
+  if (*p == '.')
+    {
+      /* Fractional seconds are ignored. */
+      p++;
+      while (isdigit((int) ((unsigned char) *p)) != 0)
+        p++;
+    }
+  if ((*p == '+') || (*p == '-'))
+    {
+      int
+        sign = (*p == '-') ? -1 : 1;
+
+      if ((isdigit((int) ((unsigned char) p[1])) == 0) ||
+          (isdigit((int) ((unsigned char) p[2])) == 0))
+        return(MagickFalse);
+      offset_hour=10*(p[1]-'0')+(p[2]-'0');
+      p+=3;
+      if (*p == ':')
+        p++;
+      if ((isdigit((int) ((unsigned char) p[0])) != 0) &&
+          (isdigit((int) ((unsigned char) p[1])) != 0))
+        offset_min=10*(p[0]-'0')+(p[1]-'0');
+      offset_hour*=sign;
+      offset_min*=sign;
+    }
+  else if ((*p != 'Z') && (*p != 'z'))
+    {
+      struct tm
+        tp;
+
+      /* No UTC offset: local time. */
+      (void) memset(&tp,0,sizeof(tp));
+      tp.tm_year=year-1900;
+      tp.tm_mon=month-1;
+      tp.tm_mday=day;
+      tp.tm_hour=hour;
+      tp.tm_min=min;
+      tp.tm_sec=sec;
+      tp.tm_isdst=-1;
+      *seconds=(fxFltType) mktime(&tp);
+      return(MagickTrue);
+    }
+  /* Days since 1970-01-01 in the proleptic Gregorian calendar. */
+  y=(long) year-(month <= 2 ? 1 : 0);
+  era=(y >= 0 ? y : y-399)/400;
+  year_of_era=(unsigned long) (y-era*400);
+  day_of_year=(unsigned long) ((153*(month+(month > 2 ? -3 : 9))+2)/5+day-1);
+  day_of_era=year_of_era*365+year_of_era/4-year_of_era/100+day_of_year;
+  days=era*146097+(long) day_of_era-719468;
+  *seconds=(fxFltType) days*86400.0+(fxFltType) (3600*(hour-offset_hour)+
+    60*(min-offset_min)+sec);
   return(MagickTrue);
 }
 
@@ -1704,8 +1769,7 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
       }
 
       if (seconds != NULL) {
-        struct tm tp;
-        if (ParseISO860(text,&tp) == MagickFalse) {
+        if (ParseISO860(text,seconds) == MagickFalse) {
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
             "Function 'epoch' expected date property, found ", "'%s' at '%s'",
@@ -1714,7 +1778,6 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
           *seconds = SECONDS_ERR;
           return -1;
         }
-        *seconds = (fxFltType)mktime (&tp);
         *val = *seconds;
       } else {
         *val = strtold (text, &tailptr);
