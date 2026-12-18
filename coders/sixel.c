@@ -835,7 +835,9 @@ static MagickBooleanType sixel_encode_impl(sixel_pixel_t *pixels,size_t width,
     *map;
 
   sixel_node_t
+    *cursor,
     *np,
+    *previous,
     top,
     *tp;
 
@@ -897,6 +899,13 @@ static MagickBooleanType sixel_encode_impl(sixel_pixel_t *pixels,size_t width,
       continue;
     for (c=0; c < (int) ncolors; c++)
     {
+      /*
+        The nodes of one color are generated left to right, so each is
+        inserted at or after the one before it.  Resume the search there
+        rather than at the head of the list, which made the insertion
+        quadratic in the number of nodes.
+      */
+      cursor=(sixel_node_t *) NULL;
       for (left=0; left < (int) width; left++)
       {
         if (*(map+c*(ssize_t) width+left) == 0)
@@ -929,7 +938,7 @@ static MagickBooleanType sixel_encode_impl(sixel_pixel_t *pixels,size_t width,
         np->right=right;
         np->map=map+c*(ssize_t) width;
         top.next=context->node_top;
-        tp=&top;
+        tp=cursor != (sixel_node_t *) NULL ? cursor : &top;
         while (tp->next != (struct sixel_node *) NULL)
         {
           if (np->left < tp->next->left)
@@ -941,6 +950,7 @@ static MagickBooleanType sixel_encode_impl(sixel_pixel_t *pixels,size_t width,
         np->next=tp->next;
         tp->next=np;
         context->node_top=top.next;
+        cursor=np;
         left=right-1;
       }
     }
@@ -964,22 +974,39 @@ static MagickBooleanType sixel_encode_impl(sixel_pixel_t *pixels,size_t width,
           return(MagickFalse);
         }
       sixel_node_del(context,np);
+      /*
+        Emit every remaining node that starts at or beyond the cursor.  The
+        cursor only moves right, so a node skipped once stays skipped for the
+        rest of this pass: unlink in place and carry on instead of rescanning
+        from the head of the list after each node.
+      */
+      previous=(sixel_node_t *) NULL;
       np=context->node_top;
       while (np != (sixel_node_t *) NULL)
       {
+        sixel_node_t
+          *next;
+
         if (np->left < x)
           {
+            previous=np;
             np=np->next;
             continue;
           }
-          x=sixel_put_node(context,x,np);
-          if (x < 0)
-            {
-              RelinquishNodesAndMap;
-              return(MagickFalse);
-            }
-          sixel_node_del(context,np);
-          np=context->node_top;
+        x=sixel_put_node(context,x,np);
+        if (x < 0)
+          {
+            RelinquishNodesAndMap;
+            return(MagickFalse);
+          }
+        next=np->next;
+        if (previous == (sixel_node_t *) NULL)
+          context->node_top=next;
+        else
+          previous->next=next;
+        np->next=context->node_free;
+        context->node_free=np;
+        np=next;
       }
     }
     /* DECGNL Graphics Next Line */

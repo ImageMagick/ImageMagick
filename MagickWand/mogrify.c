@@ -53,6 +53,7 @@
 #include "MagickWand/MagickWand.h"
 #include "MagickWand/magick-wand-private.h"
 #include "MagickWand/mogrify-private.h"
+#include "MagickWand/wandcli-private.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/color-private.h"
 #include "MagickCore/composite-private.h"
@@ -743,6 +744,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             if ((flags & PsiValue) == 0)
               geometry_info.psi=0.25*sqrt(geometry_info.rho*geometry_info.rho+
                 geometry_info.sigma*geometry_info.sigma);
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=BilateralBlurImage(*image,(size_t) geometry_info.rho,
               (size_t) geometry_info.sigma,geometry_info.xi,geometry_info.psi,
               exception);
@@ -1744,6 +1753,15 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
               geometry_info.sigma=geometry_info.rho;
             if ((flags & XiValue) == 0)
               geometry_info.xi=40;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma) ||
+                CLIInvalidSizeArg(geometry_info.xi))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=HoughLineImage(*image,(size_t) geometry_info.rho,
               (size_t) geometry_info.sigma,(size_t) geometry_info.xi,exception);
             break;
@@ -1852,6 +1870,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
               geometry_info.sigma=300.0;
             if ((flags & XiValue) == 0)
               geometry_info.xi=0.0001;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             (void) KmeansImage(*image,(size_t) geometry_info.rho,
               (size_t) geometry_info.sigma,geometry_info.xi,exception);
             break;
@@ -1882,6 +1908,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             flags=ParseGeometry(argv[i+1],&geometry_info);
             if ((flags & PercentValue) != 0)
               geometry_info.xi=(double) QuantumRange*geometry_info.xi/100.0;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=AdaptiveThresholdImage(*image,(size_t)
               geometry_info.rho,(size_t) geometry_info.sigma,(double)
               geometry_info.xi,exception);
@@ -2089,6 +2123,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
               geometry_info.xi=0.10*(double) QuantumRange;
             if ((flags & PercentValue) != 0)
               geometry_info.xi=(double) QuantumRange*geometry_info.xi/100.0;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=MeanShiftImage(*image,(size_t) geometry_info.rho,
               (size_t) geometry_info.sigma,geometry_info.xi,exception);
             break;
@@ -2102,6 +2144,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             flags=ParseGeometry(argv[i+1],&geometry_info);
             if ((flags & SigmaValue) == 0)
               geometry_info.sigma=geometry_info.rho;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=StatisticImage(*image,MedianStatistic,(size_t)
               geometry_info.rho,(size_t) geometry_info.sigma,exception);
             break;
@@ -2115,6 +2165,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             flags=ParseGeometry(argv[i+1],&geometry_info);
             if ((flags & SigmaValue) == 0)
               geometry_info.sigma=geometry_info.rho;
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+1]);
+                break;
+              }
             mogrify_image=StatisticImage(*image,ModeStatistic,(size_t)
               geometry_info.rho,(size_t) geometry_info.sigma,exception);
             break;
@@ -2230,6 +2288,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
                 flags=ParseGeometry(argv[i+1],&geometry_info);
                 if ((flags & SigmaValue) == 0)
                   geometry_info.sigma=geometry_info.rho;
+                if (CLIInvalidSizeArg(geometry_info.rho) ||
+                    CLIInvalidSizeArg(geometry_info.sigma))
+                  {
+                    (void) ThrowMagickException(exception,GetMagickModule(),
+                      OptionError,"InvalidArgument","'%s': %s",option,
+                      argv[i+1]);
+                    break;
+                  }
                 mogrify_image=StatisticImage(*image,NonpeakStatistic,(size_t)
                   geometry_info.rho,(size_t) geometry_info.sigma,exception);
               }
@@ -2980,6 +3046,14 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             type=(StatisticType) ParseCommandOption(MagickStatisticOptions,
               MagickFalse,argv[i+1]);
             (void) ParseGeometry(argv[i+2],&geometry_info);
+            if (CLIInvalidSizeArg(geometry_info.rho) ||
+                CLIInvalidSizeArg(geometry_info.sigma))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  OptionError,"InvalidArgument","'%s': %s",option,
+                  argv[i+2]);
+                break;
+              }
             mogrify_image=StatisticImage(*image,type,(size_t) geometry_info.rho,
               (size_t) geometry_info.sigma,exception);
             break;
@@ -6954,8 +7028,18 @@ WandExport MagickBooleanType MogrifyImageInfo(ImageInfo *image_info,
 
             limit=MagickResourceInfinity;
             if (LocaleCompare("unlimited",argv[i+1]) != 0)
-              limit=(MagickSizeType) SiPrefixToDoubleInterval(argv[i+1],
-                100.0);
+              {
+                const double value=SiPrefixToDoubleInterval(argv[i+1],100.0);
+
+                if (CLIInvalidSizeArg(value))
+                  {
+                    (void) ThrowMagickException(exception,
+                      GetMagickModule(),OptionError,"InvalidArgument",
+                      "'%s': %s",option,argv[i+1]);
+                    break;
+                  }
+                limit=(MagickSizeType) value;
+              }
             (void) SetMagickResourceLimit(MemoryResource,limit);
             (void) SetMagickResourceLimit(MapResource,2*limit);
             break;
@@ -7361,9 +7445,23 @@ WandExport MagickBooleanType MogrifyImageInfo(ImageInfo *image_info,
               MagickFalse,argv[i+1]);
             limit=MagickResourceInfinity;
             if (LocaleCompare("unlimited",argv[i+2]) != 0)
-              limit=(MagickSizeType) SiPrefixToDoubleInterval(argv[i+2],100.0);
-            if (type == TimeResource)
-              limit=(MagickSizeType) ParseMagickTimeToLive(argv[i+2]);
+              {
+                double
+                  value;
+
+                errno=0;
+                value=((type == TimeResource) ?
+                  (double) ParseMagickTimeToLive(argv[i+2]) :
+                  SiPrefixToDoubleInterval(argv[i+2],100.0));
+                if ((errno == ERANGE) || CLIInvalidSizeArg(value))
+                  {
+                    (void) ThrowMagickException(exception,GetMagickModule(),
+                      OptionError,"InvalidArgument","'%s': %s",option,
+                      argv[i+2]);
+                    break;
+                  }
+                limit=(MagickSizeType) value;
+              }
             (void) SetMagickResourceLimit(type,limit);
             break;
           }
@@ -9150,9 +9248,9 @@ WandExport MagickBooleanType MogrifyImageList(ImageInfo *image_info,
 
                 swap_index=(-1);
                 flags=ParseGeometry(argv[i+1],&geometry_info);
-                index=(ssize_t) geometry_info.rho;
+                index=CastDoubleToSsizeT(geometry_info.rho);
                 if ((flags & SigmaValue) != 0)
-                  swap_index=(ssize_t) geometry_info.sigma;
+                  swap_index=CastDoubleToSsizeT(geometry_info.sigma);
               }
             p=GetImageFromList(*images,index);
             q=GetImageFromList(*images,swap_index);

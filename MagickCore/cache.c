@@ -837,7 +837,15 @@ static MagickBooleanType ClonePixelCacheRepository(
         status=MagickFalse;
         continue;
       }
-    (void) memset(clone_nexus[id]->pixels,0,(size_t) clone_nexus[id]->length);
+    /*
+      Clear the staging region for this row only.  The nexus buffer is sized
+      for the longer image dimension, so clearing all of it for every row is
+      quadratic in the number of rows for a tall, narrow image.
+    */
+    (void) memset(clone_nexus[id]->pixels,0,(size_t) MagickMin(
+      (MagickSizeType) clone_nexus[id]->length,(MagickSizeType)
+      clone_info->columns*(clone_info->number_channels*sizeof(Quantum)+
+      clone_info->metacontent_extent)));
     if (optimize != MagickFalse)
       (void) memcpy(clone_nexus[id]->pixels,cache_nexus[id]->pixels,length*
         sizeof(Quantum));

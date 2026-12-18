@@ -140,6 +140,15 @@ static Image *ReadJBIGImage(const ImageInfo *image_info,
     byte,
     *p;
 
+  MagickSizeType
+    extent;
+
+  size_t
+    offset;
+
+  unsigned char
+    header[20];
+
   unsigned long
     columns,
     rows;
@@ -161,6 +170,35 @@ static Image *ReadJBIGImage(const ImageInfo *image_info,
       image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  /*
+    Validate the BIE header before handing it to the JBIG toolkit.  The toolkit
+    allocates every bit plane as soon as it has parsed the header, sized from
+    the unvalidated XD, YD and P fields, and aborts the process if that
+    allocation fails.  jbg_dec_maxsize() only selects a resolution layer, it
+    does not bound the allocation, so enforce the width and height limits here
+    and confirm a request of that size is permitted and can be satisfied.
+  */
+  if (ReadBlob(image,sizeof(header),header) != (ssize_t) sizeof(header))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  columns=((unsigned long) header[4] << 24) |
+    ((unsigned long) header[5] << 16) | ((unsigned long) header[6] << 8) |
+    (unsigned long) header[7];
+  rows=((unsigned long) header[8] << 24) |
+    ((unsigned long) header[9] << 16) | ((unsigned long) header[10] << 8) |
+    (unsigned long) header[11];
+  if ((columns == 0) || (rows == 0) || (header[2] == 0))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if (((MagickSizeType) columns > GetMagickResourceLimit(WidthResource)) ||
+      ((MagickSizeType) rows > GetMagickResourceLimit(HeightResource)))
+    ThrowReaderException(ImageError,"WidthOrHeightExceedsLimit");
+  extent=(MagickSizeType) header[2]*(((MagickSizeType) columns+7)/8)*rows;
+  if (extent != (MagickSizeType) ((size_t) extent))
+    ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+  buffer=(unsigned char *) AcquireQuantumMemory((size_t) extent,
+    sizeof(*buffer));
+  if (buffer == (unsigned char *) NULL)
+    ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+  buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   /*
     Initialize JBIG toolkit.
   */
@@ -189,9 +227,16 @@ static Image *ReadJBIGImage(const ImageInfo *image_info,
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   status=JBG_EAGAIN;
+  (void) memcpy(buffer,header,sizeof(header));
+  offset=sizeof(header);
   do
   {
-    length=(ssize_t) ReadBlob(image,MagickMaxBufferExtent,buffer);
+    length=(ssize_t) ReadBlob(image,MagickMaxBufferExtent-offset,buffer+
+      offset);
+    if (length < 0)
+      break;
+    length+=(ssize_t) offset;
+    offset=0;
     if (length == 0)
       break;
     p=buffer;

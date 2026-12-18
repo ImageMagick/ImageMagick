@@ -634,7 +634,14 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
             break;
           limit=MagickResourceInfinity;
           if (LocaleCompare("unlimited",arg1) != 0)
-            limit=(MagickSizeType) SiPrefixToDoubleInterval(arg1,100.0);
+            {
+              const double value=SiPrefixToDoubleInterval(arg1,100.0);
+
+              if (CLIInvalidSizeArg(value))
+                CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,
+                  arg1);
+              limit=(MagickSizeType) value;
+            }
           (void) SetMagickResourceLimit(MemoryResource,limit);
           (void) SetMagickResourceLimit(MapResource,2*limit);
           break;
@@ -1093,10 +1100,17 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
               option,arg1);
           if (LocaleCompare("unlimited",arg2) != 0)
             {
-              if ((ResourceType) parse == TimeResource)
-                limit=(MagickSizeType) ParseMagickTimeToLive(arg2);
-              else
-                limit=(MagickSizeType) SiPrefixToDoubleInterval(arg2,100.0);
+              double
+                value;
+
+              errno=0;
+              value=((ResourceType) parse == TimeResource) ?
+                (double) ParseMagickTimeToLive(arg2) :
+                SiPrefixToDoubleInterval(arg2,100.0);
+              if ((errno == ERANGE) || CLIInvalidSizeArg(value))
+                CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,
+                  arg2);
+              limit=(MagickSizeType) value;
             }
           (void) SetMagickResourceLimit((ResourceType) parse,limit);
           break;
@@ -1875,7 +1889,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
       if (LocaleCompare("bilateral-blur",option+1) == 0)
         {
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & (RhoValue|SigmaValue)) == 0)
+          if (((flags & (RhoValue|SigmaValue)) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=geometry_info.rho;
@@ -2625,7 +2641,10 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
       if (LocaleCompare("hough-lines",option+1) == 0)
         {
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & (RhoValue|SigmaValue)) == 0)
+          if (((flags & (RhoValue|SigmaValue)) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma) ||
+            CLIInvalidSizeArg(geometry_info.xi))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=geometry_info.rho;
@@ -2695,7 +2714,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             K-means clustering.
           */
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & (RhoValue|SigmaValue)) == 0)
+          if (((flags & (RhoValue|SigmaValue)) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=300.0;
@@ -2726,7 +2747,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
       if (LocaleCompare("lat",option+1) == 0)
         {
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & (RhoValue|SigmaValue)) == 0)
+          if (((flags & (RhoValue|SigmaValue)) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=1.0;
@@ -2904,7 +2927,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
       if (LocaleCompare("mean-shift",option+1) == 0)
         {
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & (RhoValue|SigmaValue)) == 0)
+          if (((flags & (RhoValue|SigmaValue)) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=1.0;
@@ -3113,7 +3138,7 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
       if (LocaleCompare("posterize",option+1) == 0)
         {
           flags=ParseGeometry(arg1,&geometry_info);
-          if ((flags & RhoValue) == 0)
+          if (((flags & RhoValue) == 0) || CLIInvalidSizeArg(geometry_info.rho))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           (void) PosterizeImage(_image,(size_t) geometry_info.rho,
             _quantize_info->dither_method,_exception);
@@ -3580,7 +3605,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             CLIWandExceptArgBreak(OptionError,"UnrecognizedStatisticType",
                  option,arg1);
           flags=ParseGeometry(arg2,&geometry_info);
-          if ((flags & RhoValue) == 0)
+          if (((flags & RhoValue) == 0) ||
+            CLIInvalidSizeArg(geometry_info.rho) ||
+            CLIInvalidSizeArg(geometry_info.sigma))
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg2);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=geometry_info.rho;
@@ -4875,9 +4902,9 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
           flags=ParseGeometry(arg1,&geometry_info);
           if ((flags & RhoValue) == 0)
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
-          index=(ssize_t) geometry_info.rho;
+          index=CastDoubleToSsizeT(geometry_info.rho);
           if ((flags & SigmaValue) != 0)
-            swap_index=(ssize_t) geometry_info.sigma;
+            swap_index=CastDoubleToSsizeT(geometry_info.sigma);
         }
         p=GetImageFromList(_images,index);
         q=GetImageFromList(_images,swap_index);

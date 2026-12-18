@@ -102,6 +102,12 @@
 
   <!-- Prevent access to file descriptors. -->
   <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
+  <!-- Prevent the same access through the descriptor device nodes. -->
+  <policy domain="path" rights="none" pattern="/dev/fd/*"/>
+  <!-- Prevent stdin/stdout/stderr access through their device nodes. -->
+  <policy domain="path" rights="none" pattern="/dev/stdin"/>
+  <policy domain="path" rights="none" pattern="/dev/stdout"/>
+  <policy domain="path" rights="none" pattern="/dev/stderr"/>
 
   <!-- Prevent access to sensitive system directories. -->
   <policy domain="path" rights="none" pattern="/etc/*"/>

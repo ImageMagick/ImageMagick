@@ -198,6 +198,9 @@ MagickExport const char *GetMagickDelegates(void)
 #if defined(MAGICKCORE_RSVG_DELEGATE)
   " rsvg"
 #endif
+#if defined(MAGICKCORE_THORVG_DELEGATE)
+  " thorvg"
+#endif
 #if defined(MAGICKCORE_TIFF_DELEGATE)
   " tiff"
 #endif
