@@ -11,7 +11,7 @@
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
     value   CDATA   #IMPLIED
   >
@@ -32,12 +32,23 @@
     * Prevent indirect file reads via @filename expansion.
     * Prevent use of stdin/stdout and file descriptor paths.
     * Disable all delegates and loadable filters.
-    * Disable selected embedded scripting modules that provide scripting, vector
-      graphics processing, or URL access.
+    * Restrict reading and writing to the web image formats GIF, JPEG, PNG
+      and WebP.  Every other coder is denied, including the built-in
+      pseudo-formats (xc:, gradient:, label:, caption:, pattern:, ...).
 
-  This policy does not restrict ImageMagick to a specific image format
-  allowlist. Additional coder or module restrictions may be added for
-  deployments requiring a stricter security posture.
+  The coder allow list is what makes this profile web-safe: a file is
+  identified by its content, not its name, so without it an upload named
+  "photo.jpg" can still select any of the other image, vector, document or
+  font readers.  To accept another format, add its coder name to the allow
+  list in the feature section and review the risk of its decoder first.
+
+  The path rules are a deny list.  When file names can be influenced by a
+  request, also enable the path allow list provided, commented out, in the
+  path section: it has to name your own directories, so it cannot ship
+  enabled.
+
+  Resource limits apply to each process.  Bound the number of concurrent
+  ImageMagick workers so the totals stay within the capacity of the host.
 
   References:
 
@@ -75,10 +86,10 @@
   <!-- Limit the number of images permitted in a sequence. -->
   <policy domain="resource" name="list-length" value="16"/>
 
-  <!-- Reject images wider than approximately 8192 pixels. -->
+  <!-- Reject images wider than 8,000 pixels (KP is 1,000 pixels). -->
   <policy domain="resource" name="width" value="8KP"/>
 
-  <!-- Reject images taller than approximately 8192 pixels. -->
+  <!-- Reject images taller than 8,000 pixels. -->
   <policy domain="resource" name="height" value="8KP"/>
 
   <!-- Prevent excessively large single memory allocation requests. -->
@@ -91,6 +102,27 @@
   <!-- ============================================================= -->
   <!-- Path Restrictions                                              -->
   <!-- ============================================================= -->
+
+  <!--
+    Recommended: replace the deny list with an explicit path allow list.
+
+    A deny list can only name the sensitive locations known in advance.  When
+    file names can be influenced by untrusted input, deny every path and grant
+    back only the directories ImageMagick needs.  Rules are evaluated in order
+    and the last match wins, so these lines must stay ABOVE the deny rules
+    that follow; those rules then still apply inside the granted directories.
+
+    Grant the directory images are read from, the directory results are
+    written to, the temporary directory (set resource "temporary-path" to a
+    private directory and grant that), and the font directory if text is
+    rendered.  Paths are matched in canonical form, so "../" sequences and
+    symbolic links cannot be used to leave a granted directory.
+  -->
+  <!-- <policy domain="path" rights="none" pattern="*"/> -->
+  <!-- <policy domain="path" rights="read" pattern="/srv/images/incoming/*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/srv/images/derived/*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/magick/tmp/*"/> -->
+  <!-- <policy domain="path" rights="read" pattern="/usr/share/fonts/*"/> -->
 
   <!-- Disallow reading from or writing to stdin/stdout via "-". -->
   <policy domain="path" rights="none" pattern="-"/>
@@ -116,6 +148,14 @@
   <!-- Prevent access to Linux kernel and device information. -->
   <policy domain="path" rights="none" pattern="/sys/*"/>
 
+  <!-- Prevent access to container and orchestrator secret mounts. -->
+  <policy domain="path" rights="none" pattern="/run/secrets/*"/>
+  <policy domain="path" rights="none" pattern="/var/run/secrets/*"/>
+  <!-- Prevent access to per-user credential stores and application secret
+       files, wherever they live (matched against the canonical path too). -->
+  <policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/>
+  <policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/>
+
   <!-- Disable pipe-based I/O. -->
   <policy domain="path" rights="none" pattern="|*"/>
 
@@ -130,22 +170,46 @@
   <policy domain="filter" rights="none" pattern="*"/>
 
   <!--
-    Restrict embedded scripting coders.
+    Web-safe format allow list.
 
-    Certain modules are denied, whereas, read access is denied while write access remains permitted
-    for others.  This allows ImageMagick to generate these formats without accepting potentially
-    untrusted input through them.
+    Deny every coder, then grant back the web image formats.  Rules are
+    evaluated in order and the last match wins, so the deny rule must come
+    first and no later coder rule may grant rights again.
+
+    Coder rules match the registered coder name, so the aliases of each format
+    are listed explicitly: JPG, JPE and PJPEG for JPEG, and the PNG8 through
+    PNG64 output variants for PNG.  Formats that share those modules but are
+    not listed (MNG, JNG, MPO, JPS) stay denied, as does APNG.
+
+    Because nothing else is granted, this also denies reading and writing the
+    scripting, vector and document formats (MVG, MSL, SVG, PS, EPS, PDF, XPS,
+    PCL, TXT, ...), font files, and the built-in pseudo-formats.
   -->
-  <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{GIF,JPE,JPEG,JPG,PJPEG,PNG,PNG00,PNG8,PNG24,PNG32,PNG48,PNG64,WEBP}"/>
+
   <!--
-    Coder rules match the registered coder name, so format aliases are listed
-    explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in
-    addition to the canonical names.  Current releases also evaluate coder
-    rules against the canonical module, but the explicit list keeps older
-    releases protected when this profile is deployed.
+    Optional: built-in pseudo-formats some applications rely on.  They decode
+    no external data, but each is selected by a "name:" prefix on the file
+    name, so grant them only if untrusted input cannot supply that prefix.
+    XC/CANVAS create a solid canvas, GRADIENT a gradient, MPR is the in-memory
+    image registry, and NULL discards output.  ICC/ICM are needed to apply a
+    color profile from a file with the profile option.  INFO and JSON write
+    image properties as text (e.g. "info:").
   -->
-  <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PCL,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
+  <!-- <policy domain="coder" rights="read" pattern="{CANVAS,GRADIENT,XC}"/> -->
+  <!-- <policy domain="coder" rights="read|write" pattern="{MPR,NULL}"/> -->
+  <!-- <policy domain="coder" rights="read" pattern="{ICC,ICM}"/> -->
+  <!-- <policy domain="coder" rights="write" pattern="{INFO,JSON}"/> -->
+
+  <!-- Deny the scripting, URL and video modules outright, at module level. -->
+  <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
 
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <policy domain="system" name="filename:literal" value="true"/>
+
+  <!-- Optional: refuse any path that passes through a symbolic link.  Leave
+       this disabled if the application or its temporary directory is reached
+       through a symbolic link (e.g. a "current" release directory). -->
+  <!-- <policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
 </policymap>

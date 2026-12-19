@@ -11,7 +11,7 @@
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
     value   CDATA   #IMPLIED
   >
@@ -35,9 +35,13 @@
   This policy implements a restrictive security posture suitable for processing
   untrusted images. It limits resource consumption, disables delegates and
   filters, restricts filesystem access, blocks indirect reads and pipes,
-  and prevents reading several historically embedded scripting formats while
+  and prevents reading the scripting, vector, metafile and font formats while
   continuing to permit writing them when required. Review and adjust these
   settings to meet your organization's operational and security requirements.
+
+  The path rules below are a deny list.  A hardened deployment should also
+  enable the path allow list that is provided, commented out, in the path
+  section: it has to name your own directories, so it cannot ship enabled.
 -->
 
 <policymap>
@@ -97,6 +101,27 @@
   <!-- Disable loading of all image filters. -->
   <policy domain="filter" rights="none" pattern="*"/>
 
+  <!--
+    Recommended: replace the deny list with an explicit path allow list.
+
+    A deny list can only name the sensitive locations known in advance.  When
+    file names can be influenced by untrusted input, deny every path and grant
+    back only the directories ImageMagick needs.  Rules are evaluated in order
+    and the last match wins, so these lines must stay ABOVE the deny rules
+    that follow; those rules then still apply inside the granted directories.
+
+    Grant the directory images are read from, the directory results are
+    written to, the temporary directory (set resource "temporary-path" to a
+    private directory and grant that), and the font directory if text is
+    rendered.  Paths are matched in canonical form, so "../" sequences and
+    symbolic links cannot be used to leave a granted directory.
+  -->
+  <!-- <policy domain="path" rights="none" pattern="*"/> -->
+  <!-- <policy domain="path" rights="read" pattern="/srv/images/incoming/*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/srv/images/derived/*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/magick/tmp/*"/> -->
+  <!-- <policy domain="path" rights="read" pattern="/usr/share/fonts/*"/> -->
+
   <!-- Prevent reading from stdin and writing to stdout. -->
   <policy domain="path" rights="none" pattern="-"/>
 
@@ -114,6 +139,13 @@
   <!-- Prevent access to Linux virtual filesystems. -->
   <policy domain="path" rights="none" pattern="/proc/*"/>
   <policy domain="path" rights="none" pattern="/sys/*"/>
+  <!-- Prevent access to container and orchestrator secret mounts. -->
+  <policy domain="path" rights="none" pattern="/run/secrets/*"/>
+  <policy domain="path" rights="none" pattern="/var/run/secrets/*"/>
+  <!-- Prevent access to per-user credential stores and application secret
+       files, wherever they live (matched against the canonical path too). -->
+  <policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/>
+  <policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/>
 
   <!-- Prevent directory traversal via relative paths. -->
   <policy domain="path" rights="none" pattern="*../*"/>
@@ -132,6 +164,8 @@
     untrusted input through them.
   -->
   <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  <!-- Deny the modules that capture the display or the clipboard. -->
+  <policy domain="module" rights="none" pattern="{CLIPBOARD,DPS,SCREENSHOT,X}"/>
   <!--
     Coder rules match the registered coder name, so format aliases are listed
     explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in
@@ -140,6 +174,19 @@
     releases protected when this profile is deployed.
   -->
   <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PCL,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
+  <!--
+    The same applies to the remaining vector, metafile and graph-description
+    readers.  Each one interprets a drawing language rather than decoding
+    pixels: Graphviz (DOT, GV), Windows metafiles (EMF, WMF, WMZ) and Lottie
+    animations.
+  -->
+  <policy domain="coder" rights="write" pattern="{DOT,EMF,GV,LOTTIE,WMF,WMZ}"/>
+  <!--
+    Do not render font files as images.  A font is identified by its content,
+    so an upload can otherwise reach the font rasterizer directly.  This does
+    not affect drawing text with a font selected by the application.
+  -->
+  <policy domain="coder" rights="none" pattern="{DFONT,OTF,PFA,PFB,TTC,TTF}"/>
 
   <!-- Number of overwrite passes before temporary data is deleted. -->
   <policy domain="system" name="shred" value="1"/>
