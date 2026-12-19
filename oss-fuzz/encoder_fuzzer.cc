@@ -46,6 +46,11 @@ static ssize_t EncoderInitializer(const uint8_t *Data,const size_t magick_unused
       if (interlace > Magick::PNGInterlace)
         return(-1);
       image.interlaceType(interlace);
+      /* Raw formats have no header: without an explicit size map the
+         reader cannot determine the pixel geometry and refuses the input,
+         which left these targets effectively unfuzzed. A small bounded
+         map keeps every read cheap. */
+      image.size("32x32");
       return(1);
     }
   if (strcmp(FUZZ_ENCODER_INITIALIZER,"png") == 0)
