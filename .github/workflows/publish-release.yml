@@ -43,14 +43,14 @@ jobs:
           fi
 
           sed -i 's/m4_define(\[magick_is_beta\], \[y\])/m4_define([magick_is_beta], [n])/' m4/version.m4
-          autoconf
+          autoconf --force
 
           version=$(grep -oP "PACKAGE_VERSION='\K[0-9\.-]+" configure)
           echo "Releasing version: $version"
 
           git add configure m4/version.m4
-          git commit -m "release"
-          git tag -a "$version" -m "release"
+          git commit -m "Release $version"
+          git tag -a "$version" -m "Release $version"
           git push --follow-tags
 
       - name: Create beta release commit
@@ -59,8 +59,11 @@ jobs:
           new_patchlevel=$((patchlevel + 1))
           sed -i "s/m4_define(\[magick_patchlevel_version\], \[$patchlevel\])/m4_define([magick_patchlevel_version], [$new_patchlevel])/" m4/version.m4
           sed -i 's/m4_define(\[magick_is_beta\], \[n\])/m4_define([magick_is_beta], [y])/' m4/version.m4
-          autoconf
+          autoconf --force
+
+          version=$(grep -oP "PACKAGE_VERSION='\K[0-9\.-]+" configure)
+          echo "Starting beta version: $version"
 
           git add configure m4/version.m4
-          git commit -m "beta release"
+          git commit -m "Start $version beta development"
           git push
