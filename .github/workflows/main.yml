@@ -69,32 +69,6 @@ jobs:
         run: |
           make install
 
-  build_macos:
-    name: Build MacOS x64
-    runs-on: macos-15-intel
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install dependencies
-        run: |
-          set -e
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install automake fftw flif jbigkit
-
-      - name: Configure ImageMagick
-        run: |
-          export CFLAGS="-Wall -Wextra -Wdeclaration-after-statement -Wno-deprecated-declarations -Wno-incompatible-library-redeclaration -Wno-incompatible-pointer-types-discards-qualifiers -Wno-missing-declarations -Wno-unused-function -Wno-unused-parameter"
-          autoreconf -fiv
-          ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --with-fftw --with-flif
-
-      - name: Build ImageMagick
-        run: |
-          set -e
-          make install
-
   build_macos_arm64:
     name: Build MacOS arm64
     runs-on: macos-15
