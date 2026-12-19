@@ -196,9 +196,6 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
   ssize_t
     count;
 
-  static ssize_t
-    passes = -1;
-
   struct stat
     attributes;
 
@@ -209,6 +206,9 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
   assert(destination != (char *) NULL);
 #if defined(MAGICKCORE_HAVE_SYMLINK)
   {
+    static ssize_t
+      passes = -1;
+
     /*
       Does policy permit symbolic links?
     */

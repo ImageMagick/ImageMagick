@@ -1505,6 +1505,15 @@ static inline MagickOffsetType dpc_receive_mac(SOCKET_TYPE file,
   return(count);
 }
 
+#if !defined(MAGICKCORE_HAVE_DISTRIBUTE_CACHE)
+MagickExport void DistributePixelCacheServer(const int magick_unused(port),
+  ExceptionInfo *magick_unused(exception))
+{
+  magick_unreferenced(port);
+  magick_unreferenced(exception);
+  ThrowFatalException(MissingDelegateError,"DelegateLibrarySupportNotBuiltIn");
+}
+#else
 static inline MagickOffsetType dpc_receive_mac_verified(SOCKET_TYPE file,
   const MagickSizeType length,unsigned char *magick_restrict message,
   uint64_t session_key,const unsigned char *header,const size_t header_length)
@@ -1534,15 +1543,6 @@ static inline MagickOffsetType dpc_receive_mac_verified(SOCKET_TYPE file,
   return(count);
 }
 
-#if !defined(MAGICKCORE_HAVE_DISTRIBUTE_CACHE)
-MagickExport void DistributePixelCacheServer(const int magick_unused(port),
-  ExceptionInfo *magick_unused(exception))
-{
-  magick_unreferenced(port);
-  magick_unreferenced(exception);
-  ThrowFatalException(MissingDelegateError,"DelegateLibrarySupportNotBuiltIn");
-}
-#else
 static MagickBooleanType DestroyDistributeCache(SplayTreeInfo *registry,
   const uint64_t session_key)
 {
