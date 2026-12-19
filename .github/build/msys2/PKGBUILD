@@ -165,7 +165,7 @@ build() {
   if check_option "debug" "y"; then
     MAKE_VERBOSE="V=1"
   fi
-  make ${MAKE_VERBOSE}
+  make --no-print-directory ${MAKE_VERBOSE}
 
     #--enable-opencl \
     #--with-perl-options="INSTALLDIRS=vendor"
@@ -176,7 +176,7 @@ package_imagemagick() {
   if check_option "debug" "y"; then
     MAKE_VERBOSE="V=1"
   fi
-  make -j1 DESTDIR="${pkgdir}" install ${MAKE_VERBOSE}
+  make --no-print-directory -j1 DESTDIR="${pkgdir}" install ${MAKE_VERBOSE}
 
   #find . -name "*.xml" -exec sed -i "s/${MINGW_PREFIX}/newWord/g" '{}' \;
 

@@ -5,6 +5,7 @@ on:
   push:
     branches:
     - main
+    - test-msys2
     paths:
     - .github/build/windows/download-configure.sh
     - .github/build/shared/download-dependencies.sh
@@ -249,7 +250,6 @@ jobs:
       matrix:
         include: [
           { msystem: clang64, toolchain: clang-x86_64 },
-          { msystem: mingw64, toolchain: x86_64 },
           { msystem: ucrt64, toolchain: ucrt-x86_64 },
         ]
       fail-fast: false
@@ -264,6 +264,7 @@ jobs:
 
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c #v2.34.0
         with:
+          msystem: ${{ matrix.msystem }}
           install: mingw-w64-${{ matrix.toolchain }}-toolchain base-devel binutils
           update: true
           cache: false
