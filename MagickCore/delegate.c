@@ -538,9 +538,17 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
                 pid_t
                   pid;
 
+                /*
+                  A signal delivered to the parent must not be mistaken for a
+                  failed delegate: retry, otherwise the child is left running
+                  (and later a zombie) while its files are cleaned up.
+                */
                 child_status=0;
-                pid=(pid_t) waitpid(child_pid,&child_status,0);
-                if (pid == -1)
+                do
+                {
+                  pid=(pid_t) waitpid(child_pid,&child_status,0);
+                } while ((pid == (pid_t) -1) && (errno == EINTR));
+                if (pid == (pid_t) -1)
                   status=(-1);
                 else
                   {
@@ -980,6 +988,14 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
       string=GetImageProperty(image,"signature",exception);
       break;
     }
+    default:
+    {
+      /*
+        Not a delegate property: let the caller report it rather than
+        silently expanding it to an empty string.
+      */
+      return((char *) NULL);
+    }
   }
   return(SanitizeDelegateString(string));
 }
@@ -1396,20 +1412,21 @@ static int DelegateInfoCompare(const void *x,const void *y)
   int
     cmp;
 
+  /*
+    qsort() requires a consistent ordering: compare path, then the decode
+    tag, then the encode tag, treating a missing tag as an empty string.
+  */
   p=(const DelegateInfo **) x,
   q=(const DelegateInfo **) y;
   cmp=LocaleCompare((*p)->path,(*q)->path);
-  if (cmp == 0)
-    {
-      if ((*p)->decode == (char *) NULL)
-        if (((*p)->encode != (char *) NULL) &&
-            ((*q)->encode != (char *) NULL))
-          return(strcmp((*p)->encode,(*q)->encode));
-      if (((*p)->decode != (char *) NULL) &&
-          ((*q)->decode != (char *) NULL))
-        return(strcmp((*p)->decode,(*q)->decode));
-    }
-  return(cmp);
+  if (cmp != 0)
+    return(cmp);
+  cmp=strcmp((*p)->decode != (char *) NULL ? (*p)->decode : "",
+    (*q)->decode != (char *) NULL ? (*q)->decode : "");
+  if (cmp != 0)
+    return(cmp);
+  return(strcmp((*p)->encode != (char *) NULL ? (*p)->encode : "",
+    (*q)->encode != (char *) NULL ? (*q)->encode : ""));
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -1776,11 +1793,21 @@ static MagickBooleanType CopyDelegateFile(const char *source,
       (void) close_utf8(destination_file);
       return(MagickFalse);
     }
-  while ((count=read(source_file,buffer,quantum)) > 0)
+  for ( ; ; )
   {
     ssize_t
       offset = 0;
 
+    count=read(source_file,buffer,quantum);
+    if (count < 0)
+      {
+        if (errno == EINTR)
+          continue;
+        status=MagickFalse;
+        break;
+      }
+    if (count == 0)
+      break;
     while (offset < count)
     {
       ssize_t
@@ -1804,9 +1831,11 @@ static MagickBooleanType CopyDelegateFile(const char *source,
     if (status == MagickFalse)
       break;
   }
-  if (count < 0)
+  /*
+    A deferred write error (quota, network file system) is reported by close().
+  */
+  if (close_utf8(destination_file) != 0)
     status=MagickFalse;
-  (void) close_utf8(destination_file);
   (void) close_utf8(source_file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   return(status);
@@ -1993,6 +2022,7 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         status=MagickFalse;
         ThrowFileException(exception,FileOpenError,
           "UnableToCreateTemporaryFile",image_info->unique);
+        (void) RelinquishUniqueFileResource(image_info->filename);
         break;
       }
     if (IsPathAccessible(input_filename) != MagickFalse)
@@ -2002,6 +2032,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
           {
             ThrowFileException(exception,FileOpenError,
               "UnableToCreateTemporaryFile",input_filename);
+            (void) RelinquishUniqueFileResource(image_info->unique);
+            (void) RelinquishUniqueFileResource(image_info->filename);
             break;
           }
       }
