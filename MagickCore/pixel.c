@@ -4178,6 +4178,7 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
   const StorageType type,const void *pixels,ExceptionInfo *exception)
 {
   MagickBooleanType
+    alpha = MagickFalse,
     status;
 
   QuantumType
@@ -4219,7 +4220,7 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
       case 'A':
       {
         quantum_map[i]=AlphaQuantum;
-        image->alpha_trait=BlendPixelTrait;
+        alpha=MagickTrue;
         break;
       }
       case 'B':
@@ -4266,7 +4267,7 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
       case 'o':
       {
         quantum_map[i]=OpacityQuantum;
-        image->alpha_trait=BlendPixelTrait;
+        alpha=MagickTrue;
         break;
       }
       case 'P':
@@ -4297,6 +4298,25 @@ MagickExport MagickBooleanType ImportImagePixels(Image *image,const ssize_t x,
       }
     }
   }
+  if (alpha != MagickFalse)
+    {
+      /*
+        Activate the alpha channel.  A new alpha channel starts out zeroed
+        (transparent), so unless the region covers the whole image, make the
+        pixels outside of it opaque rather than silently transparent.
+      */
+      if (((image->alpha_trait & BlendPixelTrait) == 0) &&
+          ((x != 0) || (y != 0) || (width != image->columns) ||
+           (height != image->rows)))
+        {
+          if (SetImageAlpha(image,OpaqueAlpha,exception) == MagickFalse)
+            {
+              quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
+              return(MagickFalse);
+            }
+        }
+      image->alpha_trait=BlendPixelTrait;
+    }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     {
       quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
