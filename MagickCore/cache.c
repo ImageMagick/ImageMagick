@@ -638,8 +638,12 @@ static MagickBooleanType ClonePixelCacheOnDisk(
   if ((OpenPixelCacheOnDisk(cache_info,ReadMode,exception) == MagickFalse) ||
       (OpenPixelCacheOnDisk(clone_info,IOMode,exception) == MagickFalse))
     return(MagickFalse);
-  if ((lseek(cache_info->file,0,SEEK_SET) < 0) ||
-      (lseek(clone_info->file,0,SEEK_SET) < 0))
+  /*
+    The pixels of a persistent cache do not necessarily start at the beginning
+    of the file: honor the offset of both the source and the destination.
+  */
+  if ((lseek(cache_info->file,(off_t) cache_info->offset,SEEK_SET) < 0) ||
+      (lseek(clone_info->file,(off_t) clone_info->offset,SEEK_SET) < 0))
     return(MagickFalse);
   quantum=(size_t) MagickMaxBufferExtent;
   if ((fstat(cache_info->file,&file_stats) == 0) && (file_stats.st_size > 0))
@@ -656,8 +660,8 @@ static MagickBooleanType ClonePixelCacheOnDisk(
             return(MagickTrue);
           if (count < 0)
             return(MagickFalse);
-          if ((lseek(cache_info->file,0,SEEK_SET) < 0) ||
-              (lseek(clone_info->file,0,SEEK_SET) < 0))
+          if ((lseek(cache_info->file,(off_t) cache_info->offset,SEEK_SET) < 0) ||
+              (lseek(clone_info->file,(off_t) clone_info->offset,SEEK_SET) < 0))
             return(MagickFalse);
         }
 #endif
@@ -5739,7 +5743,8 @@ static MagickBooleanType SetCacheAlphaChannel(Image *image,const Quantum alpha,
       SetPixelAlpha(image,alpha,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    status=SyncCacheViewAuthenticPixels(image_view,exception);
+    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      status=MagickFalse;  /* a later row must not mask this failure */
   }
   image_view=DestroyCacheView(image_view);
   return(status);
