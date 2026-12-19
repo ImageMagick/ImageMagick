@@ -890,7 +890,8 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
     *canonical_candidate = (char *) NULL,
     *resolved_path = (char *) NULL,
     directory[MagickPathExtent],
-    filename[MagickPathExtent];
+    filename[MagickPathExtent],
+    given_path[MagickPathExtent];
 
   ElementInfo
     *p;
@@ -947,18 +948,42 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
       paths_provisioned=MagickTrue;
       GetPathComponent(pattern,HeadPath,directory);
       GetPathComponent(pattern,TailPath,filename);
+      if ((*directory == '\0') && (LocaleCompare(pattern,"-") != 0))
+        {
+          /*
+            No directory component: the file lives in the root directory
+            (e.g. "/new") or in the current directory (e.g. "new").  Name the
+            directory explicitly, otherwise a file that does not exist yet is
+            never judged by where it will actually land.
+          */
+          GetPathComponent(pattern,CanonicalPath,given_path);
+          if (IsPolicyPathSeparator(*given_path) != MagickFalse)
+            (void) CopyMagickString(directory,DirectorySeparator,
+              MagickPathExtent);
+          else
+            (void) CopyMagickString(directory,".",MagickPathExtent);
+        }
       canonical_directory=realpath_utf8(directory);
       if ((canonical_directory != (char *) NULL) && (*filename != '\0'))
         {
+          const char
+            *separator = DirectorySeparator;
+
           size_t
             length;
 
-          length=strlen(canonical_directory)+strlen(filename)+2;
+          /*
+            Do not double the separator when the directory is the root.
+          */
+          length=strlen(canonical_directory);
+          if ((length != 0) &&
+              (IsPolicyPathSeparator(canonical_directory[length-1]) != MagickFalse))
+            separator="";
+          length+=strlen(filename)+2;
           canonical_candidate=(char *) AcquireCriticalMemory(length*
             sizeof(*canonical_candidate));
-          if (canonical_candidate != (char *) NULL)
-            (void) FormatLocaleString(canonical_candidate,length,"%s%s%s",
-              canonical_directory,DirectorySeparator,filename);
+          (void) FormatLocaleString(canonical_candidate,length,"%s%s%s",
+            canonical_directory,separator,filename);
         }
       canonical_path=realpath_utf8(pattern);
       /*
@@ -1143,7 +1168,10 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
         if (policy_info[i]->value != (char *) NULL)
           (void) FormatLocaleFile(file,"    value: %s\n",policy_info[i]->value);
       }
-    else
+    if (((policy_info[i]->domain != CachePolicyDomain) &&
+         (policy_info[i]->domain != ResourcePolicyDomain) &&
+         (policy_info[i]->domain != SystemPolicyDomain)) ||
+        (policy_info[i]->pattern != (char *) NULL))
       {
         (void) FormatLocaleFile(file,"    rights: ");
         if (policy_info[i]->rights == NoPolicyRights)
@@ -1561,8 +1589,10 @@ static MagickBooleanType ValidateSecurityPolicy(const char *policy,
   /*
     Parse security policy (disable network and entity expansion for XXE safety).
   */
-  document=xmlReadMemory(policy,(int) strlen(policy),url,NULL,
-    XML_PARSE_NOERROR | XML_PARSE_NOWARNING | XML_PARSE_NONET);
+  document=(xmlDocPtr) NULL;
+  if (strlen(policy) <= (size_t) INT_MAX)
+    document=xmlReadMemory(policy,(int) strlen(policy),url,NULL,
+      XML_PARSE_NOERROR | XML_PARSE_NOWARNING | XML_PARSE_NONET);
   if (document == (xmlDocPtr) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
@@ -1590,6 +1620,38 @@ static MagickSizeType PolicyValueToLimit(const PolicyDomain domain,
   return(StringToMagickSizeType(value,100.0));
 }
 
+static char *GetSystemPolicyValue(const PolicyDomain domain,const char *name)
+{
+  char
+    *value = (char *) NULL;
+
+  ElementInfo
+    *p;
+
+  /*
+    Return the value in force from the system policy (e.g. policy.xml),
+    ignoring any policy added by SetMagickSecurityPolicy().  Last match wins.
+  */
+  LockSemaphoreInfo(policy_semaphore);
+  p=GetHeadElementInLinkedList(policy_cache);
+  for ( ; p != (ElementInfo *) NULL; p=p->next)
+  {
+    const PolicyInfo
+      *policy = (const PolicyInfo *) p->value;
+
+    if ((policy->user != MagickFalse) || (policy->domain != domain) ||
+        (policy->name == (char *) NULL) ||
+        (LocaleCompare(name,policy->name) != 0))
+      continue;
+    if (value != (char *) NULL)
+      value=DestroyString(value);
+    if ((policy->value != (char *) NULL) && (*policy->value != '\0'))
+      value=AcquirePolicyString(policy->value,1);
+  }
+  UnlockSemaphoreInfo(policy_semaphore);
+  return(value);
+}
+
 static void ClampUserPolicyValue(PolicyInfo *policy_info)
 {
   char
@@ -1597,6 +1659,7 @@ static void ClampUserPolicyValue(PolicyInfo *policy_info)
     key[MagickPathExtent];
 
   MagickBooleanType
+    is_limit = MagickFalse,
     larger_is_stricter = MagickFalse;
 
   MagickSizeType
@@ -1611,13 +1674,15 @@ static void ClampUserPolicyValue(PolicyInfo *policy_info)
   if ((policy_info->name == (char *) NULL) ||
       (policy_info->value == (char *) NULL))
     return;
+  *key='\0';
   switch (policy_info->domain)
   {
     case ResourcePolicyDomain:
     {
       if (ParseCommandOption(MagickResourceOptions,MagickFalse,
             policy_info->name) < 0)
-        return;
+        break;
+      is_limit=MagickTrue;
       if (LocaleCompare(policy_info->name,"throttle") == 0)
         larger_is_stricter=MagickTrue;
       (void) FormatLocaleString(key,MagickPathExtent,"resource:%s",
@@ -1630,16 +1695,36 @@ static void ClampUserPolicyValue(PolicyInfo *policy_info)
         larger_is_stricter=MagickTrue;
       else
         if ((LocaleCompare(policy_info->name,"max-memory-request") != 0) &&
+            (LocaleCompare(policy_info->name,"max-profile-count") != 0) &&
             (LocaleCompare(policy_info->name,"max-profile-size") != 0) &&
             (LocaleCompare(policy_info->name,"max-text-glyphs") != 0))
-          return;
+          break;
+      is_limit=MagickTrue;
       (void) FormatLocaleString(key,MagickPathExtent,"system:%s",
         policy_info->name);
       break;
     }
     default:
-      return;
+      break;
   }
+  if (is_limit == MagickFalse)
+    {
+      /*
+        Not a numeric limit (e.g. font, temporary-path, shared-secret), so
+        there is no stricter or looser: a value the system policy defines is
+        not the user's to replace.  Requiring anonymous memory mapping is the
+        one value that can only restrict.
+      */
+      if ((LocaleCompare(policy_info->name,"memory-map") == 0) &&
+          (LocaleCompare(policy_info->value,"anonymous") == 0))
+        return;
+      current=GetSystemPolicyValue(policy_info->domain,policy_info->name);
+      if (current == (char *) NULL)
+        return;
+      policy_info->value=DestroyString(policy_info->value);
+      policy_info->value=current;
+      return;
+    }
   current=GetPolicyValue(key);
   if (current == (char *) NULL)
     return;
@@ -1798,7 +1883,8 @@ MagickExport MagickBooleanType SetMagickSecurityPolicyValue(
           limit=MagickResourceInfinity;
           if (LocaleCompare("unlimited",value) != 0)
             limit=StringToMagickSizeType(value,100.0);
-          if ((ResourceType) type == TimeResource)
+          if (((ResourceType) type == TimeResource) &&
+              (LocaleCompare("unlimited",value) != 0))
             limit=(MagickSizeType) ParseMagickTimeToLive(value);
           return(SetMagickResourceLimit((ResourceType) type,limit));
         }
