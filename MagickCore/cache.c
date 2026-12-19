@@ -3938,11 +3938,14 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
     format[MagickPathExtent],
     message[MagickPathExtent];
 
+  char
+    *hosts;
+
   const char
-    *hosts,
     *type;
 
   MagickBooleanType
+    distribute,
     status;
 
   MagickSizeType
@@ -4137,11 +4140,22 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
         }
     }
   status=AcquireMagickResource(DiskResource,cache_info->length);
-  hosts=(const char *) GetImageRegistry(StringRegistryType,"cache:hosts",
-    exception);
-  if ((status == MagickFalse) && (hosts != (const char *) NULL))
+  hosts=(char *) GetImageRegistry(StringRegistryType,"cache:hosts",exception);
+  distribute=MagickFalse;
+  if (hosts != (char *) NULL)
+    {
+      /*
+        The registry returns a copy: it is ours to free.  Only whether the
+        key is set matters here; AcquireDistributeCacheInfo() parses it.
+      */
+      if (status == MagickFalse)
+        distribute=MagickTrue;
+      hosts=DestroyString(hosts);
+    }
+  if (distribute != MagickFalse)
     {
       DistributeCacheInfo
+        *previous_server_info,
         *server_info;
 
       /*
@@ -4165,6 +4179,8 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
               status=MagickTrue;
               cache_info->type=DistributedCache;
               cache_info->server_info=server_info;
+              previous_server_info=(DistributeCacheInfo *)
+                source_info.server_info;
               (void) FormatLocaleString(cache_info->cache_filename,
                 MagickPathExtent,"%s:%d",GetDistributeCacheHostname(
                 (DistributeCacheInfo *) cache_info->server_info),
@@ -4177,6 +4193,15 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                     exception);
                   RelinquishPixelCachePixels(&source_info);
                 }
+              /*
+                A cache that was already distributed has a connection of its
+                own, which this cache no longer refers to: release it now
+                that the pixels have been cloned from it.
+              */
+              if ((previous_server_info != (DistributeCacheInfo *) NULL) &&
+                  (previous_server_info != server_info))
+                previous_server_info=DestroyDistributeCacheInfo(
+                  previous_server_info);
               if (cache_info->debug != MagickFalse)
                 {
                   (void) FormatMagickSize(cache_info->length,MagickFalse,"B",
