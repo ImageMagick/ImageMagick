@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..10"
 
 # epoch() honors the UTC offset of the date-time, whatever the local time
 # zone. 2025-03-04T17:47:00 UTC is 1741110420 seconds since the Unix epoch.
@@ -44,4 +44,28 @@ ${MAGICK} -size 1x1 xc:white fx_epoch_out.miff &&
     echo "# date:modify: TZ=UTC0 gave '$utc', TZ=XXX-5:30 gave '$local'"
   }
 rm -f fx_epoch_out.miff
+
+# A color constant gives its own alpha and black, not its red value.
+check() {
+  if [ "$2" = "$3" ]; then echo "ok"; else
+    echo "not ok"; echo "# $1: expected '$3', got '$2'"; fi
+}
+actual=$(${MAGICK} -size 1x1 xc:white -alpha set -fx blue \
+  -format '%[fx:u.a]' info:)
+check "alpha of -fx blue" "$actual" "1"
+actual=$(${MAGICK} -size 1x1 xc:white -alpha set -fx '#00ff0080' \
+  -precision 3 -format '%[fx:u.a]' info:)
+check "alpha of -fx #00ff0080" "$actual" "0.502"
+actual=$(${MAGICK} -size 1x1 xc:white -colorspace cmyk -fx red \
+  -format '%[fx:u.k]' info:)
+check "black of -fx red on CMYK" "$actual" "0"
+
+# while() whose body ends in a value does not overflow the value stack.
+actual=$(${MAGICK} xc: -format \
+  '%[fx:ss=0;ii=0;while(ii<300,ii++;if(ii>5,ss+=1,ss+=2));ss]' info:)
+check "while() with if() body" "$actual" "305"
+
+# Binary prefix Ki.
+actual=$(${MAGICK} xc: -format '%[fx:1Ki]' info:)
+check "1Ki" "$actual" "1024"
 :
