@@ -541,7 +541,7 @@ static void SetSocketKeepAlive(SOCKET_TYPE file)
     (socklen_t) sizeof(one));
 }
 
-static void SetSocketNoSigPipe(SOCKET_TYPE file)
+static void SetSocketNoSigPipe(SOCKET_TYPE magick_unused(file))
 {
   /*
     MSG_NOSIGNAL is not universal.  Where it is missing, a send() to a peer
