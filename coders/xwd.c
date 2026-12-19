@@ -387,8 +387,9 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
         min_bytes_per_line=((size_t) ximage->width*(size_t)
           ximage->bits_per_pixel+7)/8;
       else
-        min_bytes_per_line=((size_t) ximage->width+(size_t) ximage->xoffset+
-          7)/8;
+        min_bytes_per_line=(((size_t) ximage->width+(size_t) ximage->xoffset+
+          (size_t) ximage->bitmap_unit-1)/(size_t) ximage->bitmap_unit)*
+          ((size_t) ximage->bitmap_unit >> 3);
       if ((size_t) ximage->bytes_per_line < min_bytes_per_line)
         {
           ximage=(XImage *) RelinquishMagickMemory(ximage);
