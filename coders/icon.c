@@ -951,9 +951,11 @@ ModuleExport void UnregisterICONImage(void)
 %  image format, version 3 for Windows or (if the image has a matte channel)
 %  version 4.
 %
-%  It encodes any subimage as a compressed PNG image ("BI_PNG)", only when its
+%  It encodes any subimage as a compressed PNG image ("BI_PNG)", when its
 %  dimensions are larger than 256x256 and image->compression is undefined or
-%  is defined as ZipCompression.
+%  is defined as ZipCompression, or when its dimensions are at least the size
+%  set with -define icon:png-compression-size.  The directory entry of each
+%  subimage records its actual dimensions (0 represents 256 or larger).
 %
 %  The format of the WriteICONImage method is:
 %
@@ -1453,9 +1455,13 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         /*
           Write 40-byte version 3+ bitmap header.
         */
-        /* The value 0 is accepted as representing a width of 256 */
-        directory->icons[scene]->width=(unsigned char) width % 256;
-        directory->icons[scene]->height=(unsigned char) height % 256;
+        /*
+          Dimensions are stored in a single byte, 0 represents 256 (or larger).
+        */
+        directory->icons[scene]->width=(unsigned char)
+          (frame->columns < 256 ? frame->columns : 0);
+        directory->icons[scene]->height=(unsigned char)
+          (frame->rows < 256 ? frame->rows : 0);
         directory->icons[scene]->colors=(unsigned char) number_colors;
         directory->icons[scene]->reserved=0;
         directory->icons[scene]->planes=planes;
