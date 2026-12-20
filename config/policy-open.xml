@@ -9,7 +9,7 @@
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
     value   CDATA   #IMPLIED
   >
@@ -37,7 +37,8 @@
   Important:
     * Security policies should be reviewed for your specific deployment.
     * Test all policy changes to confirm they behave as expected.
-    * Rules are processed in order.
+    * Rules are processed in order and the last matching rule wins: place
+      broad deny rules first and the specific exceptions after them.
     * Policy names, domains, and patterns are case-sensitive.
 
   Domains:
@@ -102,7 +103,7 @@
   <!-- <policy domain="resource" name="map" value="512MiB"/> -->
 
   <!-- Maximum image area (width × height) cached in memory. -->
-  <!-- <policy domain="resource" name="area" value="16KP"/> -->
+  <!-- <policy domain="resource" name="area" value="32MP"/> -->
 
   <!-- Maximum disk space available to the pixel cache. -->
   <!-- <policy domain="resource" name="disk" value="1GiB"/> -->
@@ -163,8 +164,21 @@
   <!-- <policy domain="path" rights="none" pattern="/dev/stderr"/> -->
   <!-- <policy domain="path" rights="none" pattern="/dev/fd/*"/> -->
 
+  <!-- Disallow reads from inherited file descriptors (fd:N). -->
+  <!-- <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/> -->
+
   <!-- Prevent access to sensitive system locations. -->
   <!-- <policy domain="path" rights="none" pattern="/etc/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/proc/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/sys/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/run/secrets/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="/var/run/secrets/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/> -->
+  <!-- <policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/> -->
+
+  <!-- Or allow only named directories: deny every path, then grant back. -->
+  <!-- <policy domain="path" rights="none" pattern="*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/srv/images/*"/> -->
 
   <!-- Disable indirect file reads (@filename). -->
   <!-- <policy domain="path" rights="none" pattern="@*"/> -->
@@ -188,6 +202,7 @@
     releases protected when this profile is deployed.
   -->
   <!-- <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PCL,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/> -->
+  <!-- <policy domain="coder" rights="write" pattern="{DOT,EMF,GV,LOTTIE,WMF,WMZ}"/> -->
 
   <!-- ================================================================== -->
   <!-- System Policies                                                     -->

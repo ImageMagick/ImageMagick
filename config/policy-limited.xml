@@ -11,7 +11,7 @@
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
     value   CDATA   #IMPLIED
   >
@@ -33,6 +33,9 @@
     * Preventing access to sensitive filesystem locations.
     * Restricting embedded scripting coders that have historically been
       involved in external content processing, scripting, or complex parsers.
+    * Blocking the delegates that hand untrusted files to document converters
+      (LibreOffice, html2ps, Graphviz, dvips, hp2xx, Blender) or that launch
+      desktop programs and printers.  Other delegates remain available.
     * Limiting large allocation requests that could otherwise lead to
       excessive memory consumption.
 
@@ -99,6 +102,26 @@
   <!-- Optional: disable execution of all delegates. -->
   <!-- <policy domain="delegate" rights="none" pattern="*"/> -->
 
+  <!--
+    Deny the delegates that pass an untrusted file to an external document or
+    markup converter.  These programs can fetch remote resources, include
+    local files, or run embedded scripts.  Every one of them except Blender
+    hands its result back as PDF, PostScript or SVG, which this policy already
+    refuses to read, so denying them removes attack surface without removing
+    a working feature.  Delegate names are matched case-sensitively: the
+    upper-case form is the image format name, the lower-case form also stops
+    a program of that name from being executed.
+  -->
+  <policy domain="delegate" rights="none" pattern="{BLENDER,DOC,DOCX,DOT,DVI,EMF,EPUB,HPG,HPGL,HTM,HTML,ODG,ODT,PPT,PPTX,SHTML,WMF,XLS,XLSX}"/>
+  <policy domain="delegate" rights="none" pattern="{blender,doc,docx,dot,dvi,emf,epub,hpg,hpgl,htm,html,odg,odt,ppt,pptx,shtml,wmf,xls,xlsx}"/>
+  <!--
+    Deny the delegates that open a window, an editor, a browser, the clipboard
+    or a print queue.  They are selected by an output or input format name
+    (e.g. "show:", "print:"), which must not be reachable from untrusted input.
+  -->
+  <policy domain="delegate" rights="none" pattern="{BROWSE,CLIPBOARD,EDIT,LAUNCH,OPEN,PRINT,PRT,SHOW,WIN}"/>
+  <policy domain="delegate" rights="none" pattern="{browse,clipboard,edit,launch,open,print,prt,show,win}"/>
+
   <!-- Optional: disable loading of all image filter modules. -->
   <!-- <policy domain="filter" rights="none" pattern="*"/> -->
 
@@ -108,11 +131,30 @@
   <!-- <policy domain="path" rights="none" pattern="/dev/stdout"/> -->
   <!-- <policy domain="path" rights="none" pattern="/dev/stderr"/> -->
 
+  <!--
+    Optional, and recommended whenever file names can be influenced by
+    untrusted input: replace the deny list below with an explicit allow list.
+    Deny every path, then grant back only the directories ImageMagick needs
+    (input, output, the temporary directory, and fonts if text is rendered).
+    The last matching rule wins, so keep these lines ABOVE the deny rules.
+  -->
+  <!-- <policy domain="path" rights="none" pattern="*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/srv/images/*"/> -->
+  <!-- <policy domain="path" rights="read|write" pattern="/magick/tmp/*"/> -->
+  <!-- <policy domain="path" rights="read" pattern="/usr/share/fonts/*"/> -->
+
   <!-- Prevent access to sensitive system configuration files. -->
   <policy domain="path" rights="none" pattern="/etc/*"/>
   <!-- Prevent access to Linux virtual filesystems. -->
   <policy domain="path" rights="none" pattern="/proc/*"/>
   <policy domain="path" rights="none" pattern="/sys/*"/>
+  <!-- Prevent access to container and orchestrator secret mounts. -->
+  <policy domain="path" rights="none" pattern="/run/secrets/*"/>
+  <policy domain="path" rights="none" pattern="/var/run/secrets/*"/>
+  <!-- Prevent access to per-user credential stores and application secret
+       files, wherever they live (matched against the canonical path too). -->
+  <policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/>
+  <policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/>
   <!-- Prevent reads from inherited file descriptors (fd:N). -->
   <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
   <!-- Prevent the same access through the descriptor device nodes. -->
@@ -140,6 +182,13 @@
     releases protected when this profile is deployed.
   -->
   <policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PCL,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
+  <!--
+    The same applies to the remaining vector, metafile and graph-description
+    readers.  Each one interprets a drawing language rather than decoding
+    pixels: Graphviz (DOT, GV), Windows metafiles (EMF, WMF, WMZ) and Lottie
+    animations.
+  -->
+  <policy domain="coder" rights="write" pattern="{DOT,EMF,GV,LOTTIE,WMF,WMZ}"/>
 
   <!-- Optional: overwrite temporary files and buffers before deletion. -->
   <!-- <policy domain="system" name="shred" value="1"/> -->
