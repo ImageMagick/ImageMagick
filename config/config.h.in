@@ -916,6 +916,9 @@
 /* Define to 1 if strerror_r returns char *. */
 #undef STRERROR_R_CHAR_P
 
+/* Define if you have ThorVG library */
+#undef THORVG_DELEGATE
+
 /* Define if you have POSIX threads libraries and header files. */
 #undef THREAD_SUPPORT
 

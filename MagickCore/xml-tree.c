@@ -1981,8 +1981,13 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
                       break;
                     p++;
                   } while ((*p != '\0') && (*p != '>'));
+                  /*
+                    A processing instruction needs a closing '?' of its
+                    own.  In `<?>' the opening one doubles as the closer
+                    and the target length below wraps around zero.
+                  */
                   if ((p == (char *) NULL) || ((*p == '\0') &&
-                      (terminal != '>')))
+                      (terminal != '>')) || ((p-tag) < 2))
                     {
                       (void) ThrowMagickException(exception,GetMagickModule(),
                         OptionWarning,"ParseError","unclosed <?");
@@ -2375,7 +2380,10 @@ static char *EncodePredefinedEntities(const char *source,ssize_t offset,
       *destination=(char *) ResizeQuantumMemory(*destination,*extent,
         sizeof(**destination));
       if (*destination == (char *) NULL)
-        return(*destination);
+        {
+          canonical_content=DestroyString(canonical_content);
+          return(*destination);
+        }
     }
   *length+=(size_t) FormatLocaleString(*destination+(*length),*extent,"%s",
     canonical_content);

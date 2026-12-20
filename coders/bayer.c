@@ -121,8 +121,7 @@ static Image *BayerSample(const Image *image, const char *offset,
   return(sample);
 }
 
-static Image *ReadBAYERImage(const ImageInfo *image_info,
-  ExceptionInfo *exception)
+static Image *ReadBAYERImage(const ImageInfo *image_info, ExceptionInfo *exception)
 {
   Image
     *image,
@@ -131,6 +130,9 @@ static Image *ReadBAYERImage(const ImageInfo *image_info,
 
   ImageInfo
     *read_info;
+
+  MagickStatusType
+    flags;
 
   RectangleInfo
     geometry;
@@ -154,43 +156,58 @@ static Image *ReadBAYERImage(const ImageInfo *image_info,
   read_info=DestroyImageInfo(read_info);
   if (image == (Image *) NULL)
     return((Image *) NULL);
-  (void) ParseRegionGeometry(image,"50%",&geometry,exception);
+  if ((image->columns < 2) || (image->rows < 2))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
+        "ImproperImageHeader","`%s'",image_info->filename);
+      return(DestroyImageList(image));
+    }
+  flags=ParseRegionGeometry(image,"50%",&geometry,exception);
+  if ((flags == NoValue) || (geometry.width == 0) || (geometry.height == 0))
+    return(DestroyImageList(image));
   image_a=BayerSample(image,"75x25",geometry,exception);
   if (image_a == (Image *) NULL)
-    return(DestroyImage(image));
+    return(DestroyImageList(image));
   image_b=BayerSample(image,"25x75",geometry,exception);
   if (image_b == (Image *) NULL)
     {
       image_a=DestroyImage(image_a);
-      return(DestroyImage(image));
+      return(DestroyImageList(image));
     }
   AppendImageToList(&image_a,image_b);
   image_b=EvaluateImages(image_a,MeanEvaluateOperator,exception);
   image_a=DestroyImageList(image_a);
+  if (image_b == (Image *) NULL)
+    return(DestroyImageList(image));
   image_a=BayerSample(image,"25",geometry,exception);
   if (image_a == (Image *) NULL)
     {
       image_b=DestroyImage(image_b);
-      return(DestroyImage(image));
+      return(DestroyImageList(image));
     }
   AppendImageToList(&image_a,image_b);
   image_b=BayerSample(image,"75",geometry,exception);
   if (image_b == (Image *) NULL)
     {
       image_a=DestroyImageList(image_a);
-      return(DestroyImage(image));
+      return(DestroyImageList(image));
     }
   AppendImageToList(&image_a,image_b);
   image_b=CombineImages(image_a,sRGBColorspace,exception);
   image_a=DestroyImageList(image_a);
   if (image_b == (Image *) NULL)
-    return(DestroyImage(image));
-  (void) ParseRegionGeometry(image_b,"200%",&geometry,exception);
+    return(DestroyImageList(image));
+  flags=ParseRegionGeometry(image_b,"200%",&geometry,exception);
+  if (flags == NoValue)
+    {
+      image_b=DestroyImageList(image_b);
+      return(DestroyImageList(image));
+    }
   image_a=ResizeImage(image_b,geometry.width,geometry.height,image->filter,
     exception);
   image_b=DestroyImageList(image_b);
   if (image_a == (Image *) NULL)
-    return(DestroyImage(image));
+    return(DestroyImageList(image));
   (void) CopyMagickString(image_a->magick,image_info->magick,
     MagickPathExtent);
   (void) CopyMagickString(image_a->filename,image_info->filename,
@@ -228,16 +245,20 @@ ModuleExport size_t RegisterBAYERImage(void)
     *entry;
 
   entry=AcquireMagickInfo("BAYER","BAYER","Raw mosaiced samples");
+  if (entry == (MagickInfo *) NULL)
+    return(MagickImageCoderSignature);
   entry->decoder=(DecodeImageHandler *) ReadBAYERImage;
   entry->encoder=(EncodeImageHandler *) WriteBAYERImage;
   entry->flags|=CoderRawSupportFlag | CoderEndianSupportFlag;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("BAYER","BAYERA","Raw mosaiced and alpha samples");
+  if (entry == (MagickInfo *) NULL)
+    return(MagickImageCoderSignature);
   entry->decoder=(DecodeImageHandler *) ReadBAYERImage;
   entry->encoder=(EncodeImageHandler *) WriteBAYERImage;
   entry->flags|=CoderRawSupportFlag | CoderEndianSupportFlag;
-  entry->flags^=CoderBlobSupportFlag;
+  entry->flags&=~CoderBlobSupportFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -308,6 +329,9 @@ static Image* BayerApplyMask(Image *images,size_t index_a,size_t index_b,
     *mask_image,
     *result;
 
+  MagickBooleanType
+    status;
+
   PixelInfo
     pixel;
 
@@ -323,7 +347,11 @@ static Image* BayerApplyMask(Image *images,size_t index_a,size_t index_b,
       draw_info=DestroyDrawInfo(draw_info);
       return((Image *) NULL);
     }
-  (void) SetImageExtent(draw_info->fill_pattern,2,2,exception);
+  if (SetImageExtent(draw_info->fill_pattern,2,2,exception) == MagickFalse)
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      return((Image *) NULL);
+    }
   (void) QueryColorCompliance("#000",AllCompliance,
     &draw_info->fill_pattern->background_color,exception);
   (void) SetImageBackgroundColor(draw_info->fill_pattern,exception);
@@ -336,6 +364,11 @@ static Image* BayerApplyMask(Image *images,size_t index_a,size_t index_b,
     }
   (void) QueryColorCompliance("#fff",AllCompliance,&pixel,exception);
   SetPixelViaPixelInfo(draw_info->fill_pattern,&pixel,q);
+  if (SyncAuthenticPixels(draw_info->fill_pattern,exception) == MagickFalse)
+    {
+      draw_info=DestroyDrawInfo(draw_info);
+      return((Image *) NULL);
+    }
   mask_image=CloneImage(GetImageFromList(images,(ssize_t) index_a),0,0,
     MagickTrue,exception);
   if (mask_image == (Image *) NULL)
@@ -344,9 +377,14 @@ static Image* BayerApplyMask(Image *images,size_t index_a,size_t index_b,
       return((Image *) NULL);
     }
   draw_info->primitive=ConstantString("color 0,0 reset");
-  (void) DrawImage(mask_image,draw_info,exception);
-  (void) SetImageAlphaChannel(mask_image,OffAlphaChannel,exception);
+  status=DrawImage(mask_image,draw_info,exception);
   draw_info=DestroyDrawInfo(draw_info);
+  if (status == MagickFalse)
+    {
+      mask_image=DestroyImage(mask_image);
+      return((Image *) NULL);
+    }
+  (void) SetImageAlphaChannel(mask_image,OffAlphaChannel,exception);
   canvas=CloneImage(GetImageFromList(images,(ssize_t) index_b),0,0,MagickTrue,
     exception);
   if (canvas == (Image *) NULL)
@@ -354,16 +392,24 @@ static Image* BayerApplyMask(Image *images,size_t index_a,size_t index_b,
       mask_image=DestroyImage(mask_image);
       return((Image *) NULL);
     }
-  (void) CompositeImage(canvas,mask_image,CopyAlphaCompositeOp,MagickTrue,0,0,
+  status=CompositeImage(canvas,mask_image,CopyAlphaCompositeOp,MagickTrue,0,0,
     exception);
   mask_image=DestroyImage(mask_image);
+  if (status == MagickFalse)
+    {
+      canvas=DestroyImage(canvas);
+      return((Image *) NULL);
+    }
   result=CloneImage(GetImageFromList(images,(ssize_t) index_a),0,0,MagickTrue,
     exception);
   if (result != (Image *) NULL)
     {
-      (void) CompositeImage(result,canvas,OverCompositeOp,MagickTrue,0,0,
+      status=CompositeImage(result,canvas,OverCompositeOp,MagickTrue,0,0,
         exception);
-      (void) SetImageAlphaChannel(result,OffAlphaChannel,exception);
+      if (status == MagickFalse)
+        result=DestroyImage(result);
+      else
+        (void) SetImageAlphaChannel(result,OffAlphaChannel,exception);
     }
   canvas=DestroyImage(canvas);
   return(result);
@@ -388,11 +434,16 @@ static MagickBooleanType WriteBAYERImage(const ImageInfo *image_info,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  bayer_image=CloneImage(image,0,0,MagickTrue,exception);
   status=MagickFalse;
+  bayer_image=CloneImage(image,0,0,MagickTrue,exception);
   if (bayer_image == (Image *) NULL)
     return(MagickFalse);
-  (void) SetImageColorspace(bayer_image,sRGBColorspace,exception);
+  if (TransformImageColorspace(bayer_image,sRGBColorspace,exception) ==
+      MagickFalse)
+    {
+      bayer_image=DestroyImage(bayer_image);
+      return(MagickFalse);
+    }
   (void) SetPixelChannelMask(bayer_image,(ChannelType) (RedChannel |
     GreenChannel | BlueChannel));
   images=SeparateImages(bayer_image,exception);
@@ -413,10 +464,7 @@ static MagickBooleanType WriteBAYERImage(const ImageInfo *image_info,
       return(MagickFalse);
     }
   AppendImageToList(&images,bayer_image);
-  status=MagickFalse;
   bayer_image=BayerApplyMask(images,4,2,1,1,exception);
-  if (bayer_image != (Image *) NULL)
-    status=MagickTrue;
   images=DestroyImageList(images);
   if (bayer_image != (Image *) NULL)
     {
@@ -424,6 +472,11 @@ static MagickBooleanType WriteBAYERImage(const ImageInfo *image_info,
         *write_info;
 
       write_info=CloneImageInfo(image_info);
+      if (write_info == (ImageInfo *) NULL)
+        {
+          bayer_image=DestroyImage(bayer_image);
+          return(MagickFalse);
+        }
       write_info->verbose=MagickFalse;
       (void) CopyMagickString(write_info->magick,"GRAY",MagickPathExtent);
       (void) CopyMagickString(bayer_image->filename,image->filename,

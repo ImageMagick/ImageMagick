@@ -107,6 +107,9 @@
 #endif
 #include "coders/kernel.h"
 #include "coders/label.h"
+#if defined(MAGICKCORE_THORVG_DELEGATE)
+  #include "coders/lottie.h"
+#endif
 #include "coders/mac.h"
 #include "coders/magick.h"
 #include "coders/map.h"

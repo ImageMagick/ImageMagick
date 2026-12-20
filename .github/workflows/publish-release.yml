@@ -34,8 +34,42 @@ jobs:
           git config --global user.name '${{steps.app-token.outputs.app-slug}}[bot]'
           git config --global user.email '${{vars.APP_USER_ID}}+${{steps.app-token.outputs.app-slug}}[bot]@users.noreply.github.com'
 
-      - name: Create release commit
+      - name: Create release and beta commits
+        env:
+          GH_TOKEN: ${{steps.app-token.outputs.token}}
         run: |
+          create_commit() {
+            local head="$1" message="$2" commit mode
+            jq -n \
+              --arg repo "$GITHUB_REPOSITORY" \
+              --arg branch "$GITHUB_REF_NAME" \
+              --arg head "$head" \
+              --arg message "$message" \
+              --rawfile configure configure \
+              --rawfile version m4/version.m4 \
+              '{
+                query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid signature { isValid wasSignedByGitHub } } } }",
+                variables: { input: {
+                  branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                  expectedHeadOid: $head,
+                  message: { headline: $message },
+                  fileChanges: { additions: [
+                    { path: "configure", contents: ($configure | @base64) },
+                    { path: "m4/version.m4", contents: ($version | @base64) }
+                  ] }
+                } }
+              }' | gh api graphql --input - > "$RUNNER_TEMP/commit-result.json" || return 1
+
+            jq -e '.data.createCommitOnBranch.commit.signature | .isValid == true and .wasSignedByGitHub == true' "$RUNNER_TEMP/commit-result.json" > /dev/null || return 1
+            commit=$(jq -er '.data.createCommitOnBranch.commit.oid' "$RUNNER_TEMP/commit-result.json") || return 1
+            mode=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$commit" --jq '.tree[] | select(.path == "configure") | .mode') || return 1
+            if [[ "$mode" != 100755 ]]; then
+              echo "Error: configure has mode '$mode', expected 100755." >&2
+              return 1
+            fi
+            echo "$commit"
+          }
+
           is_beta=$(grep -oP "magick_is_beta\], \[\K[yn]" m4/version.m4)
           if [[ "$is_beta" != "y" ]]; then
             echo "Error: magick_is_beta is '$is_beta', expected 'y'. Aborting."
@@ -43,24 +77,24 @@ jobs:
           fi
 
           sed -i 's/m4_define(\[magick_is_beta\], \[y\])/m4_define([magick_is_beta], [n])/' m4/version.m4
-          autoconf
+          autoconf --force
 
           version=$(grep -oP "PACKAGE_VERSION='\K[0-9\.-]+" configure)
           echo "Releasing version: $version"
 
-          git add configure m4/version.m4
-          git commit -m "release"
-          git tag -a "$version" -m "release"
-          git push --follow-tags
+          release_commit=$(create_commit "$GITHUB_SHA" "Release $version")
+          git fetch --no-tags origin "$release_commit"
+          git tag -a "$version" "$release_commit" -m "Release $version"
+          git push origin "refs/tags/$version"
 
-      - name: Create beta release commit
-        run: |
           patchlevel=$(grep -oP "magick_patchlevel_version\], \[\K[0-9]+" m4/version.m4)
           new_patchlevel=$((patchlevel + 1))
           sed -i "s/m4_define(\[magick_patchlevel_version\], \[$patchlevel\])/m4_define([magick_patchlevel_version], [$new_patchlevel])/" m4/version.m4
           sed -i 's/m4_define(\[magick_is_beta\], \[n\])/m4_define([magick_is_beta], [y])/' m4/version.m4
-          autoconf
+          autoconf --force
 
-          git add configure m4/version.m4
-          git commit -m "beta release"
-          git push
+          version=$(grep -oP "PACKAGE_VERSION='\K[0-9\.-]+" configure)
+          echo "Starting beta version: $version"
+
+          beta_commit=$(create_commit "$release_commit" "Start $version beta development")
+          echo "Beta commit: $beta_commit"

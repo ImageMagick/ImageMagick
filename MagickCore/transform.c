@@ -223,26 +223,33 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
   assert(chop_info != (RectangleInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (((chop_info->x+(ssize_t) chop_info->width) < 0) ||
-      ((chop_info->y+(ssize_t) chop_info->height) < 0) ||
-      (chop_info->x > (ssize_t) image->columns) ||
-      (chop_info->y > (ssize_t) image->rows))
-    ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
+  /*
+    Check chop geometry.  An offset is never added to a width before the width
+    is known to fit: a geometry offset can be as large as SSIZE_MAX (the
+    parser saturates), and the sum would overflow a signed ssize_t.
+  */
   extent=(*chop_info);
-  if ((extent.x+(ssize_t) extent.width) > (ssize_t) image->columns)
-    extent.width=(size_t) ((ssize_t) image->columns-extent.x);
-  if ((extent.y+(ssize_t) extent.height) > (ssize_t) image->rows)
-    extent.height=(size_t) ((ssize_t) image->rows-extent.y);
   if (extent.x < 0)
     {
-      extent.width-=(size_t) (-extent.x);
+      if (extent.width <= (size_t) (-(extent.x+1)))
+        ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
+      extent.width-=(size_t) (-(extent.x+1))+1;
       extent.x=0;
     }
   if (extent.y < 0)
     {
-      extent.height-=(size_t) (-extent.y);
+      if (extent.height <= (size_t) (-(extent.y+1)))
+        ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
+      extent.height-=(size_t) (-(extent.y+1))+1;
       extent.y=0;
     }
+  if ((extent.x > (ssize_t) image->columns) ||
+      (extent.y > (ssize_t) image->rows))
+    ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
+  if (extent.width > (size_t) ((ssize_t) image->columns-extent.x))
+    extent.width=(size_t) ((ssize_t) image->columns-extent.x);
+  if (extent.height > (size_t) ((ssize_t) image->rows-extent.y))
+    extent.height=(size_t) ((ssize_t) image->rows-extent.y);
   if ((extent.width >= image->columns) || (extent.height >= image->rows))
     ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
   chop_image=CloneImage(image,image->columns-extent.width,image->rows-
@@ -1207,7 +1214,9 @@ MagickExport Image *ExtentImage(const Image *image,
     }
   DisableCompositeClampUnlessSpecified(extent_image);
   status=CompositeImage(extent_image,image,image->compose,MagickTrue,
-    -geometry->x,-geometry->y,exception);
+    (geometry->x == MAGICK_SSIZE_MIN) ? MAGICK_SSIZE_MAX : -geometry->x,
+    (geometry->y == MAGICK_SSIZE_MIN) ? MAGICK_SSIZE_MAX : -geometry->y,
+    exception);
   if (status != MagickFalse)
     Update8BIMClipPath(extent_image,image->columns,image->rows,geometry);
   return(extent_image);
@@ -1636,16 +1645,22 @@ MagickExport Image *RollImage(const Image *image,const ssize_t x_offset,
   roll_image=CloneImage(image,0,0,MagickTrue,exception);
   if (roll_image == (Image *) NULL)
     return((Image *) NULL);
-  offset.x=x_offset;
-  offset.y=y_offset;
-  while (offset.x < 0)
+  /*
+    Normalize the offsets into [0,columns) and [0,rows).
+  */
+  if ((image->columns == 0) || (image->rows == 0) ||
+      (image->columns > (size_t) MAGICK_SSIZE_MAX) ||
+      (image->rows > (size_t) MAGICK_SSIZE_MAX))
+    {
+      roll_image=DestroyImage(roll_image);
+      ThrowImageException(ImageError,"NegativeOrZeroImageSize");
+    }
+  offset.x=x_offset % (ssize_t) image->columns;
+  if (offset.x < 0)
     offset.x+=(ssize_t) image->columns;
-  while (offset.x >= (ssize_t) image->columns)
-    offset.x-=(ssize_t) image->columns;
-  while (offset.y < 0)
+  offset.y=y_offset % (ssize_t) image->rows;
+  if (offset.y < 0)
     offset.y+=(ssize_t) image->rows;
-  while (offset.y >= (ssize_t) image->rows)
-    offset.y-=(ssize_t) image->rows;
   /*
     Roll image.
   */
@@ -1765,6 +1780,16 @@ MagickExport Image *ShaveImage(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static inline ssize_t AddSpliceOffset(const ssize_t offset,
+  const ssize_t delta)
+{
+  if ((delta > 0) && (offset > (MAGICK_SSIZE_MAX-delta)))
+    return(MAGICK_SSIZE_MAX);
+  if ((delta < 0) && (offset < (MAGICK_SSIZE_MIN-delta)))
+    return(MAGICK_SSIZE_MIN);
+  return(offset+delta);
+}
+
 MagickExport Image *SpliceImage(const Image *image,
   const RectangleInfo *geometry,ExceptionInfo *exception)
 {
@@ -1802,6 +1827,18 @@ MagickExport Image *SpliceImage(const Image *image,
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   splice_geometry=(*geometry);
+  /*
+    The spliced canvas is the source image plus the splice geometry: reject
+    dimensions whose sum cannot be represented, the same limit SetImageExtent()
+    enforces, otherwise the unsigned addition wraps to a bogus canvas.
+  */
+  if ((splice_geometry.width > (size_t) MAGICK_SSIZE_MAX) ||
+      (splice_geometry.height > (size_t) MAGICK_SSIZE_MAX) ||
+      ((size_t) image->columns > ((size_t) MAGICK_SSIZE_MAX-
+        splice_geometry.width)) ||
+      ((size_t) image->rows > ((size_t) MAGICK_SSIZE_MAX-
+        splice_geometry.height)))
+    ThrowImageException(ImageError,"ImageSizeLimitExceeded");
   splice_image=CloneImage(image,image->columns+splice_geometry.width,
     image->rows+splice_geometry.height,MagickTrue,exception);
   if (splice_image == (Image *) NULL)
@@ -1829,46 +1866,58 @@ MagickExport Image *SpliceImage(const Image *image,
       break;
     case NorthGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
       break;
     }
     case NorthEastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
       break;
     }
     case WestGravity:
     {
-      splice_geometry.y+=(ssize_t) splice_geometry.width/2;
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.width/2);
       break;
     }
     case CenterGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
-      splice_geometry.y+=(ssize_t) splice_geometry.height/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height/2);
       break;
     }
     case EastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
-      splice_geometry.y+=(ssize_t) splice_geometry.height/2;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height/2);
       break;
     }
     case SouthWestGravity:
     {
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
     case SouthGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width/2;
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
     case SouthEastGravity:
     {
-      splice_geometry.x+=(ssize_t) splice_geometry.width;
-      splice_geometry.y+=(ssize_t) splice_geometry.height;
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
+        (ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
+        (ssize_t) splice_geometry.height);
       break;
     }
   }

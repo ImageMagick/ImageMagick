@@ -18,12 +18,18 @@
 #ifndef MAGICKCORE_COLOR_PRIVATE_H
 #define MAGICKCORE_COLOR_PRIVATE_H
 
+#include "MagickCore/color.h"
+#include "MagickCore/exception.h"
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
+#include "MagickCore/string_.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
+
+extern MagickExport const ColorInfo
+  *GetColorCompliance(const char *,const ComplianceType,ExceptionInfo *);
 
 extern MagickPrivate MagickBooleanType
   ColorComponentGenesis(void),
@@ -43,7 +49,8 @@ static inline MagickBooleanType GetColorRange(const char *color,
   MagickBooleanType
     status;
 
-  if (color == (const char *) NULL)
+  if ((color == (const char *) NULL) || (start == (PixelInfo *) NULL) ||
+      (stop == (PixelInfo *) NULL))
     return(MagickFalse);
   if (*color != '\0')
     {
@@ -70,12 +77,19 @@ static inline MagickBooleanType GetColorRange(const char *color,
 
 static inline double GetFuzzyColorDistance(const Image *p,const Image *q)
 {
+  double
+    fuzz;
+
   /*
-    Variance-style combined fuzz.
+    Variance-style combined fuzz: the squared fuzz of each image is summed.
+    Either image may be NULL; the result is symmetric in p and q.
   */
-  if (q == (const Image *) NULL)
-    return(p->fuzz*p->fuzz);
-  return(p->fuzz*p->fuzz+q->fuzz*q->fuzz);
+  fuzz=0.0;
+  if (p != (const Image *) NULL)
+    fuzz+=p->fuzz*p->fuzz;
+  if (q != (const Image *) NULL)
+    fuzz+=q->fuzz*q->fuzz;
+  return(fuzz);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)

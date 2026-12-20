@@ -106,6 +106,9 @@ AddMagickCoder(JSON)
 #endif
 AddMagickCoder(KERNEL)
 AddMagickCoder(LABEL)
+#if defined(MAGICKCORE_THORVG_DELEGATE)
+  AddMagickCoder(LOTTIE)
+#endif
 AddMagickCoder(MAC)
 AddMagickCoder(MAGICK)
 AddMagickCoder(MAP)

@@ -18,7 +18,11 @@
 #ifndef MAGICKCORE_IMAGE_PRIVATE_H
 #define MAGICKCORE_IMAGE_PRIVATE_H
 
+#include <ctype.h>
+#include <errno.h>
 #include <limits.h>
+#include <math.h>
+#include <stddef.h>
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/quantum-private.h"
 
@@ -264,6 +268,8 @@ static inline MagickBooleanType IsValidFormatSpecifier(const char *start,
   specifier=end[-1];
   length=(size_t) (end-start);
   if ((specifier != 'd') && (specifier != 'x') && (specifier != 'o'))
+    return(MagickFalse);
+  if (length > 8)
     return(MagickFalse);
   if ((length == 1) && (*start == specifier))
     return(MagickTrue);

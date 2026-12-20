@@ -318,7 +318,10 @@ MagickExport Image *PingImage(const ImageInfo *image_info,
   if (image != (Image *) NULL)
     {
       if ((image->columns == 0) || (image->rows == 0))
-        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        {
+          ping_info=DestroyImageInfo(ping_info);
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        }
       ResetTimer(&image->timer);
       if (ping_info->verbose != MagickFalse)
         (void) IdentifyImage(image,stdout,MagickFalse,exception);
@@ -461,6 +464,17 @@ static MagickBooleanType IsCoderAuthorized(const char *module,
 {
   if (IsRightsAuthorized(CoderPolicyDomain,rights,coder) == MagickFalse)
     ThrowPolicyException(coder,MagickFalse);
+  /*
+    Format aliases (e.g. EPSF, EPI, EPSI for PS; EPDF, PDFA, POCKETMOD, AI for
+    PDF) are registered as distinct coders that share the canonical module.
+    Evaluate coder-domain rules against the canonical module name as well, so
+    a rule written against the canonical coder (e.g. "PS") applies to every
+    alias spelling.  Both checks must authorize the request.
+  */
+  if ((module != (const char *) NULL) && (*module != '\0') &&
+      (LocaleCompare(module,coder) != 0) &&
+      (IsRightsAuthorized(CoderPolicyDomain,rights,module) == MagickFalse))
+    ThrowPolicyException(coder,MagickFalse);
   if (IsRightsAuthorized(ModulePolicyDomain,rights,module) == MagickFalse)
     ThrowPolicyException(module,MagickFalse);
   return(MagickTrue);
@@ -483,6 +497,7 @@ static void InitializeConstituteInfo(const ImageInfo *image_info,
     constitute_info->sync_from_tiff=MagickFalse;
   constitute_info->caption=GetImageOption(image_info,"caption");
   constitute_info->comment=GetImageOption(image_info,"comment");
+  constitute_info->dispose=GetImageOption(image_info,"dispose");
   constitute_info->label=GetImageOption(image_info,"label");
   option=GetImageOption(image_info,"delay");
   if (option != (const char *) NULL)
@@ -493,7 +508,8 @@ static void InitializeConstituteInfo(const ImageInfo *image_info,
       constitute_info->delay_flags=ParseGeometry(option,&geometry_info);
       if (constitute_info->delay_flags != NoValue)
         {
-          constitute_info->delay=(size_t) floor(geometry_info.rho+0.5);
+          constitute_info->delay=CastDoubleToSizeT(floor(geometry_info.rho+
+            0.5));
           if ((constitute_info->delay_flags & SigmaValue) != 0)
             constitute_info->ticks_per_second=CastDoubleToSsizeT(floor(
               geometry_info.sigma+0.5));
@@ -612,6 +628,153 @@ static void SyncResolutionFromProperties(Image *image,
     }
 }
 
+static MagickBooleanType ParseEXIFRationals(const char *value,
+  const size_t number_values,double *values)
+{
+  const char
+    *p;
+
+  size_t
+    i;
+
+  /*
+    Parse exactly number_values comma separated rationals, e.g. "22/10".
+  */
+  p=value;
+  for (i=0; i < number_values; i++)
+  {
+    char
+      *q;
+
+    double
+      denominator;
+
+    if (i != 0)
+      {
+        while (isspace((int) ((unsigned char) *p)) != 0)
+          p++;
+        if (*p != ',')
+          return(MagickFalse);
+        p++;
+      }
+    values[i]=StringToDouble(p,&q);
+    if (q == p)
+      return(MagickFalse);
+    p=q;
+    denominator=1.0;
+    if (*p == '/')
+      {
+        p++;
+        denominator=StringToDouble(p,&q);
+        if (q == p)
+          return(MagickFalse);
+        p=q;
+      }
+    if (denominator == 0.0)
+      return(MagickFalse);
+    values[i]/=denominator;
+    if ((IsNaN(values[i]) != 0) || (fabs(values[i]) > MagickMaximumValue))
+      return(MagickFalse);
+  }
+  while (isspace((int) ((unsigned char) *p)) != 0)
+    p++;
+  return(*p == '\0' ? MagickTrue : MagickFalse);
+}
+
+static MagickBooleanType IsValidChromaticity(const double *xy,
+  const size_t number_points)
+{
+  size_t
+    i;
+
+  for (i=0; i < (2*number_points); i+=2)
+    if ((xy[i] < 0.0) || (xy[i+1] <= 0.0) || ((xy[i]+xy[i+1]) > 1.0))
+      return(MagickFalse);
+  return(MagickTrue);
+}
+
+static inline void SetChromaticityPoint(PrimaryInfo *point,const double x,
+  const double y)
+{
+  point->x=x;
+  point->y=y;
+  point->z=1.0-x-y;
+}
+
+static MagickBooleanType HasPNGColorChunk(Image *image,const char *chunk,
+  ExceptionInfo *exception)
+{
+  /*
+    PNG 3rd ed. 11.3.4.5: eXIf data may no longer apply to the image data, so
+    the PNG gAMA, cHRM, sRGB and iCCP chunks take precedence over it.
+  */
+  if ((GetImageProperty(image,chunk,exception) != (const char *) NULL) ||
+      (GetImageProperty(image,"png:sRGB",exception) != (const char *) NULL) ||
+      (GetImageProperty(image,"png:iCCP",exception) != (const char *) NULL))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
+static void SyncChromaticityFromProperties(Image *image,
+  ConstituteInfo *constitute_info,ExceptionInfo *exception)
+{
+  const char
+    *value;
+
+  double
+    xy[6];
+
+  if ((constitute_info->sync_from_exif == MagickFalse) ||
+      (HasPNGColorChunk(image,"png:cHRM",exception) != MagickFalse))
+    return;
+  value=GetImageProperty(image,"exif:WhitePoint",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,2,xy) != MagickFalse) &&
+      (IsValidChromaticity(xy,1) != MagickFalse))
+    {
+      SetChromaticityPoint(&image->chromaticity.white_point,xy[0],xy[1]);
+      (void) DeleteImageProperty(image,"exif:WhitePoint");
+    }
+  value=GetImageProperty(image,"exif:PrimaryChromaticities",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,6,xy) != MagickFalse) &&
+      (IsValidChromaticity(xy,3) != MagickFalse))
+    {
+      SetChromaticityPoint(&image->chromaticity.red_primary,xy[0],xy[1]);
+      SetChromaticityPoint(&image->chromaticity.green_primary,xy[2],xy[3]);
+      SetChromaticityPoint(&image->chromaticity.blue_primary,xy[4],xy[5]);
+      (void) DeleteImageProperty(image,"exif:PrimaryChromaticities");
+    }
+}
+
+static void SyncGammaFromProperties(Image *image,
+  ConstituteInfo *constitute_info,ExceptionInfo *exception)
+{
+  const char
+    *value;
+
+  double
+    gamma;
+
+  if ((constitute_info->sync_from_exif == MagickFalse) ||
+      (HasPNGColorChunk(image,"png:gAMA",exception) != MagickFalse))
+    return;
+  value=GetImageProperty(image,"exif:Gamma",exception);
+  if ((value != (const char *) NULL) &&
+      (ParseEXIFRationals(value,1,&gamma) != MagickFalse) &&
+      (gamma >= (100000.0/2147483647.0)) && (gamma <= 100000.0))
+    {
+      /*
+        EXIF Gamma is the decoding exponent (output = input^gamma), whereas
+        image->gamma is the encoding gamma, as in the PNG gAMA chunk.  Ignore
+        values whose reciprocal does not fit a gAMA chunk (1 to 2^31-1 in
+        units of 1/100000).
+      */
+      image->gamma=1.0/gamma;
+      (void) DeleteImageProperty(image,"exif:Gamma");
+    }
+}
+
 static Image *ReadImageInternal(const ImageInfo *image_info,
   const MagickBooleanType postprocess,ExceptionInfo *exception)
 {
@@ -656,6 +819,15 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       image_info->filename);
   assert(exception != (ExceptionInfo *) NULL);
   read_info=CloneImageInfo(image_info);
+  if (CheckCoderDepth(read_info,exception) == MagickFalse)
+    {
+      /*
+        Coders that read nested images (e.g. via a cloned image_info) are
+        bounded; read_info is private so the bump needs no release.
+      */
+      read_info=DestroyImageInfo(read_info);
+      return((Image *) NULL);
+    }
   (void) CopyMagickString(magick_filename,read_info->filename,MagickPathExtent);
   (void) SetImageInfo(read_info,0,exception);
   (void) CopyMagickString(filename,read_info->filename,MagickPathExtent);
@@ -681,6 +853,11 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       (GetMagickDecoderSeekableStream(magick_info) != MagickFalse))
     {
       image=AcquireImage(read_info,exception);
+      if (image == (Image *) NULL)
+        {
+          read_info=DestroyImageInfo(read_info);
+          return((Image *) NULL);
+        }
       (void) CopyMagickString(image->filename,read_info->filename,
         MagickPathExtent);
       status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
@@ -757,6 +934,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       image=AcquireImage(read_info,exception);
       if (image == (Image *) NULL)
         {
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
           return((Image *) NULL);
         }
@@ -784,6 +963,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
           else
             ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
               read_info->filename);
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
           return((Image *) NULL);
         }
@@ -826,7 +1007,7 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
     {
       for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
       {
-        if ((image->columns == 0) || (image->rows == 0))
+        if ((next->columns == 0) || (next->rows == 0))
           {
             read_info=DestroyImageInfo(read_info);
             ThrowReaderException(ImageError,"NegativeOrZeroImageSize");
@@ -857,9 +1038,6 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       magick_path[MagickPathExtent],
       *property;
 
-    const StringInfo
-      *profile;
-
     next->taint=MagickFalse;
     GetPathComponent(magick_filename,MagickPath,magick_path);
     if ((*magick_path == '\0') && (*next->magick == '\0'))
@@ -883,6 +1061,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
     (void) GetImageProperty(next,"xmp:*",exception);
     SyncOrientationFromProperties(next,&constitute_info,exception);
     SyncResolutionFromProperties(next,&constitute_info,exception);
+    SyncChromaticityFromProperties(next,&constitute_info,exception);
+    SyncGammaFromProperties(next,&constitute_info,exception);
     if (next->page.width == 0)
       next->page.width=next->columns;
     if (next->page.height == 0)
@@ -945,12 +1125,6 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
                 }
           }
       }
-    profile=GetImageProfile(next,"icc");
-    if (profile == (const StringInfo *) NULL)
-      profile=GetImageProfile(next,"icm");
-    profile=GetImageProfile(next,"iptc");
-    if (profile == (const StringInfo *) NULL)
-      profile=GetImageProfile(next,"8bim");
     if (IsSourceDataEpochSet() == MagickFalse)
       {
         char
@@ -1245,12 +1419,17 @@ MagickExport Image *ReadInlineImage(const ImageInfo *image_info,
   /*
     Skip over header (e.g. data:image/gif;base64,).
   */
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
   image=NewImageList();
+  if (content == (const char *) NULL)
+    ThrowReaderException(OptionError,"NullInlineImageContent");
   for (p=content; (*p != ',') && (*p != '\0'); p++) ;
   if (*p == '\0')
     ThrowReaderException(CorruptImageError,"CorruptImage");
   blob=Base64Decode(++p,&length);
-  if (length == 0)
+  if ((blob == (unsigned char *) NULL) || (length == 0))
     {
       blob=(unsigned char *) RelinquishMagickMemory(blob);
       ThrowReaderException(CorruptImageError,"CorruptImage");
@@ -1614,11 +1793,11 @@ MagickExport MagickBooleanType WriteImages(const ImageInfo *image_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",images->filename);
   assert(exception != (ExceptionInfo *) NULL);
-  write_info=CloneImageInfo(image_info);
-  *write_info->magick='\0';
   images=GetFirstImageInList(images);
   if (images == (Image *) NULL)
     return(MagickFalse);
+  write_info=CloneImageInfo(image_info);
+  *write_info->magick='\0';
   if (filename != (const char *) NULL)
     for (p=images; p != (Image *) NULL; p=GetNextImageInList(p))
       (void) CopyMagickString(p->filename,filename,MagickPathExtent);
@@ -1659,9 +1838,22 @@ MagickExport MagickBooleanType WriteImages(const ImageInfo *image_info,
     if (number_images != 1)
       progress_monitor=SetImageProgressMonitor(p,(MagickProgressMonitor) NULL,
         p->client_data);
+    if (write_info->blob != (void *) NULL)
+      {
+        /*
+          Keep the in-memory buffer attached to this frame across its
+          CloseBlob() so SyncBlobStream() can hand it back to the head image.
+        */
+        DisassociateBlob(p);
+        SetBlobExempt(p,MagickTrue);
+      }
     status&=(MagickStatusType) WriteImage(write_info,p,exception);
     if (write_info->blob != (void *) NULL)
-      SyncBlobStream(write_info,p,images);
+      {
+        SyncBlobStream(write_info,p,images);
+        if (p != images)
+          SetBlobExempt(p,MagickFalse);
+      }
     if (number_images != 1)
       (void) SetImageProgressMonitor(p,progress_monitor,p->client_data);
     if (write_info->adjoin != MagickFalse)

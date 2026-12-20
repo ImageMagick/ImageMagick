@@ -188,18 +188,20 @@ static inline float HalfToSinglePrecision(const unsigned short half)
         value=sign_bit << SignBitShift;
       else
         {
+          int
+            shifted_exponent;
+
           /*
-            Subnormal half: normalize.  Unsigned wrap-around of exponent is
-            intentional and is corrected by the exponent++ / bias below.
+            Subnormal half: normalize.
           */
+          shifted_exponent=1;
           while ((significand & SignificandMask) == 0)
           {
             significand<<=1;
-            exponent--;
+            shifted_exponent--;
           }
-          exponent++;
           significand&=(~SignificandMask);
-          exponent+=ExponentBias;
+          exponent=(unsigned int) (shifted_exponent+ExponentBias);
           value=(sign_bit << SignBitShift) | (exponent << ExponentShift) |
             (significand << SignificandShift);
         }
@@ -394,9 +396,11 @@ static inline Quantum ScaleAnyToQuantum(const QuantumAny quantum,
   if (quantum > range)
     return(QuantumRange);
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((double) QuantumRange*((double) quantum*MagickSafeReciprocal((double) range))+0.5));
+  return((Quantum) ((double) QuantumRange*((double) quantum*
+    MagickSafeReciprocal((double) range))+0.5));
 #else
-  return((Quantum) ((double) QuantumRange*((double) quantum*MagickSafeReciprocal((double) range))));
+  return((Quantum) ((double) QuantumRange*((double) quantum*
+    MagickSafeReciprocal((double) range))));
 #endif
 }
 
@@ -412,10 +416,7 @@ static inline QuantumAny ScaleQuantumToAny(const Quantum quantum,
 #endif
   if (quantum >= (Quantum) QuantumRange)
     return(range);
-  value=(double) range*(double) quantum/(double) QuantumRange;
-#if defined(MAGICKCORE_HDRI_SUPPORT)
-  value+=0.5;
-#endif
+  value=(double) range*(double) quantum/(double) QuantumRange+0.5;
   if (value >= (double) range)
     return(range);
   return((QuantumAny) value);
@@ -430,7 +431,12 @@ static inline Quantum ScaleCharToQuantum(const unsigned char value)
 static inline Quantum ScaleLongToQuantum(const unsigned int value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/16843009UL));
+  /*
+    Round to nearest (as ScaleShortToQuantum does); widen first so the bias
+    cannot overflow 32-bit arithmetic.
+  */
+  return((Quantum) (((MagickSizeType) value+MagickULLConstant(8421504))/
+    MagickULLConstant(16843009)));
 #else
   return((Quantum) (value/16843009.0));
 #endif
@@ -447,7 +453,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -531,7 +537,11 @@ static inline Quantum ScaleCharToQuantum(const unsigned char value)
 static inline Quantum ScaleLongToQuantum(const unsigned int value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/MagickULLConstant(65537)));
+  /*
+    Round to nearest; widen first so the bias cannot overflow.
+  */
+  return((Quantum) (((MagickSizeType) value+MagickULLConstant(32768))/
+    MagickULLConstant(65537)));
 #else
   return((Quantum) (value/65537.0));
 #endif
@@ -548,7 +558,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);
@@ -641,7 +651,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= (Quantum) MaxMap)
     return(QuantumRange);
@@ -732,7 +742,7 @@ static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 
 static inline Quantum ScaleMapToQuantum(const MagickRealType value)
 {
-  if (value <= 0.0)
+  if ((IsNaN(value) != 0) || (value <= 0.0))
     return((Quantum) 0);
   if (value >= MaxMap)
     return(QuantumRange);

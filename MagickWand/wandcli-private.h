@@ -35,9 +35,11 @@ extern "C" {
   }
 
 #define CLIWandWarnReplaced(message) \
-  if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
-    (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
-       "ReplacedOption", "'%s', use \"%s\"",option,message)
+  do { \
+    if ( (cli_wand->process_flags & ProcessWarnDeprecated) != 0 ) \
+      (void) CLIThrowException(cli_wand,GetMagickModule(),OptionWarning, \
+         "ReplacedOption", "'%s', use \"%s\"",option,message); \
+  } while (0)
 
 #define CLIWandExceptionFile(severity,tag,context) \
 {  \
@@ -59,6 +61,12 @@ extern "C" {
 #define CLIWandExceptArgReturn(severity,tag,option,arg) \
   { CLIWandExceptionArg(severity,tag,option,arg); return; }
 
+/*
+  True if a double parsed from a command-line argument is NaN, negative, or too
+  large to convert to a size or count.
+*/
+#define CLIInvalidSizeArg(value)  ((IsNaN(value) != 0) || ((value) < 0.0) || \
+   ((value) > (double) MAGICK_SSIZE_MAX))
 
 
 /* Define how options should be processed */
@@ -84,7 +92,7 @@ typedef enum
   /* Flag Groups for specific Situations */
   MagickCommandOptionFlags    = 0x8FFF,  /* Magick Command Flags */
   ConvertCommandOptionFlags   = 0x800F,  /* Convert Command Flags */
-  MagickScriptArgsFlags       = 0x000F,  /* Script CLI Process Args Flags */
+  MagickScriptArgsFlags       = 0x000F   /* Script CLI Process Args Flags */
 } ProcessOptionFlags;
 
 
