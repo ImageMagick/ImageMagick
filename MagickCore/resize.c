@@ -98,7 +98,12 @@ struct _ResizeFilter
     window_support, /* window support, usually equal to support (expert only) */
     scale,          /* dimension scaling to fit window support (usually 1.0) */
     blur,           /* x-scale (blur-sharpen) */
-    coefficient[7]; /* cubic coefficients for BC-cubic filters */
+    coefficient[7], /* cubic coefficients for BC-cubic filters */
+    sharp_step,     /* Magic Kernel Sharp: spacing of the Sharp taps (1.0) */
+    sharp_support;  /* Magic Kernel Sharp: support when sharp_step is 1.0 */
+
+  MagickBooleanType
+    sharp_output;   /* Magic Kernel Sharp: Sharp step on the output grid */
 
   ResizeWeightingFunctionType
     filterWeightingType,
@@ -435,17 +440,43 @@ static double Lagrange(const double x,const ResizeFilter *resize_filter)
   return(value);
 }
 
-static double MagicKernelSharp2013(const double x,
-  const ResizeFilter *magick_unused(resize_filter))
-{
-  magick_unreferenced(resize_filter);
+/*
+  Half-width of the Magic Kernel itself; the Sharp step adds one unit of
+  support for each tap either side of its centre.
+*/
+#define MagicKernelSupport  1.5
 
+static inline double MagicKernel(const double x)
+{
+  const double alpha=fabs(x);
+
+  /*
+    Magic Kernel (the quadratic B-spline), without any sharpening.
+  */
+  if (alpha < 0.5)
+    return(0.75-alpha*alpha);
+  if (alpha < 1.5)
+    return(0.5*(alpha-1.5)*(alpha-1.5));
+  return(0.0);
+}
+
+static double MagicKernelSharp2013(const double x,
+  const ResizeFilter *resize_filter)
+{
   /*
     Magic Kernel with Sharp 2013 filter.
 
     See "Solving the mystery of Magic Kernel Sharp"
     (https://johncostella.com/magic/mks.pdf)
+
+    The closed form below has the Sharp taps {-1,6,-1}/4 one kernel unit
+    apart.  When enlarging that is the input grid: Sharp then Magic Kernel.
+    With -define filter:sharp-grid=output the taps are instead 1/factor apart
+    when enlarging, which is Magic Kernel then Sharp on the output grid.
   */
+  if (resize_filter->sharp_step != 1.0)
+    return(1.5*MagicKernel(x)-0.25*(MagicKernel(x-resize_filter->sharp_step)+
+      MagicKernel(x+resize_filter->sharp_step)));
   if (x < 0.5)
     return(0.625+1.75*(0.5-x)*(0.5+x));
   if (x < 1.5)
@@ -456,16 +487,26 @@ static double MagicKernelSharp2013(const double x,
 }
 
 static double MagicKernelSharp2021(const double x,
-  const ResizeFilter *magick_unused(resize_filter))
+  const ResizeFilter *resize_filter)
 {
-  magick_unreferenced(resize_filter);
-
   /*
     Magic Kernel with Sharp 2021 filter.
 
     See "Solving the mystery of Magic Kernel Sharp"
     (https://johncostella.com/magic/mks.pdf)
+
+    Sharp taps are {-1,6,-35,204,-35,6,-1}/144; see MagicKernelSharp2013()
+    for the meaning of sharp_step.
   */
+  if (resize_filter->sharp_step != 1.0)
+    {
+      const double step=resize_filter->sharp_step;
+
+      return((204.0*MagicKernel(x)-
+        35.0*(MagicKernel(x-step)+MagicKernel(x+step))+
+        6.0*(MagicKernel(x-2.0*step)+MagicKernel(x+2.0*step))-
+        (MagicKernel(x-3.0*step)+MagicKernel(x+3.0*step)))/144.0);
+    }
   if (x < 0.5)
     return(577.0/576.0-239.0/144.0*x*x);
   if (x < 1.5)
@@ -777,6 +818,16 @@ static double Welch(const double x,
 %       of > 1 will generally result in a more blurred image with more ringing
 %       effects, while a value <1 will sharpen the resulting image with more
 %       aliasing effects.
+%
+%    "filter:sharp-grid"  MagicKernelSharp2013 and MagicKernelSharp2021 only.
+%       These filters are the Magic Kernel combined with a small Sharp step.
+%       With "input" (the default) the Sharp step acts on the input grid when
+%       enlarging: the sharpest result, but with wider and stronger halos.
+%       With "output" the Sharp step acts on the enlarged grid (Magic Kernel
+%       then Sharp), which all but removes the halos and gives a softer
+%       result that tends to the Quadratic filter as the enlargement grows.
+%       Reductions are the same either way.  The setting applies to the
+%       orthogonal resize operators only, not to distortions.
 %
 %    "filter:sigma" The sigma value to use for the Gaussian filter only.
 %       Defaults to '1/2'.  Using a different sigma effectively provides a
@@ -1259,6 +1310,19 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
   */
   resize_filter->scale*=MagickSafeReciprocal(resize_filter->window_support);
   /*
+    Magic Kernel Sharp: on which grid does the Sharp step act when enlarging?
+    The caller supplies the enlargement with SetResizeFilterMagnification().
+  */
+  resize_filter->sharp_step=1.0;
+  resize_filter->sharp_support=resize_filter->support;
+  resize_filter->sharp_output=MagickFalse;
+  artifact=GetImageArtifact(image,"filter:sharp-grid");
+  if ((artifact != (const char *) NULL) && (cylindrical == MagickFalse) &&
+      (LocaleCompare(artifact,"output") == 0) &&
+      ((resize_filter->filter == MagicKernelSharp2013) ||
+       (resize_filter->filter == MagicKernelSharp2021)))
+    resize_filter->sharp_output=MagickTrue;
+  /*
     Set Cubic Spline B,C values, calculate Cubic coefficients.
   */
   B=0.0;
@@ -1366,6 +1430,10 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
           GetMagickPrecision(),(double) resize_filter->coefficient[0]);
       (void) FormatLocaleFile(stdout,"# practical-support = %.*g\n",
         GetMagickPrecision(), (double) support);
+      if ((resize_filter->filter == MagicKernelSharp2013) ||
+          (resize_filter->filter == MagicKernelSharp2021))
+        (void) FormatLocaleFile(stdout,"# sharp-grid = %s\n",
+          resize_filter->sharp_output != MagickFalse ? "output" : "input");
       if ((filter_type == CubicFilter) || (window_type == CubicFilter))
         (void) FormatLocaleFile(stdout,"# B,C = %.*g,%.*g\n",
           GetMagickPrecision(),(double) B,GetMagickPrecision(),(double) C);
@@ -3519,6 +3587,34 @@ static inline size_t ContributionCount(const double support,
   return((size_t) (2.0*support+3.0));
 }
 
+static void SetResizeFilterMagnification(ResizeFilter *resize_filter,
+  const double factor)
+{
+  double
+    step;
+
+  /*
+    Magic Kernel Sharp with the Sharp step on the output grid: when enlarging
+    by factor the output pixels are 1/factor kernel units apart, so that is
+    the spacing of the Sharp taps.  Folding them into the kernel gives exactly
+    the weights of a Magic Kernel resize followed by a Sharp convolution of
+    the result, in a single pass.  The support shrinks to match.  Reductions
+    need nothing: the whole kernel is already scaled to the output grid.
+  */
+  assert(resize_filter != (ResizeFilter *) NULL);
+  assert(resize_filter->signature == MagickCoreSignature);
+  if (resize_filter->sharp_output == MagickFalse)
+    return;
+  step=1.0;
+  if ((factor > 1.0) && (factor <= MagickMaximumValue))
+    step=1.0/factor;
+  resize_filter->sharp_step=step;
+  resize_filter->support=resize_filter->sharp_support;
+  if (resize_filter->sharp_support > MagicKernelSupport)
+    resize_filter->support=MagicKernelSupport+step*
+      (resize_filter->sharp_support-MagicKernelSupport);
+}
+
 static MagickBooleanType HorizontalFilter(
   const ResizeFilter *magick_restrict resize_filter,
   const Image *magick_restrict image,Image *magick_restrict resize_image,
@@ -4129,20 +4225,28 @@ MagickExport Image *ResizeImage(const Image *image,const size_t columns,
   if (x_factor > (CachePenaltyFactor*y_factor))
     {
       span=(MagickSizeType) (filter_image->columns+rows);
+      SetResizeFilterMagnification(resize_filter,x_factor);
       status=(MagickStatusType) HorizontalFilter(resize_filter,image,
         filter_image,x_factor,span,&offset,exception);
       if (status != MagickFalse)
-        status=(MagickStatusType) VerticalFilter(resize_filter,filter_image,
-          resize_image,y_factor,span,&offset,exception);
+        {
+          SetResizeFilterMagnification(resize_filter,y_factor);
+          status=(MagickStatusType) VerticalFilter(resize_filter,filter_image,
+            resize_image,y_factor,span,&offset,exception);
+        }
     }
   else
     {
       span=(MagickSizeType) (filter_image->rows+columns);
+      SetResizeFilterMagnification(resize_filter,y_factor);
       status=(MagickStatusType) VerticalFilter(resize_filter,image,
         filter_image,y_factor,span,&offset,exception);
       if (status != MagickFalse)
-        status=(MagickStatusType) HorizontalFilter(resize_filter,filter_image,
-          resize_image,x_factor,span,&offset,exception);
+        {
+          SetResizeFilterMagnification(resize_filter,x_factor);
+          status=(MagickStatusType) HorizontalFilter(resize_filter,filter_image,
+            resize_image,x_factor,span,&offset,exception);
+        }
     }
   /*
     Free resources.
