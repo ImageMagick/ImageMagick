@@ -30,7 +30,7 @@ Overall, ImageMagick is a powerful and versatile software suite for displaying, 
 
 Here are just a few [examples](https://imagemagick.org/examples/) of what ImageMagick can do:
 
-* [Animation](https://imagemagick.org/command-line-options/#bilateral-blur): non-linear, edge-preserving, and noise-reducing smoothing filter.
+* [Animation](https://imagemagick.org/animate/): display an image sequence as an animation.
 * [Bilateral Blur](https://imagemagick.org/command-line-options/#bilateral-blur): non-linear, edge-preserving, and noise-reducing smoothing filter.
 * [Color management](https://imagemagick.org/color-management/): accurate color management with color profiles or in lieu of-- built-in gamma compression or expansion as demanded by the colorspace.
 * [Color thresholding](https://imagemagick.org/color-management/) force all pixels in the color range to white otherwise black.
