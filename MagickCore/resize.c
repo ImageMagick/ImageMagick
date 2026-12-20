@@ -364,6 +364,20 @@ static double Jinc(const double x,
   return(BesselOrderOne(MagickPI*x)/x);
 }
 
+/*
+  Largest Kaiser beta (argument of I0) accepted: I0(700) is about 1.5e302,
+  still representable as a double, and its power series converges in roughly
+  a thousand terms.  Practical values are in the range 5 to 8.
+*/
+#define MagickMaxKaiserBeta  700.0
+#define MagickMaxI0Iterations  4096
+
+static inline MagickBooleanType IsKaiserBetaValid(const double beta)
+{
+  /* written so that NaN and +/-infinity both fail the test */
+  return(fabs(beta) <= MagickMaxKaiserBeta ? MagickTrue : MagickFalse);
+}
+
 static double Kaiser(const double x,const ResizeFilter *resize_filter)
 {
   /*
@@ -1122,7 +1136,12 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
     value=0.5;    /* gaussian sigma default, half pixel */
     artifact=GetImageArtifact(image,"filter:sigma");
     if (artifact != (const char *) NULL)
-      value=StringToDouble(artifact,(char **) NULL);
+      {
+        /* non-finite values are ignored (an infinite support follows) */
+        double sigma=StringToDouble(artifact,(char **) NULL);
+        if (fabs(sigma) <= MagickMaximumValue)
+          value=sigma;
+      }
     /* Define coefficients for Gaussian */
     resize_filter->coefficient[0]=value;                 /* note sigma too */
     resize_filter->coefficient[1]=MagickSafeReciprocal(2.0*value*value); /* sigma scaling */
@@ -1136,15 +1155,31 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
   if ((resize_filter->filter == Kaiser) ||
       (resize_filter->window == Kaiser) ) {
     value=6.5; /* default beta value for Kaiser bessel windowing function */
+    /*
+      Non-finite and out-of-range overrides are ignored: they would otherwise
+      send I0() into an endless loop or poison the weights with NaN.
+    */
     artifact=GetImageArtifact(image,"filter:alpha");  /* FUTURE: depreciate */
     if (artifact != (const char *) NULL)
-      value=StringToDouble(artifact,(char **) NULL);
+      {
+        double beta=StringToDouble(artifact,(char **) NULL);
+        if (IsKaiserBetaValid(beta) != MagickFalse)
+          value=beta;
+      }
     artifact=GetImageArtifact(image,"filter:kaiser-beta");
     if (artifact != (const char *) NULL)
-      value=StringToDouble(artifact,(char **) NULL);
+      {
+        double beta=StringToDouble(artifact,(char **) NULL);
+        if (IsKaiserBetaValid(beta) != MagickFalse)
+          value=beta;
+      }
     artifact=GetImageArtifact(image,"filter:kaiser-alpha");
     if (artifact != (const char *) NULL)
-      value=StringToDouble(artifact,(char **) NULL)*MagickPI;
+      {
+        double beta=StringToDouble(artifact,(char **) NULL)*MagickPI;
+        if (IsKaiserBetaValid(beta) != MagickFalse)
+          value=beta;
+      }
     /* Define coefficients for Kaiser Windowing Function */
     resize_filter->coefficient[0]=value;         /* alpha */
     resize_filter->coefficient[1]=MagickSafeReciprocal(I0(value));
@@ -1285,7 +1320,10 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
 #endif
   if (IsStringTrue(GetImageArtifact(image,"filter:verbose")) != MagickFalse)
     {
+#define MagickMaxVerboseSupport  1000.0
+
       double
+        plot_support,
         support,
         x;
 
@@ -1335,7 +1373,10 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
       /*
         Output values of resulting filter graph -- for graphing filter result.
       */
-      for (x=0.0; x <= support; x+=0.01)
+      plot_support=support;
+      if (plot_support > MagickMaxVerboseSupport)
+        plot_support=MagickMaxVerboseSupport;  /* keep the graph bounded */
+      for (x=0.0; x <= plot_support; x+=0.01)
         (void) FormatLocaleFile(stdout,"%5.2lf\t%.*g\n",x,GetMagickPrecision(),
           (double) GetResizeFilterWeight(resize_filter,x));
       /*
@@ -1446,11 +1487,23 @@ static double I0(double x)
 
   /*
     Zeroth order Bessel function of the first kind.
+
+    The power series only terminates while its terms stay finite: for an
+    infinite or very large argument the term overflows to infinity, never
+    drops below MagickEpsilon again, and the loop would spin forever.  The
+    function is even, so clamp the magnitude to the largest argument whose
+    result still fits in a double, and bound the iteration count as a
+    belt-and-braces guard.  A NaN argument returns 1.0, as it always has.
   */
+  if (IsNaN(x) != 0)
+    return(1.0);
+  x=fabs(x);
+  if (x > MagickMaxKaiserBeta)
+    x=MagickMaxKaiserBeta;
   sum=1.0;
   y=x*x/4.0;
   t=y;
-  for (i=2; t > MagickEpsilon; i++)
+  for (i=2; (t > MagickEpsilon) && (i < MagickMaxI0Iterations); i++)
   {
     sum+=t;
     t*=y/((double) i*i);
