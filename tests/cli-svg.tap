@@ -95,10 +95,10 @@ esac
 
 # A document may not read an image file it names unless the caller opts in
 # (GHSA-f7w4-pr57-fq5v); a caller's own -draw image primitive is unaffected.
-reference="cli-svg-reference-$$.png"
+reference="cli-svg-reference-$$.miff"
 pixel='%[fx:int(255*p{1,1}.r+0.5)],%[fx:int(255*p{1,1}.g+0.5)],%[fx:int(255*p{1,1}.b+0.5)]'
 document='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><rect width="4" height="4" fill="#ffffff"/><image width="4" height="4" xlink:href="%s"/></svg>'
-${MAGICK} -size 4x4 xc:'#123456' PNG24:${reference}
+${MAGICK} -size 4x4 xc:'#123456' MIFF:${reference}
 case "$msvg_mode" in
   *r*)
     color=`printf "$document" "$reference" |
