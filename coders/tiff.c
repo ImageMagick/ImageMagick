@@ -2482,7 +2482,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
 {
   ExceptionInfo
     *dng_exception,
-    *tiff_exception;
+    *tiff_read_exception;
 
   Image
     *dng_image = (Image *) NULL,
@@ -2498,15 +2498,15 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
   /*
     Read the image as TIFF and remember whether it has a DNGVersion tag.
   */
-  tiff_exception=AcquireExceptionInfo();
-  image=ReadTIFFImageInternal(image_info,&is_dng,tiff_exception);
+  tiff_read_exception=AcquireExceptionInfo();
+  image=ReadTIFFImageInternal(image_info,&is_dng,tiff_read_exception);
   if ((is_dng == MagickFalse) ||
       (image_info->affirm != MagickFalse) ||
       (GetImageOption(image_info,"tiff:dng-nested") != (const char *) NULL) ||
       (GetMagickInfo("DNG",exception) == (const MagickInfo *) NULL))
     {
-      InheritException(exception,tiff_exception);
-      tiff_exception=DestroyExceptionInfo(tiff_exception);
+      InheritException(exception,tiff_read_exception);
+      tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
       return(image);
     }
   /*
@@ -2519,8 +2519,8 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     {
       read_info=DestroyImageInfo(read_info);
       dng_exception=DestroyExceptionInfo(dng_exception);
-      InheritException(exception,tiff_exception);
-      tiff_exception=DestroyExceptionInfo(tiff_exception);
+      InheritException(exception,tiff_read_exception);
+      tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
       return(image);
     }
   if (*read_info->filename != '\0')
@@ -2544,7 +2544,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
     }
   read_info=DestroyImageInfo(read_info);
   if ((image != (Image *) NULL) || (dng_image == (Image *) NULL))
-    InheritException(exception,tiff_exception);
+    InheritException(exception,tiff_read_exception);
   if (dng_image != (Image *) NULL)
     {
       image=DestroyImageList(image);
@@ -2552,7 +2552,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
       image=dng_image;
     }
   dng_exception=DestroyExceptionInfo(dng_exception);
-  tiff_exception=DestroyExceptionInfo(tiff_exception);
+  tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
   return(image);
 }
 #endif
