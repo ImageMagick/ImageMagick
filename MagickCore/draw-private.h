@@ -30,6 +30,14 @@
 extern "C" {
 #endif
 
+/*
+  Pattern, gradient, and clip-path definitions are kept as image artifacts
+  under a name that comes from the MVG / SVG being rendered.  They live in a
+  reserved namespace so drawing content cannot set (or shadow) the per-image
+  defines that other parts of ImageMagick read, e.g. identify:features.
+*/
+#define MVGDefinitionArtifactPrefix  "mvg:definition:"
+
 static inline void GetFillColor(const DrawInfo *draw_info,const ssize_t x,
   const ssize_t y,PixelInfo *fill,ExceptionInfo *exception)
 {

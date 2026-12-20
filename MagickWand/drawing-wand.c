@@ -50,6 +50,7 @@
 #include "MagickWand/MagickWand.h"
 #include "MagickWand/magick-wand-private.h"
 #include "MagickWand/wand.h"
+#include "MagickCore/draw-private.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/string-private.h"
 
@@ -4169,13 +4170,14 @@ WandExport MagickBooleanType DrawPopPattern(DrawingWand *wand)
         wand->name);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(key,MagickPathExtent,"%s",wand->pattern_id);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
+    "%s",wand->pattern_id);
   (void) SetImageArtifact(wand->image,key,wand->mvg+wand->pattern_offset);
   (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g%+.20g%+.20g",
     (double) wand->pattern_bounds.width,(double) wand->pattern_bounds.height,
     (double) wand->pattern_bounds.x,(double) wand->pattern_bounds.y);
-  (void) FormatLocaleString(key,MagickPathExtent,"%s-geometry",
-    wand->pattern_id);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
+    "%s-geometry",wand->pattern_id);
   (void) SetImageArtifact(wand->image,key,geometry);
   wand->pattern_id=DestroyString(wand->pattern_id);
   wand->pattern_offset=0;
