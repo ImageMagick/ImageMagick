@@ -203,6 +203,10 @@
   <policy domain="system" name="max-profile-size" value="16MiB"/>
   <policy domain="system" name="max-profile-count" value="16"/>
 
+  <!-- Never let an SVG or MVG document read image files it names, even when
+       the caller asks with -define svg:external-references=true. -->
+  <policy domain="system" name="svg" rights="none" pattern="external-references"/>
+
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <policy domain="system" name="filename:literal" value="true"/>
 </policymap>

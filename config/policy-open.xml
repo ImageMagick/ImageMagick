@@ -228,6 +228,11 @@
   <!-- Refuse paths whose basename is a symbolic link. -->
   <!-- <policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
 
+  <!-- Never let an SVG or MVG document read image files it names, even when
+       the caller asks with -define svg:external-references=true (they are
+       already refused without that define). -->
+  <!-- <policy domain="system" name="svg" rights="none" pattern="external-references"/> -->
+
   <!-- Disable SVG entity substitution. -->
   <!-- <policy domain="system" name="svg" rights="none" pattern="substitute-entities"/> -->
 

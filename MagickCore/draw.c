@@ -292,6 +292,21 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
   if (draw_info == (DrawInfo *) NULL)
     return(clone_info);
   exception=AcquireExceptionInfo();
+  if (draw_info->image_info != (ImageInfo *) NULL)
+    {
+      const char
+        *option;
+
+      /*
+        A document's external reference restriction follows every context
+        cloned from it (graphic contexts, patterns, clip and composite masks).
+      */
+      option=GetImageOption(draw_info->image_info,
+        MagickExternalReferencesOption);
+      if (option != (const char *) NULL)
+        (void) SetImageOption(clone_info->image_info,
+          MagickExternalReferencesOption,option);
+    }
   if (draw_info->id != (char *) NULL)
     (void) CloneString(&clone_info->id,draw_info->id);
   if (draw_info->primitive != (char *) NULL)
@@ -6079,6 +6094,28 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
 
       if (primitive_info->text == (char *) NULL)
         break;
+      if ((LocaleNCompare(primitive_info->text,"data:",5) != 0) &&
+          (draw_info->image_info != (ImageInfo *) NULL))
+        {
+          const char
+            *option;
+
+          /*
+            Primitives read from a document (MVG or SVG) carry the reader's
+            decision on external references; a caller's own primitives carry
+            none unless the caller set one.
+          */
+          option=GetImageOption(draw_info->image_info,
+            MagickExternalReferencesOption);
+          if ((option != (const char *) NULL) &&
+              (IsStringTrue(option) == MagickFalse))
+            {
+              (void) ThrowMagickException(exception,GetMagickModule(),
+                PolicyError,"NotAuthorized","`%s'",primitive_info->text);
+              status=MagickFalse;
+              break;
+            }
+        }
       clone_info=AcquireImageInfo();
       composite_images=(Image *) NULL;
       if (LocaleNCompare(primitive_info->text,"data:",5) == 0)

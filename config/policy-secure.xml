@@ -204,6 +204,10 @@
   <!-- Fail if the target path is a symbolic link. -->
   <policy domain="system" name="symlink" rights="none" pattern="follow"/>
 
+  <!-- Never let an SVG or MVG document read image files it names, even when
+       the caller asks with -define svg:external-references=true. -->
+  <policy domain="system" name="svg" rights="none" pattern="external-references"/>
+
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <policy domain="system" name="filename:literal" value="true"/>
 </policymap>
