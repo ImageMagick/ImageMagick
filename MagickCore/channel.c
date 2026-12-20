@@ -221,6 +221,7 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
     *destination_image;
 
   MagickBooleanType
+    mask = MagickFalse,
     status = MagickTrue;
 
   PixelChannel
@@ -362,8 +363,6 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
         else
           {
             i=ParsePixelChannelOption(token);
-            if (LocaleCompare(token,"alpha") == 0)
-              destination_image->alpha_trait=BlendPixelTrait;
             if ((i < 0) || (i >= (ssize_t) MaxPixelChannels))
               {
                 (void) ThrowMagickException(exception,GetMagickModule(),
@@ -371,8 +370,25 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
                 destination_image=DestroyImageList(destination_image);
                 return(destination_image);
               }
+            if (((PixelChannel) i == AlphaPixelChannel) &&
+                ((destination_image->alpha_trait & BlendPixelTrait) == 0))
+              {
+                /*
+                  Setting alpha_trait alone leaves the channel map stale, so
+                  ChannelImage() would see no alpha channel and silently do
+                  nothing; activate it (opaque) and resync the pixel cache.
+                */
+                status=SetImageAlphaChannel(destination_image,OnAlphaChannel,
+                  exception);
+                if (status == MagickFalse)
+                  {
+                    destination_image=DestroyImageList(destination_image);
+                    return(destination_image);
+                  }
+              }
           }
         destination_channel=(PixelChannel) i;
+        mask=MagickFalse;
         if (image->colorspace != UndefinedColorspace)
           switch (destination_channel)
           {
@@ -387,18 +403,21 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
             {
               destination_image->channels=(ChannelType)
                 (destination_image->channels | CompositeMaskChannel);
+              mask=MagickTrue;
               break;
             }
             case ReadMaskPixelChannel:
             {
               destination_image->channels=(ChannelType)
                 (destination_image->channels | ReadMaskChannel);
+              mask=MagickTrue;
               break;
             }
             case WriteMaskPixelChannel:
             {
               destination_image->channels=(ChannelType)
                 (destination_image->channels | WriteMaskChannel);
+              mask=MagickTrue;
               break;
             }
             case MetaPixelChannels:
@@ -421,6 +440,20 @@ MagickExport Image *ChannelFxImage(const Image *image,const char *expression,
                 }
               break;
             }
+          }
+        if (mask != MagickFalse)
+          {
+            /*
+              Flagging the mask channel alone leaves the channel map stale,
+              so ChannelImage() would see no mask channel and silently do
+              nothing; resync the pixel cache to allocate it.
+            */
+            status=SyncImagePixelCache(destination_image,exception);
+            if (status == MagickFalse)
+              {
+                destination_image=DestroyImageList(destination_image);
+                return(destination_image);
+              }
           }
         channel_mask=(ChannelType) (channel_mask |
           (MagickLLConstant(1) << destination_channel));
@@ -569,15 +602,6 @@ MagickExport Image *CombineImages(const Image *image,
   number_channels=GetImageListLength(image);
   switch (combine_image->colorspace)
   {
-    case UndefinedColorspace:
-    case sRGBColorspace:
-    {
-      if (number_channels > 3)
-        combine_image->alpha_trait=BlendPixelTrait;
-      if (number_channels > 4)
-        status=SetPixelMetaChannels(combine_image,number_channels-4,exception);
-      break;
-    }
     case LinearGRAYColorspace:
     case GRAYColorspace:
     {
@@ -595,9 +619,23 @@ MagickExport Image *CombineImages(const Image *image,
         status=SetPixelMetaChannels(combine_image,number_channels-5,exception);
       break;
     }
+    case UndefinedColorspace:
+    case sRGBColorspace:
     default:
+    {
+      /*
+        Three-channel colorspaces (sRGB, linear RGB, Lab, HSL, YCbCr, ...):
+        a 4th image is alpha, any further images become meta channels.
+      */
+      if (number_channels > 3)
+        combine_image->alpha_trait=BlendPixelTrait;
+      if (number_channels > 4)
+        status=SetPixelMetaChannels(combine_image,number_channels-4,exception);
       break;
+    }
   }
+  if (status != MagickFalse)
+    status=SyncImagePixelCache(combine_image,exception);  /* map before loop */
   if (status == MagickFalse)
     {
       combine_image=DestroyImage(combine_image);
@@ -1124,11 +1162,19 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
     }
     case BackgroundAlphaChannel:
     {
+      PixelInfo
+        background;
+
       /*
         Set transparent pixels to background color.
       */
       if ((image->alpha_trait & BlendPixelTrait) == 0)
         break;
+      /*
+        The background color is sRGB by default: conform it to the image
+        colorspace (e.g. CMYK) before storing its components.
+      */
+      ConformPixelInfo(image,&image->background_color,&background,exception);
       status=SetImageStorageClass(image,DirectClass,exception);
       if (status == MagickFalse)
         break;
@@ -1158,7 +1204,7 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
         {
           if (GetPixelAlpha(image,q) == TransparentAlpha)
             {
-              SetPixelViaPixelInfo(image,&image->background_color,q);
+              SetPixelViaPixelInfo(image,&background,q);
               SetPixelChannel(image,AlphaPixelChannel,TransparentAlpha,q);
             }
           q+=(ptrdiff_t) GetPixelChannels(image);
@@ -1325,11 +1371,19 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
     }
     case RemoveAlphaChannel:
     {
+      PixelInfo
+        background;
+
       /*
         Remove transparency.
       */
       if ((image->alpha_trait & BlendPixelTrait) == 0)
         break;
+      /*
+        The background color is sRGB by default: conform it to the image
+        colorspace (e.g. CMYK) before compositing over it.
+      */
+      ConformPixelInfo(image,&image->background_color,&background,exception);
       status=SetImageStorageClass(image,DirectClass,exception);
       if (status == MagickFalse)
         break;
@@ -1357,8 +1411,8 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
           }
         for (x=0; x < (ssize_t) image->columns; x++)
         {
-          FlattenPixelInfo(image,&image->background_color,
-            image->background_color.alpha,q,(double) GetPixelAlpha(image,q),q);
+          FlattenPixelInfo(image,&background,background.alpha,q,(double)
+            GetPixelAlpha(image,q),q);
           q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)

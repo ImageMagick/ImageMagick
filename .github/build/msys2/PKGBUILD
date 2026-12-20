@@ -7,9 +7,18 @@ _realname=imagemagick
 pkgbase="mingw-w64-${_realname}"
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}"
          "${MINGW_PACKAGE_PREFIX}-${_realname}-docs")
-_basever=7.1.1
-_rc=-47
-pkgver=${_basever}${_rc//-/.} # pkgver doesn't have "," "/", "-" and space.
+pkgver=$(awk -F '[][]' '
+  $2 == "magick_major_version" { major = $4 }
+  $2 == "magick_minor_version" { minor = $4 }
+  $2 == "magick_micro_version" { micro = $4 }
+  $2 == "magick_patchlevel_version" { patch = $4 }
+  END {
+    if (major !~ /^[0-9]+$/ || minor !~ /^[0-9]+$/ ||
+        micro !~ /^[0-9]+$/ || patch !~ /^[0-9]+$/)
+      exit 1
+    print major "." minor "." micro "." patch
+  }
+' "${GITHUB_WORKSPACE}/m4/version.m4") || return 1
 pkgrel=1
 pkgdesc="An image viewing/manipulation program (mingw-w64)"
 arch=('any')
@@ -165,7 +174,7 @@ build() {
   if check_option "debug" "y"; then
     MAKE_VERBOSE="V=1"
   fi
-  make ${MAKE_VERBOSE}
+  make --no-print-directory ${MAKE_VERBOSE}
 
     #--enable-opencl \
     #--with-perl-options="INSTALLDIRS=vendor"
@@ -176,7 +185,7 @@ package_imagemagick() {
   if check_option "debug" "y"; then
     MAKE_VERBOSE="V=1"
   fi
-  make -j1 DESTDIR="${pkgdir}" install ${MAKE_VERBOSE}
+  make --no-print-directory -j1 DESTDIR="${pkgdir}" install ${MAKE_VERBOSE}
 
   #find . -name "*.xml" -exec sed -i "s/${MINGW_PREFIX}/newWord/g" '{}' \;
 

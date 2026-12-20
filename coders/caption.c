@@ -98,7 +98,9 @@ static inline void AdjustTypeMetricBounds(TypeMetric *metrics)
     metrics->bounds.x1=0.0;
   else
     {
-      double x1 = ceil(-metrics->bounds.x1+0.5);
+      const double
+        x1 = ceil(-metrics->bounds.x1+0.5);
+
       metrics->width+=x1+x1;
       metrics->bounds.x1=x1;
     }
@@ -178,9 +180,15 @@ static Image *ReadCAPTIONImage(const ImageInfo *image_info,
     }
   (void) CloneString(&draw_info->text,caption);
   gravity=GetImageOption(image_info,"gravity");
-  if (gravity != (char *) NULL)
-    draw_info->gravity=(GravityType) ParseCommandOption(MagickGravityOptions,
-      MagickFalse,gravity);
+  if (gravity != (const char *) NULL)
+    {
+      ssize_t
+        gravity_type;
+
+      gravity_type=ParseCommandOption(MagickGravityOptions,MagickFalse,gravity);
+      if (gravity_type >= 0)
+        draw_info->gravity=(GravityType) gravity_type;
+    }
   split=IsStringTrue(GetImageOption(image_info,"caption:split"));
   status=MagickTrue;
   (void) memset(&metrics,0,sizeof(metrics));
@@ -219,7 +227,7 @@ static Image *ReadCAPTIONImage(const ImageInfo *image_info,
   if (status != MagickFalse)
     status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
-    { 
+    {
       caption=DestroyString(caption);
       draw_info=DestroyDrawInfo(draw_info);
       return(DestroyImageList(image));
@@ -294,7 +302,7 @@ static Image *ReadCAPTIONImage(const ImageInfo *image_info,
           }
           high=draw_info->pointsize;
         }
-      while ((high-low) > 0.5)
+      while ((status != MagickFalse) && ((high-low) > 0.5))
       {
         draw_info->pointsize=(low+high)/2.0;
         text=AcquireString(caption);
@@ -327,8 +335,13 @@ static Image *ReadCAPTIONImage(const ImageInfo *image_info,
           else
             high=draw_info->pointsize-0.5;
       }
-      if (status != MagickFalse)
-        draw_info->pointsize=floor(low-0.5);
+      if (status == MagickFalse)
+        {
+          caption=DestroyString(caption);
+          draw_info=DestroyDrawInfo(draw_info);
+          return(DestroyImageList(image));
+        }
+      draw_info->pointsize=MagickMax(floor(low-0.5),1.0);
     }
   /*
     Draw caption.
@@ -338,18 +351,18 @@ static Image *ReadCAPTIONImage(const ImageInfo *image_info,
   (void) CloneString(&draw_info->text,caption);
   caption=DestroyString(caption);
   left_bearing=((draw_info->gravity == UndefinedGravity) ||
-     (draw_info->gravity == NorthWestGravity) || 
+     (draw_info->gravity == NorthWestGravity) ||
      (draw_info->gravity == WestGravity) ||
      (draw_info->gravity == SouthWestGravity)) ? MagickTrue : MagickFalse;
   (void) FormatLocaleString(geometry,MagickPathExtent,"%+g%+g",
     (draw_info->direction == RightToLeftDirection ? (double) image->columns-
-    (draw_info->gravity == UndefinedGravity ? metrics.bounds.x2 : 0.0) : 
+    (draw_info->gravity == UndefinedGravity ? metrics.bounds.x2 : 0.0) :
     (left_bearing != MagickFalse ? metrics.bounds.x1 : 0.0)),
-    (draw_info->gravity == UndefinedGravity ? 
+    (draw_info->gravity == UndefinedGravity ?
     MagickMax(metrics.ascent,metrics.bounds.y2) : 0.0));
   (void) CloneString(&draw_info->geometry,geometry);
   status=AnnotateImage(image,draw_info,exception);
-  if (image_info->pointsize == 0.0)
+  if (fabs(image_info->pointsize) < MagickEpsilon)
     (void) FormatImageProperty(image,"caption:pointsize","%.*g",
       GetMagickPrecision(),draw_info->pointsize);
   (void) FormatImageProperty(image,"caption:lines","%.*g",GetMagickPrecision(),

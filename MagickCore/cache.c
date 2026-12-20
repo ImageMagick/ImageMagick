@@ -638,8 +638,12 @@ static MagickBooleanType ClonePixelCacheOnDisk(
   if ((OpenPixelCacheOnDisk(cache_info,ReadMode,exception) == MagickFalse) ||
       (OpenPixelCacheOnDisk(clone_info,IOMode,exception) == MagickFalse))
     return(MagickFalse);
-  if ((lseek(cache_info->file,0,SEEK_SET) < 0) ||
-      (lseek(clone_info->file,0,SEEK_SET) < 0))
+  /*
+    The pixels of a persistent cache do not necessarily start at the beginning
+    of the file: honor the offset of both the source and the destination.
+  */
+  if ((lseek(cache_info->file,(off_t) cache_info->offset,SEEK_SET) < 0) ||
+      (lseek(clone_info->file,(off_t) clone_info->offset,SEEK_SET) < 0))
     return(MagickFalse);
   quantum=(size_t) MagickMaxBufferExtent;
   if ((fstat(cache_info->file,&file_stats) == 0) && (file_stats.st_size > 0))
@@ -656,8 +660,8 @@ static MagickBooleanType ClonePixelCacheOnDisk(
             return(MagickTrue);
           if (count < 0)
             return(MagickFalse);
-          if ((lseek(cache_info->file,0,SEEK_SET) < 0) ||
-              (lseek(clone_info->file,0,SEEK_SET) < 0))
+          if ((lseek(cache_info->file,(off_t) cache_info->offset,SEEK_SET) < 0) ||
+              (lseek(clone_info->file,(off_t) clone_info->offset,SEEK_SET) < 0))
             return(MagickFalse);
         }
 #endif
@@ -837,7 +841,15 @@ static MagickBooleanType ClonePixelCacheRepository(
         status=MagickFalse;
         continue;
       }
-    (void) memset(clone_nexus[id]->pixels,0,(size_t) clone_nexus[id]->length);
+    /*
+      Clear the staging region for this row only.  The nexus buffer is sized
+      for the longer image dimension, so clearing all of it for every row is
+      quadratic in the number of rows for a tall, narrow image.
+    */
+    (void) memset(clone_nexus[id]->pixels,0,(size_t) MagickMin(
+      (MagickSizeType) clone_nexus[id]->length,(MagickSizeType)
+      clone_info->columns*(clone_info->number_channels*sizeof(Quantum)+
+      clone_info->metacontent_extent)));
     if (optimize != MagickFalse)
       (void) memcpy(clone_nexus[id]->pixels,cache_nexus[id]->pixels,length*
         sizeof(Quantum));
@@ -2810,6 +2822,14 @@ static inline ssize_t DitherX(const ssize_t x,const size_t columns)
   ssize_t
     index;
 
+  /*
+    The dither offset lies in [-32,31]; saturate first so x+offset can never
+    overflow (signed overflow is undefined behavior).
+  */
+  if (x <= (MAGICK_SSIZE_MIN+32L))
+    return(0L);
+  if (x >= (MAGICK_SSIZE_MAX-31L))
+    return((ssize_t) columns-1L);
   index=x+DitherMatrix[x & 0x07]-32L;
   if (index < 0L)
     return(0L);
@@ -2823,6 +2843,10 @@ static inline ssize_t DitherY(const ssize_t y,const size_t rows)
   ssize_t
     index;
 
+  if (y <= (MAGICK_SSIZE_MIN+32L))
+    return(0L);
+  if (y >= (MAGICK_SSIZE_MAX-31L))
+    return((ssize_t) rows-1L);
   index=y+DitherMatrix[y & 0x07]-32L;
   if (index < 0L)
     return(0L);
@@ -2849,6 +2873,10 @@ static inline ssize_t EdgeY(const ssize_t y,const size_t rows)
   return(y);
 }
 
+/*
+  Note: despite its name, IsOffsetOverflow() returns MagickTrue when x+y is
+  SAFE and MagickFalse when the addition would overflow.
+*/
 static inline MagickBooleanType IsOffsetOverflow(const MagickOffsetType x,
   const MagickOffsetType y)
 {
@@ -2863,8 +2891,21 @@ static inline ssize_t RandomX(RandomInfo *random_info,const size_t columns)
   double
     x;
 
+  ssize_t
+    index;
+
+  /*
+    Clamp into [0,columns-1]: a random value of exactly 1.0 (or rounding)
+    must never produce an out-of-range coordinate, which would recurse into
+    the outside-extent path on the virtual nexus.
+  */
   x=(double) columns*GetPseudoRandomValue(random_info);
-  return(CastDoubleToSsizeT(x));
+  index=CastDoubleToSsizeT(x);
+  if (index < 0)
+    return(0);
+  if (index >= (ssize_t) columns)
+    return((ssize_t) columns-1);
+  return(index);
 }
 
 static inline ssize_t RandomY(RandomInfo *random_info,const size_t rows)
@@ -2872,8 +2913,16 @@ static inline ssize_t RandomY(RandomInfo *random_info,const size_t rows)
   double
     y;
 
+  ssize_t
+    index;
+
   y=(double) rows*GetPseudoRandomValue(random_info);
-  return(CastDoubleToSsizeT(y));
+  index=CastDoubleToSsizeT(y);
+  if (index < 0)
+    return(0);
+  if (index >= (ssize_t) rows)
+    return((ssize_t) rows-1);
+  return(index);
 }
 
 static inline MagickModulo VirtualPixelModulo(const ssize_t offset,
@@ -2992,6 +3041,16 @@ MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
     Pixel request is outside cache extents.
   */
   virtual_nexus=nexus_info->virtual_nexus;
+  if (virtual_nexus == (NexusInfo *) NULL)
+    {
+      /*
+        Only primary nexuses own a virtual nexus; a request that lands here
+        through a virtual nexus would otherwise dereference NULL.
+      */
+      (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
+        "UnableToGetCacheNexus","`%s'",image->filename);
+      return((const Quantum *) NULL);
+    }
   q=pixels;
   s=(unsigned char *) nexus_info->metacontent;
   (void) memset(virtual_pixel,0,cache_info->number_channels*
@@ -3092,11 +3151,8 @@ MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
         x_offset;
 
       x_offset=x+u;
-      length=(MagickSizeType) MagickMin((ssize_t) cache_info->columns-
-        x_offset,(ssize_t) columns-u);
       if (((x_offset < 0) || (x_offset >= (ssize_t) cache_info->columns)) ||
-          ((y_offset < 0) || (y_offset >= (ssize_t) cache_info->rows)) ||
-          (length == 0))
+          ((y_offset < 0) || (y_offset >= (ssize_t) cache_info->rows)))
         {
           MagickModulo
             x_modulo,
@@ -3252,16 +3308,26 @@ MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
           (void) memcpy(q,p,(size_t) (cache_info->number_channels*length*
             sizeof(*p)));
           q+=(ptrdiff_t) cache_info->number_channels;
-          if ((s != (void *) NULL) && (r != (const void *) NULL))
+          if (s != (unsigned char *) NULL)
             {
-              (void) memcpy(s,r,(size_t) cache_info->metacontent_extent);
+              /*
+                Always advance the metacontent cursor so it stays aligned
+                with the pixel cursor.
+              */
+              if (r != (const void *) NULL)
+                (void) memcpy(s,r,(size_t) cache_info->metacontent_extent);
+              else
+                (void) memset(s,0,(size_t) cache_info->metacontent_extent);
               s+=(ptrdiff_t) cache_info->metacontent_extent;
             }
           continue;
         }
       /*
-        Transfer a run of pixels.
+        Transfer a run of pixels.  x_offset is known to be in range here, so
+        the subtraction below cannot overflow.
       */
+      length=(MagickSizeType) MagickMin((ssize_t) cache_info->columns-
+        x_offset,(ssize_t) columns-u);
       p=GetVirtualPixelCacheNexus(image,virtual_pixel_method,x_offset,y_offset,
         (size_t) length,1UL,virtual_nexus,exception);
       if (p == (const Quantum *) NULL)
@@ -3270,9 +3336,13 @@ MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
       (void) memcpy(q,p,(size_t) (cache_info->number_channels*length*
         sizeof(*p)));
       q+=(ptrdiff_t) (cache_info->number_channels*length);
-      if ((r != (void *) NULL) && (s != (const void *) NULL))
+      if (s != (unsigned char *) NULL)
         {
-          (void) memcpy(s,r,(size_t) (length*cache_info->metacontent_extent));
+          if (r != (const void *) NULL)
+            (void) memcpy(s,r,(size_t) (length*cache_info->metacontent_extent));
+          else
+            (void) memset(s,0,(size_t) (length*
+              cache_info->metacontent_extent));
           s+=(ptrdiff_t) (length*cache_info->metacontent_extent);
         }
     }
@@ -3868,11 +3938,14 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
     format[MagickPathExtent],
     message[MagickPathExtent];
 
+  char
+    *hosts;
+
   const char
-    *hosts,
     *type;
 
   MagickBooleanType
+    distribute,
     status;
 
   MagickSizeType
@@ -4053,10 +4126,13 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
               cache_info->storage_class=image->storage_class;
               if (status == 0)
                 {
-                  if ((source_info.storage_class != UndefinedClass) &&
-                      (mode != ReadMode))
-                    RelinquishPixelCachePixels(&source_info);
-                  cache_info->type=UndefinedCache;
+                  /*
+                    The clone failed: release the storage just acquired for
+                    this cache (memory, mapping, temp file, resources);
+                    resetting the type alone would leak it.  The source was
+                    already relinquished above.
+                  */
+                  RelinquishPixelCachePixels(cache_info);
                   return(MagickFalse);
                 }
               return(MagickTrue);
@@ -4064,11 +4140,22 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
         }
     }
   status=AcquireMagickResource(DiskResource,cache_info->length);
-  hosts=(const char *) GetImageRegistry(StringRegistryType,"cache:hosts",
-    exception);
-  if ((status == MagickFalse) && (hosts != (const char *) NULL))
+  hosts=(char *) GetImageRegistry(StringRegistryType,"cache:hosts",exception);
+  distribute=MagickFalse;
+  if (hosts != (char *) NULL)
+    {
+      /*
+        The registry returns a copy: it is ours to free.  Only whether the
+        key is set matters here; AcquireDistributeCacheInfo() parses it.
+      */
+      if (status == MagickFalse)
+        distribute=MagickTrue;
+      hosts=DestroyString(hosts);
+    }
+  if (distribute != MagickFalse)
     {
       DistributeCacheInfo
+        *previous_server_info,
         *server_info;
 
       /*
@@ -4092,6 +4179,8 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
               status=MagickTrue;
               cache_info->type=DistributedCache;
               cache_info->server_info=server_info;
+              previous_server_info=(DistributeCacheInfo *)
+                source_info.server_info;
               (void) FormatLocaleString(cache_info->cache_filename,
                 MagickPathExtent,"%s:%d",GetDistributeCacheHostname(
                 (DistributeCacheInfo *) cache_info->server_info),
@@ -4104,6 +4193,15 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                     exception);
                   RelinquishPixelCachePixels(&source_info);
                 }
+              /*
+                A cache that was already distributed has a connection of its
+                own, which this cache no longer refers to: release it now
+                that the pixels have been cloned from it.
+              */
+              if ((previous_server_info != (DistributeCacheInfo *) NULL) &&
+                  (previous_server_info != server_info))
+                previous_server_info=DestroyDistributeCacheInfo(
+                  previous_server_info);
               if (cache_info->debug != MagickFalse)
                 {
                   (void) FormatMagickSize(cache_info->length,MagickFalse,"B",
@@ -4122,10 +4220,13 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                 }
               if (status == 0)
                 {
-                  if ((source_info.storage_class != UndefinedClass) &&
-                      (mode != ReadMode))
-                    RelinquishPixelCachePixels(&source_info);
-                  cache_info->type=UndefinedCache;
+                  /*
+                    The clone failed: release the storage just acquired for
+                    this cache (memory, mapping, temp file, resources);
+                    resetting the type alone would leak it.  The source was
+                    already relinquished above.
+                  */
+                  RelinquishPixelCachePixels(cache_info);
                   return(MagickFalse);
                 }
               return(MagickTrue);
@@ -4164,6 +4265,7 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
     {
       if ((source_info.storage_class != UndefinedClass) && (mode != ReadMode))
         RelinquishPixelCachePixels(&source_info);
+      RelinquishMagickResource(DiskResource,cache_info->length);
       cache_info->type=UndefinedCache;
       ThrowFileException(exception,CacheError,"UnableToOpenPixelCache",
         image->filename);
@@ -4175,7 +4277,8 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
     {
       if ((source_info.storage_class != UndefinedClass) && (mode != ReadMode))
         RelinquishPixelCachePixels(&source_info);
-      cache_info->type=UndefinedCache;
+      cache_info->type=DiskCache;
+      RelinquishPixelCachePixels(cache_info);  /* close fd, drop temp file */
       ThrowFileException(exception,CacheError,"UnableToExtendCache",
         image->filename);
       return(MagickFalse);
@@ -4232,10 +4335,13 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                 }
               if (status == 0)
                 {
-                  if ((source_info.storage_class != UndefinedClass) &&
-                      (mode != ReadMode))
-                    RelinquishPixelCachePixels(&source_info);
-                  cache_info->type=UndefinedCache;
+                  /*
+                    The clone failed: release the storage just acquired for
+                    this cache (memory, mapping, temp file, resources);
+                    resetting the type alone would leak it.  The source was
+                    already relinquished above.
+                  */
+                  RelinquishPixelCachePixels(cache_info);
                   return(MagickFalse);
                 }
               return(MagickTrue);
@@ -4263,7 +4369,7 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
     }
   if (status == 0)
     {
-      cache_info->type=UndefinedCache;
+      RelinquishPixelCachePixels(cache_info);  /* close + remove temp file */
       return(MagickFalse);
     }
   return(MagickTrue);
@@ -4357,9 +4463,11 @@ MagickExport MagickBooleanType PersistPixelCache(Image *image,
   status=AcquireMagickResource(DiskResource,cache_info->length);
   if (status == MagickFalse)
     {
-      cache_info->type=UndefinedCache;
-      (void) memset(image->channel_map,0,MaxPixelChannels*
-        sizeof(*image->channel_map));
+      /*
+        Failing to persist must not destroy the live image: leave the source
+        cache and channel map untouched (previously its type was reset, which
+        leaked its pixels and left the image unusable).
+      */
       (void) ThrowMagickException(exception,GetMagickModule(),CacheError,
         "CacheResourcesExhausted","`%s'",image->filename);
       return(MagickFalse);
@@ -5247,10 +5355,18 @@ MagickExport MagickBooleanType ReshapePixelCache(Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   assert(image->cache != (void *) NULL);
+  if ((columns == 0) || (rows == 0))
+    ThrowBinaryException(ImageError,"NegativeOrZeroImageSize",image->filename);
   extent=(MagickSizeType) columns*rows;
   if (extent > ((MagickSizeType) image->columns*image->rows))
     ThrowBinaryException(ImageError,"WidthOrHeightExceedsLimit",
       image->filename);
+  /*
+    Take exclusive ownership first: the cache may be shared with other
+    images, which must not see their geometry change underneath them.
+  */
+  if (SyncImagePixelCache(image,exception) == MagickFalse)
+    return(MagickFalse);
   image->columns=columns;
   image->rows=rows;
   cache_info=(CacheInfo *) image->cache;
@@ -5479,10 +5595,15 @@ static Quantum *SetPixelCacheNexusPixels(
   if (((cache_info->type == MemoryCache) || (cache_info->type == MapCache)) &&
       (buffered == MagickFalse))
     {
+      /*
+        Bounds are compared by subtraction (rows, columns, width and height
+        are all bounded by the width/height limits) so a large x or y cannot
+        overflow the addition.
+      */
       if (((x >= 0) && (y >= 0) &&
-          (((ssize_t) height+y-1) < (ssize_t) cache_info->rows)) &&
+          (y <= ((ssize_t) cache_info->rows-(ssize_t) height))) &&
           (((x == 0) && (width == cache_info->columns)) || ((height == 1) &&
-          (((ssize_t) width+x-1) < (ssize_t) cache_info->columns))))
+          (x <= ((ssize_t) cache_info->columns-(ssize_t) width)))))
         {
           MagickOffsetType
             offset;
@@ -5647,7 +5768,8 @@ static MagickBooleanType SetCacheAlphaChannel(Image *image,const Quantum alpha,
       SetPixelAlpha(image,alpha,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    status=SyncCacheViewAuthenticPixels(image_view,exception);
+    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      status=MagickFalse;  /* a later row must not mask this failure */
   }
   image_view=DestroyCacheView(image_view);
   return(status);
@@ -5813,9 +5935,8 @@ MagickPrivate MagickBooleanType SyncAuthenticPixelCacheNexus(Image *image,
     }
   assert(cache_info->signature == MagickCoreSignature);
   status=WritePixelCachePixels(cache_info,nexus_info,exception);
-  if ((cache_info->metacontent_extent != 0) &&
-      (WritePixelCacheMetacontent(cache_info,nexus_info,exception) == MagickFalse))
-    return(MagickFalse);
+  if ((status != MagickFalse) && (cache_info->metacontent_extent != 0))
+    status=WritePixelCacheMetacontent(cache_info,nexus_info,exception);
   if ((status != MagickFalse) && (image->taint == MagickFalse))
     image->taint=MagickTrue;
   return(status);

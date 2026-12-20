@@ -18,33 +18,38 @@
 #ifndef MAGICKCORE_RANDOM_PRIVATE_H
 #define MAGICKCORE_RANDOM_PRIVATE_H
 
+#include <string.h>
+#include "MagickCore/exception-private.h"
+#include "MagickCore/memory_.h"
+#include "MagickCore/random_.h"
+#include "MagickCore/resource_.h"
 #include "MagickCore/thread-private.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
 
-extern MagickPrivate double
-  GetRandomInfoNormalize(const RandomInfo *);
-
-extern MagickPrivate MagickBooleanType
-  RandomComponentGenesis(void);
-
-extern MagickPrivate unsigned long
-  *GetRandomInfoSeed(RandomInfo *);
-
-extern MagickPrivate void
-  RandomComponentTerminus(void);
-
-/*
-  The per-thread RandomInfo array carries its own element count in a hidden
-  header that precedes the first slot.  Destruction must use this recorded
-  count rather than re-reading the (process-wide, runtime-writable)
-  ThreadResource limit, which may have changed since the array was acquired.
-*/
 static inline size_t RandomInfoTLSHeaderSlots(void)
 {
+  /*
+    The per-thread RandomInfo array carries its own element count.
+  */
   return((sizeof(size_t)+sizeof(RandomInfo *)-1)/sizeof(RandomInfo *));
+}
+
+static inline size_t GetRandomInfoTLSCount(RandomInfo **random_info)
+{
+  RandomInfo
+    **base;
+
+  size_t
+    number_threads;
+
+  if (random_info == (RandomInfo **) NULL)
+    return(0);
+  base=random_info-RandomInfoTLSHeaderSlots();
+  (void) memcpy(&number_threads,base,sizeof(number_threads));
+  return(number_threads);
 }
 
 static inline RandomInfo **DestroyRandomInfoTLS(RandomInfo **random_info)
@@ -72,15 +77,27 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     **base,
     **random_info;
 
+  MagickSizeType
+    limit;
+
   size_t
     header_slots,
     i,
+    max_threads,
     number_threads;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  /*
+    Always allocate at least one slot.
+  */
   header_slots=RandomInfoTLSHeaderSlots();
-  base=(RandomInfo **) AcquireQuantumMemory(number_threads+header_slots,
-    sizeof(*base));
+  max_threads=(((size_t) -1)/sizeof(*base))-header_slots;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit == 0)
+    limit=1;
+  if (limit > (MagickSizeType) max_threads)
+    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
+  number_threads=(size_t) limit;
+  base=(RandomInfo **) AcquireQuantumMemory(number_threads+header_slots,sizeof(*base));
   if (base == (RandomInfo **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
   (void) memset(base,0,(number_threads+header_slots)*sizeof(*base));
@@ -90,6 +107,18 @@ static inline RandomInfo **AcquireRandomInfoTLS(void)
     random_info[i]=AcquireRandomInfo();
   return(random_info);
 }
+
+extern MagickPrivate double
+  GetRandomInfoNormalize(const RandomInfo *);
+
+extern MagickPrivate MagickBooleanType
+  RandomComponentGenesis(void);
+
+extern MagickPrivate unsigned long
+  *GetRandomInfoSeed(RandomInfo *);
+
+extern MagickPrivate void
+  RandomComponentTerminus(void);
 
 #if defined(__cplusplus) || defined(c_plusplus)
 }

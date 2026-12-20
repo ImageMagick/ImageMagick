@@ -193,6 +193,7 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
 
   ssize_t
     k,
+    quotient,
     y;
 
   static const char
@@ -241,6 +242,8 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
             image->rows*sizeof(*matte_image));
           if (matte_image == (unsigned char *) NULL)
             ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          (void) memset(matte_image,0,(size_t) number_pixels*
+            sizeof(*matte_image));
           for (y=0; y < (ssize_t) image->rows; y++)
           {
             p=GetVirtualPixels(image,0,y,image->columns,1,exception);
@@ -278,6 +281,8 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
               i++;
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
+            if (SyncAuthenticPixels(image,exception) == MagickFalse)
+              break;
           }
         }
       if (matte_image != (unsigned char *) NULL)
@@ -293,36 +298,48 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
     UIL header.
   */
   symbol=AcquireString("");
-  (void) WriteBlobString(image,"/* UIL */\n");
+  if (WriteBlobString(image,"/* UIL */\n") != 10)
+    {
+      symbol=DestroyString(symbol);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   GetPathComponent(image->filename,BasePath,basename);
   sanitized_basename=SanitizeStringForIdentifier(basename);
   (void) FormatLocaleString(buffer,MagickPathExtent,
     "value\n  %s_ct : color_table(\n",sanitized_basename);
   sanitized_basename=DestroyString(sanitized_basename);
-  (void) WriteBlobString(image,buffer);
+  if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+    {
+      symbol=DestroyString(symbol);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   GetPixelInfo(image,&pixel);
   for (i=0; i < (ssize_t) colors; i++)
   {
     /*
-      Define UIL color.
+      Define UIL color.  The extra transparent entry has no colormap slot,
+      so it must not be read from image->colormap.
     */
-    pixel=image->colormap[i];
-    pixel.colorspace=sRGBColorspace;
-    pixel.depth=8;
-    pixel.alpha=(double) OpaqueAlpha;
-    GetColorTuple(&pixel,MagickTrue,name);
-    if (transparent != MagickFalse)
-      if (i == (ssize_t) (colors-1))
-        (void) CopyMagickString(name,"None",MagickPathExtent);
+    if ((transparent != MagickFalse) && (i == (ssize_t) (colors-1)))
+      (void) CopyMagickString(name,"None",MagickPathExtent);
+    else
+      {
+        pixel=image->colormap[i];
+        pixel.colorspace=sRGBColorspace;
+        pixel.depth=8;
+        pixel.alpha=(double) OpaqueAlpha;
+        GetColorTuple(&pixel,MagickTrue,name);
+      }
     /*
       Write UIL color.
     */
-    k=i % MaxCixels;
-    symbol[0]=Cixel[k];
-    for (j=1; j < (int) characters_per_pixel; j++)
+    quotient=i;
+    for (j=0; j < (int) characters_per_pixel; j++)
     {
-      k=((i-k)/MaxCixels) % MaxCixels;
-      symbol[j]=Cixel[k];
+      symbol[j]=Cixel[quotient % MaxCixels];
+      quotient/=MaxCixels;
     }
     symbol[j]='\0';
     (void) SubstituteString(&symbol,"'","''");
@@ -334,11 +351,25 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
         "    color('%s',%s) = '%s'",name,
         GetPixelInfoIntensity(image,image->colormap+i) <
         ((double) QuantumRange/2.0) ? "background" : "foreground",symbol);
-    (void) WriteBlobString(image,buffer);
+    if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+      {
+        status=MagickFalse;
+        break;
+      }
     (void) FormatLocaleString(buffer,MagickPathExtent,"%s",
       (i == (ssize_t) (colors-1) ? ");\n" : ",\n"));
-    (void) WriteBlobString(image,buffer);
+    if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+      {
+        status=MagickFalse;
+        break;
+      }
   }
+  if (status == MagickFalse)
+    {
+      symbol=DestroyString(symbol);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   /*
     Define UIL pixels.
   */
@@ -348,34 +379,50 @@ static MagickBooleanType WriteUILImage(const ImageInfo *image_info,Image *image,
     "  %s_icon : icon(color_table = %s_ct,\n",sanitized_basename,
     sanitized_basename);
   sanitized_basename=DestroyString(sanitized_basename);
-  (void) WriteBlobString(image,buffer);
+  if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+    {
+      symbol=DestroyString(symbol);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
-    (void) WriteBlobString(image,"    \"");
+    if (WriteBlobString(image,"    \"") != 5)
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      k=((ssize_t) GetPixelIndex(image,p) % MaxCixels);
-      if (k < 0)
-        k=0;
-      symbol[0]=Cixel[k];
-      for (j=1; j < (int) characters_per_pixel; j++)
+      quotient=(ssize_t) GetPixelIndex(image,p);
+      if (quotient < 0)
+        quotient=0;
+      for (j=0; j < (int) characters_per_pixel; j++)
       {
-        k=(((int) GetPixelIndex(image,p)-k)/MaxCixels) % MaxCixels;
-        if (k < 0)
-          k=0;
-        symbol[j]=Cixel[k];
+        symbol[j]=Cixel[quotient % MaxCixels];
+        quotient/=MaxCixels;
       }
       symbol[j]='\0';
       (void) CopyMagickString(buffer,symbol,MagickPathExtent);
-      (void) WriteBlobString(image,buffer);
+      if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+        {
+          status=MagickFalse;
+          break;
+        }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
+    if (status == MagickFalse)
+      break;
     (void) FormatLocaleString(buffer,MagickPathExtent,"\"%s\n",
       (y == (ssize_t) (image->rows-1) ? ");" : ","));
-    (void) WriteBlobString(image,buffer);
+    if (WriteBlobString(image,buffer) != (ssize_t) strlen(buffer))
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)

@@ -194,7 +194,14 @@ MagickExport Image *AcquireImage(const ImageInfo *image_info,
   image->timestamp=time((time_t *) NULL);
 #endif
   time_limit=GetMagickResourceLimit(TimeResource);
-  if (time_limit != MagickResourceInfinity)
+  /*
+    A time limit whose absolute expiry does not fit in a time_t is treated
+    like an unlimited one, so timestamp+time_limit cannot overflow.
+  */
+  if ((time_limit != MagickResourceInfinity) &&
+      (time_limit <= (MagickSizeType) MAGICK_SSIZE_MAX) &&
+      ((image->timestamp <= 0) ||
+       ((time_t) time_limit <= (MAGICK_SSIZE_MAX-image->timestamp))))
     image->ttl=image->timestamp+(time_t) time_limit;
   image->debug=(GetLogEventMask() & (ImageEvent | TransformEvent | CoderEvent))
     != 0 ? MagickTrue : MagickFalse;
@@ -292,19 +299,16 @@ MagickExport Image *AcquireImage(const ImageInfo *image_info,
       if ((flags & GreaterValue) != 0)
         {
           if ((double) image->delay > floor(geometry_info.rho+0.5))
-            image->delay=(size_t) CastDoubleToSsizeT(floor(geometry_info.rho+
-              0.5));
+            image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
         }
       else
         if ((flags & LessValue) != 0)
           {
             if ((double) image->delay < floor(geometry_info.rho+0.5))
-              image->ticks_per_second=CastDoubleToSsizeT(floor(
-                geometry_info.sigma+0.5));
+              image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
           }
         else
-          image->delay=(size_t) CastDoubleToSsizeT(floor(geometry_info.rho+
-            0.5));
+          image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
       if ((flags & SigmaValue) != 0)
         image->ticks_per_second=CastDoubleToSsizeT(floor(geometry_info.sigma+
           0.5));
@@ -748,7 +752,10 @@ MagickExport MagickBooleanType ClipImagePath(Image *image,const char *pathname,
     {
       (void) SyncImage(clip_mask,exception);
       if (SetImageStorageClass(clip_mask,DirectClass,exception) == MagickFalse)
-        return(MagickFalse);
+        {
+          clip_mask=DestroyImage(clip_mask);
+          return(MagickFalse);
+        }
     }
   if (inside != MagickFalse)
     (void) NegateImage(clip_mask,MagickFalse,exception);
@@ -919,7 +926,7 @@ MagickExport Image *CloneImage(const Image *image,const size_t columns,
     (double) image->page.x-0.5));
   clone_image->tile_offset.x=CastDoubleToSsizeT(ceil((double) scale_x*
     (double) image->tile_offset.x-0.5));
-  clone_image->page.y=CastDoubleToSsizeT(ceil((double) scale_y*(double)
+  clone_image->page.y=CastDoubleToSsizeT(ceil((double) scale_y*
     (double) image->page.y-0.5));
   clone_image->tile_offset.y=CastDoubleToSsizeT(ceil((double) scale_y*
     (double) image->tile_offset.y-0.5));
@@ -1162,7 +1169,8 @@ MagickExport MagickBooleanType CopyImagePixels(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,CopyImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,CopyImageTag,progress,
+          geometry->height);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -1880,7 +1888,7 @@ MagickExport MagickBooleanType IsHighDynamicRangeImage(const Image *image,
         PixelTrait
           traits;
 
-        traits=GetPixelChannelTraits(image,(PixelChannel) i);
+        traits=GetPixelChannelTraits(image,GetPixelChannelChannel(image,i));
         if (traits == UndefinedPixelTrait)
           continue;
         pixel=(double) p[i];
@@ -2028,6 +2036,8 @@ MagickExport MagickBooleanType ModifyImage(Image **image,
   if (GetImageReferenceCount(*image) <= 1)
     return(MagickTrue);
   clone_image=CloneImage(*image,0,0,MagickTrue,exception);
+  if (clone_image == (Image *) NULL)
+    return(MagickFalse);  /* keep the caller's reference intact on failure */
   LockSemaphoreInfo((*image)->semaphore);
   (*image)->reference_count--;
   UnlockSemaphoreInfo((*image)->semaphore);
@@ -2090,12 +2100,16 @@ MagickExport Image *NewMagickImage(const ImageInfo *image_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   image=AcquireImage(image_info,exception);
-  image->columns=width;
-  image->rows=height;
   image->colorspace=background->colorspace;
   image->alpha_trait=background->alpha_trait;
   image->fuzz=background->fuzz;
   image->depth=background->depth;
+  /*
+    Validate the requested canvas (zero or oversized dimensions) before
+    touching any pixels.
+  */
+  if (SetImageExtent(image,width,height,exception) == MagickFalse)
+    return(DestroyImage(image));
   status=MagickTrue;
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -3817,12 +3831,12 @@ MagickExport Image *SmushImages(const Image *images,
           width=next->columns;
         height+=next->rows;
         if (next->previous != (Image *) NULL)
-          height=(size_t) MagickMax((ssize_t) height+offset,0U);
+          height=(size_t) MagickMax((ssize_t) height+offset,(ssize_t) 0);
         continue;
       }
     width+=next->columns;
     if (next->previous != (Image *) NULL)
-      width=(size_t) MagickMax((ssize_t) width+offset,0U);
+      width=(size_t) MagickMax((ssize_t) width+offset,(ssize_t) 0);
     if (next->rows > height)
       height=next->rows;
   }
@@ -3856,8 +3870,9 @@ MagickExport Image *SmushImages(const Image *images,
         x_offset-=SmushXGap(smush_image,image,offset,exception);
         y_offset-=geometry.y;
       }
-    status=CompositeImage(smush_image,image,OverCompositeOp,MagickTrue,x_offset,
-      y_offset,exception);
+    if (CompositeImage(smush_image,image,OverCompositeOp,MagickTrue,x_offset,
+          y_offset,exception) == MagickFalse)
+      status=MagickFalse;  /* do not let a later success mask a failure */
     proceed=SetImageProgress(image,SmushImageTag,n,number_images);
     if (proceed == MagickFalse)
       break;
@@ -4281,10 +4296,10 @@ MagickExport MagickBooleanType SyncImageSettings(const ImageInfo *image_info,
           {
             if (units == PixelsPerInchResolution)
               {
-                image->resolution.x=(double) ((size_t) (100.0*2.54*
-                  image->resolution.x+0.5))/100.0;
-                image->resolution.y=(double) ((size_t) (100.0*2.54*
-                  image->resolution.y+0.5))/100.0;
+                image->resolution.x=(double) CastDoubleToSizeT(100.0*2.54*
+                  image->resolution.x+0.5)/100.0;
+                image->resolution.y=(double) CastDoubleToSizeT(100.0*2.54*
+                  image->resolution.y+0.5)/100.0;
               }
             break;
           }

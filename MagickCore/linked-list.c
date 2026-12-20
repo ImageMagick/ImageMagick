@@ -464,12 +464,12 @@ MagickExport void *GetValueFromLinkedList(LinkedListInfo *list_info,
 %
 %  The format of the InsertValueInLinkedList method is:
 %
-%      MagickBooleanType InsertValueInLinkedList(ListInfo *list_info,
+%      MagickBooleanType InsertValueInLinkedList(LinkedListInfo *list_info,
 %        const size_t index,const void *value)
 %
 %  A description of each parameter follows:
 %
-%    o list_info: the hashmap info.
+%    o list_info: the linked-list info.
 %
 %    o index: the index.
 %
@@ -560,15 +560,14 @@ MagickExport MagickBooleanType InsertValueInLinkedList(
 %
 %  The format of the InsertValueInSortedLinkedList method is:
 %
-%      MagickBooleanType InsertValueInSortedLinkedList(ListInfo *list_info,
+%      MagickBooleanType InsertValueInSortedLinkedList(
+%        LinkedListInfo *list_info,
 %        int (*compare)(const void *,const void *),void **replace,
 %        const void *value)
 %
 %  A description of each parameter follows:
 %
-%    o list_info: the hashmap info.
-%
-%    o index: the index.
+%    o list_info: the linked-list info.
 %
 %    o compare: the compare method.
 %
@@ -601,48 +600,61 @@ MagickExport MagickBooleanType InsertValueInSortedLinkedList(
   next->value=(void *) value;
   element=(ElementInfo *) NULL;
   LockSemaphoreInfo(list_info->semaphore);
-  if (list_info->elements == list_info->capacity)
-    {
-      UnlockSemaphoreInfo(list_info->semaphore);
-      next=(ElementInfo *) RelinquishMagickMemory(next);
-      return(MagickFalse);
-    }
+  /*
+    Locate the insertion point: on exit, element is the predecessor (NULL for
+    the head) and next->next is the successor (NULL for the tail).
+  */
+  i=1;
   next->next=list_info->head;
   while (next->next != (ElementInfo *) NULL)
   {
     i=compare(value,next->next->value);
     if ((i < 0) || ((replace != (void **) NULL) && (i == 0)))
-      {
-        if (i == 0)
-          {
-            ElementInfo
-              *duplicate;
-
-            duplicate=next->next;
-            *replace=duplicate->value;
-            next->next=duplicate->next;
-            if (list_info->next == duplicate)
-              list_info->next=next;
-            duplicate=(ElementInfo *) RelinquishMagickMemory(duplicate);
-            list_info->elements--;
-          }
-        if (element != (ElementInfo *) NULL)
-          element->next=next;
-        else
-          list_info->head=next;
-        break;
-      }
+      break;
     element=next->next;
     next->next=next->next->next;
   }
-  if (next->next == (ElementInfo *) NULL)
+  if ((next->next != (ElementInfo *) NULL) && (i == 0))
     {
-      if (element != (ElementInfo *) NULL)
-        element->next=next;
-      else
-        list_info->head=next;
-      list_info->tail=next;
+      ElementInfo
+        *duplicate;
+
+      /*
+        Replace the duplicate in place; the element count does not grow, so a
+        full list may still accept a replacement.
+      */
+      duplicate=next->next;
+      *replace=duplicate->value;
+      next->next=duplicate->next;
+      if (list_info->next == duplicate)
+        list_info->next=next;
+      if (list_info->tail == duplicate)
+        list_info->tail=next;
+      duplicate=(ElementInfo *) RelinquishMagickMemory(duplicate);
+      list_info->elements--;
     }
+  else
+    {
+      if (list_info->elements == list_info->capacity)
+        {
+          UnlockSemaphoreInfo(list_info->semaphore);
+          next=(ElementInfo *) RelinquishMagickMemory(next);
+          return(MagickFalse);
+        }
+      /*
+        Keep the iterator consistent with InsertValueInLinkedList(): a value
+        inserted immediately before the iterator position (or appended to an
+        exhausted or empty iterator) is returned next.
+      */
+      if (list_info->next == next->next)
+        list_info->next=next;
+    }
+  if (element != (ElementInfo *) NULL)
+    element->next=next;
+  else
+    list_info->head=next;
+  if (next->next == (ElementInfo *) NULL)
+    list_info->tail=next;
   list_info->elements++;
   UnlockSemaphoreInfo(list_info->semaphore);
   return(MagickTrue);
@@ -998,7 +1010,7 @@ MagickExport void *RemoveLastElementFromLinkedList(LinkedListInfo *list_info)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ResetLinkedListIterator() resets the lined-list iterator.  Use it in
+%  ResetLinkedListIterator() resets the linked-list iterator.  Use it in
 %  conjunction with GetNextValueInLinkedList() to iterate over all the values
 %  in the linked-list.
 %

@@ -131,6 +131,7 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   Image
     *image,
     *next_image,
+    *p,
     *pwp_image;
 
   ImageInfo
@@ -143,18 +144,12 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
-  Image
-    *p;
-
-  ssize_t
-    i;
-
   size_t
-    filesize,
-    length;
+    filesize;
 
   ssize_t
-    count;
+    count,
+    i;
 
   unsigned char
     magick[MagickPathExtent];
@@ -164,11 +159,11 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   */
   assert(image_info != (const ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
-  assert(exception != (ExceptionInfo *) NULL);
-  assert(exception->signature == MagickCoreSignature);
   image=AcquireImage(image_info,exception);
   status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
   if (status == MagickFalse)
@@ -177,7 +172,7 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
       return((Image *) NULL);
     }
   pwp_image=image;
-  memset(magick,0,sizeof(magick));
+  (void) memset(magick,0,sizeof(magick));
   count=ReadBlob(pwp_image,5,magick);
   if ((count != 5) || (LocaleNCompare((char *) magick,"SFW95",5) != 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -185,9 +180,12 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) SetImageInfoProgressMonitor(read_info,(MagickProgressMonitor) NULL,
     (void *) NULL);
   SetImageInfoBlob(read_info,(void *) NULL,0);
-  unique_file=AcquireUniqueFileResource(filename);
-  (void) FormatLocaleString(read_info->filename,MagickPathExtent,"sfw:%s",
-    filename);
+  /*
+    The PWP container only carries the embedded SFW slides; it must not be
+    returned as a (0x0) frame of its own.
+  */
+  image=NewImageList();
+  status=MagickTrue;
   for ( ; ; )
   {
     (void) memset(magick,0,sizeof(magick));
@@ -201,56 +199,67 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
     if (c == EOF)
       {
-        (void) RelinquishUniqueFileResource(filename);
-        read_info=DestroyImageInfo(read_info);
-        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+        /*
+          Running out of data after the last slide is the normal exit.
+        */
+        if (image == (Image *) NULL)
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            CorruptImageError,"ImproperImageHeader","`%s'",
+            pwp_image->filename);
+        break;
       }
-    if (LocaleNCompare((char *) (magick+12),"SFW94A",6) != 0)
+    filesize=65536UL*magick[2]+256UL*magick[1]+magick[0];
+    if ((MagickSizeType) filesize > GetBlobSize(pwp_image))
       {
-        (void) RelinquishUniqueFileResource(filename);
-        read_info=DestroyImageInfo(read_info);
-        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          CorruptImageError,"InsufficientImageDataInFile","`%s'",
+          pwp_image->filename);
+        break;
       }
     /*
-      Dump SFW image to a temporary file.
+      Dump this SFW slide to its own temporary file.
     */
     file=(FILE *) NULL;
+    unique_file=AcquireUniqueFileResource(filename);
     if (unique_file != -1)
       file=fdopen(unique_file,"rb+");
     if ((unique_file == -1) || (file == (FILE *) NULL))
       {
+        if (unique_file != -1)
+          (void) close_utf8(unique_file);
         (void) RelinquishUniqueFileResource(filename);
-        read_info=DestroyImageInfo(read_info);
-        ThrowFileException(exception,FileOpenError,"UnableToWriteFile",
-          image->filename);
-        image=DestroyImageList(image);
-        return((Image *) NULL);
+        ThrowFileException(exception,FileOpenError,
+          "UnableToCreateTemporaryFile",filename);
+        status=MagickFalse;
+        break;
       }
-    length=fwrite("SFW94A",1,6,file);
-    (void) length;
-    filesize=65535*magick[2]+256L*magick[1]+magick[0];
-    for (i=0; i < (ssize_t) filesize; i++)
+    if (fwrite("SFW94A",1,6,file) != 6)
+      c=EOF;
+    for (i=0; (c != EOF) && (i < (ssize_t) filesize); i++)
     {
       c=ReadBlobByte(pwp_image);
       if (c == EOF)
         break;
       if (fputc(c,file) != c)
-        break;
+        c=EOF;
     }
-    if (fseek(file,0,SEEK_SET) != 0)
-      ThrowReaderException(FileOpenError,"UnableToCreateTemporaryFile");
-    if (c == EOF)
+    if ((c == EOF) || (fflush(file) != 0) || (fseek(file,0,SEEK_SET) != 0))
       {
+        (void) fclose(file);
         (void) RelinquishUniqueFileResource(filename);
-        read_info=DestroyImageInfo(read_info);
-        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          CorruptImageError,"UnexpectedEndOfFile","`%s'",pwp_image->filename);
+        break;
       }
+    (void) FormatLocaleString(read_info->filename,MagickPathExtent,"sfw:%s",
+      filename);
     read_info->file=file;
     next_image=ReadImage(read_info,exception);
+    read_info->file=(FILE *) NULL;
+    (void) fclose(file);
+    (void) RelinquishUniqueFileResource(filename);
     if (next_image == (Image *) NULL)
       break;
-    (void) FormatLocaleString(next_image->filename,MagickPathExtent,
-      "slide_%02ld.sfw",(long) next_image->scene);
     if (image == (Image *) NULL)
       image=next_image;
     else
@@ -263,6 +272,8 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
         next_image->scene=p->scene+1;
         p->next=next_image;
       }
+    (void) FormatLocaleString(next_image->filename,MagickPathExtent,
+      "slide_%02ld.sfw",(long) next_image->scene);
     if (image_info->number_scenes != 0)
       if (next_image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
@@ -271,25 +282,11 @@ static Image *ReadPWPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if (status == MagickFalse)
       break;
   }
-  if (unique_file != -1)
-    (void) close_utf8(unique_file);
-  (void) RelinquishUniqueFileResource(filename);
   read_info=DestroyImageInfo(read_info);
-  if (image != (Image *) NULL)
-    {
-      if (EOFBlob(image) != MagickFalse)
-        {
-          char
-            *message;
-
-          message=GetExceptionMessage(errno);
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            CorruptImageError,"UnexpectedEndOfFile","`%s': %s",image->filename,
-            message);
-          message=DestroyString(message);
-        }
-      (void) CloseBlob(image);
-    }
+  (void) CloseBlob(pwp_image);
+  pwp_image=DestroyImage(pwp_image);
+  if ((status == MagickFalse) && (image != (Image *) NULL))
+    image=DestroyImageList(image);
   return(GetFirstImageInList(image));
 }
 

@@ -254,8 +254,12 @@ MagickExport MagickBooleanType CycleColormapImage(Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      index=((ssize_t) GetPixelIndex(image,q)+shift) % (ssize_t)
-        image->colors;
+      /*
+        Constrain first: a negative or NaN HDRI index would otherwise yield a
+        negative remainder and an out-of-bounds colormap read.
+      */
+      index=(ConstrainColormapIndex(image,(ssize_t) GetPixelIndex(image,q),
+        exception)+shift) % (ssize_t) image->colors;
       SetPixelIndex(image,(Quantum) index,q);
       SetPixelViaPixelInfo(image,image->colormap+(ssize_t) index,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
@@ -364,7 +368,7 @@ MagickExport MagickBooleanType SortColormapByIntensity(Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if ((image->storage_class != PseudoClass) ||
-      (image->colormap == (PixelInfo *) NULL))
+      (image->colormap == (PixelInfo *) NULL) || (image->colors == 0))
     return(MagickTrue);
   /*
     Allocate memory for the sort keys, the old->new index map, and a scratch
@@ -374,7 +378,7 @@ MagickExport MagickBooleanType SortColormapByIntensity(Image *image,
     sizeof(*entries));
   remap=(size_t *) AcquireQuantumMemory((size_t) image->colors,
     sizeof(*remap));
-  colormap=(PixelInfo *) AcquireQuantumMemory((size_t) image->colors+1,
+  colormap=(PixelInfo *) AcquireQuantumMemory((size_t) image->colors,
     sizeof(*colormap));
   if ((entries == (IntensityEntry *) NULL) || (remap == (size_t *) NULL) ||
       (colormap == (PixelInfo *) NULL))
@@ -412,9 +416,13 @@ MagickExport MagickBooleanType SortColormapByIntensity(Image *image,
     colormap[j]=image->colormap[entries[j].index];
     remap[entries[j].index]=(size_t) j;
   }
-  colormap[image->colors]=image->colormap[image->colors];
+  /*
+    Only the first image->colors entries are guaranteed to exist: colormaps
+    not built by AcquireImageColormap() may lack the spare trailing slot, so
+    reading or writing image->colormap[image->colors] could overrun the heap.
+  */
   entries=(IntensityEntry *) RelinquishMagickMemory(entries);
-  (void) memcpy(image->colormap,colormap,((size_t) image->colors+1)*
+  (void) memcpy(image->colormap,colormap,(size_t) image->colors*
     sizeof(*colormap));
   colormap=(PixelInfo *) RelinquishMagickMemory(colormap);
   /*

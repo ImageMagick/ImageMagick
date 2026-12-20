@@ -201,6 +201,7 @@
 #include "MagickCore/quantum.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/random_.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -1478,9 +1479,8 @@ static DoublePixelPacket **DestroyPixelTLS(DoublePixelPacket **pixels)
     i;
 
   assert(pixels != (DoublePixelPacket **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixels[i] != (DoublePixelPacket *) NULL)
-      pixels[i]=(DoublePixelPacket *) RelinquishMagickMemory(pixels[i]);
+  for (i=0; pixels[i] != (DoublePixelPacket *) NULL; i++)
+    pixels[i]=(DoublePixelPacket *) RelinquishMagickMemory(pixels[i]);
   pixels=(DoublePixelPacket **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
@@ -1496,12 +1496,12 @@ static DoublePixelPacket **AcquirePixelTLS(const size_t count)
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixels=(DoublePixelPacket **) AcquireQuantumMemory(number_threads,
+  number_threads=GetMagickThreadSlotCount(sizeof(*pixels));
+  pixels=(DoublePixelPacket **) AcquireQuantumMemory(number_threads+1,
     sizeof(*pixels));
   if (pixels == (DoublePixelPacket **) NULL)
     return((DoublePixelPacket **) NULL);
-  (void) memset(pixels,0,number_threads*sizeof(*pixels));
+  (void) memset(pixels,0,(number_threads+1)*sizeof(*pixels));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     pixels[i]=(DoublePixelPacket *) AcquireQuantumMemory(count,2*
@@ -1582,7 +1582,7 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const int
-      id = GetOpenMPThreadId();
+      id = 0;  /* serial loop: only slot 0 is used */
 
     DoublePixelPacket
       *current,
@@ -1723,19 +1723,22 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
       current[u].blue=pixel.blue-color.blue;
       if (cube.associate_alpha != MagickFalse)
         current[u].alpha=pixel.alpha-color.alpha;
-      if (image->progress_monitor != (MagickProgressMonitor) NULL)
-        {
-          MagickBooleanType
-            proceed;
-
-          proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,
-            image->rows);
-          if (proceed == MagickFalse)
-            status=MagickFalse;
-        }
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+        /*
+          Report progress once per row, not once per pixel.
+        */
+        proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,
+          image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
   }
   image_view=DestroyCacheView(image_view);
   pixels=DestroyPixelTLS(pixels);
@@ -1874,6 +1877,41 @@ static MagickBooleanType Riemersma(Image *image,CacheView *image_view,
   MagickBooleanType
     status;
 
+  ssize_t
+    extent,
+    x,
+    y;
+
+  /*
+    A curve of this level visits every cell of a square whose side is 2^level
+    and leaves the cursor on a neighboring corner.  The curve is sized to the
+    longer image dimension, so for an elongated image most of these squares
+    lie entirely outside it and visiting them cell by cell costs time
+    quadratic in that dimension.  Cells outside the image are never dithered,
+    so skip such a square and just advance the cursor to where the traversal
+    would have left it.
+  */
+  extent=(ssize_t) (((size_t) 1 << level)-1);
+  x=cube_info->x;
+  y=cube_info->y;
+  if ((direction == EastGravity) || (direction == SouthGravity))
+    {
+      x-=extent;
+      y-=extent;
+    }
+  if ((x >= (ssize_t) image->columns) || (y >= (ssize_t) image->rows) ||
+      ((x+extent) < 0) || ((y+extent) < 0))
+    {
+      switch (direction)
+      {
+        case WestGravity: cube_info->y+=extent; break;
+        case EastGravity: cube_info->y-=extent; break;
+        case NorthGravity: cube_info->x+=extent; break;
+        case SouthGravity: cube_info->x-=extent; break;
+        default: break;
+      }
+      return(MagickTrue);
+    }
   status=MagickTrue;
   if (level == 1)
     switch (direction)
@@ -2310,7 +2348,8 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   image->total_colors=GetNumberColors(image,(FILE *) NULL,exception);
   (void) memset(&image->error,0,sizeof(image->error));
-  if (image->storage_class == DirectClass)
+  if ((image->storage_class == DirectClass) ||
+      (image->colormap == (PixelInfo *) NULL) || (image->colors == 0))
     return(MagickTrue);
   alpha=1.0;
   beta=1.0;
@@ -2337,6 +2376,8 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       index=(ssize_t) GetPixelIndex(image,p);
+      if ((index < 0) || (index >= (ssize_t) image->colors))
+        index=0;  /* corrupt index: never read outside the colormap */
       if (image->alpha_trait != UndefinedPixelTrait)
         {
           alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,p));
@@ -2460,9 +2501,8 @@ static KmeansInfo **DestroyKmeansTLS(KmeansInfo **kmeans_info)
     i;
 
   assert(kmeans_info != (KmeansInfo **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (kmeans_info[i] != (KmeansInfo *) NULL)
-      kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
+  for (i=0; kmeans_info[i] != (KmeansInfo *) NULL; i++)
+    kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
   kmeans_info=(KmeansInfo **) RelinquishMagickMemory(kmeans_info);
   return(kmeans_info);
 }
@@ -2482,7 +2522,8 @@ static int DominantColorCompare(const void *x,const void *y)
   return(0);
 }
 
-static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
+static KmeansInfo **AcquireKmeansTLS(const size_t number_colors,
+  size_t *number_slots)
 {
   KmeansInfo
     **kmeans_info;
@@ -2493,12 +2534,13 @@ static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads,
+  number_threads=GetMagickThreadSlotCount(sizeof(*kmeans_info));
+  *number_slots=number_threads;
+  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads+1,
     sizeof(*kmeans_info));
   if (kmeans_info == (KmeansInfo **) NULL)
     return((KmeansInfo **) NULL);
-  (void) memset(kmeans_info,0,number_threads*sizeof(*kmeans_info));
+  (void) memset(kmeans_info,0,(number_threads+1)*sizeof(*kmeans_info));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
     kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors,
@@ -2699,13 +2741,13 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
   /*
     Iterative refinement.
   */
-  kmeans_pixels=AcquireKmeansTLS(MagickMax(number_colors,image->colors));
+  kmeans_pixels=AcquireKmeansTLS(MagickMax(number_colors,image->colors),
+    &number_threads);
   if (kmeans_pixels == (KmeansInfo **) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
   previous_tolerance=0.0;
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
   image_view=AcquireAuthenticCacheView(image,exception);
   for (n=0; n < (ssize_t) max_iterations; n++)
   {
@@ -2720,7 +2762,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
       (void) memset(kmeans_pixels[j],0,image->colors*sizeof(*kmeans_pixels[j]));
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp parallel for schedule(dynamic) shared(status) \
-      magick_number_threads(image,image,image->rows,1)
+      magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {
@@ -2975,6 +3017,18 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         if ((traits & UpdatePixelTrait) != 0)
           channels++;
       }
+      if (pow((double) levels,(double) channels) > 16777216.0)
+        {
+          /*
+            levels^channels would overflow or exhaust memory (e.g. many
+            meta channels); refuse rather than allocate a gigantic map.
+          */
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"WidthOrHeightExceedsLimit","`%s'",
+            image->filename);
+          status=MagickFalse;
+          break;
+        }
       number_columns=(size_t) pow((double) levels,(double) channels);
       map_image=CloneImage(image,number_columns,1,MagickTrue,exception);
       if (map_image == (Image *) NULL)
@@ -4112,6 +4166,8 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
     colormap_index[(ssize_t) image->colormap[i].alpha]=j;
   }
   image->colors=(size_t) (j+1);
+  for (i=0; i < (ssize_t) image->colors; i++)
+    colormap[i].alpha=(double) OpaqueAlpha;  /* alpha held a sort key */
   image->colormap=(PixelInfo *) RelinquishMagickMemory(image->colormap);
   image->colormap=colormap;
   status=MagickTrue;
@@ -4138,8 +4194,19 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      SetPixelIndex(image,(Quantum) colormap_index[(size_t) ((double)
-        GetPixelIndex(image,q)+0.5)],q);
+      double
+        index;
+
+      /*
+        Clamp the lookup: HDRI indexes are floating point and may be negative
+        or exceed the index table.
+      */
+      index=(double) GetPixelIndex(image,q)+0.5;
+      if ((IsNaN(index) != 0) || (index < 0.0))
+        index=0.0;
+      if (index >= (double) extent)
+        index=(double) (extent-1);
+      SetPixelIndex(image,(Quantum) colormap_index[(size_t) index],q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)

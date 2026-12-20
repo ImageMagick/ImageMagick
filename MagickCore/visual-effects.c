@@ -190,7 +190,8 @@ MagickExport Image *AddNoiseImage(const Image *image,const NoiseType noise_type,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,noise_image,image->rows,key == ~0UL ? 0 : 2)
+    magick_number_threads_capped(image,noise_image,image->rows, \
+      key == ~0UL ? 0 : 2,GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1770,8 +1771,9 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
           (void) CloneString(&annotate_info->text,text);
           count=FormatMagickCaption(caption_image,annotate_info,MagickTrue,
             &metrics,&text,exception);
-          status=SetImageExtent(caption_image,image->columns,(size_t)
-            ((count+1)*(metrics.ascent-metrics.descent)+0.5),exception);
+          status=SetImageExtent(caption_image,image->columns,
+            CastDoubleToSizeT((count+1)*(metrics.ascent-metrics.descent)+0.5),
+            exception);
           if (status == MagickFalse)
             caption_image=DestroyImage(caption_image);
           else
@@ -2244,7 +2246,9 @@ MagickExport Image *SketchImage(const Image *image,const double radius,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(random_image,random_image,random_image->rows,key == ~0UL ? 0 : 2)
+    magick_number_threads_capped(random_image,random_image, \
+      random_image->rows,key == ~0UL ? 0 : 2, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) random_image->rows; y++)
   {

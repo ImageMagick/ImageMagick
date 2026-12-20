@@ -64,6 +64,7 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/property.h"
@@ -162,6 +163,9 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   const DelegateInfo
     *delegate_info;
+
+  const char
+    *delegate_name;
 
   Image
     *image,
@@ -318,14 +322,28 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g",(double)
     page.width,(double) page.height);
   if (image_info->monochrome != MagickFalse)
-    delegate_info=GetDelegateInfo("pcl:mono",(char *) NULL,exception);
+    delegate_name="pcl:mono";
   else
-     if (cmyk != MagickFalse)
-       delegate_info=GetDelegateInfo("pcl:cmyk",(char *) NULL,exception);
-     else
-       delegate_info=GetDelegateInfo("pcl:color",(char *) NULL,exception);
+    if (cmyk != MagickFalse)
+      delegate_name="pcl:cmyk";
+    else
+      delegate_name="pcl:color";
+  /*
+    The delegate is run directly rather than through InvokeDelegate(), so
+    enforce the delegate policy on its name here.
+  */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      (void) RelinquishUniqueFileResource(input_filename);
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
+      (void) RelinquishUniqueFileResource(input_filename);
       image=DestroyImage(image);
       return((Image *) NULL);
     }
@@ -348,13 +366,20 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   *read_info->magick='\0';
   if (read_info->number_scenes != 0)
     {
+      char
+        pages[MagickPathExtent];
+
+      /*
+        Append the page range; do not overwrite the -g page geometry.
+      */
       if (read_info->number_scenes != 1)
-        (void) FormatLocaleString(options,MagickPathExtent,"-dLastPage=%.17g",
+        (void) FormatLocaleString(pages,MagickPathExtent,"-dLastPage=%.17g",
           (double) (read_info->scene+read_info->number_scenes));
       else
-        (void) FormatLocaleString(options,MagickPathExtent,
+        (void) FormatLocaleString(pages,MagickPathExtent,
           "-dFirstPage=%.17g -dLastPage=%.17g",(double) read_info->scene+1,
           (double) (read_info->scene+read_info->number_scenes));
+      (void) ConcatenateMagickString(options,pages,MagickPathExtent);
       read_info->number_scenes=0;
       if (read_info->scenes != (char *) NULL)
         *read_info->scenes='\0';
@@ -372,6 +397,8 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (char *) NULL,exception);
   if (exit_code != 0)
     {
+      (void) RelinquishUniqueFileResource(read_info->filename);
+      (void) RelinquishUniqueFileResource(input_filename);
       read_info=DestroyImageInfo(read_info);
       ThrowReaderException(DelegateError,"PCLDelegateFailed");
     }
@@ -764,10 +791,10 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
         bits_per_pixel=1;
       }
     else
-      if (image->storage_class == DirectClass)
+      if ((image->storage_class == DirectClass) || (image->colors > 256))
         {
           /*
-            DirectClass image.
+            DirectClass image, or a colormap too large for 8-bit indexes.
           */
           bits_per_pixel=24;
           (void) WriteBlobString(image,"\033*v6W"); /* set color mode */

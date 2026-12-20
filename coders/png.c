@@ -3941,6 +3941,8 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
    *    Throwing an Exception when an error occurs.
    */
   image->depth=(size_t) ping_file_depth;
+  if ((int) ping_color_type == PNG_COLOR_TYPE_PALETTE)
+    image->depth=8;  /* palette entries are 8-bit samples */
   return(image);
 
 /* end of reading one PNG image */
@@ -9687,28 +9689,28 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
       if (image->units == PixelsPerInchResolution)
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_METER;
-          ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT((100.0*
-            image->resolution.x)/2.54);
-          ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT((100.0*
-            image->resolution.y+0.5)/2.54);
+          ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
+            image->resolution.x/2.54+0.5);
+          ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
+            image->resolution.y/2.54+0.5);
         }
 
       else if (image->units == PixelsPerCentimeterResolution)
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_METER;
           ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
-            image->resolution.x);
+            image->resolution.x+0.5);
           ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(100.0*
-            image->resolution.y);
+            image->resolution.y+0.5);
         }
 
       else
         {
           ping_pHYs_unit_type=PNG_RESOLUTION_UNKNOWN;
           ping_pHYs_x_resolution=(png_uint_32) CastDoubleToSizeT(
-            image->resolution.x);
+            image->resolution.x+0.5);
           ping_pHYs_y_resolution=(png_uint_32) CastDoubleToSizeT(
-            image->resolution.y);
+            image->resolution.y+0.5);
         }
 
       if (logging != MagickFalse)
@@ -12933,7 +12935,8 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
   PNGType(chunk,mng_JDAT);
   LogPNGChunk(logging,mng_JDAT,length);
   (void) WriteBlob(image,4,chunk);
-  (void) WriteBlob(image,length,blob);
+  if (WriteBlob(image,length,blob) != (ssize_t) length)
+    status=MagickFalse;
   (void) WriteBlobMSBULong(image,crc32(crc32(0,chunk,4),blob,(uInt) length));
 
   jpeg_image=DestroyImage(jpeg_image);

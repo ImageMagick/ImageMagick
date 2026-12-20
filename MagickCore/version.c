@@ -198,6 +198,9 @@ MagickExport const char *GetMagickDelegates(void)
 #if defined(MAGICKCORE_RSVG_DELEGATE)
   " rsvg"
 #endif
+#if defined(MAGICKCORE_THORVG_DELEGATE)
+  " thorvg"
+#endif
 #if defined(MAGICKCORE_TIFF_DELEGATE)
   " tiff"
 #endif
@@ -306,7 +309,7 @@ MagickExport const char *GetMagickFeatures(void)
 #if defined(MAGICKCORE_HAVE_TCMALLOC)
   "TCMalloc "
 #endif
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   "Zero-configuration "
 #endif
 #if (MAGICKCORE_QUANTUM_DEPTH == 64)
