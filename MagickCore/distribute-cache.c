@@ -475,13 +475,6 @@ static int ComputeHMACSHA256MacParts(const void *key,size_t key_length,const voi
   WipeDPCKey((unsigned char *) &sha256_hash,sizeof(sha256_hash));
   return(0);
 }
-
-static int ComputeHMACSHA256Mac(const void *key,size_t key_length,const void *message,
-  size_t message_length,unsigned char *mac,size_t mac_length)
-{
-  return(ComputeHMACSHA256MacParts(key,key_length,(const void *) NULL,0,message,message_length,
-    mac,mac_length));
-}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -850,19 +843,6 @@ static inline const unsigned char *PopDPCLong(const unsigned char *p,
   *value=((uint32_t) p[0]) | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) |
     ((uint32_t) p[3] << 24);
   return(p+4);
-}
-
-static inline const unsigned char *PopDPCLongLong(const unsigned char *p,
-  uint64_t *value)
-{
-  uint32_t
-    high,
-    low;
-
-  p=PopDPCLong(p,&low);
-  p=PopDPCLong(p,&high);
-  *value=((uint64_t) high << 32) | (uint64_t) low;
-  return(p);
 }
 
 static inline MagickBooleanType IsDPCHostLSB(void)
@@ -1261,11 +1241,32 @@ static void GetDPCNonce(unsigned char nonce[DPCNonceLength])
   random_info=DestroyRandomInfo(random_info);
 }
 
+static int ComputeHMACSHA256Mac(const void *key,size_t key_length,const void *message,
+  size_t message_length,unsigned char *mac,size_t mac_length)
+{
+  return(ComputeHMACSHA256MacParts(key,key_length,(const void *) NULL,0,message,message_length,
+    mac,mac_length));
+}
+
 static inline int ExpandDPCKey(const unsigned char *session_secret,
   const char *label,unsigned char *key)
 {
   return(ComputeHMACSHA256Mac(session_secret,DPCMacLength,label,strlen(label),
     key,DPCMacLength));
+}
+
+
+static inline const unsigned char *PopDPCLongLong(const unsigned char *p,
+  uint64_t *value)
+{
+  uint32_t
+    high,
+    low;
+
+  p=PopDPCLong(p,&low);
+  p=PopDPCLong(p,&high);
+  *value=((uint64_t) high << 32) | (uint64_t) low;
+  return(p);
 }
 
 static MagickBooleanType DeriveDPCSessionKeys(const unsigned char *master_key,
