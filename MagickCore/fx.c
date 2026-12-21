@@ -1304,7 +1304,7 @@ static MagickBooleanType TokenMaybeUserSymbol (FxInfo * pfx)
   char * p = pfx->token;
   int i = 0;
   while (*p) {
-    if (!isalpha ((int)*p++)) return MagickFalse;
+    if (!isalpha ((int) ((unsigned char) *p++))) return MagickFalse;
     i++;
   }
   if (i < 2) return MagickFalse;
@@ -1390,7 +1390,7 @@ static MagickBooleanType AddColourElement (FxInfo * pfx, const PixelInfo * colou
 
 static inline void SkipSpaces (FxInfo * pfx)
 {
-  while (isspace ((int)*pfx->pex)) pfx->pex++;
+  while (isspace ((int) ((unsigned char) *pfx->pex))) pfx->pex++;
 }
 
 static inline char PeekChar (FxInfo * pfx)
@@ -1912,8 +1912,8 @@ static inline ssize_t GetHexColour (FxInfo * pfx, PixelInfo *colour)
 
   /* find end of hex digits. */
   p = pfx->pex + 1;
-  while (isxdigit ((int)*p)) p++;
-  if (isalpha ((int)*p)) {
+  while (isxdigit ((int) ((unsigned char) *p))) p++;
+  if (isalpha ((int) ((unsigned char) *p))) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), OptionError,
       "Bad hex number at", "'%s'",

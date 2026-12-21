@@ -374,7 +374,7 @@ static inline MagickBooleanType IsExecutableToken(const char *token)
   length=strlen(token);
   if (length >= 3)
     {
-      if ((isalpha((int) *token) != 0) && (token[1] == ':') &&
+      if ((isalpha((int) ((unsigned char) *token)) != 0) && (token[1] == ':') &&
           ((token[2] == '\\') || (token[2] == '/')))
         return(MagickTrue);
     }
@@ -385,7 +385,7 @@ static inline MagickBooleanType IsExecutableToken(const char *token)
       if ((*token == '.') && ((token[1] == '\\') || (token[1] == '/')))
         return(MagickTrue);
     }
-  if (isalnum((int) *token))
+  if (isalnum((int) ((unsigned char) *token)))
     return(MagickTrue);
   return(MagickFalse);
 }
