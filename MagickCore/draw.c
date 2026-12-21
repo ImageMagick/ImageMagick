@@ -6889,7 +6889,9 @@ static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
 {
   double
     alpha,
+    beta,
     *coefficients,
+    maximum_delta,
     weight;
 
   PointInfo
@@ -6915,27 +6917,28 @@ static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
     Allocate coefficients.
   */
   primitive_info=(*mvg_info->primitive_info)+mvg_info->offset;
-  quantum=number_coordinates;
+  maximum_delta=(double) number_coordinates;
   for (i=0; i < (ssize_t) number_coordinates; i++)
   {
     for (j=i+1; j < (ssize_t) number_coordinates; j++)
     {
       alpha=fabs(primitive_info[j].point.x-primitive_info[i].point.x);
-      if (alpha > (double) GetMaxMemoryRequest())
+      beta=fabs(primitive_info[j].point.y-primitive_info[i].point.y);
+      if ((isinf(alpha) != 0) || (isinf(beta) != 0))
         {
           (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),
             ResourceLimitError,"MemoryAllocationFailed","`%s'","");
           return(MagickFalse);
         }
-      if (alpha > (double) quantum)
-        quantum=(size_t) alpha;
-      alpha=fabs(primitive_info[j].point.y-primitive_info[i].point.y);
-      if (alpha > (double) quantum)
-        quantum=(size_t) alpha;
+      if (alpha > maximum_delta)
+        maximum_delta=alpha;
+      if (beta > maximum_delta)
+        maximum_delta=beta;
     }
   }
   primitive_info=(*mvg_info->primitive_info)+mvg_info->offset;
-  quantum=MagickMin(quantum/number_coordinates,BezierQuantum);
+  quantum=CastDoubleToSizeT(MagickMin(maximum_delta/
+    (double) number_coordinates,(double) BezierQuantum));
   coefficients=(double *) AcquireQuantumMemory(number_coordinates,
     sizeof(*coefficients));
   points=(PointInfo *) AcquireQuantumMemory(quantum,number_coordinates*
