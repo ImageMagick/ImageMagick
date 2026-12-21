@@ -866,28 +866,13 @@ jobs:
           XZ_OPT="-9e" tar -cJf "artifacts/ImageMagick-$VERSION.tar.xz" "ImageMagick-$VERSION"
 
       - name: Sign source archives
-        env:
-          GPG_KEY: ${{secrets.GPG_KEY}}
-          GPG_PASSPHRASE: ${{secrets.GPG_PASSPHRASE}}
-          VERSION: ${{needs.version.outputs.version}}
-        run: |
-          export GNUPGHOME
-          GNUPGHOME=$(mktemp -d)
-          trap 'gpgconf --kill gpg-agent || true; rm -rf "$GNUPGHOME"' EXIT
-
-          printf '%s' "$GPG_KEY" | gpg --batch --import
-          unset GPG_KEY
-
-          fingerprint=$(gpg --batch --list-secret-keys --with-colons \
-            | awk -F: '$1 == "fpr" && !fingerprint { fingerprint = $10 } END { print fingerprint }')
-
-          for archive in "artifacts/ImageMagick-$VERSION.7z" "artifacts/ImageMagick-$VERSION.tar.xz"; do
-            printf '%s\n' "$GPG_PASSPHRASE" \
-              | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-                  --local-user "$fingerprint" --armor --detach-sign "$archive"
-            gpg --batch --verify "$archive.asc" "$archive"
-          done
-          unset GPG_PASSPHRASE
+        uses: ImageMagick/gpg-signing-action@c3a2907afe4cbfe83ef82f5df9bcf2c4d88da6cf #v1.0.0
+        with:
+          key: ${{secrets.GPG_KEY}}
+          passphrase: ${{secrets.GPG_PASSPHRASE}}
+          files: |
+            artifacts/ImageMagick-${{needs.version.outputs.version}}.7z
+            artifacts/ImageMagick-${{needs.version.outputs.version}}.tar.xz
 
       - name: Upload source archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2

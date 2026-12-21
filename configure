@@ -791,6 +791,10 @@ UHDR_STATIC_LIBS
 UHDR_STATIC_CFLAGS
 UHDR_SHARED_LIBS
 UHDR_SHARED_CFLAGS
+THORVG_DELEGATE_FALSE
+THORVG_DELEGATE_TRUE
+THORVG_LIBS
+THORVG_CFLAGS
 TIFF_DELEGATE_FALSE
 TIFF_DELEGATE_TRUE
 TIFF_LIBS
@@ -1283,6 +1287,7 @@ with_png
 with_raw
 with_rsvg
 with_tiff
+with_thorvg
 with_uhdr
 with_urw_base35_font_dir
 with_urw_base35_type1_font_dir
@@ -1368,6 +1373,8 @@ CAIRO_SVG_CFLAGS
 CAIRO_SVG_LIBS
 TIFF_CFLAGS
 TIFF_LIBS
+THORVG_CFLAGS
+THORVG_LIBS
 UHDR_SHARED_CFLAGS
 UHDR_SHARED_LIBS
 UHDR_STATIC_CFLAGS
@@ -2144,6 +2151,7 @@ Optional Packages:
   --without-raw           disable Raw support
   --with-rsvg             enable RSVG support
   --without-tiff          disable TIFF support
+  --without-thorvg        disable ThorVG support
   --with-uhdr             enable google ultrahdr support
   --with-urw-base35-font-dir=DIR
                           URW-base35 font directory
@@ -2252,6 +2260,9 @@ Some influential environment variables:
               linker flags for CAIRO_SVG, overriding pkg-config
   TIFF_CFLAGS C compiler flags for TIFF, overriding pkg-config
   TIFF_LIBS   linker flags for TIFF, overriding pkg-config
+  THORVG_CFLAGS
+              C compiler flags for THORVG, overriding pkg-config
+  THORVG_LIBS linker flags for THORVG, overriding pkg-config
   UHDR_SHARED_CFLAGS
               C compiler flags for UHDR_SHARED, overriding pkg-config
   UHDR_SHARED_LIBS
@@ -5315,7 +5326,7 @@ MAGICK_PATCHLEVEL_VERSION=39
 
 MAGICK_VERSION=7.1.2-39
 
-MAGICK_GIT_REVISION=f2e3ef48c:20261213
+MAGICK_GIT_REVISION=e7f01cc82:20261219
 
 
 # Substitute library versioning
@@ -5349,7 +5360,7 @@ PACKAGE_LIB_VERSION=0x712
 
 PACKAGE_LIB_VERSION_NUMBER=7,1,2,39
 
-PACKAGE_RELEASE_DATE=2026-12-13
+PACKAGE_RELEASE_DATE=2026-12-19
 
 
 # Ensure that make can run correctly
@@ -35602,6 +35613,166 @@ fi
 
 
 #
+# Check for the ThorVG delegate library (renders LOTTIE, also requires ZIP).
+#
+
+# Check whether --with-thorvg was given.
+if test ${with_thorvg+y}
+then :
+  withval=$with_thorvg; with_thorvg=$withval
+else case e in #(
+  e) with_thorvg='yes' ;;
+esac
+fi
+
+
+if test "$with_thorvg" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-thorvg=$with_thorvg "
+fi
+
+have_thorvg='no'
+THORVG_CFLAGS=""
+THORVG_LIBS=""
+THORVG_PKG=""
+if test "x$with_thorvg" = "xyes" && test "$have_zip" = 'yes'; then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: -------------------------------------------------------------" >&5
+printf '%s\n' "-------------------------------------------------------------" >&6; }
+
+pkg_failed=no
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for thorvg-1 >= 1.0.0" >&5
+printf %s "checking for thorvg-1 >= 1.0.0... " >&6; }
+
+if test -n "$THORVG_CFLAGS"; then
+    pkg_cv_THORVG_CFLAGS="$THORVG_CFLAGS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"thorvg-1 >= 1.0.0\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "thorvg-1 >= 1.0.0") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_THORVG_CFLAGS=`$PKG_CONFIG --cflags "thorvg-1 >= 1.0.0" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+if test -n "$THORVG_LIBS"; then
+    pkg_cv_THORVG_LIBS="$THORVG_LIBS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"thorvg-1 >= 1.0.0\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "thorvg-1 >= 1.0.0") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_THORVG_LIBS=`$PKG_CONFIG --libs "thorvg-1 >= 1.0.0" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+
+
+
+if test $pkg_failed = yes; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+
+if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
+        _pkg_short_errors_supported=yes
+else
+        _pkg_short_errors_supported=no
+fi
+        if test $_pkg_short_errors_supported = yes; then
+	        THORVG_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "thorvg-1 >= 1.0.0" 2>&1`
+        else
+	        THORVG_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "thorvg-1 >= 1.0.0" 2>&1`
+        fi
+	# Put the nasty error message in config.log where it belongs
+	echo "$THORVG_PKG_ERRORS" >&5
+
+	have_thorvg=no
+elif test $pkg_failed = untried; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+	have_thorvg=no
+else
+	THORVG_CFLAGS=$pkg_cv_THORVG_CFLAGS
+	THORVG_LIBS=$pkg_cv_THORVG_LIBS
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+	have_thorvg=yes
+fi
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: " >&5
+printf '%s\n' "" >&6; }
+fi
+
+if test "$have_thorvg" = 'yes'; then
+  # The C bindings are an optional part of ThorVG (meson -Dbindings=capi).
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether ThorVG has C bindings" >&5
+printf %s "checking whether ThorVG has C bindings... " >&6; }
+  thorvg_save_CFLAGS="$CFLAGS"
+  thorvg_save_LIBS="$LIBS"
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+  LIBS="$THORVG_LIBS $LIBS"
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <thorvg_capi.h>
+int
+main (void)
+{
+Tvg_Animation animation;
+        (void) tvg_engine_init(0);
+        animation=tvg_animation_new();
+        (void) tvg_animation_del(animation);
+        (void) tvg_engine_term();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  have_thorvg='yes'
+else case e in #(
+  e) have_thorvg='no' ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $have_thorvg" >&5
+printf '%s\n' "$have_thorvg" >&6; }
+  CFLAGS="$thorvg_save_CFLAGS"
+  LIBS="$thorvg_save_LIBS"
+fi
+
+if test "$have_thorvg" = 'yes'; then
+
+printf '%s\n' "#define THORVG_DELEGATE 1" >>confdefs.h
+
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+else
+  THORVG_CFLAGS=""
+  THORVG_LIBS=""
+fi
+
+ if test "$have_thorvg" = 'yes'; then
+  THORVG_DELEGATE_TRUE=
+  THORVG_DELEGATE_FALSE='#'
+else
+  THORVG_DELEGATE_TRUE='#'
+  THORVG_DELEGATE_FALSE=
+fi
+
+
+
+
+
+#
 # Check for google libultrahdr delegate library
 #
 
@@ -40680,6 +40851,9 @@ fi
 if test "$have_rsvg"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES rsvg"
 fi
+if test "$have_thorvg" = 'yes' ; then
+   MAGICK_DELEGATES="$MAGICK_DELEGATES thorvg"
+fi
 if test "$have_tiff"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES tiff"
 fi
@@ -40864,7 +41038,7 @@ fi
 if test "$build_modules" != 'no'; then
     MAGICK_DEP_LIBS="$USER_LIBS $LCMS_LIBS $DMR_LIBS $FREETYPE_LIBS $RAQM_LIBS $LQR_LIBS $FFTW_LIBS $XML_LIBS $FLIF_LIBS $FONTCONFIG_LIBS $XEXT_LIBS $IPC_LIBS $X11_LIBS $XT_LIBS $BZLIB_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS"
 else
-    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $UHDR_LIBS"
+    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $THORVG_LIBS $UHDR_LIBS"
 fi
 MAGICK_EXTRA_DEP_LIBS="$GOMP_LIBS"
 
@@ -41280,6 +41454,10 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${TIFF_DELEGATE_TRUE}" && test -z "${TIFF_DELEGATE_FALSE}"; then
   as_fn_error $? "conditional \"TIFF_DELEGATE\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${THORVG_DELEGATE_TRUE}" && test -z "${THORVG_DELEGATE_FALSE}"; then
+  as_fn_error $? "conditional \"THORVG_DELEGATE\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${UHDR_DELEGATE_TRUE}" && test -z "${UHDR_DELEGATE_FALSE}"; then
@@ -43972,6 +44150,7 @@ Delegate library configuration:
   RAQM              --with-raqm=$with_raqm			$have_raqm
   RAW               --with-raw=$with_raw			$have_raw
   RSVG              --with-rsvg=$with_rsvg			$have_rsvg
+  THORVG            --with-thorvg=$with_thorvg			$have_thorvg
   TIFF              --with-tiff=$with_tiff			$have_tiff
   UHDR              --with-uhdr=$with_uhdr			$have_uhdr
   WEBP              --with-webp=$with_webp			$have_webp
@@ -44078,6 +44257,7 @@ Delegate library configuration:
   RAQM              --with-raqm=$with_raqm			$have_raqm
   RAW               --with-raw=$with_raw			$have_raw
   RSVG              --with-rsvg=$with_rsvg			$have_rsvg
+  THORVG            --with-thorvg=$with_thorvg			$have_thorvg
   TIFF              --with-tiff=$with_tiff			$have_tiff
   UHDR              --with-uhdr=$with_uhdr			$have_uhdr
   WEBP              --with-webp=$with_webp			$have_webp

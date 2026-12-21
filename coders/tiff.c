@@ -2481,7 +2481,8 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
   ExceptionInfo *exception)
 {
   ExceptionInfo
-    *dng_exception;
+    *dng_exception,
+    *tiff_read_exception;
 
   Image
     *dng_image = (Image *) NULL,
@@ -2497,17 +2498,31 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
   /*
     Read the image as TIFF and remember whether it has a DNGVersion tag.
   */
-  image=ReadTIFFImageInternal(image_info,&is_dng,exception);
-  if ((image == (Image *) NULL) || (is_dng == MagickFalse) ||
+  tiff_read_exception=AcquireExceptionInfo();
+  image=ReadTIFFImageInternal(image_info,&is_dng,tiff_read_exception);
+  if ((is_dng == MagickFalse) ||
       (image_info->affirm != MagickFalse) ||
+      (GetImageOption(image_info,"tiff:dng-nested") != (const char *) NULL) ||
       (GetMagickInfo("DNG",exception) == (const MagickInfo *) NULL))
-    return(image);
+    {
+      InheritException(exception,tiff_read_exception);
+      tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
+      return(image);
+    }
   /*
     Try the DNG image reader and only use its result when it succeeds.
   */
   dng_exception=AcquireExceptionInfo();
   read_info=CloneImageInfo(image_info);
   (void) CopyMagickString(read_info->magick,"DNG",MagickPathExtent);
+  if (SetImageOption(read_info,"tiff:dng-nested","true") == MagickFalse)
+    {
+      read_info=DestroyImageInfo(read_info);
+      dng_exception=DestroyExceptionInfo(dng_exception);
+      InheritException(exception,tiff_read_exception);
+      tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
+      return(image);
+    }
   if (*read_info->filename != '\0')
     dng_image=ReadImageWithoutPostProcessing(read_info,dng_exception);
   else
@@ -2528,6 +2543,8 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
       blob_image=DestroyImage(blob_image);
     }
   read_info=DestroyImageInfo(read_info);
+  if ((image != (Image *) NULL) || (dng_image == (Image *) NULL))
+    InheritException(exception,tiff_read_exception);
   if (dng_image != (Image *) NULL)
     {
       image=DestroyImageList(image);
@@ -2535,6 +2552,7 @@ static Image *ReadTIFFImage(const ImageInfo *image_info,
       image=dng_image;
     }
   dng_exception=DestroyExceptionInfo(dng_exception);
+  tiff_read_exception=DestroyExceptionInfo(tiff_read_exception);
   return(image);
 }
 #endif

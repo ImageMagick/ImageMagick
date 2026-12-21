@@ -538,9 +538,17 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
                 pid_t
                   pid;
 
+                /*
+                  A signal delivered to the parent must not be mistaken for a
+                  failed delegate: retry, otherwise the child is left running
+                  (and later a zombie) while its files are cleaned up.
+                */
                 child_status=0;
-                pid=(pid_t) waitpid(child_pid,&child_status,0);
-                if (pid == -1)
+                do
+                {
+                  pid=(pid_t) waitpid(child_pid,&child_status,0);
+                } while ((pid == (pid_t) -1) && (errno == EINTR));
+                if (pid == (pid_t) -1)
                   status=(-1);
                 else
                   {
@@ -980,6 +988,14 @@ static char *GetMagickPropertyLetter(ImageInfo *image_info,Image *image,
       string=GetImageProperty(image,"signature",exception);
       break;
     }
+    default:
+    {
+      /*
+        Not a delegate property: let the caller report it rather than
+        silently expanding it to an empty string.
+      */
+      return((char *) NULL);
+    }
   }
   return(SanitizeDelegateString(string));
 }
@@ -1396,20 +1412,21 @@ static int DelegateInfoCompare(const void *x,const void *y)
   int
     cmp;
 
+  /*
+    qsort() requires a consistent ordering: compare path, then the decode
+    tag, then the encode tag, treating a missing tag as an empty string.
+  */
   p=(const DelegateInfo **) x,
   q=(const DelegateInfo **) y;
   cmp=LocaleCompare((*p)->path,(*q)->path);
-  if (cmp == 0)
-    {
-      if ((*p)->decode == (char *) NULL)
-        if (((*p)->encode != (char *) NULL) &&
-            ((*q)->encode != (char *) NULL))
-          return(strcmp((*p)->encode,(*q)->encode));
-      if (((*p)->decode != (char *) NULL) &&
-          ((*q)->decode != (char *) NULL))
-        return(strcmp((*p)->decode,(*q)->decode));
-    }
-  return(cmp);
+  if (cmp != 0)
+    return(cmp);
+  cmp=strcmp((*p)->decode != (char *) NULL ? (*p)->decode : "",
+    (*q)->decode != (char *) NULL ? (*q)->decode : "");
+  if (cmp != 0)
+    return(cmp);
+  return(strcmp((*p)->encode != (char *) NULL ? (*p)->encode : "",
+    (*q)->encode != (char *) NULL ? (*q)->encode : ""));
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -1739,6 +1756,20 @@ static MagickBooleanType CopyDelegateFile(const char *source,
     ThrowPolicyException(destination,MagickFalse);
   if (IsPathAuthorized(ReadPolicyRights,source) == MagickFalse)
     ThrowPolicyException(source,MagickFalse);
+  /*
+    The delegate normally writes its output through a symbolic link to the
+    destination, so source and destination are one and the same file.  There
+    is nothing to copy: reading the whole file just to write it back over
+    itself doubles the I/O of every delegate, and opening the destination
+    with O_NOFOLLOW would reject an output path that is itself a symbolic
+    link the delegate has already (legitimately) written through.
+  */
+  if ((GetPathAttributes(source,&source_attributes) != MagickFalse) &&
+      (GetPathAttributes(destination,&attributes) != MagickFalse) &&
+      (source_attributes.st_ino != 0) &&
+      (source_attributes.st_ino == attributes.st_ino) &&
+      (source_attributes.st_dev == attributes.st_dev))
+    return(MagickTrue);
   destination_file=open_utf8(destination,O_WRONLY | O_CLOEXEC | O_BINARY |
     O_CREAT | O_NOFOLLOW,S_MODE);
   if (destination_file == -1)
@@ -1776,11 +1807,21 @@ static MagickBooleanType CopyDelegateFile(const char *source,
       (void) close_utf8(destination_file);
       return(MagickFalse);
     }
-  while ((count=read(source_file,buffer,quantum)) > 0)
+  for ( ; ; )
   {
     ssize_t
       offset = 0;
 
+    count=read(source_file,buffer,quantum);
+    if (count < 0)
+      {
+        if (errno == EINTR)
+          continue;
+        status=MagickFalse;
+        break;
+      }
+    if (count == 0)
+      break;
     while (offset < count)
     {
       ssize_t
@@ -1804,9 +1845,11 @@ static MagickBooleanType CopyDelegateFile(const char *source,
     if (status == MagickFalse)
       break;
   }
-  if (count < 0)
+  /*
+    A deferred write error (quota, network file system) is reported by close().
+  */
+  if (close_utf8(destination_file) != 0)
     status=MagickFalse;
-  (void) close_utf8(destination_file);
   (void) close_utf8(source_file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   return(status);
@@ -1819,6 +1862,7 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
     *command,
     **commands,
     input_filename[MagickPathExtent],
+    intermediate_filename[MagickPathExtent],
     output_filename[MagickPathExtent];
 
   const DelegateInfo
@@ -1826,7 +1870,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
 
   MagickBooleanType
     status,
-    temporary;
+    temporary,
+    unique_output;
 
   PolicyRights
     rights;
@@ -1882,6 +1927,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         "NoTagFound","`%s'",decode ? decode : encode);
       return(MagickFalse);
     }
+  unique_output=MagickFalse;
+  *intermediate_filename='\0';
   if (*image_info->filename == '\0')
     {
       if (AcquireUniqueFilename(image_info->filename) == MagickFalse)
@@ -1893,6 +1940,7 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
           return(MagickFalse);
         }
       image_info->temporary=MagickTrue;
+      unique_output=MagickTrue;
     }
   if ((delegate_info->mode != 0) && (delegate_info->decode != (char *) NULL) &&
       (((decode != (const char *) NULL) &&
@@ -1944,6 +1992,16 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         exception);
       (void) CopyMagickString(clone_info->filename,image_info->filename,
         MagickPathExtent);
+      /*
+        The unique file acquired above now holds the image in the format the
+        delegate requires and the caller's file becomes the output.  No caller
+        ever sees the name of this intermediate file again, so release it
+        here: otherwise each invocation leaves a file the size of the image
+        in the temporary directory until the process terminates.
+      */
+      if (unique_output != MagickFalse)
+        (void) CopyMagickString(intermediate_filename,clone_info->filename,
+          MagickPathExtent);
       (void) CopyMagickString(image_info->filename,image->filename,
         MagickPathExtent);
       for (p=image; p != (Image *) NULL; p=GetNextImageInList(p))
@@ -1953,6 +2011,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         status=WriteImage(clone_info,p,exception);
         if (status == MagickFalse)
           {
+            if (*intermediate_filename != '\0')
+              (void) RelinquishUniqueFileResource(intermediate_filename);
             (void) RelinquishUniqueFileResource(image_info->unique);
             if (temporary != MagickFalse)
               (void) RelinquishUniqueFileResource(image->filename);
@@ -1973,6 +2033,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   commands=StringToList(delegate_info->commands);
   if (commands == (char **) NULL)
     {
+      if (*intermediate_filename != '\0')
+        (void) RelinquishUniqueFileResource(intermediate_filename);
       if (temporary != MagickFalse)
         (void) RelinquishUniqueFileResource(image->filename);
       (void) ThrowMagickException(exception,GetMagickModule(),
@@ -1985,6 +2047,26 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   (void) CopyMagickString(output_filename,image_info->filename,
     MagickPathExtent);
   (void) CopyMagickString(input_filename,image->filename,MagickPathExtent);
+  if ((strcmp(input_filename,output_filename) != 0) &&
+      (IsPathAuthorized(WritePolicyRights,output_filename) == MagickFalse))
+    {
+      /*
+        The output is only known here: an encode delegate receives it in
+        image->filename and it is swapped into image_info->filename above, so
+        the check on entry never sees it.  Enforce the path policy before the
+        delegate runs.  The delegate writes through a symbolic link to the
+        output, so a check made after the fact (see CopyDelegateFile()) is too
+        late: by then a protected file has already been overwritten.
+      */
+      for (i=0; commands[i] != (char *) NULL; i++)
+        commands[i]=DestroyString(commands[i]);
+      commands=(char **) RelinquishMagickMemory(commands);
+      if (*intermediate_filename != '\0')
+        (void) RelinquishUniqueFileResource(intermediate_filename);
+      if (temporary != MagickFalse)
+        (void) RelinquishUniqueFileResource(image->filename);
+      ThrowPolicyException(output_filename,MagickFalse);
+    }
   for (i=0; commands[i] != (char *) NULL; i++)
   {
     (void) AcquireUniqueSymbolicLink(output_filename,image_info->filename);
@@ -1993,6 +2075,7 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
         status=MagickFalse;
         ThrowFileException(exception,FileOpenError,
           "UnableToCreateTemporaryFile",image_info->unique);
+        (void) RelinquishUniqueFileResource(image_info->filename);
         break;
       }
     if (IsPathAccessible(input_filename) != MagickFalse)
@@ -2002,6 +2085,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
           {
             ThrowFileException(exception,FileOpenError,
               "UnableToCreateTemporaryFile",input_filename);
+            (void) RelinquishUniqueFileResource(image_info->unique);
+            (void) RelinquishUniqueFileResource(image_info->filename);
             break;
           }
       }
@@ -2041,7 +2126,13 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
     if ((strcmp(input_filename,output_filename) != 0) &&
         (CopyDelegateFile(image_info->filename,output_filename,MagickTrue,exception) == MagickFalse))
       {
-        (void) RelinquishUniqueFileResource(output_filename);
+        /*
+          Discard a partial copy, but never remove a path we are not allowed
+          to write or a symbolic link the caller supplied.
+        */
+        if ((IsPathAuthorized(WritePolicyRights,output_filename) != MagickFalse) &&
+            (is_symlink_utf8(output_filename) == MagickFalse))
+          (void) RelinquishUniqueFileResource(output_filename);
         status=MagickFalse;
       }
     if (image_info->temporary != MagickFalse)
@@ -2066,6 +2157,8 @@ MagickExport MagickBooleanType InvokeDelegate(ImageInfo *image_info,
   for ( ; commands[i] != (char *) NULL; i++)
     commands[i]=DestroyString(commands[i]);
   commands=(char **) RelinquishMagickMemory(commands);
+  if (*intermediate_filename != '\0')
+    (void) RelinquishUniqueFileResource(intermediate_filename);
   if (temporary != MagickFalse)
     (void) RelinquishUniqueFileResource(image->filename);
   return(status);

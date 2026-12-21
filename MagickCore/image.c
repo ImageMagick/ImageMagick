@@ -194,7 +194,14 @@ MagickExport Image *AcquireImage(const ImageInfo *image_info,
   image->timestamp=time((time_t *) NULL);
 #endif
   time_limit=GetMagickResourceLimit(TimeResource);
-  if (time_limit != MagickResourceInfinity)
+  /*
+    A time limit whose absolute expiry does not fit in a time_t is treated
+    like an unlimited one, so timestamp+time_limit cannot overflow.
+  */
+  if ((time_limit != MagickResourceInfinity) &&
+      (time_limit <= (MagickSizeType) MAGICK_SSIZE_MAX) &&
+      ((image->timestamp <= 0) ||
+       ((time_t) time_limit <= (MAGICK_SSIZE_MAX-image->timestamp))))
     image->ttl=image->timestamp+(time_t) time_limit;
   image->debug=(GetLogEventMask() & (ImageEvent | TransformEvent | CoderEvent))
     != 0 ? MagickTrue : MagickFalse;

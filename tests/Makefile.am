@@ -50,10 +50,14 @@ tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 
 TESTS_TESTS = \
+  tests/cli-bmp.tap \
   tests/cli-colorspace.tap \
   tests/cli-distort.tap \
   tests/cli-exif.tap \
+  tests/cli-exif-color.tap \
+  tests/cli-fx.tap \
   tests/cli-heic.tap \
+  tests/cli-icon.tap \
   tests/cli-mogrify.tap \
   tests/cli-pcx.tap \
   tests/cli-pipe.tap \
@@ -87,6 +91,7 @@ TESTS_EXTRA_DIST = \
   tests/common.shi \
   tests/rose.pnm \
   tests/cli-uhdr-iptc.jpg \
+  tests/input_svg_font_shorthand.svg \
   tests/input_svg_gradient_transform.svg \
   tests/input_svg_inline_style.svg \
   tests/input_256c.miff \

@@ -1,0 +1,71 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the fx expression evaluator.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..10"
+
+# epoch() honors the UTC offset of the date-time, whatever the local time
+# zone. 2025-03-04T17:47:00 UTC is 1741110420 seconds since the Unix epoch.
+for date in 2025-03-04T17:47:00+00:00 2025-03-04T17:47:00Z \
+  2025-03-04T23:17:00+05:30 2025-03-04T12:47:00-05:00
+do
+  actual=$(TZ=XXX+3 ${MAGICK} -size 1x1 xc: -set my:date "$date" \
+    -precision 16 -format '%[fx:epoch(%[my:date])]' info:) &&
+    [ "$actual" = "1741110420" ] && echo "ok" || {
+      echo "not ok"
+      echo "# epoch($date): expected '1741110420', got '$actual'"
+    }
+done
+
+# date:modify is written in UTC, so its epoch() does not depend on TZ.
+${MAGICK} -size 1x1 xc:white fx_epoch_out.miff &&
+  utc=$(TZ=UTC0 ${MAGICK} fx_epoch_out.miff -precision 16 \
+    -format '%[fx:epoch(%[date:modify])]' info:) &&
+  local=$(TZ=XXX-5:30 ${MAGICK} fx_epoch_out.miff -precision 16 \
+    -format '%[fx:epoch(%[date:modify])]' info:) &&
+  [ "$utc" = "$local" ] && echo "ok" || {
+    echo "not ok"
+    echo "# date:modify: TZ=UTC0 gave '$utc', TZ=XXX-5:30 gave '$local'"
+  }
+rm -f fx_epoch_out.miff
+
+# A color constant gives its own alpha and black, not its red value.
+check() {
+  if [ "$2" = "$3" ]; then echo "ok"; else
+    echo "not ok"; echo "# $1: expected '$3', got '$2'"; fi
+}
+actual=$(${MAGICK} -size 1x1 xc:white -alpha set -fx blue \
+  -format '%[fx:u.a]' info:)
+check "alpha of -fx blue" "$actual" "1"
+actual=$(${MAGICK} -size 1x1 xc:white -alpha set -fx '#00ff0080' \
+  -precision 3 -format '%[fx:u.a]' info:)
+check "alpha of -fx #00ff0080" "$actual" "0.502"
+actual=$(${MAGICK} -size 1x1 xc:white -colorspace cmyk -fx red \
+  -format '%[fx:u.k]' info:)
+check "black of -fx red on CMYK" "$actual" "0"
+
+# while() whose body ends in a value does not overflow the value stack.
+actual=$(${MAGICK} xc: -format \
+  '%[fx:ss=0;ii=0;while(ii<300,ii++;if(ii>5,ss+=1,ss+=2));ss]' info:)
+check "while() with if() body" "$actual" "305"
+
+# Binary prefix Ki.
+actual=$(${MAGICK} xc: -format '%[fx:1Ki]' info:)
+check "1Ki" "$actual" "1024"
+:

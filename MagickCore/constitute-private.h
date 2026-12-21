@@ -25,6 +25,10 @@
 #include "MagickCore/log.h"
 #include "MagickCore/magick.h"
 #include "MagickCore/magick-private.h"
+#include "MagickCore/option.h"
+#include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
+#include "MagickCore/string_.h"
 #include "MagickCore/utility.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -74,8 +78,38 @@ static inline void ReleaseCoderDepth(ImageInfo *image_info)
     image_info->coder_depth--;
 }
 
-static inline Image *StrictReadImageInternal(ImageInfo *image_info,
-  ExceptionInfo *exception)
+/*
+  An external reference is a filename found inside a document: the href of an
+  SVG image element or the filename of an MVG image primitive.  It is chosen by
+  whoever authored the document, not by the caller, and the pixels it names are
+  composited into the rendered result, so honoring it lets a document author
+  read any image the process can read.  References are therefore refused
+  unless the caller opts in with -define svg:external-references=true (or
+  mvg:external-references=true) and the security policy does not veto it:
+
+    <policy domain="system" name="svg" rights="none"
+      pattern="external-references"/>
+
+  Inline data: URIs carry their own pixels and are not external references.
+*/
+#define MagickExternalReferencesOption  "mvg:external-references"
+
+static inline MagickBooleanType IsExternalReferenceAuthorized(const ImageInfo *image_info)
+{
+  const char
+    *option;
+
+  assert(image_info != (const ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
+  option=GetImageOption(image_info,"svg:external-references");
+  if (option == (const char *) NULL)
+    option=GetImageOption(image_info,MagickExternalReferencesOption);
+  if ((option == (const char *) NULL) || (IsStringTrue(option) == MagickFalse))
+    return(MagickFalse);
+  return(IsRightsAuthorizedByName(SystemPolicyDomain,"svg",ReadPolicyRights,"external-references"));
+}
+
+static inline Image *StrictReadImageInternal(ImageInfo *image_info,ExceptionInfo *exception)
 {
   char
     magic[MagickPathExtent];
@@ -101,6 +135,18 @@ static inline Image *StrictReadImageInternal(ImageInfo *image_info,
         }
       return(ReadImage(image_info,exception));
     }
+  /*
+    Consult the path policy before touching the filesystem, otherwise the
+    existence probe below tells a denied path that exists from one that does
+    not.
+  */
+  if (IsPathAuthorized(ReadPolicyRights,image_info->filename) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        image_info->filename);
+      errno=EPERM;  /* set last: the throw above may clobber errno */
+      return((Image *) NULL);
+    }
   if (IsPathAccessible(image_info->filename) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
@@ -110,8 +156,7 @@ static inline Image *StrictReadImageInternal(ImageInfo *image_info,
   return(ReadImage(image_info,exception));
 }
 
-static inline Image *StrictReadImage(ImageInfo *image_info,
-  ExceptionInfo *exception)
+static inline Image *StrictReadImage(ImageInfo *image_info,ExceptionInfo *exception)
 {
   Image
     *image;
@@ -129,8 +174,8 @@ static inline Image *StrictReadImage(ImageInfo *image_info,
   return(image);
 }
 
-static inline Image *StrictReadInlineImage(ImageInfo *image_info,
-  const char *content,ExceptionInfo *exception)
+static inline Image *StrictReadInlineImage(ImageInfo *image_info,const char *content,
+  ExceptionInfo *exception)
 {
   Image
     *image;

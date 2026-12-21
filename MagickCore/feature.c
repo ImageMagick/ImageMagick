@@ -699,6 +699,32 @@ static inline double FeatureLog2(const double x)
   return(log2(x));
 }
 
+/*
+  Return the index of a gray level in the compacted grays table, or -1 if the
+  level is not present (e.g. a virtual pixel whose value does not occur in the
+  image).  The scan is bounded by the number of levels recorded for the
+  channel so it can never run past the table or index outside the
+  co-occurrence matrix.
+*/
+#define FeatureGrayIndex(grays,channel,count,value) \
+  FindFeatureGrayIndex(&(grays)->channel,sizeof(*(grays)),(size_t) (count), \
+    (unsigned int) (value))
+
+static inline ssize_t FindFeatureGrayIndex(const unsigned int *levels,
+  const size_t stride,const size_t count,const unsigned int value)
+{
+  size_t
+    i;
+
+  for (i=0; i < count; i++)
+  {
+    if (*levels == value)
+      return((ssize_t) i);
+    levels=(const unsigned int *) ((const unsigned char *) levels+stride);
+  }
+  return(-1);
+}
+
 MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
   const size_t distance,ExceptionInfo *exception)
 {
@@ -752,7 +778,11 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((image->columns < (distance+1)) || (image->rows < (distance+1)))
+  /*
+    The distance is caller supplied (e.g. the identify:features define); compare
+    it directly, distance+1 wraps to zero for SIZE_MAX and defeats the check.
+  */
+  if ((distance >= image->columns) || (distance >= image->rows))
     return((ChannelFeatures *) NULL);
   length=MaxPixelChannels+1UL;
   channel_features=(ChannelFeatures *) AcquireQuantumMemory(length,
@@ -1015,51 +1045,61 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
             break;
           }
         }
-        u=0;
-        v=0;
-        while (grays[u].red != ScaleQuantumToMap(GetPixelRed(image,p)))
-          u++;
-        while (grays[v].red != ScaleQuantumToMap(GetPixelRed(image,p+offset*(ssize_t) GetPixelChannels(image))))
-          v++;
-        cooccurrence[u][v].direction[i].red++;
-        cooccurrence[v][u].direction[i].red++;
-        u=0;
-        v=0;
-        while (grays[u].green != ScaleQuantumToMap(GetPixelGreen(image,p)))
-          u++;
-        while (grays[v].green != ScaleQuantumToMap(GetPixelGreen(image,p+offset*(ssize_t) GetPixelChannels(image))))
-          v++;
-        cooccurrence[u][v].direction[i].green++;
-        cooccurrence[v][u].direction[i].green++;
-        u=0;
-        v=0;
-        while (grays[u].blue != ScaleQuantumToMap(GetPixelBlue(image,p)))
-          u++;
-        while (grays[v].blue != ScaleQuantumToMap(GetPixelBlue(image,p+offset*(ssize_t) GetPixelChannels(image))))
-          v++;
-        cooccurrence[u][v].direction[i].blue++;
-        cooccurrence[v][u].direction[i].blue++;
+        u=FeatureGrayIndex(grays,red,gray.red,
+          ScaleQuantumToMap(GetPixelRed(image,p)));
+        v=FeatureGrayIndex(grays,red,gray.red,
+          ScaleQuantumToMap(GetPixelRed(image,p+offset*(ssize_t)
+          GetPixelChannels(image))));
+        if ((u >= 0) && (v >= 0))
+          {
+            cooccurrence[u][v].direction[i].red++;
+            cooccurrence[v][u].direction[i].red++;
+          }
+        u=FeatureGrayIndex(grays,green,gray.green,
+          ScaleQuantumToMap(GetPixelGreen(image,p)));
+        v=FeatureGrayIndex(grays,green,gray.green,
+          ScaleQuantumToMap(GetPixelGreen(image,p+offset*(ssize_t)
+          GetPixelChannels(image))));
+        if ((u >= 0) && (v >= 0))
+          {
+            cooccurrence[u][v].direction[i].green++;
+            cooccurrence[v][u].direction[i].green++;
+          }
+        u=FeatureGrayIndex(grays,blue,gray.blue,
+          ScaleQuantumToMap(GetPixelBlue(image,p)));
+        v=FeatureGrayIndex(grays,blue,gray.blue,
+          ScaleQuantumToMap(GetPixelBlue(image,p+offset*(ssize_t)
+          GetPixelChannels(image))));
+        if ((u >= 0) && (v >= 0))
+          {
+            cooccurrence[u][v].direction[i].blue++;
+            cooccurrence[v][u].direction[i].blue++;
+          }
         if (image->colorspace == CMYKColorspace)
           {
-            u=0;
-            v=0;
-            while (grays[u].black != ScaleQuantumToMap(GetPixelBlack(image,p)))
-              u++;
-            while (grays[v].black != ScaleQuantumToMap(GetPixelBlack(image,p+offset*(ssize_t) GetPixelChannels(image))))
-              v++;
-            cooccurrence[u][v].direction[i].black++;
-            cooccurrence[v][u].direction[i].black++;
+            u=FeatureGrayIndex(grays,black,gray.black,
+              ScaleQuantumToMap(GetPixelBlack(image,p)));
+            v=FeatureGrayIndex(grays,black,gray.black,
+              ScaleQuantumToMap(GetPixelBlack(image,p+offset*(ssize_t)
+              GetPixelChannels(image))));
+            if ((u >= 0) && (v >= 0))
+              {
+                cooccurrence[u][v].direction[i].black++;
+                cooccurrence[v][u].direction[i].black++;
+              }
           }
         if (image->alpha_trait != UndefinedPixelTrait)
           {
-            u=0;
-            v=0;
-            while (grays[u].alpha != ScaleQuantumToMap(GetPixelAlpha(image,p)))
-              u++;
-            while (grays[v].alpha != ScaleQuantumToMap(GetPixelAlpha(image,p+offset*(ssize_t) GetPixelChannels(image))))
-              v++;
-            cooccurrence[u][v].direction[i].alpha++;
-            cooccurrence[v][u].direction[i].alpha++;
+            u=FeatureGrayIndex(grays,alpha,gray.alpha,
+              ScaleQuantumToMap(GetPixelAlpha(image,p)));
+            v=FeatureGrayIndex(grays,alpha,gray.alpha,
+              ScaleQuantumToMap(GetPixelAlpha(image,p+offset*(ssize_t)
+              GetPixelChannels(image))));
+            if ((u >= 0) && (v >= 0))
+              {
+                cooccurrence[u][v].direction[i].alpha++;
+                cooccurrence[v][u].direction[i].alpha++;
+              }
           }
       }
       p+=(ptrdiff_t) GetPixelChannels(image);

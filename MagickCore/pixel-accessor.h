@@ -426,7 +426,12 @@ static inline size_t GetPixelMetacontentExtent(
 static inline Quantum GetPixelOpacity(const Image *magick_restrict image,
   const Quantum *magick_restrict pixel)
 {
-  if (image->channel_map[AlphaPixelChannel].traits != BlendPixelTrait)
+  /*
+    The alpha channel map trait is copy or update, never exactly blend, so
+    testing for blend reported every pixel as opaque; test for a missing
+    channel instead, as GetPixelAlpha() does.
+  */
+  if (image->channel_map[AlphaPixelChannel].traits == UndefinedPixelTrait)
     return(QuantumRange-OpaqueAlpha);
   return(QuantumRange-pixel[image->channel_map[AlphaPixelChannel].offset]);
 }

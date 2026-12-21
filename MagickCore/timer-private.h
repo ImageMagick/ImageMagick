@@ -92,26 +92,37 @@ static inline time_t ParseMagickTimeToLive(const char *time_to_live)
   if (time_to_live == (const char *) NULL)
     return((time_t) 0);
   value=InterpretLocaleValue(time_to_live,&q);
-  ttl=(time_t) value;
   if (q != time_to_live)
     {
       while (isspace((int) ((unsigned char) *q)) != 0)
         q++;
       if (LocaleNCompare(q,"second",6) == 0)
-        ttl=(time_t) (value*1.0);
+        value*=1.0;
       else if (LocaleNCompare(q,"minute",6) == 0)
-        ttl=(time_t) (value*60.0);
+        value*=60.0;
       else if (LocaleNCompare(q,"hour",4) == 0)
-        ttl=(time_t) (value*3600.0);
+        value*=3600.0;
       else if (LocaleNCompare(q,"day",3) == 0)
-        ttl=(time_t) (value*86400.0);
+        value*=86400.0;
       else if (LocaleNCompare(q,"week",4) == 0)
-        ttl=(time_t) (value*604800.0);
+        value*=604800.0;
       else if (LocaleNCompare(q,"month",5) == 0)
-        ttl=(time_t) (value*2628000.0);
+        value*=2628000.0;
       else if (LocaleNCompare(q,"year",4) == 0)
-        ttl=(time_t) (value*31536000.0);
+        value*=31536000.0;
     }
+  if ((IsNaN(value) != 0) || (value < 0.0))
+    {
+      errno=ERANGE;
+      return((time_t) 0);
+    }
+  if (value >= (double) MAGICK_SSIZE_MAX)
+    {
+      if (value > (double) MAGICK_SSIZE_MAX)
+        errno=ERANGE;
+      return((time_t) MAGICK_SSIZE_MAX);
+    }
+  ttl=(time_t) value;
   return(ttl);
 }
 

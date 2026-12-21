@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..1"
+echo "1..4"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -34,5 +34,36 @@ ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
     echo "# expected 'srgb(200,30,30)', got '$actual'"
   }
 
-rm -f png_palette_out.png png_palette_out.ppm
+# A density that is not a whole number of pixels per meter survives a round trip.
+${MAGICK} -size 1x1 xc:white -units PixelsPerCentimeter -density 157.48 \
+  png_density_out.png &&
+  ${MAGICK} png_density_out.png png_density_copy.png &&
+  actual=$(${MAGICK} png_density_copy.png \
+    -format '%[resolution.x]x%[resolution.y]' info:) &&
+  [ "$actual" = "157.48x157.48" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '157.48x157.48', got '$actual'"
+  }
+
+# 72 pixels per inch is 2834.65 pixels per meter, stored as 2835.
+expected='x_res=2835, y_res=2835, units=1'
+${MAGICK} -size 1x1 xc:white -units PixelsPerInch -density 72 \
+  png_density_out.png &&
+  actual=$(${MAGICK} png_density_out.png -format '%[png:pHYs]' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '$expected', got '$actual'"
+  }
+
+# A density without units is rounded as well.
+expected='x_res=73, y_res=73, units=0'
+${MAGICK} -size 1x1 xc:white -density 72.6 png_density_out.png &&
+  actual=$(${MAGICK} png_density_out.png -format '%[png:pHYs]' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '$expected', got '$actual'"
+  }
+
+rm -f png_palette_out.png png_palette_out.ppm png_density_out.png \
+  png_density_copy.png
 :

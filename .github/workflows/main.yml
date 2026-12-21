@@ -2,6 +2,7 @@ on:
   push:
     branches:
     - main
+    - test-msys2
     tags:
     - '!*'
   pull_request:
@@ -67,32 +68,6 @@ jobs:
 
       - name: Install ImageMagick
         run: |
-          make install
-
-  build_macos:
-    name: Build MacOS x64
-    runs-on: macos-15-intel
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install dependencies
-        run: |
-          set -e
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install automake fftw flif jbigkit
-
-      - name: Configure ImageMagick
-        run: |
-          export CFLAGS="-Wall -Wextra -Wdeclaration-after-statement -Wno-deprecated-declarations -Wno-incompatible-library-redeclaration -Wno-incompatible-pointer-types-discards-qualifiers -Wno-missing-declarations -Wno-unused-function -Wno-unused-parameter"
-          autoreconf -fiv
-          ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --with-fftw --with-flif
-
-      - name: Build ImageMagick
-        run: |
-          set -e
           make install
 
   build_macos_arm64:
@@ -183,13 +158,14 @@ jobs:
 
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c #v2.34.0
         with:
-          install: mingw-w64-x86_64-toolchain base-devel binutils
+          msystem: ucrt64
+          install: mingw-w64-ucrt-x86_64-toolchain base-devel binutils
           update: true
           cache: false
 
       - name: Build ImageMagick
         run: cd .github/build/msys2 && makepkg-mingw --noconfirm --syncdeps
         env:
-          MINGW_ARCH: mingw64
+          MINGW_ARCH: ucrt64
           PKGEXT: ".pkg.tar.xz"
         shell: msys2 {0}

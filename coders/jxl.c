@@ -624,6 +624,32 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
 
         (void) memset(&color_encoding,0,sizeof(color_encoding));
         JXLSetFormat(image,&pixel_format,exception);
+        if ((basic_info.uses_original_profile == JXL_FALSE) &&
+            (pixel_format.data_type != JXL_TYPE_FLOAT) &&
+            (pixel_format.data_type != JXL_TYPE_FLOAT16))
+          {
+            JxlColorEncoding
+              original;
+
+            /*
+              XYB image whose original profile is an ICC: libjxl would fall
+              back to linear sRGB, request non-linear sRGB for integer samples
+              instead.
+            */
+            (void) memset(&original,0,sizeof(original));
+#if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
+            if (JxlDecoderGetColorAsEncodedProfile(jxl_info,
+                  JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) != JXL_DEC_SUCCESS)
+#else
+            if (JxlDecoderGetColorAsEncodedProfile(jxl_info,&pixel_format,
+                  JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) != JXL_DEC_SUCCESS)
+#endif
+              {
+                JxlColorEncodingSetToSRGB(&original,
+                  basic_info.num_color_channels == 1 ? JXL_TRUE : JXL_FALSE);
+                (void) JxlDecoderSetPreferredColorProfile(jxl_info,&original);
+              }
+          }
 #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
         jxl_status=JxlDecoderGetColorAsEncodedProfile(jxl_info,
           JXL_COLOR_PROFILE_TARGET_DATA,&color_encoding);

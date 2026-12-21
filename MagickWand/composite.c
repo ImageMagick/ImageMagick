@@ -1667,15 +1667,15 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
       *third_image;
 
     /*
-      Work on private copies (base, overlay, optional mask) and leave the
-      parsed image list untouched, so the image stack cleanup owns and frees
-      it exactly once.
+      Work on private copies and leave the parsed image list untouched, so
+      the image stack cleanup owns and frees it exactly once.  The command
+      line order is: overlay (composite) image, base image, optional mask.
     */
     first_image=GetFirstImageInList(image);
     second_image=GetNextImageInList(first_image);
     third_image=GetNextImageInList(second_image);
-    images=CloneImage(first_image,0,0,MagickTrue,exception);
-    composite_image=CloneImage(second_image,0,0,MagickTrue,exception);
+    composite_image=CloneImage(first_image,0,0,MagickTrue,exception);
+    images=CloneImage(second_image,0,0,MagickTrue,exception);
     if (third_image != (Image *) NULL)
       mask_image=CloneImage(third_image,0,0,MagickTrue,exception);
     if ((images == (Image *) NULL) || (composite_image == (Image *) NULL) ||

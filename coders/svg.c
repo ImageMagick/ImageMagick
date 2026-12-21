@@ -1193,6 +1193,27 @@ static inline char *SVGEscapeString(const char* value)
   return(escaped_value);
 }
 
+/*
+  An escaped string that is truncated to a fixed-size buffer can be cut between
+  a backslash and the character it escapes.  The dangling backslash would then
+  escape the closing quote the MVG writer appends, letting the remainder of the
+  document be read as part of the string (and what follows as raw MVG).  Drop
+  the unpaired backslash so the result is still a well-formed escaped string.
+*/
+static inline void SVGTerminateEscapedString(char *value)
+{
+  size_t
+    backslashes,
+    length;
+
+  length=strlen(value);
+  for (backslashes=0; backslashes < length; backslashes++)
+    if (value[length-backslashes-1] != '\\')
+      break;
+  if ((backslashes & 0x01) != 0)
+    value[length-1]='\0';
+}
+
 static inline MagickBooleanType SVGIsNumberSeparator(const int c)
 {
   return(((c == '\0') || (c == ',') || (isspace(c) != 0)) ? MagickTrue :
@@ -1338,7 +1359,10 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
         if (LocaleCompare((const char *) name,"background") == 0)
           {
             if (LocaleCompare((const char *) name,"svg") == 0)
-              (void) CopyMagickString(background,value,MagickPathExtent);
+              {
+                (void) CopyMagickString(background,value,MagickPathExtent);
+                SVGTerminateEscapedString(background);
+              }
             break;
           }
         break;
@@ -1411,14 +1435,20 @@ static void SVGProcessStyleElement(SVGInfo *svg_info,const xmlChar *name,
               font_size[MagickPathExtent],
               font_style[MagickPathExtent];
 
+            /*
+              The value is already escaped and %2048s can cut a token short.
+            */
             if (MagickSscanf(value,"%2048s %2048s %2048s",font_style,font_size,font_family) != 3)
               break;
+            SVGTerminateEscapedString(font_style);
             if (GetUserSpaceCoordinateValue(svg_info,0,font_style) == 0)
               (void) FormatLocaleFile(svg_info->file,"font-style \"%s\"\n",
                 font_style);
             else
               if (MagickSscanf(value,"%2048s %2048s",font_size,font_family) != 2)
                 break;
+            SVGTerminateEscapedString(font_size);
+            SVGTerminateEscapedString(font_family);
             (void) FormatLocaleFile(svg_info->file,"font-size \"%s\"\n",
               font_size);
             (void) FormatLocaleFile(svg_info->file,"font-family \"%s\"\n",
@@ -1839,6 +1869,7 @@ static void SVGStartElement(void *context,const xmlChar *name,
           if (LocaleCompare(keyword,"id") == 0)
             {
               (void) CopyMagickString(id,value,MagickPathExtent);
+              SVGTerminateEscapedString(id);
               break;
             }
           break;
@@ -3173,7 +3204,13 @@ static void SVGEndElement(void *context,const xmlChar *name)
             image=StrictReadInlineImage(image_info,svg_info->url,
               svg_info->exception);
           else
-            image=StrictReadImage(image_info,svg_info->exception);
+            if (IsExternalReferenceAuthorized(svg_info->image_info) ==
+                MagickFalse)
+              (void) ThrowMagickException(svg_info->exception,
+                GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+                svg_info->url);
+            else
+              image=StrictReadImage(image_info,svg_info->exception);
           svg_info->image_info->coder_depth=image_info->coder_depth;
           image_info=DestroyImageInfo(image_info);
           if (image != (Image *) NULL)

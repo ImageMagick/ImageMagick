@@ -292,6 +292,21 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
   if (draw_info == (DrawInfo *) NULL)
     return(clone_info);
   exception=AcquireExceptionInfo();
+  if (draw_info->image_info != (ImageInfo *) NULL)
+    {
+      const char
+        *option;
+
+      /*
+        A document's external reference restriction follows every context
+        cloned from it (graphic contexts, patterns, clip and composite masks).
+      */
+      option=GetImageOption(draw_info->image_info,
+        MagickExternalReferencesOption);
+      if (option != (const char *) NULL)
+        (void) SetImageOption(clone_info->image_info,
+          MagickExternalReferencesOption,option);
+    }
   if (draw_info->id != (char *) NULL)
     (void) CloneString(&clone_info->id,draw_info->id);
   if (draw_info->primitive != (char *) NULL)
@@ -1592,6 +1607,9 @@ static MagickBooleanType DrawClipPath_(Image *image,
   const DrawInfo *draw_info,const char *id,const size_t depth,
   ExceptionInfo *exception)
 {
+  char
+    key[MagickPathExtent];
+
   const char
     *clip_path;
 
@@ -1601,7 +1619,9 @@ static MagickBooleanType DrawClipPath_(Image *image,
   MagickBooleanType
     status;
 
-  clip_path=GetImageArtifact(image,id);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
+    "%s",id);
+  clip_path=GetImageArtifact(image,key);
   if (clip_path == (const char *) NULL)
     return(MagickFalse);
   clipping_mask=DrawClippingMask(image,draw_info,draw_info->clip_mask,clip_path,
@@ -3070,8 +3090,15 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     clip_path=(const char *) GetValueFromSplayTree(macros,
                       graphic_context[n]->clip_mask);
                     if (clip_path != (const char *) NULL)
-                      (void) SetImageArtifact(image,
-                        graphic_context[n]->clip_mask,clip_path);
+                      {
+                        char
+                          clip_key[MagickPathExtent];
+
+                        (void) FormatLocaleString(clip_key,MagickPathExtent,
+                          MVGDefinitionArtifactPrefix "%s",
+                          graphic_context[n]->clip_mask);
+                        (void) SetImageArtifact(image,clip_key,clip_path);
+                      }
                     status&=(MagickStatusType) DrawClipPath_(image,
                       graphic_context[n],graphic_context[n]->clip_mask,
                       depth+1,exception);
@@ -3219,7 +3246,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             (void) GetNextToken(q,&q,extent,token);
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
-            (void) FormatLocaleString(pattern,MagickPathExtent,"%s",token);
+            (void) FormatLocaleString(pattern,MagickPathExtent,
+              MVGDefinitionArtifactPrefix "%s",token);
             if (GetImageArtifact(image,pattern) != (const char *) NULL)
               {
                 (void) DrawPatternPath_(image,draw_info,token,
@@ -3758,12 +3786,14 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 bounds.y2=graphic_context[n]->affine.rx*segment.x2+
                   graphic_context[n]->affine.sy*segment.y2+
                   graphic_context[n]->affine.ty;
-                (void) FormatLocaleString(key,MagickPathExtent,"%s",name);
+                (void) FormatLocaleString(key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s",name);
                 (void) SetImageArtifact(image,key,token);
-                (void) FormatLocaleString(key,MagickPathExtent,"%s-type",name);
+                (void) FormatLocaleString(key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s-type",name);
                 (void) SetImageArtifact(image,key,type);
-                (void) FormatLocaleString(key,MagickPathExtent,"%s-geometry",
-                  name);
+                (void) FormatLocaleString(key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s-geometry",name);
                 (void) FormatLocaleString(geometry,MagickPathExtent,
                   "%gx%g%+.15g%+.15g",
                   MagickMax(fabs(bounds.x2-bounds.x1+1.0),1.0),
@@ -3881,10 +3911,11 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     break;
                   }
                 (void) CopyMagickString(token,p,(size_t) (q-p-4+1));
-                (void) FormatLocaleString(key,MagickPathExtent,"%s",name);
+                (void) FormatLocaleString(key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s",name);
                 (void) SetImageArtifact(image,key,token);
-                (void) FormatLocaleString(key,MagickPathExtent,"%s-geometry",
-                  name);
+                (void) FormatLocaleString(key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s-geometry",name);
                 (void) FormatLocaleString(geometry,MagickPathExtent,
                   "%.17gx%.17g%+.20g%+.20g",(double) region.width,(double)
                   region.height,(double) region.x,(double) region.y);
@@ -4012,7 +4043,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             (void) GetNextToken(q,&q,extent,token);
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
-            (void) FormatLocaleString(pattern,MagickPathExtent,"%s",token);
+            (void) FormatLocaleString(pattern,MagickPathExtent,
+              MVGDefinitionArtifactPrefix "%s",token);
             if (GetImageArtifact(image,pattern) != (const char *) NULL)
               {
                 (void) DrawPatternPath_(image,draw_info,token,
@@ -4890,8 +4922,15 @@ static MagickBooleanType RenderMVGContent(Image *image,
             clip_path=(const char *) GetValueFromSplayTree(macros,
               graphic_context[n]->clip_mask);
             if (clip_path != (const char *) NULL)
-              (void) SetImageArtifact(image,graphic_context[n]->clip_mask,
-                clip_path);
+              {
+                char
+                  clip_key[MagickPathExtent];
+
+                (void) FormatLocaleString(clip_key,MagickPathExtent,
+                  MVGDefinitionArtifactPrefix "%s",
+                  graphic_context[n]->clip_mask);
+                (void) SetImageArtifact(image,clip_key,clip_path);
+              }
             status&=(MagickStatusType) DrawClipPath_(image,graphic_context[n],
               graphic_context[n]->clip_mask,depth+1,exception);
           }
@@ -5022,11 +5061,13 @@ static MagickBooleanType DrawPatternPath_(Image *image,
         "VectorGraphicsNestedTooDeeply","`%s'",name);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(property,MagickPathExtent,"%s",name);
+  (void) FormatLocaleString(property,MagickPathExtent,
+    MVGDefinitionArtifactPrefix "%s",name);
   path=GetImageArtifact(image,property);
   if (path == (const char *) NULL)
     return(MagickFalse);
-  (void) FormatLocaleString(property,MagickPathExtent,"%s-geometry",name);
+  (void) FormatLocaleString(property,MagickPathExtent,
+    MVGDefinitionArtifactPrefix "%s-geometry",name);
   geometry=GetImageArtifact(image,property);
   if (geometry == (const char *) NULL)
     return(MagickFalse);
@@ -5069,7 +5110,8 @@ static MagickBooleanType DrawPatternPath_(Image *image,
     clone_info->fill_pattern=DestroyImage(clone_info->fill_pattern);
   if (clone_info->stroke_pattern != (Image *) NULL)
     clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
-  (void) FormatLocaleString(property,MagickPathExtent,"%s-type",name);
+  (void) FormatLocaleString(property,MagickPathExtent,
+    MVGDefinitionArtifactPrefix "%s-type",name);
   type=GetImageArtifact(image,property);
   if (type != (const char *) NULL)
     clone_info->gradient.type=(GradientType) ParseCommandOption(
@@ -6081,6 +6123,28 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
 
       if (primitive_info->text == (char *) NULL)
         break;
+      if ((LocaleNCompare(primitive_info->text,"data:",5) != 0) &&
+          (draw_info->image_info != (ImageInfo *) NULL))
+        {
+          const char
+            *option;
+
+          /*
+            Primitives read from a document (MVG or SVG) carry the reader's
+            decision on external references; a caller's own primitives carry
+            none unless the caller set one.
+          */
+          option=GetImageOption(draw_info->image_info,
+            MagickExternalReferencesOption);
+          if ((option != (const char *) NULL) &&
+              (IsStringTrue(option) == MagickFalse))
+            {
+              (void) ThrowMagickException(exception,GetMagickModule(),
+                PolicyError,"NotAuthorized","`%s'",primitive_info->text);
+              status=MagickFalse;
+              break;
+            }
+        }
       clone_info=AcquireImageInfo();
       composite_images=(Image *) NULL;
       if (LocaleNCompare(primitive_info->text,"data:",5) == 0)

@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..13"
 
 # gradientTransform should not cause a double-free / SIGABRT (#8582)
 ${MAGICK} ${SRCDIR}/input_svg_gradient_transform.svg null: && echo "ok" || echo "not ok"
@@ -30,6 +30,16 @@ case "$msvg_mode" in
     colors=`${MAGICK} MSVG:${SRCDIR}/input_svg_inline_style.svg \
       -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)] %[fx:int(255*p{15,5}.r+0.5)],%[fx:int(255*p{15,5}.g+0.5)],%[fx:int(255*p{15,5}.b+0.5)]' info:-`
     [ "X$colors" = "X255,255,255 255,255,255" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# The font shorthand must not write the whole style attribute as font-style.
+case "$msvg_mode" in
+  *r*)
+    color=`${MAGICK} MSVG:${SRCDIR}/input_svg_font_shorthand.svg \
+      -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)]' info:-`
+    [ "X$color" = "X255,0,0" ] && echo "ok" || echo "not ok"
     ;;
   *) echo "ok # SKIP MSVG coder unavailable" ;;
 esac
@@ -112,4 +122,36 @@ case "$rsvg_mode:$rsvg_version" in
     ;;
   *) echo "ok # SKIP RSVG coder 2.52 or newer unavailable" ;;
 esac
+
+# A document may not read an image file it names unless the caller opts in
+# (GHSA-f7w4-pr57-fq5v); a caller's own -draw image primitive is unaffected.
+reference="cli-svg-reference-$$.miff"
+pixel='%[fx:int(255*p{1,1}.r+0.5)],%[fx:int(255*p{1,1}.g+0.5)],%[fx:int(255*p{1,1}.b+0.5)]'
+document='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><rect width="4" height="4" fill="#ffffff"/><image width="4" height="4" xlink:href="%s"/></svg>'
+${MAGICK} -size 4x4 xc:'#123456' MIFF:${reference}
+case "$msvg_mode" in
+  *r*)
+    color=`printf "$document" "$reference" |
+      ${MAGICK} MSVG:- -format "$pixel" info:- 2>/dev/null`
+    [ "X$color" != "X18,52,86" ] && echo "ok" || echo "not ok"
+    color=`printf "$document" "$reference" |
+      ${MAGICK} -define svg:external-references=true MSVG:- \
+        -format "$pixel" info:- 2>/dev/null`
+    [ "X$color" = "X18,52,86" ] && echo "ok" || echo "not ok"
+    ;;
+  *)
+    echo "ok # SKIP MSVG coder unavailable"
+    echo "ok # SKIP MSVG coder unavailable"
+    ;;
+esac
+color=`printf '%s\n' 'viewbox 0 0 4 4' 'push defs' \
+  'push pattern tile 0,0 4,4' "image Over 0,0 4,4 '${reference}'" \
+  'pop pattern' 'pop defs' "image Over 0,0 4,4 '${reference}'" \
+  "fill 'url(#tile)'" 'rectangle 0,0 4,4' |
+  ${MAGICK} MVG:- -format "$pixel" info:- 2>/dev/null`
+[ "X$color" != "X18,52,86" ] && echo "ok" || echo "not ok"
+color=`${MAGICK} -size 4x4 xc:white \
+  -draw "image Over 0,0 4,4 '${reference}'" -format "$pixel" info:- 2>/dev/null`
+[ "X$color" = "X18,52,86" ] && echo "ok" || echo "not ok"
+rm -f ${reference}
 :

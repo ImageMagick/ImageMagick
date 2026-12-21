@@ -1,0 +1,30 @@
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+    - main
+    paths:
+    - oss-fuzz/**
+    - .github/workflows/oss-fuzz.yml
+
+permissions:
+  contents: read
+
+name: OSS-Fuzz
+jobs:
+  build:
+    name: Build fuzzers
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Clone OSS-Fuzz
+        run: git clone --depth 1 https://github.com/google/oss-fuzz.git "$RUNNER_TEMP/oss-fuzz"
+
+      - name: Build fuzzers
+        run: |
+          python3 "$RUNNER_TEMP/oss-fuzz/infra/helper.py" build_image --pull imagemagick
+          python3 "$RUNNER_TEMP/oss-fuzz/infra/helper.py" build_fuzzers --sanitizer address imagemagick "$GITHUB_WORKSPACE"

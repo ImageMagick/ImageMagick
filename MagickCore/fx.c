@@ -680,7 +680,9 @@ typedef struct {
   fxFltType
     val,
     val1,
-    val2;
+    val2,
+    val_black,
+    val_alpha;
 
   ImgAttrE
     img_attr_qual;
@@ -809,6 +811,7 @@ static MagickBooleanType InitFx (FxInfo * pfx, const Image * img,
       pfx->exception, GetMagickModule(), ResourceLimitFatalError,
       "Imgs", "%lu",
       (unsigned long) pfx->ImgListLen);
+    pfx->random_infos = DestroyRandomInfoTLS (pfx->random_infos);
     return MagickFalse;
   }
 
@@ -828,6 +831,7 @@ static MagickBooleanType InitFx (FxInfo * pfx, const Image * img,
         pimg->View = DestroyCacheView (pimg->View);
       }
       pfx->Imgs=(ImgT *) RelinquishMagickMemory (pfx->Imgs);
+      pfx->random_infos = DestroyRandomInfoTLS (pfx->random_infos);
       return MagickFalse;
     }
     i++;
@@ -854,7 +858,7 @@ static MagickBooleanType DeInitFx (FxInfo * pfx)
   if (pfx->Images) pfx->Images = (Image**) RelinquishMagickMemory (pfx->Images);
 
   if (pfx->Imgs) {
-    for (i = (ssize_t)GetImageListLength(pfx->image); i > 0; i--) {
+    for (i = (ssize_t) pfx->ImgListLen; i > 0; i--) {
       ImgT * pimg = &pfx->Imgs[i-1];
       pimg->View = DestroyCacheView (pimg->View);
     }
@@ -863,7 +867,7 @@ static MagickBooleanType DeInitFx (FxInfo * pfx)
   pfx->random_infos = DestroyRandomInfoTLS (pfx->random_infos);
 
   if (pfx->statistics) {
-    for (i = (ssize_t)GetImageListLength(pfx->image); i > 0; i--) {
+    for (i = (ssize_t) pfx->ImgListLen; i > 0; i--) {
       pfx->statistics[i-1]=(ChannelStatistics *) RelinquishMagickMemory (pfx->statistics[i-1]);
     }
 
@@ -1331,6 +1335,8 @@ static MagickBooleanType AddElement(FxInfo * pfx,fxFltType val,int oprNum)
   pel->val = val;
   pel->val1 = (fxFltType) 0;
   pel->val2 = (fxFltType) 0;
+  pel->val_black = (fxFltType) 0;
+  pel->val_alpha = (fxFltType) 1;
   pel->operator_index = oprNum;
   pel->do_push = MagickTrue;
   pel->element_index = 0;
@@ -1368,13 +1374,16 @@ static MagickBooleanType AddAddressingElement (FxInfo * pfx, int oprNum, int Ele
   return MagickTrue;
 }
 
-static MagickBooleanType AddColourElement (FxInfo * pfx, fxFltType val0, fxFltType val1, fxFltType val2)
+static MagickBooleanType AddColourElement (FxInfo * pfx, const PixelInfo * colour)
 {
   ElementT * pel;
-  if (!AddElement (pfx, val0, oNull)) return MagickFalse;
+  if (!AddElement (pfx, QuantumScale*colour->red, oNull)) return MagickFalse;
   pel = &pfx->Elements[pfx->usedElements-1];
-  pel->val1 = val1;
-  pel->val2 = val2;
+  pel->val1 = QuantumScale*colour->green;
+  pel->val2 = QuantumScale*colour->blue;
+  pel->val_black = QuantumScale*colour->black;
+  pel->val_alpha = (colour->alpha_trait == UndefinedPixelTrait) ?
+    (fxFltType) 1 : QuantumScale*colour->alpha;
   pel->type = etColourConstant;
   return MagickTrue;
 }
@@ -1623,26 +1632,97 @@ static MagickBooleanType IsQualifier (FxInfo * pfx)
   return MagickFalse;
 }
 
-static MagickBooleanType ParseISO860(const char* text,struct tm* tp)
+static MagickBooleanType ParseISO860(const char* text,fxFltType* seconds)
 {
+  /* Converts an ISO 8601 date-time such as "2025-03-04T17:47:00+00:00" to
+     seconds since the Unix epoch. A "Z" or "+hh:mm" / "-hh:mm" suffix gives
+     the offset from UTC; without one, the date-time is local time.
+  */
+  const char
+    *p;
+
   int
-    year,
-    month,
     day,
     hour,
+    length = 0,
     min,
-    sec;
+    month,
+    offset_hour = 0,
+    offset_min = 0,
+    sec,
+    year;
 
-  memset(tp,0,sizeof(struct tm));
-  if (MagickSscanf(text,"%d-%d-%dT%d:%d:%d",&year,&month,&day,&hour,&min,&sec) != 6)
+  long
+    days,
+    era,
+    y;
+
+  unsigned long
+    day_of_era,
+    day_of_year,
+    year_of_era;
+
+  if (MagickSscanf(text,"%d-%d-%dT%d:%d:%d%n",&year,&month,&day,&hour,&min,
+      &sec,&length) != 6)
     return(MagickFalse);
-  tp->tm_year=year-1900;
-  tp->tm_mon=month-1;
-  tp->tm_mday=day;
-  tp->tm_hour=hour;
-  tp->tm_min=min;
-  tp->tm_sec=sec;
-  tp->tm_isdst=-1;
+  if ((month < 1) || (month > 12) || (day < 1) || (day > 31) ||
+      (hour < 0) || (hour > 24) || (min < 0) || (min > 59) ||
+      (sec < 0) || (sec > 60) || (year < -999999) || (year > 999999))
+    return(MagickFalse);
+  p=text+length;
+  if (*p == '.')
+    {
+      /* Fractional seconds are ignored. */
+      p++;
+      while (isdigit((int) ((unsigned char) *p)) != 0)
+        p++;
+    }
+  if ((*p == '+') || (*p == '-'))
+    {
+      int
+        sign = (*p == '-') ? -1 : 1;
+
+      if ((isdigit((int) ((unsigned char) p[1])) == 0) ||
+          (isdigit((int) ((unsigned char) p[2])) == 0))
+        return(MagickFalse);
+      offset_hour=10*(p[1]-'0')+(p[2]-'0');
+      p+=3;
+      if (*p == ':')
+        p++;
+      if ((isdigit((int) ((unsigned char) p[0])) != 0) &&
+          (isdigit((int) ((unsigned char) p[1])) != 0))
+        offset_min=10*(p[0]-'0')+(p[1]-'0');
+      if ((offset_hour > 23) || (offset_min > 59))
+        return(MagickFalse);
+      offset_hour*=sign;
+      offset_min*=sign;
+    }
+  else if ((*p != 'Z') && (*p != 'z'))
+    {
+      struct tm
+        tp;
+
+      /* No UTC offset: local time. */
+      (void) memset(&tp,0,sizeof(tp));
+      tp.tm_year=year-1900;
+      tp.tm_mon=month-1;
+      tp.tm_mday=day;
+      tp.tm_hour=hour;
+      tp.tm_min=min;
+      tp.tm_sec=sec;
+      tp.tm_isdst=-1;
+      *seconds=(fxFltType) mktime(&tp);
+      return(MagickTrue);
+    }
+  /* Days since 1970-01-01 in the proleptic Gregorian calendar. */
+  y=(long) year-(month <= 2 ? 1 : 0);
+  era=(y >= 0 ? y : y-399)/400;
+  year_of_era=(unsigned long) (y-era*400);
+  day_of_year=(unsigned long) ((153*(month+(month > 2 ? -3 : 9))+2)/5+day-1);
+  day_of_era=year_of_era*365+year_of_era/4-year_of_era/100+day_of_year;
+  days=era*146097+(long) day_of_era-719468;
+  *seconds=(fxFltType) days*86400.0+(fxFltType) (3600*(hour-offset_hour)+
+    60*(min-offset_min)+sec);
   return(MagickTrue);
 }
 
@@ -1704,8 +1784,7 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
       }
 
       if (seconds != NULL) {
-        struct tm tp;
-        if (ParseISO860(text,&tp) == MagickFalse) {
+        if (ParseISO860(text,seconds) == MagickFalse) {
           (void) ThrowMagickException (
             pfx->exception, GetMagickModule(), OptionError,
             "Function 'epoch' expected date property, found ", "'%s' at '%s'",
@@ -1714,7 +1793,6 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
           *seconds = SECONDS_ERR;
           return -1;
         }
-        *seconds = (fxFltType)mktime (&tp);
         *val = *seconds;
       } else {
         *val = strtold (text, &tailptr);
@@ -1735,16 +1813,13 @@ static ssize_t GetProperty (FxInfo * pfx, fxFltType *val, fxFltType *seconds)
   return 0;
 }
 
-static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType *v1, fxFltType *v2)
+static inline ssize_t GetConstantColour (FxInfo * pfx, PixelInfo *colour)
 /* Finds named colour such as "blue" and colorspace function such as "lab(10,20,30)".
    Returns number of characters to swallow.
    Return -1 means apparently a constant colour, but with an error.
    Return 0 means not a constant colour, but not an error.
 */
 {
-  PixelInfo
-    colour;
-
   ExceptionInfo
     *dummy_exception = AcquireExceptionInfo ();
 
@@ -1765,7 +1840,7 @@ static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType 
   p = ColSp + pfx->lenToken - 1;
   if (*p == 'a' || *p == 'A') *p = '\0';
 
-  (void) GetPixelInfo (pfx->image, &colour);
+  (void) GetPixelInfo (pfx->image, colour);
 
   /* "gray" is both a colorspace and a named colour. */
 
@@ -1775,7 +1850,7 @@ static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType 
 
   /* QueryColorCompliance will raise a warning if it isn't a colour, so we discard any exceptions.
   */
-  if (!QueryColorCompliance (pfx->token, AllCompliance, &colour, dummy_exception) || IsGray) {
+  if (!QueryColorCompliance (pfx->token, AllCompliance, colour, dummy_exception) || IsGray) {
     ssize_t type = ParseCommandOption (MagickColorspaceOptions, MagickFalse, ColSp);
     if (type >= 0 || IsIcc || IsDev) {
       char * q = pfx->pex + pfx->lenToken;
@@ -1802,10 +1877,7 @@ static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType 
           return -1;
         }
         (void) CopyMagickString (sFunc, pfx->pex, lenfun+1);
-        if (QueryColorCompliance (sFunc, AllCompliance, &colour, dummy_exception)) {
-          *v0 = QuantumScale*colour.red;
-          *v1 = QuantumScale*colour.green;
-          *v2 = QuantumScale*colour.blue;
+        if (QueryColorCompliance (sFunc, AllCompliance, colour, dummy_exception)) {
           dummy_exception = DestroyExceptionInfo (dummy_exception);
           return (ssize_t)lenfun;
         }
@@ -1824,22 +1896,17 @@ static inline ssize_t GetConstantColour (FxInfo * pfx, fxFltType *v0, fxFltType 
     }
   }
 
-  *v0 = QuantumScale*colour.red;
-  *v1 = QuantumScale*colour.green;
-  *v2 = QuantumScale*colour.blue;
-
   dummy_exception = DestroyExceptionInfo (dummy_exception);
   return (ssize_t)strlen (pfx->token);
 }
 
-static inline ssize_t GetHexColour (FxInfo * pfx, fxFltType *v0, fxFltType *v1, fxFltType *v2)
+static inline ssize_t GetHexColour (FxInfo * pfx, PixelInfo *colour)
 /* Returns number of characters to swallow.
    Negative return means it starts with '#', but invalid hex number.
 */
 {
   char * p;
   size_t len;
-  PixelInfo colour;
 
   if (*pfx->pex != '#') return 0;
 
@@ -1865,19 +1932,15 @@ static inline ssize_t GetHexColour (FxInfo * pfx, fxFltType *v0, fxFltType *v1, 
   }
   (void) CopyMagickString (pfx->token, pfx->pex, len+1);
 
-  (void) GetPixelInfo (pfx->image, &colour);
+  (void) GetPixelInfo (pfx->image, colour);
 
-  if (!QueryColorCompliance (pfx->token, AllCompliance, &colour, pfx->exception)) {
+  if (!QueryColorCompliance (pfx->token, AllCompliance, colour, pfx->exception)) {
     (void) ThrowMagickException (
       pfx->exception, GetMagickModule(), OptionError,
       "QueryColorCompliance rejected", "'%s' at '%s'",
       pfx->token, SetShortExp(pfx));
     return -1;
   }
-
-  *v0 = QuantumScale*colour.red;
-  *v1 = QuantumScale*colour.green;
-  *v2 = QuantumScale*colour.blue;
 
   return (ssize_t) len;
 }
@@ -2018,10 +2081,12 @@ static MagickBooleanType GetFunction (FxInfo * pfx, FunctionE fe)
           return MagickFalse;
         }
         ndx1 = pfx->usedElements;
-        if (fe==fWhile || fe==fIf) {
+        if (fe==fIf) {
           (void) AddAddressingElement (pfx, rIfZeroGoto, NULL_ADDRESS); /* address will be ndx2+1 */
-        } else if (fe==fDo) {
+        } else if (fe==fWhile || fe==fDo) {
           (void) AddAddressingElement (pfx, rIfZeroGoto, NULL_ADDRESS); /* address will be ndx2+1 */
+          /* Discard values left by the previous pass of the body. */
+          (void) AddAddressingElement (pfx, rZerStk, NULL_ADDRESS);
         } else if (fe==fFor) {
           pfx->Elements[pfx->usedElements-1].do_push = MagickFalse;
         }
@@ -2363,8 +2428,8 @@ static MagickBooleanType GetOperand (
       (void) GetToken (pfx);
       return MagickTrue;
     } else if (*pfx->pex == '#') {
-      fxFltType v0=0, v1=0, v2=0;
-      ssize_t lenToken = GetHexColour (pfx, &v0, &v1, &v2);
+      PixelInfo colour;
+      ssize_t lenToken = GetHexColour (pfx, &colour);
       if (lenToken < 0) {
         (void) ThrowMagickException (
           pfx->exception, GetMagickModule(), OptionError,
@@ -2372,7 +2437,7 @@ static MagickBooleanType GetOperand (
           SetShortExp(pfx));
         return MagickFalse;
       } else if (lenToken > 0) {
-        (void) AddColourElement (pfx, v0, v1, v2);
+        (void) AddColourElement (pfx, &colour);
         pfx->pex+=lenToken;
       }
       return MagickTrue;
@@ -2397,7 +2462,7 @@ static MagickBooleanType GetOperand (
           if (pSi && *pSi != '.') Pow = (double) ((pSi - Prefixes) * 3 - 24);
           else if (*tailptr == 'c') Pow = -2;
           else if (*tailptr == 'h') Pow =  2;
-          else if (*tailptr == 'k') Pow =  3;
+          else if (*tailptr == 'K') Pow =  3;
           if (Pow != 0.0) {
             if (*(++pfx->pex) == 'i') {
               val *= pow (2.0, Pow/0.3);
@@ -2527,11 +2592,11 @@ static MagickBooleanType GetOperand (
     /* Try constant colour.
     */
     {
-      fxFltType v0, v1, v2;
-      ssize_t ColLen = GetConstantColour (pfx, &v0, &v1, &v2);
+      PixelInfo colour;
+      ssize_t ColLen = GetConstantColour (pfx, &colour);
       if (ColLen < 0) return MagickFalse;
       if (ColLen > 0) {
-        (void) AddColourElement (pfx, v0, v1, v2);
+        (void) AddColourElement (pfx, &colour);
         pfx->pex+=ColLen;
         return MagickTrue;
       }
@@ -3465,7 +3530,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case oDivideEq:
           if (fabs((double) regA) < MagickEpsilon) {
             (void) ThrowMagickException (pfx->exception, GetMagickModule(),
-              OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+              OptionError, "DivideByZero", "`%s'", pfx->expression);
             regA = (fxFltType) 0.0;
           } else {
             regA = (pfxrt->UserSymVals[pel->element_index] /= regA);
@@ -3489,7 +3554,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case oDivide:
           if (fabs((double) regB) < MagickEpsilon) {
             (void) ThrowMagickException (pfx->exception, GetMagickModule(),
-              OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+              OptionError, "DivideByZero", "`%s'", pfx->expression);
             regA = (fxFltType) 0.0;
           } else {
             regA /= regB;
@@ -3500,7 +3565,7 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
             double mod_val = fabs(floor((double) regB+0.5));
             if (mod_val < MagickEpsilon) {
               (void) ThrowMagickException (pfx->exception, GetMagickModule(),
-                OptionError, "DivideByZero", "`%s'", SetShortExp(pfx));
+                OptionError, "DivideByZero", "`%s'", pfx->expression);
               regA = (fxFltType) 0.0;
             } else {
               regA = fmod ((double) regA, mod_val);
@@ -3595,14 +3660,20 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
         case oNull: {
           if (pel->type == etColourConstant) {
             switch (channel) { default:
-              case (PixelChannel) 0:
+              case RedPixelChannel:
                 regA = pel->val;
                 break;
-              case (PixelChannel) 1:
+              case GreenPixelChannel:
                 regA = pel->val1;
                 break;
-              case (PixelChannel) 2:
+              case BluePixelChannel:
                 regA = pel->val2;
+                break;
+              case BlackPixelChannel:
+                regA = pel->val_black;
+                break;
+              case AlphaPixelChannel:
+                regA = pel->val_alpha;
                 break;
             }
           } else {
