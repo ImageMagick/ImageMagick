@@ -361,7 +361,9 @@ MagickExport ImageInfo *AcquireImageInfo(void)
 %
 %  AcquireNextImage() initializes the next image in a sequence to
 %  default values.  The next member of image points to the newly allocated
-%  image.  If there is a memory shortage, next is assigned NULL.
+%  image.  If there is a memory shortage, or the image list would exceed the
+%  list length resource limit, next is assigned NULL.  In the latter case a
+%  ResourceLimitError exception is thrown.
 %
 %  The format of the AcquireNextImage method is:
 %
@@ -389,14 +391,29 @@ MagickExport void AcquireNextImage(const ImageInfo *image_info,Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if (GetMagickResourceLimit(ListLengthResource) != MagickResourceInfinity)
+    {
+      /*
+        Enforce the list length limit before the next image is allocated.  The images of a
+        sequence share one blob, so its reference count bounds the list length and we only
+        walk the list when the bound is not below the limit.
+      */
+      if ((((MagickSizeType) GetBlobReferenceCount(image->blob)+1) >= GetMagickResourceLimit(ListLengthResource)) &&
+          (AcquireMagickResource(ListLengthResource,(MagickSizeType) GetImageListLength(image)+1) == MagickFalse))
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+            "ListLengthExceedsLimit","`%s'",image->filename);
+          image->next=(Image *) NULL;
+          return;
+        }
+    }
   image->next=AcquireImage(image_info,exception);
   if (GetNextImageInList(image) == (Image *) NULL)
     return;
-  (void) CopyMagickString(GetNextImageInList(image)->filename,image->filename,
-    MagickPathExtent);
+  (void) CopyMagickString(GetNextImageInList(image)->filename,image->filename,MagickPathExtent);
   if (image_info != (ImageInfo *) NULL)
-    (void) CopyMagickString(GetNextImageInList(image)->filename,
-      image_info->filename,MagickPathExtent);
+    (void) CopyMagickString(GetNextImageInList(image)->filename,image_info->filename,
+      MagickPathExtent);
   DestroyBlob(GetNextImageInList(image));
   image->next->blob=ReferenceBlob(image->blob);
   image->next->endian=image->endian;

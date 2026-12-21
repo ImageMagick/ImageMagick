@@ -362,6 +362,7 @@ extern "C" {
 #define GetBlobFileHandle  PrependMagickMethod(GetBlobFileHandle)
 #define GetBlobInfo  PrependMagickMethod(GetBlobInfo)
 #define GetBlobProperties  PrependMagickMethod(GetBlobProperties)
+#define GetBlobReferenceCount  PrependMagickMethod(GetBlobReferenceCount)
 #define GetBlobSize  PrependMagickMethod(GetBlobSize)
 #define GetBlobStreamData  PrependMagickMethod(GetBlobStreamData)
 #define GetBlobStreamHandler  PrependMagickMethod(GetBlobStreamHandler)
