@@ -149,6 +149,9 @@ extern MagickExport void
   MSBOrderLong(unsigned char *,const size_t),
   MSBOrderShort(unsigned char *,const size_t);
 
+extern MagickPrivate ssize_t
+  GetBlobReferenceCount(BlobInfo *);
+
 extern MagickPrivate void
   SyncBlobStream(ImageInfo *,Image *,Image *);
 

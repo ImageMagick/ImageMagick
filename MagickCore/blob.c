@@ -5224,6 +5224,43 @@ MagickExport char *ReadBlobString(Image *image,char *string)
 %                                                                             %
 %                                                                             %
 %                                                                             %
++   G e t B l o b R e f e r e n c e C o u n t                                 %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetBlobReferenceCount() returns the number of references to the blob.  The
+%  images of a sequence read from the same blob share one BlobInfo structure,
+%  so the count is an upper bound on the number of those images.
+%
+%  The format of the GetBlobReferenceCount method is:
+%
+%      ssize_t GetBlobReferenceCount(BlobInfo *blob)
+%
+%  A description of each parameter follows:
+%
+%    o blob: the blob.
+%
+*/
+MagickPrivate ssize_t GetBlobReferenceCount(BlobInfo *blob)
+{
+  ssize_t
+    reference_count;
+
+  assert(blob != (BlobInfo *) NULL);
+  assert(blob->signature == MagickCoreSignature);
+  LockSemaphoreInfo(blob->semaphore);
+  reference_count=blob->reference_count;
+  UnlockSemaphoreInfo(blob->semaphore);
+  return(reference_count);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 +   R e f e r e n c e B l o b                                                 %
 %                                                                             %
 %                                                                             %
