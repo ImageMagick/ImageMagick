@@ -1150,7 +1150,7 @@ static MagickBooleanType WriteYCBCRImage(const ImageInfo *image_info,
           break;
         }
     if ((LocaleCompare(image_info->magick,"YCbCrA") == 0) &&
-        ((image->alpha_trait & BlendPixelTrait) == 0))
+        (image->alpha_trait == UndefinedPixelTrait))
       if (SetImageAlphaChannel(image,OpaqueAlphaChannel,exception) ==
           MagickFalse)
         {

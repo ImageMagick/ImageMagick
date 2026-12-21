@@ -1427,7 +1427,7 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
     if (((quantum_type == RGBAQuantum) || (quantum_type == RGBOQuantum)) &&
-        ((image->alpha_trait & BlendPixelTrait) == 0))
+        (image->alpha_trait == UndefinedPixelTrait))
       (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)

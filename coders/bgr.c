@@ -1190,7 +1190,7 @@ static MagickBooleanType WriteBGRImage(const ImageInfo *image_info,Image *image,
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
     if ((has_alpha != MagickFalse) &&
-        ((image->alpha_trait & BlendPixelTrait) == 0))
+        (image->alpha_trait == UndefinedPixelTrait))
       {
         status=SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
         if (status == MagickFalse)
