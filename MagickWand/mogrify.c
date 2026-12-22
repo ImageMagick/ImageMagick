@@ -175,6 +175,31 @@ static inline Image *GetImageCache(const ImageInfo *image_info,const char *path,
   return(image);
 }
 
+static MagickBooleanType IsMultipartImage(const ImageInfo *image_info,
+  const Image *image,const char *filename)
+{
+  ExceptionInfo
+    *sans_exception;
+
+  ImageInfo
+    *write_info;
+
+  MagickBooleanType
+    status;
+
+  if (GetNextImageInList(image) == (Image *) NULL)
+    return(MagickFalse);
+  write_info=CloneImageInfo(image_info);
+  (void) CopyMagickString(write_info->filename,filename,MagickPathExtent);
+  sans_exception=AcquireExceptionInfo();
+  (void) SetImageInfo(write_info,(unsigned int) GetImageListLength(image),
+    sans_exception);
+  sans_exception=DestroyExceptionInfo(sans_exception);
+  status=write_info->adjoin == MagickFalse ? MagickTrue : MagickFalse;
+  write_info=DestroyImageInfo(write_info);
+  return(status);
+}
+
 static inline MagickBooleanType IsPathWritable(const char *path)
 {
   if (IsPathAccessible(path) == MagickFalse)
@@ -4094,6 +4119,10 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
               MagickPathExtent);
             for (attempt=0; attempt < TMP_MAX; attempt++)
             {
+              char
+                expand_filename[MagickPathExtent],
+                *q;
+
               StringInfo
                 *key_info;
 
@@ -4108,6 +4137,23 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
                 "%s-%02x%02x%02x%02x~",image->filename,key_bytes[0],
                 key_bytes[1],key_bytes[2],key_bytes[3]);
               key_info=DestroyStringInfo(key_info);
+              /*
+                Do not let WriteImages() expand the filename (e.g. image%d.png).
+              */
+              if ((GetNextImageInList(image) != (Image *) NULL) ||
+                  (InterpretImageFilename(image_info,image,backup_filename,0,
+                   expand_filename,exception) == 0) ||
+                  (strcmp(expand_filename,backup_filename) != 0))
+                {
+                  q=backup_filename+strlen(backup_filename)-1;
+                  for ( ; q >= backup_filename; q--)
+                  {
+                    if (IsBasenameSeparator(*q) != MagickFalse)
+                      break;
+                    if (*q == '%')
+                      *q='_';
+                  }
+                }
               file=open_utf8(backup_filename,O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL | O_BINARY | O_NOFOLLOW,S_MODE);
               if ((file >= 0) || (errno != EEXIST))
                 break;
@@ -4146,6 +4192,15 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
                   else
                     (void) FormatLocaleString(output_filename,MagickPathExtent,
                       "%s:%s",output_format,backup_filename);
+                  if (IsMultipartImage(image_info,clone_image,output_filename) != MagickFalse)
+                    {
+                      /*
+                        Each frame is written to its own file.
+                      */
+                      (void) remove_utf8(backup_filename);
+                      *backup_filename='\0';
+                      *output_filename='\0';
+                    }
                 }
               status&=(MagickStatusType) WriteImages(image_info,clone_image,
                 (*output_filename != '\0') ? output_filename :
@@ -4153,6 +4208,22 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
               clone_image=DestroyImageList(clone_image);
             }
         }
+        if ((status != MagickFalse) && (*backup_filename != '\0'))
+          {
+            struct stat
+              attributes;
+
+            /*
+              Do not replace the original with an empty file.
+            */
+            if ((stat_utf8(backup_filename,&attributes) != 0) ||
+                (attributes.st_size == 0))
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),
+                  FileOpenError,"UnableToWriteFile","`%s'",image->filename);
+                status=MagickFalse;
+              }
+          }
         if (status != MagickFalse)
           {
             MagickBooleanType
