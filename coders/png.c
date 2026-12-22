@@ -1461,6 +1461,12 @@ static long mng_get_long(unsigned char *p)
     ((png_uint_32) p[2] << 8) | (png_uint_32) p[3]));
 }
 
+static long mng_get_signed_long(unsigned char *p)
+{
+  /* Offsets and clipping boundaries are signed; "long" may be 64 bits wide. */
+  return((long) ((png_int_32) mng_get_long(p)));
+}
+
 static MngBox mng_read_box(MngBox previous_box,char delta_type,
   unsigned char *p)
 {
@@ -1470,10 +1476,10 @@ static MngBox mng_read_box(MngBox previous_box,char delta_type,
   /*
     Read clipping boundaries from DEFI, CLIP, FRAM, or PAST chunk.
   */
-  box.left=mng_get_long(p);
-  box.right=mng_get_long(&p[4]);
-  box.top=mng_get_long(&p[8]);
-  box.bottom=mng_get_long(&p[12]);
+  box.left=mng_get_signed_long(p);
+  box.right=mng_get_signed_long(&p[4]);
+  box.top=mng_get_signed_long(&p[8]);
+  box.bottom=mng_get_signed_long(&p[12]);
   if (delta_type != 0)
     {
       /* Unsigned arithmetic avoids signed-overflow UB on hostile input. */
@@ -1499,8 +1505,8 @@ static MngPair mng_read_pair(MngPair previous_pair,int delta_type,
   /*
     Read two ssize_t's from CLON, MOVE or PAST chunk
   */
-  pair.a=mng_get_long(p);
-  pair.b=mng_get_long(&p[4]);
+  pair.a=mng_get_signed_long(p);
+  pair.b=mng_get_signed_long(&p[4]);
   if (delta_type != 0)
     {
       pair.a=(long) ((unsigned long) pair.a+(unsigned long) previous_pair.a);
@@ -2663,9 +2669,7 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
     else if (mng_info->have_global_srgb != MagickFalse)
       {
         if (image->rendering_intent == UndefinedIntent)
-          image->rendering_intent=
-            Magick_RenderingIntent_from_PNG_RenderingIntent
-            ((int) mng_info->global_srgb_intent);
+          image->rendering_intent=mng_info->global_srgb_intent;
       }
   }
 #endif
@@ -2840,7 +2844,13 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
 #ifdef PNG_READ_bKGD_SUPPORTED
   if (mng_info->have_global_bkgd != MagickFalse &&
           (!png_get_valid(ping,ping_info,PNG_INFO_bKGD)))
-      image->background_color=mng_info->mng_global_bkgd;
+    {
+      /* The global bKGD chunk carries only a color, which is opaque. */
+      image->background_color.red=mng_info->mng_global_bkgd.red;
+      image->background_color.green=mng_info->mng_global_bkgd.green;
+      image->background_color.blue=mng_info->mng_global_bkgd.blue;
+      image->background_color.alpha=OpaqueAlpha;
+    }
 
   if (png_get_valid(ping,ping_info,PNG_INFO_bKGD))
     {
@@ -2855,8 +2865,12 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
         bkgd_scale = 1;
 
         /* ping_bit_depth was already promoted to 8 by png_set_packing(),
-           so the file depth must be used here. */
-        if (ping_file_depth == 1)
+           so the file depth must be used here.  The exception is an indexed
+           PNG, whose background was looked up in PLTE and is always 8 bits. */
+        if (ping_color_type == PNG_COLOR_TYPE_PALETTE)
+           bkgd_scale = 1;
+
+        else if (ping_file_depth == 1)
            bkgd_scale = 255;
 
         else if (ping_file_depth == 2)
@@ -2990,6 +3004,7 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
 
   else
     {
+      image->page.x=mng_info->x_off[mng_info->object_id];
       image->page.y=mng_info->y_off[mng_info->object_id];
     }
 
@@ -3591,12 +3606,12 @@ static Image *ReadOnePNGImage(MngReadInfo *mng_info,
     {
       png_destroy_read_struct(&ping,&ping_info,&end_info);
       pixel_info=RelinquishVirtualMemory(pixel_info);
-      if (AcquireImageColormap(image,2,exception) == MagickFalse)
-        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-      (void) SetImageBackgroundColor(image,exception);
 #ifdef IMPNG_SETJMP_NOT_THREAD_SAFE
       UnlockSemaphoreInfo(ping_semaphore);
 #endif
+      if (AcquireImageColormap(image,2,exception) == MagickFalse)
+        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+      (void) SetImageBackgroundColor(image,exception);
       if (logging != MagickFalse)
         (void) LogMagickEvent(CoderEvent,GetMagickModule(),
           "  exit ReadOnePNGImage() early.");
@@ -4638,8 +4653,8 @@ static Image *ReadOneJNGImage(MngReadInfo *mng_info,
       {
         if (length > 8)
           {
-            image->page.x=(ssize_t) mng_get_long(p);
-            image->page.y=(ssize_t) mng_get_long(&p[4]);
+            image->page.x=(ssize_t) mng_get_signed_long(p);
+            image->page.y=(ssize_t) mng_get_signed_long(&p[4]);
 
             if ((int) p[8] != 0)
               {
@@ -4901,15 +4916,15 @@ static Image *ReadOneJNGImage(MngReadInfo *mng_info,
       image->page.height=jng_height;
     }
 
-  if (image->page.x == 0 && image->page.y == 0)
+  if (mng_info->mng_type != 0)
     {
+      /* Within a MNG, DEFI and MOVE determine the location, not oFFs. */
       image->page.x=mng_info->x_off[mng_info->object_id];
       image->page.y=mng_info->y_off[mng_info->object_id];
-    }
-
-  else
-    {
-      image->page.y=mng_info->y_off[mng_info->object_id];
+      mng_info->image_box.left=0;
+      mng_info->image_box.right=(long) jng_width;
+      mng_info->image_box.top=0;
+      mng_info->image_box.bottom=(long) jng_height;
     }
 
   mng_info->image_found++;
@@ -5043,6 +5058,57 @@ static Image *ReadJNGImage(const ImageInfo *image_info,ExceptionInfo *exception)
   return(image);
 }
 #endif
+
+static inline double MagnifyMNGSample(const double a,const double b,
+  const MagickBooleanType linear,const ssize_t i,const ssize_t m)
+{
+  /*
+    Return sample i of the m samples that span the interval from a to b.
+  */
+  if (linear != MagickFalse)
+    return(a+(double) i*(b-a)/(double) m);
+  return(i < ((m+1)/2) ? a : b);
+}
+
+static void MagnifyMNGPixel(const Image *source,const Quantum *a,
+  const Quantum *b,Image *destination,const unsigned int method,
+  const ssize_t i,const ssize_t m,Quantum *q)
+{
+  double
+    alpha,
+    blue,
+    green,
+    red;
+
+  /*
+    MAGN methods: 1 replicate; 2 linear; 3 closest; 4 linear color and closest
+    alpha; 5 closest color and linear alpha.  Pixel b does not exist for the
+    last row or column, so it is only read when i > 0.  Pixels a and q can be
+    the same pixel, so read every sample before writing any.
+  */
+  red=(double) GetPixelRed(source,a);
+  green=(double) GetPixelGreen(source,a);
+  blue=(double) GetPixelBlue(source,a);
+  alpha=(double) GetPixelAlpha(source,a);
+  if ((method > 1) && (i > 0))
+    {
+      MagickBooleanType
+        linear;
+
+      linear=((method == 2) || (method == 4)) ? MagickTrue : MagickFalse;
+      red=MagnifyMNGSample(red,(double) GetPixelRed(source,b),linear,i,m);
+      green=MagnifyMNGSample(green,(double) GetPixelGreen(source,b),linear,i,
+        m);
+      blue=MagnifyMNGSample(blue,(double) GetPixelBlue(source,b),linear,i,m);
+      linear=((method == 2) || (method == 5)) ? MagickTrue : MagickFalse;
+      alpha=MagnifyMNGSample(alpha,(double) GetPixelAlpha(source,b),linear,i,
+        m);
+    }
+  SetPixelRed(destination,ClampToQuantum(red),q);
+  SetPixelGreen(destination,ClampToQuantum(green),q);
+  SetPixelBlue(destination,ClampToQuantum(blue),q);
+  SetPixelAlpha(destination,ClampToQuantum(alpha),q);
+}
 
 static Image *ReadOneMNGImage(MngReadInfo* mng_info,
   const ImageInfo *image_info,ExceptionInfo *exception)
@@ -5310,7 +5376,7 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                 if (GetNextImageInList(image) == (Image *) NULL)
                   {
                     chunk=(unsigned char *) RelinquishMagickMemory(chunk);
-                    return((Image *) NULL);
+                    return(DestroyImageList(image));
                   }
 
                 image=SyncNextImageInList(image);
@@ -5427,8 +5493,10 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
             */
             if (length > 11)
               {
-                mng_info->x_off[object_id]=(ssize_t) mng_get_long(&p[4]);
-                mng_info->y_off[object_id]=(ssize_t) mng_get_long(&p[8]);
+                mng_info->x_off[object_id]=(ssize_t)
+                  mng_get_signed_long(&p[4]);
+                mng_info->y_off[object_id]=(ssize_t)
+                  mng_get_signed_long(&p[8]);
                 if (logging != MagickFalse)
                   {
                     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
@@ -5813,7 +5881,7 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                         box;
 
                       box=mng_info->object_clip[i];
-                      if ((p-chunk) < (ssize_t) (length-17))
+                      if ((p-chunk)+17 <= (ssize_t) length)
                         mng_info->object_clip[i]=
                            mng_read_box(box,(char) p[0],&p[1]);
                     }
@@ -6609,6 +6677,19 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                 large_image->columns=magnified_width;
                 large_image->rows=magnified_height;
+                large_image->scene=image->scene;
+                large_image->page=image->page;
+                large_image->delay=image->delay;
+                large_image->dispose=image->dispose;
+                large_image->iterations=image->iterations;
+                large_image->start_loop=image->start_loop;
+                large_image->rendering_intent=image->rendering_intent;
+                large_image->gamma=image->gamma;
+                large_image->chromaticity=image->chromaticity;
+                large_image->units=image->units;
+                large_image->resolution=image->resolution;
+                large_image->background_color=image->background_color;
+                large_image->alpha_trait=image->alpha_trait;
 
                 status=SetImageExtent(image,image->columns,image->rows,exception);
                 if (status == MagickFalse)
@@ -6618,7 +6699,6 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                 magn_methy=mng_info->magn_methy;
 
 #if (MAGICKCORE_QUANTUM_DEPTH > 16)
-#define QM unsigned short
                 if (magn_methx != 1 || magn_methy != 1)
                   {
                   /*
@@ -6648,8 +6728,6 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                          break;
                      }
                   }
-#else
-#define QM Quantum
 #endif
 
                 if (image->alpha_trait != UndefinedPixelTrait)
@@ -6698,6 +6776,12 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                   }
 
                 n=GetAuthenticPixels(image,0,0,image->columns,1,exception);
+                if (n == (Quantum *) NULL)
+                  {
+                    prev=(Quantum *) RelinquishMagickMemory(prev);
+                    next=(Quantum *) RelinquishMagickMemory(next);
+                    return(DestroyImageList(image));
+                  }
                 (void) memcpy(next,n,length*sizeof(*next));
 
                 for (y=0; y < (ssize_t) image->rows; y++)
@@ -6725,6 +6809,12 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                     {
                       n=GetAuthenticPixels(image,0,y+1,image->columns,1,
                         exception);
+                      if (n == (Quantum *) NULL)
+                        {
+                          prev=(Quantum *) RelinquishMagickMemory(prev);
+                          next=(Quantum *) RelinquishMagickMemory(next);
+                          return(DestroyImageList(image));
+                        }
                       (void) memcpy(next,n,length*sizeof(*next));
                     }
 
@@ -6745,113 +6835,8 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                     for (x=(ssize_t) image->columns-1; x >= 0; x--)
                     {
-                      /* To do: get color as function of indexes[x] */
-                      /*
-                      if (image->storage_class == PseudoClass)
-                        {
-                        }
-                      */
-
-                      if (magn_methy <= 1)
-                        {
-                          /* replicate previous */
-                          SetPixelRed(large_image,GetPixelRed(image,pixels),q);
-                          SetPixelGreen(large_image,GetPixelGreen(image,
-                             pixels),q);
-                          SetPixelBlue(large_image,GetPixelBlue(image,
-                             pixels),q);
-                          SetPixelAlpha(large_image,GetPixelAlpha(image,
-                             pixels),q);
-                        }
-
-                      else if (magn_methy == 2 || magn_methy == 4)
-                        {
-                          if (i == 0)
-                            {
-                              SetPixelRed(large_image,GetPixelRed(image,
-                                 pixels),q);
-                              SetPixelGreen(large_image,GetPixelGreen(image,
-                                 pixels),q);
-                              SetPixelBlue(large_image,GetPixelBlue(image,
-                                 pixels),q);
-                              SetPixelAlpha(large_image,GetPixelAlpha(image,
-                                 pixels),q);
-                            }
-
-                          else
-                            {
-                              /* Interpolate */
-                              SetPixelRed(large_image,((QM) (((ssize_t)
-                                 (2*i*(GetPixelRed(image,n)
-                                 -GetPixelRed(image,pixels)+m))/
-                                 ((ssize_t) (m*2))
-                                 +GetPixelRed(image,pixels)))),q);
-                              SetPixelGreen(large_image,((QM) (((ssize_t)
-                                 (2*i*(GetPixelGreen(image,n)
-                                 -GetPixelGreen(image,pixels)+m))/
-                                 ((ssize_t) (m*2))
-                                 +GetPixelGreen(image,pixels)))),q);
-                              SetPixelBlue(large_image,((QM) (((ssize_t)
-                                 (2*i*(GetPixelBlue(image,n)
-                                 -GetPixelBlue(image,pixels)+m))/
-                                 ((ssize_t) (m*2))
-                                 +GetPixelBlue(image,pixels)))),q);
-
-                              if (image->alpha_trait != UndefinedPixelTrait)
-                                 SetPixelAlpha(large_image, ((QM) (((ssize_t)
-                                    (2*i*(GetPixelAlpha(image,n)
-                                    -GetPixelAlpha(image,pixels)+m))
-                                    /((ssize_t) (m*2))+
-                                   GetPixelAlpha(image,pixels)))),q);
-                            }
-
-                          if (magn_methy == 4)
-                            {
-                              /* Replicate nearest */
-                              if (i <= ((m+1) << 1))
-                                 SetPixelAlpha(large_image,GetPixelAlpha(image,
-                                    pixels),q);
-                              else
-                                 SetPixelAlpha(large_image,GetPixelAlpha(image,
-                                    n),q);
-                            }
-                        }
-
-                      else /* if (magn_methy == 3 || magn_methy == 5) */
-                        {
-                          /* Replicate nearest */
-                          if (i <= ((m+1) << 1))
-                          {
-                             SetPixelRed(large_image,GetPixelRed(image,
-                                    pixels),q);
-                             SetPixelGreen(large_image,GetPixelGreen(image,
-                                    pixels),q);
-                             SetPixelBlue(large_image,GetPixelBlue(image,
-                                    pixels),q);
-                             SetPixelAlpha(large_image,GetPixelAlpha(image,
-                                    pixels),q);
-                          }
-
-                          else
-                          {
-                             SetPixelRed(large_image,GetPixelRed(image,n),q);
-                             SetPixelGreen(large_image,GetPixelGreen(image,n),
-                                    q);
-                             SetPixelBlue(large_image,GetPixelBlue(image,n),
-                                    q);
-                             SetPixelAlpha(large_image,GetPixelAlpha(image,n),
-                                    q);
-                          }
-
-                          if (magn_methy == 5)
-                            {
-                              SetPixelAlpha(large_image,(QM) (((ssize_t) (2*i*
-                                 (GetPixelAlpha(image,n)
-                                 -GetPixelAlpha(image,pixels))
-                                 +m))/((ssize_t) (m*2))
-                                 +GetPixelAlpha(image,pixels)),q);
-                            }
-                        }
+                      MagnifyMNGPixel(image,pixels,n,large_image,magn_methy,i,m,
+                        q);
                       n+=(ptrdiff_t) GetPixelChannels(image);
                       q+=(ptrdiff_t) GetPixelChannels(large_image);
                       pixels+=(ptrdiff_t) GetPixelChannels(image);
@@ -6898,8 +6883,6 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                   for (x=(ssize_t) (image->columns-length);
                     x < (ssize_t) image->columns; x++)
                   {
-                    /* To do: Rewrite using Get/Set***PixelChannel() */
-
                     if (x == (ssize_t) (image->columns-length))
                       m=(ssize_t) mng_info->magn_ml;
 
@@ -6918,103 +6901,10 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                     for (i=0; i < m; i++)
                     {
-                      if (magn_methx <= 1)
-                        {
-                          /* replicate previous */
-                          SetPixelRed(image,GetPixelRed(image,pixels),q);
-                          SetPixelGreen(image,GetPixelGreen(image,pixels),q);
-                          SetPixelBlue(image,GetPixelBlue(image,pixels),q);
-                          SetPixelAlpha(image,GetPixelAlpha(image,pixels),q);
-                        }
-
-                      else if (magn_methx == 2 || magn_methx == 4)
-                        {
-                          if (i == 0)
-                          {
-                            SetPixelRed(image,GetPixelRed(image,pixels),q);
-                            SetPixelGreen(image,GetPixelGreen(image,pixels),q);
-                            SetPixelBlue(image,GetPixelBlue(image,pixels),q);
-                            SetPixelAlpha(image,GetPixelAlpha(image,pixels),q);
-                          }
-
-                          /* To do: Rewrite using Get/Set***PixelChannel() */
-                          else
-                            {
-                              /* Interpolate */
-                              SetPixelRed(image,(QM) ((2*i*(
-                                 GetPixelRed(image,n)
-                                 -GetPixelRed(image,pixels))+m)
-                                 /((ssize_t) (m*2))+
-                                 GetPixelRed(image,pixels)),q);
-
-                              SetPixelGreen(image,(QM) ((2*i*(
-                                 GetPixelGreen(image,n)
-                                 -GetPixelGreen(image,pixels))+m)
-                                 /((ssize_t) (m*2))+
-                                 GetPixelGreen(image,pixels)),q);
-
-                              SetPixelBlue(image,(QM) ((2*i*(
-                                 GetPixelBlue(image,n)
-                                 -GetPixelBlue(image,pixels))+m)
-                                 /((ssize_t) (m*2))+
-                                 GetPixelBlue(image,pixels)),q);
-                              if (image->alpha_trait != UndefinedPixelTrait)
-                                 SetPixelAlpha(image,(QM) ((2*i*(
-                                   GetPixelAlpha(image,n)
-                                   -GetPixelAlpha(image,pixels))+m)
-                                   /((ssize_t) (m*2))+
-                                   GetPixelAlpha(image,pixels)),q);
-                            }
-
-                          if (magn_methx == 4)
-                            {
-                              /* Replicate nearest */
-                              if (i <= ((m+1) << 1))
-                              {
-                                 SetPixelAlpha(image,
-                                   GetPixelAlpha(image,pixels)+0,q);
-                              }
-                              else
-                              {
-                                 SetPixelAlpha(image,
-                                   GetPixelAlpha(image,n)+0,q);
-                              }
-                            }
-                        }
-
-                      else /* if (magn_methx == 3 || magn_methx == 5) */
-                        {
-                          /* Replicate nearest */
-                          if (i <= ((m+1) << 1))
-                          {
-                             SetPixelRed(image,GetPixelRed(image,pixels),q);
-                             SetPixelGreen(image,GetPixelGreen(image,
-                                 pixels),q);
-                             SetPixelBlue(image,GetPixelBlue(image,pixels),q);
-                             SetPixelAlpha(image,GetPixelAlpha(image,
-                                 pixels),q);
-                          }
-
-                          else
-                          {
-                             SetPixelRed(image,GetPixelRed(image,n),q);
-                             SetPixelGreen(image,GetPixelGreen(image,n),q);
-                             SetPixelBlue(image,GetPixelBlue(image,n),q);
-                             SetPixelAlpha(image,GetPixelAlpha(image,n),q);
-                          }
-
-                          if (magn_methx == 5)
-                            {
-                              /* Interpolate */
-                              SetPixelAlpha(image,
-                                 (QM) ((2*i*( GetPixelAlpha(image,n)
-                                 -GetPixelAlpha(image,pixels))+m)/
-                                 ((ssize_t) (m*2))
-                                 +GetPixelAlpha(image,pixels)),q);
-                            }
-                        }
+                      MagnifyMNGPixel(image,pixels,n,image,magn_methx,i,m,q);
                       q+=(ptrdiff_t) GetPixelChannels(image);
                     }
+                    pixels+=(ptrdiff_t) GetPixelChannels(image);
                     n+=(ptrdiff_t) GetPixelChannels(image);
                   }
 
@@ -7055,6 +6945,9 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                 if (logging != MagickFalse)
                   (void) LogMagickEvent(CoderEvent,GetMagickModule(),
                     "  Finished MAGN processing");
+
+                mng_info->image_box.right=(long) image->columns;
+                mng_info->image_box.bottom=(long) image->rows;
               }
           }
 
@@ -7106,13 +6999,22 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                 if (im != (Image *) NULL)
                   {
-                    image->columns=im->columns;
-                    image->rows=im->rows;
-                    im=DestroyImage(im);
-                    image->page.width=image->columns;
-                    image->page.height=image->rows;
+                    /* CropImage() returns an orphan; rejoin the MNG stream. */
+                    DestroyBlob(im);
+                    im->blob=ReferenceBlob(image->blob);
+                    ReplaceImageInList(&image,im);
+                    mng_info->image=image;
+                    image->page.width=mng_info->mng_width;
+                    image->page.height=mng_info->mng_height;
                     image->page.x=crop_box.left;
                     image->page.y=crop_box.top;
+                    /*
+                      The next frame only starts a new image if this one has an
+                      authentic pixel queue; CropImage() uses a cache view.
+                    */
+                    if (GetAuthenticPixels(image,0,0,image->columns,1,
+                          exception) == (Quantum *) NULL)
+                      return(DestroyImageList(image));
                   }
               }
 
@@ -7126,9 +7028,13 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
                 image->columns=1;
                 image->rows=1;
                 image->colors=2;
-                (void) SetImageBackgroundColor(image,exception);
-                image->page.width=1;
-                image->page.height=1;
+                if ((SetImageExtent(image,image->columns,image->rows,
+                      exception) == MagickFalse) ||
+                    (SetImageAlpha(image,TransparentAlpha,exception) ==
+                      MagickFalse))
+                  return(DestroyImageList(image));
+                image->page.width=mng_info->mng_width;
+                image->page.height=mng_info->mng_height;
                 image->page.x=0;
                 image->page.y=0;
               }
@@ -7920,12 +7826,12 @@ static void write_tIME_chunk(Image *image,png_struct *ping,png_info *info,
     ret;
 
   int
-    day,
-    hour,
-    minute,
-    month,
-    second,
-    year;
+    day=0,
+    hour=0,
+    minute=0,
+    month=0,
+    second=0,
+    year=0;
 
   int
     addhours=0,
@@ -8151,7 +8057,6 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
     matte,
 
     ping_exclude_iCCP,
-    ping_exclude_zCCP,
 
     ping_have_cheap_transparency,
     ping_have_color,
@@ -8264,7 +8169,6 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
   ping_have_tRNS=MagickFalse;
 
   ping_exclude_iCCP=mng_info->exclude_iCCP;
-  ping_exclude_zCCP=mng_info->exclude_zCCP;
 
   ping_need_colortype_warning = MagickFalse;
 
@@ -8343,7 +8247,6 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
                              sRGB_info[icheck].intent);
                         }
                         ping_exclude_iCCP = MagickTrue;
-                        ping_exclude_zCCP = MagickTrue;
                         ping_have_sRGB = MagickTrue;
                         break;
                      }
@@ -9727,30 +9630,28 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
   {
   if ((mng_info->adjoin == MagickFalse || mng_info->equal_backgrounds == MagickFalse))
     {
-       unsigned int
-         mask;
-
-       mask=0xffff;
-       if (ping_bit_depth == 8)
-          mask=0x00ff;
-
-       if (ping_bit_depth == 4)
-          mask=0x000f;
-
-       if (ping_bit_depth == 2)
-          mask=0x0003;
-
-       if (ping_bit_depth == 1)
-          mask=0x0001;
-
-       ping_background.red=(png_uint_16)
-         (ScaleQuantumToShort((Quantum) image->background_color.red) & mask);
-
-       ping_background.green=(png_uint_16)
-         (ScaleQuantumToShort((Quantum) image->background_color.green) & mask);
-
-       ping_background.blue=(png_uint_16)
-         (ScaleQuantumToShort((Quantum) image->background_color.blue) & mask);
+       if (ping_bit_depth > 8)
+         {
+           ping_background.red=(png_uint_16) ScaleQuantumToShort((Quantum)
+             image->background_color.red);
+           ping_background.green=(png_uint_16) ScaleQuantumToShort((Quantum)
+             image->background_color.green);
+           ping_background.blue=(png_uint_16) ScaleQuantumToShort((Quantum)
+             image->background_color.blue);
+         }
+       else
+         {
+           /*
+             Masking off the high byte is only right if the background happens
+             to be 8-bit clean.  Grayscale of less than 8 bits is redone below.
+           */
+           ping_background.red=(png_uint_16) ScaleQuantumToChar((Quantum)
+             image->background_color.red);
+           ping_background.green=(png_uint_16) ScaleQuantumToChar((Quantum)
+             image->background_color.green);
+           ping_background.blue=(png_uint_16) ScaleQuantumToChar((Quantum)
+             image->background_color.blue);
+         }
 
        ping_background.gray=(png_uint_16) ping_background.green;
     }
@@ -10716,8 +10617,14 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
   {
     if ((mng_info->exclude_tEXt == MagickFalse ||
          mng_info->exclude_zTXt == MagickFalse) &&
-       (ping_exclude_iCCP == MagickFalse || ping_exclude_zCCP == MagickFalse))
+       (mng_info->exclude_iCCP == MagickFalse ||
+        mng_info->exclude_zCCP == MagickFalse))
     {
+      /*
+        Test what the user excluded: ping_exclude_iCCP is also set when the ICC
+        profile is replaced by an sRGB chunk, and the other profiles (XMP, IPTC,
+        8BIM) must still be written then.
+      */
       ResetImageProfileIterator(image);
       for (name=GetNextImageProfile(image); name != (char *) NULL; )
       {
@@ -12509,6 +12416,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
             exception);
           if (status == MagickFalse)
             {
+              (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
               jpeg_image=DestroyImage(jpeg_image);
               jpeg_image_info=DestroyImageInfo(jpeg_image_info);
               ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
@@ -12531,6 +12439,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
 
           if (blob == (unsigned char *) NULL)
             {
+              (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
               jpeg_image=DestroyImage(jpeg_image);
               jpeg_image_info=DestroyImageInfo(jpeg_image_info);
               return(MagickFalse);
@@ -12549,6 +12458,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
             exception);
           if (status == MagickFalse)
             {
+              (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
               jpeg_image=DestroyImage(jpeg_image);
               jpeg_image_info=DestroyImageInfo(jpeg_image_info);
               ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
@@ -12565,6 +12475,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
             &length,exception);
           if (blob == (unsigned char *) NULL)
             {
+              (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
               jpeg_image=DestroyImage(jpeg_image);
               jpeg_image_info=DestroyImageInfo(jpeg_image_info);
               return(MagickFalse);
@@ -12893,6 +12804,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
 
   if (status == MagickFalse)
     {
+      (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
       jpeg_image_info=DestroyImageInfo(jpeg_image_info);
       jpeg_image=DestroyImage(jpeg_image);
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
@@ -12915,6 +12827,7 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
 
   if (blob == (unsigned char *) NULL)
     {
+      (void) RelinquishUniqueFileResource(jpeg_image_info->filename);
       jpeg_image=DestroyImage(jpeg_image);
       jpeg_image_info=DestroyImageInfo(jpeg_image_info);
       return(MagickFalse);
@@ -13559,7 +13472,7 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
            }
        }
      if (image->resolution.x && image->resolution.y &&
-         mng_info->equal_physs == MagickFalse)
+         mng_info->equal_physs != MagickFalse)
        {
          /*
             Write MNG pHYs chunk
@@ -13834,7 +13747,8 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
        mng_info->exclude_gAMA=MagickTrue;
        mng_info->exclude_iCCP=MagickTrue;
        mng_info->exclude_oFFs=MagickTrue;
-       mng_info->exclude_pHYs=MagickTrue;
+       /* ... except pHYs, when there is no global pHYs that covers it */
+       mng_info->exclude_pHYs=mng_info->equal_physs;
        mng_info->exclude_sRGB=MagickTrue;
        mng_info->exclude_tEXt=MagickTrue;
        mng_info->exclude_tRNS=MagickTrue;
