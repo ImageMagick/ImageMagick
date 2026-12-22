@@ -160,8 +160,8 @@ static inline void HEICSecurityLimits(const ImageInfo *image_info,
     *security_limits;
 
   security_limits=heif_context_get_security_limits(heif_context);
-  width_limit=(int) MagickMin(GetMagickResourceLimit(HeightResource),INT_MAX);
-  height_limit=(int) MagickMin(GetMagickResourceLimit(WidthResource),INT_MAX);
+  width_limit=(int) MagickMin(GetMagickResourceLimit(WidthResource),INT_MAX);
+  height_limit=(int) MagickMin(GetMagickResourceLimit(HeightResource),INT_MAX);
   if (width_limit != INT_MAX || height_limit != INT_MAX)
     security_limits->max_image_size_pixels=(uint64_t) width_limit*height_limit;
   max_profile_size=(int) MagickMin(GetMaxProfileSize(),INT_MAX);
@@ -386,10 +386,12 @@ static MagickBooleanType ReadHEICXMPProfile(Image *image,
   struct heif_image_handle *image_handle,ExceptionInfo *exception)
 {
   heif_item_id
-    id;
+    id,
+    *ids;
 
   int
-    count;
+    count,
+    i;
 
   size_t
     length;
@@ -401,11 +403,34 @@ static MagickBooleanType ReadHEICXMPProfile(Image *image,
     *xmp_profile;
 
   /*
-    Read XMP profile.
+    Read XMP profile, ignore MIME items with some other content type.
   */
+  count=heif_image_handle_get_number_of_metadata_blocks(image_handle,"mime");
+  if (count < 1)
+    return(MagickTrue);
+  ids=(heif_item_id *) AcquireQuantumMemory((size_t) count,sizeof(*ids));
+  if (ids == (heif_item_id *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
   count=heif_image_handle_get_list_of_metadata_block_IDs(image_handle,"mime",
-    &id,1);
-  if (count != 1)
+    ids,count);
+  id=0;
+  for (i=0; i < count; i++)
+  {
+    const char
+      *content_type;
+
+    content_type=heif_image_handle_get_metadata_content_type(image_handle,
+      ids[i]);
+    if ((content_type == (const char *) NULL) || (*content_type == '\0') ||
+        (LocaleCompare(content_type,"application/rdf+xml") == 0))
+      {
+        id=ids[i];
+        break;
+      }
+  }
+  ids=(heif_item_id *) RelinquishMagickMemory(ids);
+  if (i >= count)
     return(MagickTrue);
   length=heif_image_handle_get_metadata_size(image_handle,id);
   if (length <= 8)
@@ -429,6 +454,138 @@ static MagickBooleanType ReadHEICXMPProfile(Image *image,
   return(MagickTrue);
 }
 
+#if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,17,0)
+static void GetHEICTransformations(Image *image,
+  struct heif_context *heif_context,struct heif_image_handle *image_handle,
+  RectangleInfo *crop_info)
+{
+#define MaxHEICTransformations  16
+
+  heif_item_id
+    item_id;
+
+  heif_property_id
+    transforms[MaxHEICTransformations];
+
+  int
+    count,
+    i,
+    rotation = 0;
+
+  MagickBooleanType
+    mirror = MagickFalse,
+    oriented = MagickFalse;
+
+  /*
+    Transformations are applied in order: an optional crop, a rotation, and a
+    mirror.  Reduce the rotations and mirrors to a counter-clockwise rotation
+    followed by an optional horizontal mirror.
+  */
+  item_id=heif_image_handle_get_item_id(image_handle);
+  count=heif_item_get_transformation_properties(heif_context,item_id,
+    transforms,MaxHEICTransformations);
+  for (i=0; i < count; i++)
+  {
+    switch (heif_item_get_property_type(heif_context,item_id,transforms[i]))
+    {
+      case heif_item_property_type_transform_crop:
+      {
+        int
+          bottom = 0,
+          height,
+          left = 0,
+          right = 0,
+          top = 0,
+          width;
+
+        /*
+          The crop is relative to the untransformed image.
+        */
+        if ((oriented != MagickFalse) || (crop_info->width != 0))
+          break;
+        width=heif_image_handle_get_ispe_width(image_handle);
+        height=heif_image_handle_get_ispe_height(image_handle);
+        heif_item_get_property_transform_crop_borders(heif_context,item_id,
+          transforms[i],width,height,&left,&top,&right,&bottom);
+        if ((left < 0) || (top < 0) || (right < 0) || (bottom < 0) ||
+            (left >= width) || (right >= (width-left)) || (top >= height) ||
+            (bottom >= (height-top)))
+          break;
+        crop_info->x=(ssize_t) left;
+        crop_info->y=(ssize_t) top;
+        crop_info->width=(size_t) (width-left-right);
+        crop_info->height=(size_t) (height-top-bottom);
+        break;
+      }
+      case heif_item_property_type_transform_rotation:
+      {
+        int
+          angle;
+
+        angle=heif_item_get_property_transform_rotation_ccw(heif_context,
+          item_id,transforms[i]);
+        if (angle < 0)
+          break;
+        rotation+=mirror != MagickFalse ? 360-(angle % 360) : angle;
+        oriented=MagickTrue;
+        break;
+      }
+      case heif_item_property_type_transform_mirror:
+      {
+        enum heif_transform_mirror_direction
+          direction;
+
+        direction=heif_item_get_property_transform_mirror(heif_context,item_id,
+          transforms[i]);
+        if (direction == heif_transform_mirror_direction_invalid)
+          break;
+        /*
+          A vertical mirror is a 180 degree rotation and a horizontal mirror.
+        */
+        if (direction == heif_transform_mirror_direction_vertical)
+          rotation+=180;
+        mirror=mirror == MagickFalse ? MagickTrue : MagickFalse;
+        oriented=MagickTrue;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  if (oriented == MagickFalse)
+    return;
+  switch (rotation % 360)
+  {
+    case 0:
+    {
+      image->orientation=mirror != MagickFalse ? TopRightOrientation :
+        TopLeftOrientation;
+      break;
+    }
+    case 90:
+    {
+      image->orientation=mirror != MagickFalse ? RightBottomOrientation :
+        LeftBottomOrientation;
+      break;
+    }
+    case 180:
+    {
+      image->orientation=mirror != MagickFalse ? BottomLeftOrientation :
+        BottomRightOrientation;
+      break;
+    }
+    case 270:
+    {
+      image->orientation=mirror != MagickFalse ? LeftTopOrientation :
+        RightTopOrientation;
+      break;
+    }
+    default:
+      break;
+  }
+}
+#endif
+
 static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
   Image *image,struct heif_context *heif_context,
   struct heif_image_handle *image_handle,ExceptionInfo *exception)
@@ -445,12 +602,17 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
 
   int
     bits_per_pixel,
-    shift,
     stride = 0;
 
   MagickBooleanType
     preserve_orientation,
     status;
+
+  QuantumAny
+    range;
+
+  RectangleInfo
+    crop_info = { 0, 0, 0, 0 };
 
   ssize_t
     y;
@@ -482,71 +644,15 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
   else
     {
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,17,0)
-      enum heif_item_property_type
-        type = heif_item_property_type_invalid;
-
-      heif_item_id
-        item_id;
-
-      heif_property_id
-        transforms[1];
-
-      int
-        count;
-
-      item_id=heif_image_handle_get_item_id(image_handle);
-      count=heif_item_get_transformation_properties(heif_context,item_id,
-        transforms,1);
-      if (count == 1)
-        type=heif_item_get_property_type(heif_context,item_id,transforms[0]);
-      if (count == 1 && ((type == heif_item_property_type_transform_mirror) ||
-          (type == heif_item_property_type_transform_rotation)))
-        {
-          enum heif_transform_mirror_direction
-            mirror;
-
-          int
-            rotation_ccw;
-
-          mirror=heif_item_get_property_transform_mirror(heif_context,item_id,
-            transforms[0]);
-          rotation_ccw=heif_item_get_property_transform_rotation_ccw(
-            heif_context,item_id,transforms[0]);
-          switch(mirror)
-          {
-            case heif_transform_mirror_direction_horizontal:
-            {
-              if (rotation_ccw == 0)
-                image->orientation=TopRightOrientation;
-              else if (rotation_ccw == 270)
-                image->orientation=LeftTopOrientation;
-              break;
-            }
-            case heif_transform_mirror_direction_vertical:
-            {
-              if (rotation_ccw == 0)
-                image->orientation=BottomLeftOrientation;
-              else if (rotation_ccw == 270)
-                image->orientation=RightBottomOrientation;
-              break;
-            }
-            case heif_transform_mirror_direction_invalid:
-            {
-              if (rotation_ccw == 0)
-                image->orientation=TopLeftOrientation;
-              else if (rotation_ccw == 90)
-                image->orientation=LeftBottomOrientation;
-              else if (rotation_ccw == 180)
-                image->orientation=BottomRightOrientation;
-              else if (rotation_ccw == 270)
-                image->orientation=RightTopOrientation;
-              break;
-            }
-          }
-        }
+      GetHEICTransformations(image,heif_context,image_handle,&crop_info);
 #endif
       image->columns=(size_t) heif_image_handle_get_ispe_width(image_handle);
       image->rows=(size_t) heif_image_handle_get_ispe_height(image_handle);
+      if (crop_info.width != 0)
+        {
+          image->columns=crop_info.width;
+          image->rows=crop_info.height;
+        }
     }
   if (ReadHEICColorProfile(image,image_handle,exception) == MagickFalse)
     return(MagickFalse);
@@ -617,6 +723,20 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
   channel=heif_channel_interleaved;
   image->columns=(size_t) heif_image_get_width(heif_image,channel);
   image->rows=(size_t) heif_image_get_height(heif_image,channel);
+  if (crop_info.width != 0)
+    {
+      if (((crop_info.width+(size_t) crop_info.x) > image->columns) ||
+          ((crop_info.height+(size_t) crop_info.y) > image->rows))
+        {
+          crop_info.x=0;
+          crop_info.y=0;
+        }
+      else
+        {
+          image->columns=crop_info.width;
+          image->rows=crop_info.height;
+        }
+    }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     {
@@ -629,7 +749,25 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
       heif_image_release(heif_image);
       return(MagickFalse);
     }
-  shift=(int) (16-image->depth);
+  range=0;
+  if (image->depth > 8)
+    {
+      /*
+        Scale by the range of the decoded samples so the maximum sample value
+        maps to QuantumRange.
+      */
+      bits_per_pixel=heif_image_get_bits_per_pixel_range(heif_image,channel);
+      if ((bits_per_pixel <= 0) || (bits_per_pixel > 16))
+        {
+          heif_image_release(heif_image);
+          ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+            image->filename);
+        }
+      range=GetQuantumRange((size_t) bits_per_pixel);
+    }
+  pixels+=(ptrdiff_t) crop_info.y*stride+crop_info.x*
+    (image->alpha_trait != UndefinedPixelTrait ? 4 : 3)*
+    (image->depth > 8 ? 2 : 1);
   if (image->depth <= 8)
     for (y=0; y < (ssize_t) image->rows; y++)
     {
@@ -676,17 +814,23 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
       p=pixels+(y*stride);
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        unsigned short pixel = (((unsigned short) *(p+1) << 8) |
-          (*(p+0))) << shift; p+=(ptrdiff_t) 2;
-        SetPixelRed(image,ScaleShortToQuantum(pixel),q);
-        pixel=(((unsigned short) *(p+1) << 8) | (*(p+0))) << shift; p+=(ptrdiff_t) 2;
-        SetPixelGreen(image,ScaleShortToQuantum(pixel),q);
-        pixel=(((unsigned short) *(p+1) << 8) | (*(p+0))) << shift; p+=(ptrdiff_t) 2;
-        SetPixelBlue(image,ScaleShortToQuantum(pixel),q);
+        QuantumAny
+          pixel;
+
+        pixel=((QuantumAny) *(p+1) << 8) | *p;
+        p+=(ptrdiff_t) 2;
+        SetPixelRed(image,ScaleAnyToQuantum(pixel,range),q);
+        pixel=((QuantumAny) *(p+1) << 8) | *p;
+        p+=(ptrdiff_t) 2;
+        SetPixelGreen(image,ScaleAnyToQuantum(pixel,range),q);
+        pixel=((QuantumAny) *(p+1) << 8) | *p;
+        p+=(ptrdiff_t) 2;
+        SetPixelBlue(image,ScaleAnyToQuantum(pixel,range),q);
         if (image->alpha_trait != UndefinedPixelTrait)
           {
-            pixel=(((unsigned short) *(p+1) << 8) | (*(p+0))) << shift; p+=(ptrdiff_t) 2;
-            SetPixelAlpha(image,ScaleShortToQuantum(pixel),q);
+            pixel=((QuantumAny) *(p+1) << 8) | *p;
+            p+=(ptrdiff_t) 2;
+            SetPixelAlpha(image,ScaleAnyToQuantum(pixel,range),q);
           }
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
@@ -694,7 +838,7 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
         break;
     }
   heif_image_release(heif_image);
-  return(MagickTrue);
+  return(y < (ssize_t) image->rows ? MagickFalse : MagickTrue);
 }
 
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,20,0)
@@ -790,6 +934,9 @@ static MagickBooleanType ReadHEICSequenceFrames(const ImageInfo *image_info,
 
   MagickBooleanType
     status;
+
+  QuantumAny
+    range[4];
 
   size_t
     c,
@@ -942,7 +1089,8 @@ static MagickBooleanType ReadHEICSequenceFrames(const ImageInfo *image_info,
         channels[c]);
       if ((bits_per_pixel[c] <= 0) || (bits_per_pixel[c] > 16))
         break;
-     }
+      range[c]=GetQuantumRange((size_t) bits_per_pixel[c]);
+    }
     if (c != number_channels)
       {
         (void) ThrowMagickException(exception,GetMagickModule(),
@@ -1016,7 +1164,7 @@ static MagickBooleanType ReadHEICSequenceFrames(const ImageInfo *image_info,
           for (c=0; c < number_channels; c++)
             {
               if (bits_per_pixel[c] <= 8)
-                values[c]=ScaleCharToQuantum(*p[c]++);
+                values[c]=ScaleAnyToQuantum((QuantumAny) *p[c]++,range[c]);
               else
                 {
                   uint16_t
@@ -1027,8 +1175,7 @@ static MagickBooleanType ReadHEICSequenceFrames(const ImageInfo *image_info,
                   */
                   (void) memcpy(&pixel,p[c],sizeof(pixel));
                   p[c]+=(ptrdiff_t) sizeof(pixel);
-                  values[c]=ScaleShortToQuantum((unsigned short)
-                    (pixel << (16-bits_per_pixel[c])));
+                  values[c]=ScaleAnyToQuantum((QuantumAny) pixel,range[c]);
                 }
             }
           SetPixelRed(image,values[0],q);
@@ -1438,6 +1585,7 @@ ModuleExport size_t RegisterHEICImage(void)
 ModuleExport void UnregisterHEICImage(void)
 {
   (void) UnregisterMagickInfo("AVIF");
+  (void) UnregisterMagickInfo("AVCI");
   (void) UnregisterMagickInfo("HEIC");
   (void) UnregisterMagickInfo("HEIF");
 #if defined(MAGICKCORE_HEIC_DELEGATE)
@@ -1476,8 +1624,8 @@ ModuleExport void UnregisterHEICImage(void)
 */
 
 #if defined(MAGICKCORE_HEIC_DELEGATE)
-static void WriteProfile(struct heif_context *context,Image *image,
-  ExceptionInfo *exception)
+static void WriteProfile(struct heif_context *context,
+  struct heif_image_handle *image_handle,Image *image,ExceptionInfo *exception)
 {
   const char
     *name;
@@ -1488,24 +1636,11 @@ static void WriteProfile(struct heif_context *context,Image *image,
   size_t
     length;
 
-  ssize_t
-    i;
-
   struct heif_error
     error;
 
-  struct heif_image_handle
-    *image_handle;
-
   /*
-    Get image handle.
-  */
-  image_handle=(struct heif_image_handle *) NULL;
-  error=heif_context_get_primary_image_handle(context,&image_handle);
-  if (IsHEIFSuccess(image,&error,exception) == MagickFalse)
-    return;
-  /*
-    Save image profile as a APP marker.
+    Save image profiles as metadata items of this image.
   */
   ResetImageProfileIterator(image);
   for (name=GetNextImageProfile(image); name != (const char *) NULL; )
@@ -1516,21 +1651,16 @@ static void WriteProfile(struct heif_context *context,Image *image,
       (void) heif_context_add_exif_metadata(context,image_handle,
         (void*) GetStringInfoDatum(profile),(int) length);
     if (LocaleCompare(name,"XMP") == 0)
-      for (i=0; i < (ssize_t) GetStringInfoLength(profile); i+=65533L)
       {
-        length=(size_t) MagickMin((ssize_t) GetStringInfoLength(profile)-i,
-          65533L);
         error=heif_context_add_XMP_metadata(context,image_handle,
-          (void*) (GetStringInfoDatum(profile)+i),(int) length);
-        if (IsHEIFSuccess(image,&error,exception) == MagickFalse)
-          break;
+          (void*) GetStringInfoDatum(profile),(int) length);
+        (void) IsHEIFSuccess(image,&error,exception);
       }
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
         "%s profile: %.17g bytes",name,(double) GetStringInfoLength(profile));
     name=GetNextImageProfile(image);
   }
-  heif_image_handle_release(image_handle);
 }
 
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,17,0)
@@ -1828,12 +1958,14 @@ static struct heif_error HEICWriteBlob(struct heif_context *context,
 }
 
 static MagickBooleanType WriteHEICImageYCbCr(Image *image,
-  struct heif_image *heif_image,ExceptionInfo *exception)
+  struct heif_image *heif_image,const enum heif_chroma chroma,
+  ExceptionInfo *exception)
 {
   int
     p_cb,
     p_cr,
-    p_y;
+    p_y,
+    subsample;
 
   MagickBooleanType
     status;
@@ -1850,27 +1982,32 @@ static MagickBooleanType WriteHEICImageYCbCr(Image *image,
     *q_y;
 
   /*
-    Transform HEIF YCbCr image.
+    Transform HEIF YCbCr image, the chroma planes are full size for 4:4:4.
   */
-  status=MagickTrue;
+  subsample=chroma == heif_chroma_444 ? 1 : 2;
   error=heif_image_add_plane(heif_image,heif_channel_Y,(int) image->columns,
     (int) image->rows,8);
   status=IsHEIFSuccess(image,&error,exception);
   if (status == MagickFalse)
     return(status);
   error=heif_image_add_plane(heif_image,heif_channel_Cb,
-    ((int) image->columns+1)/2,((int) image->rows+1)/2,8);
+    ((int) image->columns+subsample-1)/subsample,
+    ((int) image->rows+subsample-1)/subsample,8);
   status=IsHEIFSuccess(image,&error,exception);
   if (status == MagickFalse)
     return(status);
   error=heif_image_add_plane(heif_image,heif_channel_Cr,
-    ((int) image->columns+1)/2,((int) image->rows+1)/2,8);
+    ((int) image->columns+subsample-1)/subsample,
+    ((int) image->rows+subsample-1)/subsample,8);
   status=IsHEIFSuccess(image,&error,exception);
   if (status == MagickFalse)
     return(status);
   q_y=heif_image_get_plane(heif_image,heif_channel_Y,&p_y);
   q_cb=heif_image_get_plane(heif_image,heif_channel_Cb,&p_cb);
   q_cr=heif_image_get_plane(heif_image,heif_channel_Cr,&p_cr);
+  if ((q_y == (uint8_t *) NULL) || (q_cb == (uint8_t *) NULL) ||
+      (q_cr == (uint8_t *) NULL))
+    return(MagickFalse);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum
@@ -1885,25 +2022,18 @@ static MagickBooleanType WriteHEICImageYCbCr(Image *image,
         status=MagickFalse;
         break;
       }
-    if ((y & 0x01) != 0)
-      for (x=0; x < (ssize_t) image->columns; x++)
-      {
-        q_y[y*p_y+x]=ScaleQuantumToChar(GetPixelRed(image,p));
-        p+=(ptrdiff_t) GetPixelChannels(image);
-      }
-    else
-      for (x=0; x < (ssize_t) image->columns; x+=2)
-      {
-        q_y[y*p_y+x]=ScaleQuantumToChar(GetPixelRed(image,p));
-        q_cb[y/2*p_cb+x/2]=ScaleQuantumToChar(GetPixelGreen(image,p));
-        q_cr[y/2*p_cr+x/2]=ScaleQuantumToChar(GetPixelBlue(image,p));
-        p+=(ptrdiff_t) GetPixelChannels(image);
-        if ((x+1) < (ssize_t) image->columns)
-          {
-            q_y[y*p_y+x+1]=ScaleQuantumToChar(GetPixelRed(image,p));
-            p+=(ptrdiff_t) GetPixelChannels(image);
-          }
-      }
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      q_y[y*p_y+x]=ScaleQuantumToChar(GetPixelRed(image,p));
+      if (((x % subsample) == 0) && ((y % subsample) == 0))
+        {
+          q_cb[y/subsample*p_cb+x/subsample]=ScaleQuantumToChar(
+            GetPixelGreen(image,p));
+          q_cr[y/subsample*p_cr+x/subsample]=ScaleQuantumToChar(
+            GetPixelBlue(image,p));
+        }
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
     if (image->previous == (Image *) NULL)
       {
         status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -2025,8 +2155,6 @@ static MagickBooleanType WriteHEICImageRRGGBBAA(Image *image,
     channel=heif_channel_Y;
   error=heif_image_add_plane(heif_image,channel,(int) image->columns,
     (int) image->rows,depth);
-  if (IsHEIFSuccess(image,&error,exception) == MagickFalse)
-    return(MagickFalse);
   status=IsHEIFSuccess(image,&error,exception);
   if (status == MagickFalse)
     return(status);
@@ -2246,7 +2374,7 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
       if (has_alpha != MagickFalse)
         {
           if ((frame->alpha_trait & BlendPixelTrait) == 0)
-            (void) SetImageAlphaChannel(frame,TransparentAlphaChannel,exception);
+            (void) SetImageAlphaChannel(frame,OpaqueAlphaChannel,exception);
         }
     }
   }
@@ -2256,6 +2384,9 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
   {
     const StringInfo
       *profile;
+
+    double
+      delay;
 
     uint32_t
       duration;
@@ -2315,7 +2446,7 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
       Fill heif_image pixels from ImageMagick image.
     */
     if (colorspace == heif_colorspace_YCbCr)
-      status=WriteHEICImageYCbCr(image,heif_image,exception);
+      status=WriteHEICImageYCbCr(image,heif_image,chroma,exception);
     else
       if (image->depth > 8)
         status=WriteHEICImageRRGGBBAA(image,heif_image,exception);
@@ -2330,12 +2461,16 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
     /*
       Set frame duration and encode into the track.
     */
-    if (image->delay > (size_t) UINT32_MAX)
+    delay=(double) image->delay;
+    if ((image->ticks_per_second > 0) &&
+        ((uint32_t) image->ticks_per_second != timescale))
+      delay=delay*timescale/image->ticks_per_second;
+    if (delay >= (double) UINT32_MAX)
       duration=UINT32_MAX;
     else
-      duration=(uint32_t) image->delay;
+      duration=(uint32_t) (delay+0.5);
     if (duration == 0)
-      duration=timescale/10;
+      duration=image->delay == 0 ? MagickMax(timescale/10,1) : 1;
     heif_image_set_duration(heif_image,duration);
     error=heif_track_encode_sequence_image(track,heif_image,heif_encoder,
       seq_options);
@@ -2356,12 +2491,12 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
   /*
     Finalize the sequence and write to output.
   */
-#if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,21,0)
   if (status != MagickFalse)
     {
       struct heif_writer
         writer;
 
+#if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,21,0)
       error=heif_track_encode_end_of_sequence(track,heif_encoder);
       if (IsHEIFSuccess(image,&error,exception) == MagickFalse)
         status=MagickFalse;
@@ -2372,6 +2507,9 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
       */
       if (status != MagickFalse)
         {
+          const StringInfo
+            *profile;
+
           Image
             *first_image;
 
@@ -2412,11 +2550,15 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
             {
               status=WriteHEICColorProperties(image_info,first_image,
                 still_image,exception);
+              profile=GetImageProfile(first_image,"icc");
+              if (profile != (const StringInfo *) NULL)
+                (void) heif_image_set_raw_color_profile(still_image,"prof",
+                  GetStringInfoDatum(profile),GetStringInfoLength(profile));
               if (status != MagickFalse)
                 {
                   if (colorspace == heif_colorspace_YCbCr)
                     status=WriteHEICImageYCbCr(first_image,still_image,
-                      exception);
+                      chroma,exception);
                   else
                     if (first_image->depth > 8)
                       status=WriteHEICImageRRGGBBAA(first_image,still_image,
@@ -2456,7 +2598,10 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
                 heif_encoding_options_free(still_options);
               heif_image_release(still_image);
             }
+          else
+            status=MagickFalse;
         }
+#endif
       if (status != MagickFalse)
         {
           writer.writer_api_version=1;
@@ -2465,7 +2610,6 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
           status=IsHEIFSuccess(image,&error,exception);
         }
     }
-#endif
   if (seq_options != (struct heif_sequence_encoding_options *) NULL)
     heif_sequence_encoding_options_release(seq_options);
   if (output_nclx_profile != (struct heif_color_profile_nclx *) NULL)
@@ -2489,6 +2633,9 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
 
   MagickOffsetType
     scene;
+
+  enum heif_compression_format
+    compression;
 
   struct heif_context
     *heif_context;
@@ -2516,8 +2663,16 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
     return(status);
   scene=0;
   heif_context=heif_context_alloc();
+  if (heif_context == (struct heif_context *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   encode_avif=(LocaleCompare(image_info->magick,"AVIF") == 0) ? MagickTrue :
     MagickFalse;
+  compression=heif_compression_HEVC;
+  if (encode_avif != MagickFalse)
+    compression=heif_compression_AV1;
+  else
+    if (LocaleCompare(image_info->magick,"AVCI") == 0)
+      compression=heif_compression_AVC;
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,20,0)
   if ((encode_avif != MagickFalse) && (image_info->adjoin != MagickFalse) &&
       (GetNextImageInList(image) != (Image *) NULL))
@@ -2572,6 +2727,9 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
     struct heif_encoding_options
       *options;
 
+    struct heif_image_handle
+      *image_handle = (struct heif_image_handle *) NULL;
+
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,17,0)
     struct heif_color_profile_nclx
       *output_nclx_profile = (struct heif_color_profile_nclx *) NULL;
@@ -2580,14 +2738,8 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
     /*
       Get encoder for the specified format.
     */
-    if (encode_avif != MagickFalse)
-      error=heif_context_get_encoder_for_format(heif_context,
-        heif_compression_AV1,&heif_encoder);
-    else
-      error=heif_context_get_encoder_for_format(heif_context,
-        heif_compression_HEVC,&heif_encoder);
-    if (IsHEIFSuccess(image,&error,exception) == MagickFalse)
-      break;
+    error=heif_context_get_encoder_for_format(heif_context,compression,
+      &heif_encoder);
     status=IsHEIFSuccess(image,&error,exception);
     if (status == MagickFalse)
       break;
@@ -2635,7 +2787,7 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
       (void) heif_image_set_raw_color_profile(heif_image,"prof",
         GetStringInfoDatum(profile),GetStringInfoLength(profile));
     if (colorspace == heif_colorspace_YCbCr)
-      status=WriteHEICImageYCbCr(image,heif_image,exception);
+      status=WriteHEICImageYCbCr(image,heif_image,chroma,exception);
     else
       if (image->depth > 8)
         status=WriteHEICImageRRGGBBAA(image,heif_image,exception);
@@ -2730,7 +2882,7 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
       options->image_orientation=(enum heif_orientation) image->orientation;
 #endif
     error=heif_context_encode_image(heif_context,heif_image,heif_encoder,
-      options,(struct heif_image_handle **) NULL);
+      options,&image_handle);
     heif_encoding_options_free(options);
 #if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,17,0)
     if (output_nclx_profile != (struct heif_color_profile_nclx *) NULL)
@@ -2739,8 +2891,12 @@ static MagickBooleanType WriteHEICImage(const ImageInfo *image_info,
     status=IsHEIFSuccess(image,&error,exception);
     if (status == MagickFalse)
       break;
-    if (image->profiles != (void *) NULL)
-      WriteProfile(heif_context,image,exception);
+    if (image_handle != (struct heif_image_handle *) NULL)
+      {
+        if (image->profiles != (void *) NULL)
+          WriteProfile(heif_context,image_handle,image,exception);
+        heif_image_handle_release(image_handle);
+      }
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);
