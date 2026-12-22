@@ -149,6 +149,9 @@ typedef struct _JPEGClientInfo
   StringInfo
     *profiles[MaxJPEGProfiles+1];
 
+  MagickBooleanType
+    pending[MaxJPEGProfiles+1];
+
   ExceptionInfo
     *exception;
 } JPEGClientInfo;
@@ -868,17 +871,8 @@ do \
     } \
 } while(0)
 
-  ExceptionInfo
-    *exception;
-
-  Image
-    *image;
-
   JPEGClientInfo
     *client_info;
-
-  MagickBooleanType
-    status;
 
   size_t
     length;
@@ -890,27 +884,17 @@ do \
   if (length <= 2)
     return(TRUE);
   length-=2;
-  status=ReadProfilePayload(jpeg_info,COMMENT_INDEX,length);
-  if (status == MagickFalse)
+  if (ReadProfilePayload(jpeg_info,COMMENT_INDEX,length) == MagickFalse)
     return(FALSE);
   client_info=(JPEGClientInfo *) jpeg_info->client_data;
-  image=client_info->image;
-  exception=client_info->exception;
-  status=SetImageProperty(image,"comment",(const char *) GetStringInfoDatum(
-    client_info->profiles[COMMENT_INDEX]),exception);
-  return(status == MagickFalse ? FALSE : TRUE);
+  client_info->pending[COMMENT_INDEX]=MagickTrue;
+  return(TRUE);
 }
 
 static boolean ReadICCProfile(j_decompress_ptr jpeg_info)
 {
   char
     magick[13];
-
-  ExceptionInfo
-    *exception;
-
-  Image
-    *image;
 
   JPEGClientInfo
     *client_info;
@@ -1020,28 +1004,19 @@ static boolean ReadICCProfile(j_decompress_ptr jpeg_info)
   (void) GetCharacter(jpeg_info);  /* id */
   (void) GetCharacter(jpeg_info);  /* markers */
   length-=14;
-  image=client_info->image;
-  exception=client_info->exception;
   if (client_info->skip_icc_profiles != MagickFalse)
     return(SkipProfilePayload(jpeg_info,length) != MagickFalse ? TRUE : FALSE);
   status=ReadProfilePayload(jpeg_info,ICC_INDEX,length);
   if (status == MagickFalse)
     return(FALSE);
-  status=SetImageProfile(image,"icc",client_info->profiles[ICC_INDEX],
-    exception);
-  return(status == MagickFalse ? FALSE : TRUE);
+  client_info->pending[ICC_INDEX]=MagickTrue;
+  return(TRUE);
 }
 
 static boolean ReadIPTCProfile(j_decompress_ptr jpeg_info)
 {
   char
     magick[MagickPathExtent];
-
-  ExceptionInfo
-    *exception;
-
-  Image
-    *image;
 
   JPEGClientInfo
     *client_info;
@@ -1103,11 +1078,8 @@ static boolean ReadIPTCProfile(j_decompress_ptr jpeg_info)
   if (status == MagickFalse)
     return(FALSE);
   client_info=(JPEGClientInfo *) jpeg_info->client_data;
-  image=client_info->image;
-  exception=client_info->exception;
-  status=SetImageProfile(image,"8bim",client_info->profiles[IPTC_INDEX],
-    exception);
-  return(status == MagickFalse ? FALSE : TRUE);
+  client_info->pending[IPTC_INDEX]=MagickTrue;
+  return(TRUE);
 }
 
 static boolean ReadAPPProfiles(j_decompress_ptr jpeg_info)
@@ -1474,6 +1446,33 @@ static JPEGClientInfo *JPEGCleanup(struct jpeg_decompress_struct *jpeg_info,
   return(client_info);
 }
 
+static void JPEGSyncImageProfiles(JPEGClientInfo *client_info)
+{
+  ExceptionInfo
+    *exception;
+
+  Image
+    *image;
+
+  /*
+    Attach the comment, ICC, and 8BIM data gathered by the marker handlers.
+    Doing this once, rather than per segment, keeps the cost linear when a
+    datastream splits them across many small segments.
+  */
+  exception=client_info->exception;
+  image=client_info->image;
+  if (client_info->pending[COMMENT_INDEX] != MagickFalse)
+    (void) SetImageProperty(image,"comment",(const char *) GetStringInfoDatum(
+      client_info->profiles[COMMENT_INDEX]),exception);
+  if (client_info->pending[ICC_INDEX] != MagickFalse)
+    (void) SetImageProfile(image,"icc",client_info->profiles[ICC_INDEX],
+      exception);
+  if (client_info->pending[IPTC_INDEX] != MagickFalse)
+    (void) SetImageProfile(image,"8bim",client_info->profiles[IPTC_INDEX],
+      exception);
+  (void) memset(client_info->pending,0,sizeof(client_info->pending));
+}
+
 static void JPEGSetImageProfiles(JPEGClientInfo *client_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -1642,6 +1641,7 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       client_info=JPEGCleanup(jpeg_info,client_info);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
+  JPEGSyncImageProfiles(client_info);
 #if defined(MAGICKCORE_UHDR_DELEGATE)
   if ((client_info->uhdr_metadata != MagickFalse) && (*offset == 0) &&
       (GetBlobStreamData(image) != (const unsigned char *) NULL) &&
@@ -1711,8 +1711,9 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       (void) DeleteImageArtifact(image,"jpeg:hdrgm");
     }
 #endif
-  if (IsYCbCrCompatibleColorspace(image_info->colorspace) != MagickFalse)
-    jpeg_info->out_color_space=JCS_YCbCr;
+  if ((jpeg_info->jpeg_color_space == JCS_YCbCr) &&
+      (IsYCbCrCompatibleColorspace(image_info->colorspace) != MagickFalse))
+    jpeg_info->out_color_space=JCS_YCbCr;  /* only a null conversion exists */
   /*
     Set image resolution.
   */
@@ -1754,9 +1755,9 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       image->magick_columns=jpeg_info->output_width;
       image->magick_rows=jpeg_info->output_height;
       scale_factor=1.0;
-      if (geometry_info.rho != 0.0)
+      if (geometry_info.rho > 0.0)
         scale_factor=jpeg_info->output_width/geometry_info.rho;
-      if ((geometry_info.sigma != 0.0) &&
+      if ((geometry_info.sigma > 0.0) &&
           (scale_factor > (jpeg_info->output_height/geometry_info.sigma)))
         scale_factor=jpeg_info->output_height/geometry_info.sigma;
 #if defined(LIBJPEG_TURBO_VERSION_NUMBER) || (JPEG_LIB_VERSION >= 70)
@@ -1853,7 +1854,8 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
   image->columns=jpeg_info->output_width;
   image->rows=jpeg_info->output_height;
   image->depth=(size_t) jpeg_info->data_precision;
-  if (IsITUFaxImage(image) != MagickFalse)
+  if ((jpeg_info->jpeg_color_space == JCS_YCbCr) &&
+      (IsITUFaxImage(image) != MagickFalse))
     {
       (void) SetImageColorspace(image,LabColorspace,exception);
       jpeg_info->out_color_space=JCS_YCbCr;
@@ -1927,7 +1929,11 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
     (void) SetImageProperty(image,"jpeg:arithmetic-coding","true",exception);
 #endif
   JPEGSetImageProfiles(client_info,image,exception);
-  *offset=TellBlob(image);
+  /*
+    Exclude bytes that are buffered but not yet consumed, otherwise the next
+    image of a multi-picture object is missed when it starts within them.
+  */
+  *offset=TellBlob(image)-(MagickOffsetType) jpeg_info->src->bytes_in_buffer;
   if (image_info->ping != MagickFalse)
     {
       client_info=JPEGCleanup(jpeg_info,client_info);
@@ -1941,9 +1947,13 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       return(DestroyImageList(image));
     }
   (void) jpeg_start_decompress(jpeg_info);
-  if ((jpeg_info->output_components != 1) &&
-      (jpeg_info->output_components != 3) &&
-      (jpeg_info->output_components != 4))
+  if (((jpeg_info->output_components != 1) &&
+       (jpeg_info->output_components != 3) &&
+       (jpeg_info->output_components != 4)) ||
+      ((jpeg_info->quantize_colors != 0) &&
+       (jpeg_info->out_color_components != 1) &&
+       (jpeg_info->out_color_components != 3) &&
+       (jpeg_info->out_color_components != 4)))
     {
       client_info=JPEGCleanup(jpeg_info,client_info);
       ThrowReaderException(ImageError,"ImageTypeNotSupported");
@@ -1958,7 +1968,7 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
     }
   jpeg_pixels=(JSAMPLE *) GetVirtualMemoryBlob(memory_info);
   (void) memset(jpeg_pixels,0,(size_t) (image->columns*
-    (size_t) jpeg_info->output_components*sizeof(*jpeg_pixels)));
+    (size_t) jpeg_info->output_components*bytes_per_pixel));
   /*
     Convert JPEG pixels to pixel packets.
   */
@@ -1966,6 +1976,7 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
     {
       if (memory_info != (MemoryInfo *) NULL)
         memory_info=RelinquishVirtualMemory(memory_info);
+      JPEGSyncImageProfiles(client_info);
       client_info=JPEGCleanup(jpeg_info,client_info);
       (void) CloseBlob(image);
       number_pixels=(MagickSizeType) image->columns*image->rows;
@@ -1973,31 +1984,50 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
         return(GetFirstImageInList(image));
       return(DestroyImage(image));
     }
+  range=GetQuantumRange(jpeg_info->data_precision);
   if (jpeg_info->quantize_colors != 0)
     {
+      /*
+        The colormap has one row per color component and its samples are as
+        wide as the pixel samples.
+      */
       image->colors=(size_t) jpeg_info->actual_number_of_colors;
-      if (jpeg_info->out_color_space == JCS_GRAYSCALE)
-        for (i=0; i < (ssize_t) image->colors; i++)
+      for (i=0; i < (ssize_t) image->colors; i++)
+      {
+        Quantum
+          component[4] = { 0, 0, 0, 0 };
+
+        ssize_t
+          j;
+
+        for (j=0; j < (ssize_t) jpeg_info->out_color_components; j++)
+          component[j]=JPEGGetQuantum(jpeg_info,range,(const JSAMPLE *)
+            jpeg_info->colormap[j]+i*(ssize_t) bytes_per_pixel);
+        if (jpeg_info->out_color_components == 1)
+          component[1]=component[2]=component[0];
+        if (jpeg_info->out_color_components == 4)
+          for (j=0; j < 4; j++)
+            component[j]=QuantumRange-component[j];
+        image->colormap[i].red=(double) component[0];
+        image->colormap[i].green=(double) component[1];
+        image->colormap[i].blue=(double) component[2];
+        image->colormap[i].black=(double) component[3];
+        image->colormap[i].alpha=(MagickRealType) OpaqueAlpha;
+      }
+      if (jpeg_info->out_color_components == 4)
         {
-          image->colormap[i].red=(double) ScaleCharToQuantum(
-            jpeg_info->colormap[0][i]);
-          image->colormap[i].green=image->colormap[i].red;
-          image->colormap[i].blue=image->colormap[i].red;
-          image->colormap[i].alpha=(MagickRealType) OpaqueAlpha;
-        }
-      else
-        for (i=0; i < (ssize_t) image->colors; i++)
-        {
-          image->colormap[i].red=(double) ScaleCharToQuantum(
-            jpeg_info->colormap[0][i]);
-          image->colormap[i].green=(double) ScaleCharToQuantum(
-            jpeg_info->colormap[1][i]);
-          image->colormap[i].blue=(double) ScaleCharToQuantum(
-            jpeg_info->colormap[2][i]);
-          image->colormap[i].alpha=(MagickRealType) OpaqueAlpha;
+          /*
+            A PseudoClass image cannot persist the black channel.
+          */
+          status=SetImageStorageClass(image,DirectClass,exception);
+          if (status == MagickFalse)
+            {
+              memory_info=RelinquishVirtualMemory(memory_info);
+              client_info=JPEGCleanup(jpeg_info,client_info);
+              return(DestroyImageList(image));
+            }
         }
     }
-  range=GetQuantumRange(jpeg_info->data_precision);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     JDIMENSION
@@ -2131,8 +2161,9 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
         (void) jpeg_finish_decompress(jpeg_info);
     }
   /*
-    Free jpeg resources.
+    Attach any profiles that follow the first scan, then free jpeg resources.
   */
+  JPEGSyncImageProfiles(client_info);
   client_info=JPEGCleanup(jpeg_info,client_info);
   memory_info=RelinquishVirtualMemory(memory_info);
   if (CloseBlob(image) == MagickFalse)
@@ -2547,6 +2578,7 @@ static QuantizationTable *GetQuantizationTable(const char *filename,
   }
   if (table_iterator == (XMLTreeInfo *) NULL)
     {
+      quantization_tables=DestroyXMLTree(quantization_tables);
       xml=DestroyString(xml);
       return(table);
     }
@@ -2609,7 +2641,8 @@ static QuantizationTable *GetQuantizationTable(const char *filename,
       return(table);
     }
   table->height=StringToUnsignedLong(attribute);
-  if (table->height == 0)
+  if ((table->height == 0) ||
+      (((table->width*table->height)/table->width) != table->height))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
         "XmlInvalidAttribute","<levels height>, table \"%s\"",slot);
@@ -2729,6 +2762,9 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
   const StringInfo
     *profile;
 
+  JPEGClientInfo
+    *client_info;
+
   MagickBooleanType
     iptc;
 
@@ -2746,7 +2782,9 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
     Save image profile as a APP marker.
   */
   iptc=MagickFalse;
+  client_info=(JPEGClientInfo *) jpeg_info->client_data;
   custom_profile=AcquireStringInfo(65535L);
+  client_info->profiles[0]=custom_profile;  /* released on a write error */
   ResetImageProfileIterator(image);
   for (name=GetNextImageProfile(image); name != (const char *) NULL; )
   {
@@ -2787,7 +2825,17 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
         p=GetStringInfoDatum(custom_profile);
         (void) memcpy(p,ICC_PROFILE,tag_length);
         p[tag_length]='\0';
-        for (i=0; i < (ssize_t) GetStringInfoLength(profile); i+=65519L)
+        if (length > (255*65519UL))
+          {
+            /*
+              The segment number and count are each stored in one byte.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              CoderWarning,"ProfileSizeExceedsLimit","`%s'",image->filename);
+            length=0;
+          }
+        for (i=0; (length != 0) &&
+             (i < (ssize_t) GetStringInfoLength(profile)); i+=65519L)
         {
           length=(size_t) MagickMin((ssize_t) GetStringInfoLength(profile)-i,
             65519L);
@@ -2847,6 +2895,7 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
         SetStringInfoLength(xmp_profile,strlen(xmp_namespace)+1);
         ConcatenateStringInfo(xmp_profile,profile);
         GetStringInfoDatum(xmp_profile)[strlen(xmp_namespace)]='\0';
+        client_info->profiles[1]=xmp_profile;  /* released on a write error */
         length=GetStringInfoLength(xmp_profile);
         if (length > 65533L)
           {
@@ -2862,6 +2911,7 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
           jpeg_write_marker(jpeg_info,APP_MARKER+1,GetStringInfoDatum(
             xmp_profile),(unsigned int) length);
         xmp_profile=DestroyStringInfo(xmp_profile);
+        client_info->profiles[1]=(StringInfo *) NULL;
       }
     if (image->debug != MagickFalse)
       (void) LogMagickEvent(CoderEvent,GetMagickModule(),
@@ -2869,6 +2919,7 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
     name=GetNextImageProfile(image);
   }
   custom_profile=DestroyStringInfo(custom_profile);
+  client_info->profiles[0]=(StringInfo *) NULL;
 }
 
 static void JPEGDestinationManager(j_compress_ptr compress_info,Image * image)
@@ -3046,6 +3097,9 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   if (setjmp(client_info->error_recovery) != 0)
     {
       jpeg_destroy_compress(jpeg_info);
+      for (i=0; i <= MaxJPEGProfiles; i++)
+        if (client_info->profiles[i] != (StringInfo *) NULL)
+          client_info->profiles[i]=DestroyStringInfo(client_info->profiles[i]);
       client_info=(JPEGClientInfo *) RelinquishMagickMemory(client_info);
       (void) CloseBlob(image);
       if (jps_image != (Image *) NULL)
@@ -3078,7 +3132,8 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
         {
 #if defined(LIBJPEG_TURBO_VERSION_NUMBER) && LIBJPEG_TURBO_VERSION_NUMBER >= 3000090
           if (image_info->quality >= 100)
-            jpeg_info->data_precision=(int) image->depth;
+            jpeg_info->data_precision=(int) MagickMin(MagickMax(image->depth,2),
+              16);
           else
 #endif
           if (image->depth > 12)
@@ -3137,7 +3192,20 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   jpeg_set_defaults(jpeg_info);
   option=GetImageOption(image_info,"jpeg:restart-interval");
   if (option != (const char *) NULL)
-    jpeg_info->restart_interval=StringToInteger(option);
+    {
+      long
+        restart_interval;
+
+      /*
+        The restart interval is stored in 16 bits.
+      */
+      restart_interval=StringToLong(option);
+      if ((restart_interval < 0) || (restart_interval > 65535L))
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "InvalidArgument","'%s': '%s'","jpeg:restart-interval",option);
+      else
+        jpeg_info->restart_interval=(unsigned int) restart_interval;
+    }
   if (jpeg_info->in_color_space == JCS_CMYK)
     jpeg_set_colorspace(jpeg_info,JCS_YCCK);
   if (image->debug != MagickFalse)
@@ -3320,8 +3388,8 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
           (void) DeleteImageOption(extent_info,"jpeg:extent");
           (void) DeleteImageArtifact(jpeg_image,"jpeg:extent");
           maximum=image_info->quality;
-          if (maximum < 2)
-            maximum=101;
+          if ((maximum < 2) || (maximum > 100))
+            maximum=100;
           for (minimum=2; minimum < maximum; )
           {
             (void) AcquireUniqueFilename(jpeg_image->filename);
@@ -3331,20 +3399,9 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
             if (status == MagickFalse)
               break;
             if (GetBlobSize(jpeg_image) <= extent)
-              minimum=jpeg_image->quality+1;
+              minimum=jpeg_image->quality;
             else
               maximum=jpeg_image->quality-1;
-          }
-          while (minimum > 2)
-          {
-            (void) AcquireUniqueFilename(jpeg_image->filename);
-            jpeg_image->quality=minimum--;
-            status=WriteJPEGImage(extent_info,jpeg_image,exception);
-            (void) RelinquishUniqueFileResource(jpeg_image->filename);
-            if (status == MagickFalse)
-              continue;
-            if (GetBlobSize(jpeg_image) <= extent)
-              break;
           }
           quality=(int) minimum;
           jpeg_image=DestroyImage(jpeg_image);
@@ -3538,7 +3595,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
             jpeg_info->comp_info[0].v_samp_factor);
           break;
         }
-        case JCS_UNKNOWN:
+        case JCS_RGB:
         {
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "Colorspace: RGB");
@@ -3632,7 +3689,10 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
     */
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     q=jpeg_pixels;
     switch (jpeg_info->input_components)
     {
@@ -3728,7 +3788,8 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   /*
     Relinquish resources.
   */
-  jpeg_finish_compress(jpeg_info);
+  if (status != MagickFalse)
+    jpeg_finish_compress(jpeg_info);
   jpeg_destroy_compress(jpeg_info);
   client_info=(JPEGClientInfo *) RelinquishMagickMemory(client_info);
   memory_info=RelinquishVirtualMemory(memory_info);
