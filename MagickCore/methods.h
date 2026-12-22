@@ -709,6 +709,7 @@ extern "C" {
 #define IsStringFalse  PrependMagickMethod(IsStringFalse)
 #define IsStringTrue  PrependMagickMethod(IsStringTrue)
 #define IsTaintImage  PrependMagickMethod(IsTaintImage)
+#define IsUserConfigureFile  PrependMagickMethod(IsUserConfigureFile)
 #define KmeansImage  PrependMagickMethod(KmeansImage)
 #define KuwaharaImage  PrependMagickMethod(KuwaharaImage)
 #define LeastSquaresAddTerms  PrependMagickMethod(LeastSquaresAddTerms)

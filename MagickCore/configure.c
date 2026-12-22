@@ -813,6 +813,45 @@ static MagickBooleanType AppendConfigurePath(LinkedListInfo *paths,
   return(MagickTrue);
 }
 
+static void AppendUserConfigurePaths(LinkedListInfo *paths)
+{
+  char
+    *home,
+    path[MagickPathExtent];
+
+  home=GetEnvironmentValue("XDG_CONFIG_HOME");
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__MINGW32__)
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("LOCALAPPDATA");
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("APPDATA");
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("USERPROFILE");
+#endif
+  if (home != (char *) NULL)
+    {
+      /*
+        Search $XDG_CONFIG_HOME/ImageMagick.
+      */
+      (void) FormatLocaleString(path,MagickPathExtent,"%s%sImageMagick%s",
+        home,DirectorySeparator,DirectorySeparator);
+      (void) AppendConfigurePath(paths,path);
+      home=DestroyString(home);
+    }
+  home=GetEnvironmentValue("HOME");
+  if (home != (char *) NULL)
+    {
+      /*
+        Search $HOME/.config/ImageMagick.
+      */
+      (void) FormatLocaleString(path,MagickPathExtent,
+        "%s%s.config%sImageMagick%s",home,DirectorySeparator,
+        DirectorySeparator,DirectorySeparator);
+      (void) AppendConfigurePath(paths,path);
+      home=DestroyString(home);
+    }
+}
+
 MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
   ExceptionInfo *exception)
 {
@@ -953,42 +992,10 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
   */
   (void) AppendConfigurePath(paths,"");
 #endif
-  {
-    char
-      *home;
-
-    home=GetEnvironmentValue("XDG_CONFIG_HOME");
-#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__MINGW32__)
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("LOCALAPPDATA");
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("APPDATA");
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("USERPROFILE");
-#endif
-    if (home != (char *) NULL)
-      {
-        /*
-          Search $XDG_CONFIG_HOME/ImageMagick.
-        */
-        (void) FormatLocaleString(path,MagickPathExtent,"%s%sImageMagick%s",
-          home,DirectorySeparator,DirectorySeparator);
-        (void) AppendConfigurePath(paths,path);
-        home=DestroyString(home);
-      }
-    home=GetEnvironmentValue("HOME");
-    if (home != (char *) NULL)
-      {
-        /*
-          Search $HOME/.config/ImageMagick.
-        */
-        (void) FormatLocaleString(path,MagickPathExtent,
-          "%s%s.config%sImageMagick%s",home,DirectorySeparator,
-          DirectorySeparator,DirectorySeparator);
-        (void) AppendConfigurePath(paths,path);
-        home=DestroyString(home);
-      }
-  }
+  /*
+    Search the per-user configuration directories.
+  */
+  AppendUserConfigurePaths(paths);
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
   {
     char
@@ -1031,6 +1038,71 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
     (void) ThrowMagickException(exception,GetMagickModule(),ConfigureWarning,
       "no configuration paths found","`%s'",filename);
   return(paths);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   I s U s e r C o n f i g u r e F i l e                                     %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  IsUserConfigureFile() returns MagickTrue if the path, as returned by
+%  GetConfigureOptions(), names a configuration file in one of the per-user
+%  configuration directories (e.g. $HOME/.config/ImageMagick).  These files are
+%  under the control of the user rather than the administrator.
+%
+%  The format of the IsUserConfigureFile method is:
+%
+%      MagickBooleanType IsUserConfigureFile(const char *path,
+%        const char *filename)
+%
+%  A description of each parameter follows:
+%
+%    o path: the path of the configuration file.
+%
+%    o filename: the configuration file name (e.g. policy.xml).
+%
+*/
+MagickPrivate MagickBooleanType IsUserConfigureFile(const char *path,
+  const char *filename)
+{
+  char
+    user_path[MagickPathExtent];
+
+  const char
+    *element;
+
+  LinkedListInfo
+    *paths;
+
+  MagickBooleanType
+    status;
+
+  if ((path == (const char *) NULL) || (filename == (const char *) NULL))
+    return(MagickFalse);
+  paths=NewLinkedList(0);
+  AppendUserConfigurePaths(paths);
+  status=MagickFalse;
+  ResetLinkedListIterator(paths);
+  element=(const char *) GetNextValueInLinkedList(paths);
+  while (element != (const char *) NULL)
+  {
+    (void) FormatLocaleString(user_path,MagickPathExtent,"%s%s",element,
+      filename);
+    if (strcmp(path,user_path) == 0)
+      {
+        status=MagickTrue;
+        break;
+      }
+    element=(const char *) GetNextValueInLinkedList(paths);
+  }
+  paths=DestroyLinkedList(paths,RelinquishMagickMemory);
+  return(status);
 }
 
 /*

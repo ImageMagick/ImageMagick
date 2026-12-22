@@ -443,6 +443,8 @@
   </ul>
   <p>Because ImageMagick ships in an open state for easy integration into containers and automated build pipelines, administrators must tighten policies to match production requirements. <strong class="text-warning-emphasis bg-warning-subtle px-1 rounded">The more untrusted input your application handles, the more restrictive your policy must be.</strong></p>
   <p>Policies are evaluated using a "last matching policy wins" model. For filesystem paths, ImageMagick evaluates canonical (fully resolved) paths and enforces canonical denies to block bypass attempts via symlinks, alternate representations, or path traversal tricks.</p>
+
+  <p>"Last matching policy wins" applies within a single level of trust. A per-user <code>policy.xml</code> (e.g. <code>$HOME/.config/ImageMagick/policy.xml</code>), or a policy set by a program with <code>SetMagickSecurityPolicy()</code>, can only <em>tighten</em> the system policy: it can deny additional rights or lower a limit, but it cannot grant a right the system policy denies, raise a limit the system policy sets, or replace any other value the system policy defines. To relax the system policy, edit the system <code>policy.xml</code>.</p>
   <hr class="my-4 text-muted opacity-25">
   <h2 class="h4 fw-bold mt-4 mb-3" id="environment"><i class="bi bi-sliders me-2 text-primary"></i>Selecting the Right Security Policy for Your Environment</h2>
   <p>To ensure optimal security in public-facing applications, you can restrict ImageMagick exclusively to web-safe formats like GIF, JPEG, and PNG. Alternatively, you can customize limits for memory allocation, allowed read/write paths, sequence frame counts, workflow runtime, and pixel cache disk space.</p>
