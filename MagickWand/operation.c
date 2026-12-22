@@ -460,7 +460,9 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
 
   if (cli_wand->wand.debug != MagickFalse)
     (void) CLILogEvent(cli_wand,CommandEvent,GetMagickModule(),
-         "- Setting Option: %s \"%s\" \"%s\"", option,arg1n,arg2n);
+         "- Setting Option: %s \"%s\" \"%s\"", option,
+         arg1n == (const char *) NULL ? "null" : arg1n,
+         arg2n == (const char *) NULL ? "null" : arg2n);
 
   arg1 = arg1n,
   arg2 = arg2n;
@@ -616,7 +618,8 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
       if (LocaleCompare("box",option+1) == 0)
         {
           CLIWandWarnReplaced("-undercolor");
-          CLISettingOptionInfo(cli_wand,"-undercolor",arg1, arg2);
+          CLISettingOptionInfo(cli_wand,IfSetOption ? "-undercolor" :
+            "+undercolor",arg1,arg2);
           break;
         }
       CLIWandExceptionBreak(OptionError,"UnrecognizedOption",option);
@@ -628,22 +631,27 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
           MagickSizeType
             limit;
 
-          if (IfSetOption && (IsGeometry(arg1) == MagickFalse))
-            CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if (arg1 == (const char *) NULL)
             break;
           limit=MagickResourceInfinity;
           if (LocaleCompare("unlimited",arg1) != 0)
             {
+              char
+                *q;
+
               const double value=SiPrefixToDoubleInterval(arg1,100.0);
 
-              if (CLIInvalidSizeArg(value))
+              /* a byte count such as 512MiB, not a geometry */
+              q=(char *) NULL;
+              (void) StringToDouble(arg1,&q);
+              if ((q == arg1) || CLIInvalidSizeArg(value))
                 CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,
                   arg1);
               limit=(MagickSizeType) value;
             }
           (void) SetMagickResourceLimit(MemoryResource,limit);
-          (void) SetMagickResourceLimit(MapResource,2*limit);
+          (void) SetMagickResourceLimit(MapResource,
+            limit == MagickResourceInfinity ? limit : 2*limit);
           break;
         }
       if (LocaleCompare("caption",option+1) == 0)
@@ -824,10 +832,14 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
              but also ImageInfo and _quantize_info method!
              FUTURE: merge the duality of the dithering options
           */
+          parse=ParseCommandOption(MagickDitherOptions,MagickFalse,
+             ArgOption("none"));
+          if (parse < 0)
+            CLIWandExceptArgBreak(OptionError,"UnrecognizedDitherMethod",
+                                      option,arg1);
           _image_info->dither = ArgBoolean;
           (void) SetImageOption(_image_info,option+1,ArgOption("none"));
-          _quantize_info->dither_method=(DitherMethod) ParseCommandOption(
-             MagickDitherOptions,MagickFalse,ArgOption("none"));
+          _quantize_info->dither_method=(DitherMethod) parse;
           if (_quantize_info->dither_method == NoDitherMethod)
             _image_info->dither = MagickFalse;
           break;
@@ -850,8 +862,7 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
           if (parse < 0)
             CLIWandExceptArgBreak(OptionError,"UnrecognizedEndianType",
                                       option,arg1);
-          /* FUTURE: check alloc/free of endian string!  - remove? */
-          _image_info->endian=(EndianType) (*arg1);
+          _image_info->endian=(EndianType) parse;
           (void) SetImageOption(_image_info,option+1,arg1);
           break;
         }
@@ -1982,15 +1993,15 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=1.0;
-          if ((flags & XiValue) == 0)
-            geometry_info.xi=10;
-          if ((flags & PsiValue) == 0)
-            geometry_info.psi=30;
           if ((flags & PercentValue) != 0)
             {
               geometry_info.xi/=100.0;
               geometry_info.psi/=100.0;
             }
+          if ((flags & XiValue) == 0)
+            geometry_info.xi=0.10;
+          if ((flags & PsiValue) == 0)
+            geometry_info.psi=0.30;
           new_image=CannyEdgeImage(_image,geometry_info.rho,geometry_info.sigma,
             geometry_info.xi,geometry_info.psi,_exception);
           break;
@@ -2155,10 +2166,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           /*
             Color threshold image.
           */
-          if (*option == '+')
-            (void) GetColorRange("white-black",&start,&stop,_exception);
-          else
-            (void) GetColorRange(arg1,&start,&stop,_exception);
+          if (GetColorRange(IfPlusOp ? "white-black" : arg1,&start,&stop,
+                _exception) == MagickFalse)
+            break;  /* exception already recorded */
           (void) ColorThresholdImage(_image,&start,&stop,_exception);
           break;
         }
@@ -2446,7 +2456,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           if (IsGeometry(arg1) == MagickFalse)
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           (void) ParsePageGeometry(_image,arg1,&geometry,_exception);
-          (void) QueryColorCompliance(arg2,AllCompliance,&target,_exception);
+          if (QueryColorCompliance(arg2,AllCompliance,&target,_exception) ==
+              MagickFalse)
+            break;  /* exception already recorded */
           (void) FloodfillPaintImage(_image,_draw_info,&target,geometry.x,
             geometry.y,IsPlusOp,_exception);
           break;
@@ -2798,6 +2810,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           const char
             *p;
 
+          MagickBooleanType
+            status;
+
           PixelInfo
             black_point,
             white_point;
@@ -2805,11 +2820,13 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           p=(const char *) arg1;
           (void) GetNextToken(p,&p,MagickPathExtent,token);  /* get black point color */
           if ((isalpha((int) ((unsigned char) *token)) != 0) || ((*token == '#') != 0))
-            (void) QueryColorCompliance(token,AllCompliance,
+            status=QueryColorCompliance(token,AllCompliance,
                       &black_point,_exception);
           else
-            (void) QueryColorCompliance("#000000",AllCompliance,
+            status=QueryColorCompliance("#000000",AllCompliance,
                       &black_point,_exception);
+          if (status == MagickFalse)
+            break;  /* exception already recorded */
           if (isalpha((int) ((unsigned char) *token)) || (*token == '#'))
             (void) GetNextToken(p,&p,MagickPathExtent,token);
           if (*token == '\0')
@@ -2819,11 +2836,13 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
               if ((isalpha((int) ((unsigned char) *token)) == 0) && ((*token == '#') == 0))
                 (void) GetNextToken(p,&p,MagickPathExtent,token); /* Get white point color. */
               if ((isalpha((int) ((unsigned char) *token)) != 0) || ((*token == '#') != 0))
-                (void) QueryColorCompliance(token,AllCompliance,
+                status=QueryColorCompliance(token,AllCompliance,
                            &white_point,_exception);
               else
-                (void) QueryColorCompliance("#ffffff",AllCompliance,
+                status=QueryColorCompliance("#ffffff",AllCompliance,
                            &white_point,_exception);
+              if (status == MagickFalse)
+                break;  /* exception already recorded */
             }
           (void) LevelImageColors(_image,&black_point,&white_point,
                      IsPlusOp,_exception);
@@ -2933,10 +2952,10 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=1.0;
-          if ((flags & XiValue) == 0)
-            geometry_info.xi=0.10*(double) QuantumRange;
           if ((flags & PercentValue) != 0)
             geometry_info.xi=(double) QuantumRange*geometry_info.xi/100.0;
+          if ((flags & XiValue) == 0)
+            geometry_info.xi=0.10*(double) QuantumRange;
           new_image=MeanShiftImage(_image,(size_t) geometry_info.rho,
             (size_t) geometry_info.sigma,geometry_info.xi,_exception);
           break;
@@ -3079,7 +3098,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           PixelInfo
             target;
 
-          (void) QueryColorCompliance(arg1,AllCompliance,&target,_exception);
+          if (QueryColorCompliance(arg1,AllCompliance,&target,_exception) ==
+              MagickFalse)
+            break;  /* exception already recorded */
           (void) OpaquePaintImage(_image,&target,&_draw_info->fill,IsPlusOp,
                _exception);
           break;
@@ -3386,8 +3407,10 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           flags=ParsePageGeometry(_image,arg1,&geometry,_exception);
           if ((flags & PercentValue) != 0)
             {
-              geometry.x*=(ssize_t) (_image->columns/100.0);
-              geometry.y*=(ssize_t) (_image->rows/100.0);
+              geometry.x=CastDoubleToSsizeT((double) geometry.x*
+                (double) _image->columns/100.0);
+              geometry.y=CastDoubleToSsizeT((double) geometry.y*
+                (double) _image->rows/100.0);
             }
           new_image=RollImage(_image,geometry.x,geometry.y,_exception);
           break;
@@ -3538,11 +3561,11 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           flags=ParseGeometry(arg1,&geometry_info);
           if ((flags & RhoValue) == 0)
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
-          if ((flags & SigmaValue) == 0)
-            geometry_info.sigma=(double) QuantumRange/2.0;
           if ((flags & PercentValue) != 0)
             geometry_info.sigma=(double) QuantumRange*geometry_info.sigma/
               100.0;
+          if ((flags & SigmaValue) == 0)
+            geometry_info.sigma=(double) QuantumRange/2.0;
           (void) SigmoidalContrastImage(_image,IsNormalOp,geometry_info.rho,
                geometry_info.sigma,_exception);
           break;
@@ -3675,7 +3698,9 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           PixelInfo
             target;
 
-          (void) QueryColorCompliance(arg1,AllCompliance,&target,_exception);
+          if (QueryColorCompliance(arg1,AllCompliance,&target,_exception) ==
+              MagickFalse)
+            break;  /* exception already recorded */
           (void) TransparentPaintImage(_image,&target,(Quantum)
             TransparentAlpha,IsPlusOp,_exception);
           break;
@@ -3760,15 +3785,15 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
           if ((flags & SigmaValue) == 0)
             geometry_info.sigma=1.0;
-          if ((flags & XiValue) == 0)
-            geometry_info.xi=0.1*_image->columns;
-          if ((flags & PsiValue) == 0)
-            geometry_info.psi=0.1*_image->rows;
           if ((flags & PercentValue) != 0)
             {
               geometry_info.xi*=(double) _image->columns/100.0;
               geometry_info.psi*=(double) _image->rows/100.0;
             }
+          if ((flags & XiValue) == 0)
+            geometry_info.xi=0.1*_image->columns;
+          if ((flags & PsiValue) == 0)
+            geometry_info.psi=0.1*_image->rows;
           new_image=VignetteImage(_image,geometry_info.rho,geometry_info.sigma,
             (ssize_t) ceil(geometry_info.xi-0.5),(ssize_t)
             ceil(geometry_info.psi-0.5),_exception);
@@ -3882,7 +3907,9 @@ static MagickBooleanType CLISimpleOperatorImages(MagickCLI *cli_wand,
 
   if (cli_wand->wand.debug != MagickFalse)
     (void) CLILogEvent(cli_wand,CommandEvent,GetMagickModule(),
-         "- Simple Operator: %s \"%s\" \"%s\"", option,arg1,arg2);
+         "- Simple Operator: %s \"%s\" \"%s\"", option,
+         arg1 == (const char *) NULL ? "null" : arg1,
+         arg2 == (const char *) NULL ? "null" : arg2);
 
 #if !USE_WAND_METHODS
   /* FUTURE add appropriate tracing */
@@ -4661,6 +4688,10 @@ static MagickBooleanType CLIListOperatorImages(MagickCLI *cli_wand,
         }
       if (LocaleCompare("metric",option+1) == 0)
         {
+          parse=ParseCommandOption(MagickMetricOptions,MagickFalse,arg1);
+          if (parse < 0)
+            CLIWandExceptArgBreak(OptionError,"UnrecognizedMetricType",
+              option,arg1);
           (void) SetImageOption(_image_info,option+1,arg1);
           break;
         }
@@ -5293,7 +5324,7 @@ static void CLINoImageOperator(MagickCLI *cli_wand,const char *option,
             arg2=DestroyString((char *) arg2);
             break;
           }
-        if (LocaleCompare(arg1,"profile") == 0)
+        if (IfNormalOp && (LocaleCompare(arg1,"profile") == 0))
           {
             if (arg2 != (char *) NULL)
               (void) CopyMagickString(_image_info->filename,arg2,
