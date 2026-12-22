@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..4"
+echo "1..6"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -64,6 +64,40 @@ ${MAGICK} -size 1x1 xc:white -density 72.6 png_density_out.png &&
     echo "# expected '$expected', got '$actual'"
   }
 
+# Inspect encoded frame delays, including the last frame, without decoding APNG
+# through ImageMagick's video reader.
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null &&
+   ffmpeg -hide_banner -muxers | grep -E '^[[:space:]]*E[[:space:]]+apng[[:space:]]' >/dev/null; then
+  apng_delays()
+  {
+    ffprobe -v error -select_streams v:0 -show_entries packet=duration_time \
+      -of csv=p=0 "$1"
+  }
+
+  expected=$(printf '%s\n' 0.040000 0.140000 0.270000 0.070000)
+  actual=
+  ${MAGICK} -size 8x8 -delay 4 xc:red -delay 14 xc:green \
+    -delay 27 xc:blue -delay 7 xc:white APNG:png_variable_delays_out.png &&
+    actual=$(apng_delays png_variable_delays_out.png) &&
+    [ "$actual" = "$expected" ] && echo "ok - APNG variable delays" || {
+      echo "not ok - APNG variable delays"
+      printf '%s\n' "$actual" | sed 's/^/# /'
+    }
+
+  expected=$(printf '%s\n' 0.140000 0.140000 0.140000)
+  actual=
+  ${MAGICK} -size 8x8 -delay 14 xc:red xc:green xc:blue \
+    APNG:png_equal_delays_out.png &&
+    actual=$(apng_delays png_equal_delays_out.png) &&
+    [ "$actual" = "$expected" ] && echo "ok - APNG equal delays" || {
+      echo "not ok - APNG equal delays"
+      printf '%s\n' "$actual" | sed 's/^/# /'
+    }
+else
+  echo "ok - APNG variable delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
+  echo "ok - APNG equal delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
+fi
+
 rm -f png_palette_out.png png_palette_out.ppm png_density_out.png \
-  png_density_copy.png
+  png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
 :

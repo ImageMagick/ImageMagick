@@ -44,6 +44,7 @@
 #include "MagickCore/constitute.h"
 #include "MagickCore/constitute-private.h"
 #include "MagickCore/delegate.h"
+#include "MagickCore/delegate-private.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/geometry.h"
@@ -51,6 +52,7 @@
 #include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
 #include "MagickCore/list.h"
+#include "MagickCore/locale_.h"
 #include "MagickCore/log.h"
 #include "MagickCore/magick.h"
 #include "MagickCore/memory_.h"
@@ -642,6 +644,72 @@ static MagickBooleanType CopyDelegateFile(const char *source,
   return((status != MagickFalse) && (i != 0) ? MagickTrue : MagickFalse);
 }
 
+#define APNGMinimumDelay 0.000016
+
+static double GetFrameDuration(const Image *image)
+{
+  return((double) image->delay /
+    MagickMax((double) image->ticks_per_second,1.0));
+}
+
+static MagickBooleanType WriteAPNGTimestamps(FILE *file,const size_t first,
+  const size_t end,Image **frame,double *timestamp)
+{
+  size_t
+    middle;
+
+  if (end-first == 1)
+    {
+      if (FormatLocaleFile(file,"%.0f",*timestamp) < 0)
+        return(MagickFalse);
+      /* APNG's 16-bit denominator limits its smallest positive delay. */
+      *timestamp+=1.0e6*MagickMax(APNGMinimumDelay,GetFrameDuration(*frame));
+      *frame=GetNextImageInList(*frame);
+      return(MagickTrue);
+    }
+  /* Use a balanced expression so FFmpeg need not scan all frame times. */
+  middle=first+(end-first)/2;
+  if ((FormatLocaleFile(file,"if(lt(N\\,%.20g)\\,",(double) middle) < 0) ||
+      (WriteAPNGTimestamps(file,first,middle,frame,timestamp) == MagickFalse) ||
+      (FormatLocaleFile(file,"\\,") < 0) ||
+      (WriteAPNGTimestamps(file,middle,end,frame,timestamp) == MagickFalse) ||
+      (FormatLocaleFile(file,")") < 0))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
+static MagickBooleanType WriteAPNGTiming(const char *path,Image *image,
+  const size_t count,ExceptionInfo *exception)
+{
+  double
+    timestamp;
+
+  FILE
+    *file;
+
+  MagickBooleanType
+    status;
+
+  /* A filter script keeps long animations out of the delegate command line. */
+  file=fopen_utf8(path,"wb");
+  if (file == (FILE *) NULL)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+        "UnableToOpenFile","`%s'",path);
+      return(MagickFalse);
+    }
+  timestamp=0.0;
+  status=MagickFalse;
+  if (FormatLocaleFile(file,"settb=1/1000000,setpts=") >= 0)
+    status=WriteAPNGTimestamps(file,0,count,&image,&timestamp);
+  if (fclose(file) != 0)
+    status=MagickFalse;
+  if (status == MagickFalse)
+    (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
+      "UnableToWriteFile","`%s'",path);
+  return(status);
+}
+
 static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
@@ -670,7 +738,8 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
     file;
 
   MagickBooleanType
-    status;
+    status,
+    variable_frame_rate;
 
   size_t
     count,
@@ -826,6 +895,25 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
           delegate_info=(const DelegateInfo *) NULL;
           status=MagickFalse;
         }
+  variable_frame_rate=MagickFalse;
+  if ((delegate_info != (const DelegateInfo *) NULL) &&
+      (LocaleNCompare(image_info->magick,"APNG",MagickPathExtent) == 0))
+    {
+      delay=GetFrameDuration(clone_images);
+      for (p=GetNextImageInList(clone_images); p != (Image *) NULL;
+           p=GetNextImageInList(p))
+        if (GetFrameDuration(p) != delay)
+          {
+            variable_frame_rate=MagickTrue;
+            break;
+          }
+      if (variable_frame_rate != MagickFalse)
+        {
+          status=WriteAPNGTiming(basename,clone_images,count,exception);
+          if (status == MagickFalse)
+            delegate_info=(const DelegateInfo *) NULL;
+        }
+    }
   if (delegate_info != (const DelegateInfo *) NULL)
     {
       char
@@ -849,21 +937,37 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,
             " -pix_fmt \"%s\""," -pix_fmt '%s'",option);
           (void) ConcatenateMagickString(options,command,MagickPathExtent);
         }
-      if (LocaleNCompare(image_info->magick,"APNG",MagickPathExtent) == 0)
+      if (variable_frame_rate != MagickFalse)
         {
           double
-            time_per_frame;
+            final_delay;
 
-          time_per_frame=(double) clone_images->delay /
-            MagickMax((double) clone_images->ticks_per_second,1.0);
-          if (time_per_frame > 0.0)
-            {
-              (void) FormatLocaleString(command,MagickPathExtent,
-                " -filter:v \"setpts=(25*%.17g)*PTS\" -r 1/%.17g",
-                time_per_frame,time_per_frame);
-              (void) ConcatenateMagickString(options,command,MagickPathExtent);
-            }
+          FormatSanitizedDelegateOption(command,MagickPathExtent,
+            " -filter_script:v \"%s\""," -filter_script:v '%s'",basename);
+          (void) ConcatenateMagickString(options,command,MagickPathExtent);
+          /* The final frame has no following timestamp to set its duration. */
+          final_delay=GetFrameDuration(GetLastImageInList(clone_images));
+          (void) FormatLocaleString(command,MagickPathExtent,
+            " -vsync 0 -enc_time_base 1/1000000 -final_delay %.6f",
+            MagickMax(APNGMinimumDelay,final_delay));
+          (void) ConcatenateMagickString(options,command,MagickPathExtent);
         }
+      else
+        if (LocaleNCompare(image_info->magick,"APNG",MagickPathExtent) == 0)
+          {
+            double
+              time_per_frame;
+
+            time_per_frame=GetFrameDuration(clone_images);
+            if (time_per_frame > 0.0)
+              {
+                (void) FormatLocaleString(command,MagickPathExtent,
+                  " -filter:v \"setpts=(25*%.17g)*PTS\" -r 1/%.17g",
+                  time_per_frame,time_per_frame);
+                (void) ConcatenateMagickString(options,command,
+                  MagickPathExtent);
+              }
+          }
       (void) AcquireUniqueFilename(write_info->unique);
       (void) FormatLocaleString(command,MagickPathExtent,
         GetDelegateCommands(delegate_info),basename,intermediate_format,
