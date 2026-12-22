@@ -3776,7 +3776,8 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
           break;
         case fGcd:
           if (!IsNaN((double) regA))
-            regA = FxGcd (regA, regB, 0);
+            regA = FxGcd ((fxFltType) fabs ((double) regA),
+              (fxFltType) fabs ((double) regB), 0);
           break;
         case fHypot:
           regA = hypot ((double) regA, (double) regB);
