@@ -143,6 +143,50 @@ static StringInfo *DestroyDMRSecret(StringInfo *secret)
   return((StringInfo *) NULL);
 }
 
+static void ThrowDMRResourceException(const MagickCacheResource *resource,const char *tag,
+  const char *iri,ExceptionInfo *exception)
+{
+  char
+    *reason;
+
+  ExceptionType
+    severity;
+
+  /*
+    The cause (e.g. the resource exists, or belongs to another passkey) is only
+    recorded in the resource: report it before the resource is destroyed.
+  */
+  severity=UndefinedException;
+  reason=GetMagickCacheResourceException(resource,&severity);
+  if ((reason != (char *) NULL) && (*reason != '\0'))
+    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,tag,"`%s': %s",iri,reason);
+  else
+    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,tag,"`%s'",iri);
+  if (reason != (char *) NULL)
+    reason=DestroyString(reason);
+}
+
+static MagickBooleanType DecipherDMRImages(Image *images,const StringInfo *passphrase,
+  ExceptionInfo *exception)
+{
+  Image
+    *next;
+
+  /*
+    PasskeyDecipherImage() restores a single image.  Frames without a cipher
+    property were never scrambled (e.g. the trailing frames of a sequence
+    stored by an earlier release): deciphering would garble them.
+  */
+  for (next=images; next != (Image *) NULL; next=GetNextImageInList(next))
+  {
+    if (GetImageProperty(next,"cipher:type",exception) == (const char *) NULL)
+      continue;
+    if (PasskeyDecipherImage(next,passphrase,exception) == MagickFalse)
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
 static Image *ReadDMRImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
 #define ThrowDMRReadException() \
@@ -162,7 +206,8 @@ do \
     *option;
 
   Image
-    *image = (Image *) NULL;
+    *image = (Image *) NULL,
+    *next;
 
   MagickBooleanType
     decipher = MagickFalse,
@@ -245,6 +290,16 @@ do \
       if (image != (Image *) NULL)
         image=CloneImageList(image,exception);
       /*
+        The clone is labeled as an MPC image whose filename is a path inside
+        the repository.  Do not expose the path, and do not let the image be
+        written as MPC, whose pixels are left behind in a separate file.
+      */
+      for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
+      {
+        (void) CopyMagickString(next->filename,image_info->filename,MagickPathExtent);
+        (void) CopyMagickString(next->magick,"DMR",MagickPathExtent);
+      }
+      /*
         Only image resources are enciphered by WriteDMRImage().
       */
       decipher=MagickTrue;
@@ -265,9 +320,16 @@ do \
       extent=GetMagickCacheResourceExtent(resource);
       if ((blob == (void *) NULL) || (extent == 0))
         break;
+      /*
+        Do not clone image_info: a blob may reference other images, which must
+        not inherit the repository path and passkey.
+      */
       read_info=AcquireImageInfo();
+      read_info->ping=image_info->ping;
       image=BlobToImage(read_info,blob,extent,exception);
       read_info=DestroyImageInfo(read_info);
+      for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
+        (void) CopyMagickString(next->filename,image_info->filename,MagickPathExtent);
       break;
     }
     case MetaResourceType:
@@ -292,20 +354,20 @@ do \
     }
     default:
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "resource type not supported","`%s'",image_info->filename);
+      ThrowDMRResourceException(resource,"resource type not supported",image_info->filename,
+        exception);
       ThrowDMRReadException();
     }
   }
   if (image == (Image *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "no such resource","`%s'",image_info->filename);
+      ThrowDMRResourceException(resource,"unable to read resource",image_info->filename,
+        exception);
       ThrowDMRReadException();
     }
   if ((decipher != MagickFalse) && (passphrase != (StringInfo *) NULL))
     {
-      status=PasskeyDecipherImage(image,passphrase,exception);
+      status=DecipherDMRImages(image,passphrase,exception);
       if (status == MagickFalse)
         ThrowDMRReadException();
     }
@@ -403,6 +465,176 @@ ModuleExport void UnregisterDMRImage(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType EncipherDMRImages(Image *images,const StringInfo *passphrase,
+  ExceptionInfo *exception)
+{
+  Image
+    *next;
+
+  /*
+    PasskeyEncipherImage() scrambles a single image: visit the entire list or
+    all but the first frame of an image sequence is stored in the clear.
+  */
+  for (next=images; next != (Image *) NULL; next=GetNextImageInList(next))
+    if (PasskeyEncipherImage(next,passphrase,exception) == MagickFalse)
+      return(MagickFalse);
+  return(MagickTrue);
+}
+
+static MagickBooleanType IsDMRBlobFormat(const MagickInfo *magick_info)
+{
+  /*
+    A blob must hold the entire image: MPC keeps its pixels in a second file,
+    and DMR would route ImagesToBlob() back into this encoder.
+  */
+  if ((magick_info == (const MagickInfo *) NULL) ||
+      (GetImageEncoder(magick_info) == (EncodeImageHandler *) NULL) ||
+      (LocaleCompare(magick_info->name,"DMR") == 0) ||
+      (LocaleCompare(magick_info->name,"MPC") == 0))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
+static void *DMRImagesToBlob(const ImageInfo *image_info,Image *images,size_t *extent,
+  ExceptionInfo *exception)
+{
+  const char
+    *option;
+
+  const MagickInfo
+    *magick_info;
+
+  ExceptionInfo
+    *sans_exception;
+
+  ImageInfo
+    *write_info;
+
+  void
+    *blob;
+
+  /*
+    Encode the images in the requested format, or else in their original format
+    if it can represent all of them, or else in the default format.
+  */
+  write_info=CloneImageInfo(image_info);
+  *write_info->filename='\0';
+  *write_info->magick='\0';
+  write_info->adjoin=MagickTrue;
+  write_info->blob=(void *) NULL;
+  write_info->length=0;
+  write_info->file=(FILE *) NULL;
+  write_info->stream=(StreamHandler) NULL;
+  write_info->custom_stream=(CustomStreamInfo *) NULL;
+  option=GetImageOption(image_info,"dmr:format");
+  if ((option != (const char *) NULL) && (*option != '\0'))
+    {
+      magick_info=GetMagickInfo(option,exception);
+      if (IsDMRBlobFormat(magick_info) == MagickFalse)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+            "unable to store a blob in this image format","`%s'",option);
+          write_info=DestroyImageInfo(write_info);
+          return((void *) NULL);
+        }
+      if ((GetImageListLength(images) > 1) &&
+          (GetMagickAdjoin(magick_info) == MagickFalse))
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "image format stores only the first image of a sequence","`%s'",option);
+      (void) CopyMagickString(write_info->magick,option,MagickPathExtent);
+    }
+  else
+    {
+      sans_exception=AcquireExceptionInfo();
+      magick_info=GetMagickInfo(images->magick,sans_exception);
+      sans_exception=DestroyExceptionInfo(sans_exception);
+      if ((IsDMRBlobFormat(magick_info) != MagickFalse) &&
+          ((GetImageListLength(images) == 1) ||
+           (GetMagickAdjoin(magick_info) != MagickFalse)))
+        (void) CopyMagickString(write_info->magick,images->magick,MagickPathExtent);
+      else
+        (void) CopyMagickString(write_info->magick,DMRDefaultBlobFormat,MagickPathExtent);
+    }
+  blob=ImagesToBlob(write_info,images,extent,exception);
+  write_info=DestroyImageInfo(write_info);
+  return(blob);
+}
+
+static MagickBooleanType ParseDMRTimeToLive(const char *time_to_live,
+  time_t *ttl)
+{
+  static const struct
+  {
+    const char
+      *name;
+
+    double
+      seconds;
+  } units[] =
+  {
+    { "second", 1.0 },
+    { "minute", 60.0 },
+    { "hour", 3600.0 },
+    { "day", 86400.0 },
+    { "week", 604800.0 },
+    { "month", 2628000.0 },
+    { "year", 31536000.0 }
+  };
+
+  char
+    *q;
+
+  double
+    max_ttl,
+    value;
+
+  size_t
+    i;
+
+  /*
+    Time to live, e.g. 1440 (seconds), 2 hours, 3 days, ...  Reject anything
+    else: a time to live of zero means "never expires", so it must not be what
+    a typo turns into.
+  */
+  *ttl=(time_t) 0;
+  value=InterpretLocaleValue(time_to_live,&q);
+  if (q == time_to_live)
+    return(MagickFalse);
+  while (isspace((int) ((unsigned char) *q)) != 0)
+    q++;
+  if (*q != '\0')
+    {
+      for (i=0; i < (sizeof(units)/sizeof(units[0])); i++)
+      {
+        size_t
+          length;
+
+        length=strlen(units[i].name);
+        if (LocaleNCompare(q,units[i].name,length) != 0)
+          continue;
+        q+=length;
+        if ((*q == 's') || (*q == 'S'))
+          q++;
+        while (isspace((int) ((unsigned char) *q)) != 0)
+          q++;
+        value*=units[i].seconds;
+        break;
+      }
+      if (*q != '\0')
+        return(MagickFalse);
+    }
+  if (!(value >= 0.0))  /* negative or NaN */
+    return(MagickFalse);
+  max_ttl=(sizeof(time_t) > 4) ? 253402300799.0 : 2147483647.0;
+  if (value > max_ttl)
+    value=max_ttl;
+  *ttl=(time_t) value;
+  if ((double) *ttl < value)
+    (*ttl)++;  /* round up: half a second is not "never expires" */
+  return(MagickTrue);
+}
+
 static MagickBooleanType WriteDMRImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -414,11 +646,15 @@ do \
 } while (0)
 
   char
+    iri[MagickPathExtent],
     *message = (char *) NULL,
     *path = (char *) NULL;
 
   const char
     *option;
+
+  Image
+    *images;
 
   MagickBooleanType
     status = MagickFalse;
@@ -446,8 +682,7 @@ do \
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
-      image_info->filename);
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image_info->filename);
   option=GetImageOption(image_info,"dmr:path");
   if (option == (const char *) NULL)
     {
@@ -481,61 +716,21 @@ do \
         }
     }
   option=GetImageOption(image_info,"dmr:ttl");
-  if (option != (const char *) NULL)
+  if ((option != (const char *) NULL) &&
+      (ParseDMRTimeToLive(option,&ttl) == MagickFalse))
     {
-      char
-        *q;
-
-      double
-        max_ttl,
-        scale,
-        value;
-
-      /*
-        Time to live, absolute or relative, e.g. 1440, 2 hours, 3 days, ...
-      */
-      value=InterpretLocaleValue(option,&q);
-      if (q != option)
-        {
-          scale=1.0;
-          while (isspace((int) ((unsigned char) *q)) != 0)
-            q++;
-          if (*q != '\0')
-            {
-              if (LocaleNCompare(q,"second",6) == 0)
-                scale=1.0;
-              else
-                if (LocaleNCompare(q,"minute",6) == 0)
-                  scale=60.0;
-                else
-                  if (LocaleNCompare(q,"hour",4) == 0)
-                    scale=3600.0;
-                  else
-                    if (LocaleNCompare(q,"day",3) == 0)
-                      scale=86400.0;
-                    else
-                      if (LocaleNCompare(q,"week",4) == 0)
-                        scale=604800.0;
-                      else
-                        if (LocaleNCompare(q,"month",5) == 0)
-                          scale=2628000.0;
-                        else
-                          if (LocaleNCompare(q,"year",4) == 0)
-                            scale=31536000.0;
-                          else
-                            (void) ThrowMagickException(exception,
-                              GetMagickModule(),OptionWarning,
-                              "unrecognized ttl unit","`%s'",option);
-            }
-          value*=scale;
-          max_ttl=(sizeof(time_t) > 4) ? 253402300799.0 : 2147483647.0;
-          if (!(value >= 0.0))  /* negative or NaN */
-            value=0.0;
-          if (value > max_ttl)
-            value=max_ttl;
-          ttl=(time_t) value;
-        }
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"invalid time-to-live",
+        "`%s'",option);
+      ThrowDMRWriteException();
     }
+  /*
+    Without adjoin, this method is called once per image, and the IRI may hold
+    a scene number, e.g. movies/image/frame-%03d.
+  */
+  (void) CopyMagickString(iri,image_info->filename,MagickPathExtent);
+  if (image_info->adjoin == MagickFalse)
+    (void) InterpretImageFilename(image_info,image,image_info->filename,(int) image->scene,iri,
+      exception);
   cache=AcquireMagickCache(path,passkey);
   if (cache == (MagickCache *) NULL)
     {
@@ -544,67 +739,55 @@ do \
         "unable to open digital media repository","`%s': %s",path,message);
       ThrowDMRWriteException();
     }
-  resource=AcquireMagickCacheResource(cache,image_info->filename);
+  resource=AcquireMagickCacheResource(cache,iri);
   if (resource == (MagickCacheResource *) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "unable to acquire resource","`%s'",image_info->filename);
+        "unable to acquire resource","`%s'",iri);
       ThrowDMRWriteException();
     }
   SetMagickCacheResourceTTL(resource,ttl);
   type=GetMagickCacheResourceType(resource);
+  if ((passphrase != (StringInfo *) NULL) && ((type == BlobResourceType) ||
+      (type == MetaResourceType)))
+    (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+      "only image resources are scrambled, resource is stored as-is","`%s'",iri);
   switch (type)
   {
+    case BlobResourceType:
     case ImageResourceType:
     {
-      Image
-        *resource_image;
-
-      resource_image=CloneImageList(image,exception);
-      if (resource_image == (Image *) NULL)
-        ThrowDMRWriteException();
-      if (passphrase != (StringInfo *) NULL)
-        {
-          status=PasskeyEncipherImage(resource_image,passphrase,exception);
-          if (status == MagickFalse)
-            {
-              resource_image=DestroyImageList(resource_image);
-              ThrowDMRWriteException();
-            }
-        }
-      status=PutMagickCacheResourceImage(cache,resource,resource_image);
-      resource_image=DestroyImageList(resource_image);
-      break;
-    }
-    case BlobResourceType:
-    {
-      ImageInfo
-        *write_info;
-
       size_t
-        extent;
+        extent = 0;
 
       void
         *blob;
 
       /*
-        Pick an explicit blob format: image->magick is "DMR" here and would
-        route ImageToBlob() back into this encoder.
+        Encoding and enciphering modify an image: work on a clone.
       */
-      write_info=AcquireImageInfo();
-      option=GetImageOption(image_info,"dmr:format");
-      if ((option != (const char *) NULL) && (*option != '\0'))
-        (void) CopyMagickString(write_info->magick,option,MagickPathExtent);
+      if (image_info->adjoin == MagickFalse)
+        images=CloneImage(image,0,0,MagickTrue,exception);
       else
-        if (LocaleCompare(image->magick,"DMR") != 0)
-          (void) CopyMagickString(write_info->magick,image->magick,
-            MagickPathExtent);
-        else
-          (void) CopyMagickString(write_info->magick,DMRDefaultBlobFormat,
-            MagickPathExtent);
-      extent=0;
-      blob=ImageToBlob(write_info,image,&extent,exception);
-      write_info=DestroyImageInfo(write_info);
+        images=CloneImageList(image,exception);
+      if (images == (Image *) NULL)
+        ThrowDMRWriteException();
+      if (type == ImageResourceType)
+        {
+          status=MagickTrue;
+          if (passphrase != (StringInfo *) NULL)
+            status=EncipherDMRImages(images,passphrase,exception);
+          if (status == MagickFalse)
+            {
+              images=DestroyImageList(images);
+              ThrowDMRWriteException();
+            }
+          status=PutMagickCacheResourceImage(cache,resource,images);
+          images=DestroyImageList(images);
+          break;
+        }
+      blob=DMRImagesToBlob(image_info,images,&extent,exception);
+      images=DestroyImageList(images);
       if (blob == (void *) NULL)
         ThrowDMRWriteException();
       status=PutMagickCacheResourceBlob(cache,resource,extent,blob);
@@ -616,11 +799,17 @@ do \
       const char
         *meta;
 
-      meta=GetImageProperty(image,"dmr:meta",exception);
+      /*
+        An explicit -define dmr:meta overrides the image property, which may
+        be left over from reading a metadata resource.
+      */
+      meta=GetImageOption(image_info,"dmr:meta");
+      if (meta == (const char *) NULL)
+        meta=GetImageProperty(image,"dmr:meta",exception);
       if (meta == (const char *) NULL)
         {
           (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-            "no such metadata","`%s'",image->filename);
+            "no such metadata","`%s'",iri);
           ThrowDMRWriteException();
         }
       status=PutMagickCacheResourceMeta(cache,resource,meta);
@@ -628,15 +817,13 @@ do \
     }
     default:
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "resource type not supported","`%s'",image->filename);
+      ThrowDMRResourceException(resource,"resource type not supported",iri,exception);
       ThrowDMRWriteException();
     }
   }
   if (status == MagickFalse)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "unable to write resource","`%s'",image->filename);
+      ThrowDMRResourceException(resource,"unable to write resource",iri,exception);
       ThrowDMRWriteException();
     }
   DestroyDMRResources();
