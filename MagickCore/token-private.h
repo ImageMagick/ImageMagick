@@ -51,8 +51,7 @@ static const UTFInfo
     { 0xFE, 0xFC, 0x7ffffff, 0x4000000 },  /* 6 byte sequence */
   };
 
-static inline unsigned char *ConvertLatin1ToUTF8(
-  const unsigned char *magick_restrict content)
+static inline unsigned char *ConvertLatin1ToUTF8(const unsigned char *magick_restrict content)
 {
   int
     c;
@@ -93,8 +92,7 @@ static inline unsigned char *ConvertLatin1ToUTF8(
   return(utf8);
 }
 
-static inline unsigned char *ConvertMacRomanToUTF8(
-  const unsigned char *magick_restrict content)
+static inline unsigned char *ConvertMacRomanToUTF8(const unsigned char *magick_restrict content)
 {
   static const uint16_t macroman_unicode[128] = {
     0x00C4,0x00C5,0x00C7,0x00C9,0x00D1,0x00D6,0x00DC,0x00E1,

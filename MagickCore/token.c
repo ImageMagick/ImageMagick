@@ -169,11 +169,66 @@ MagickExport TokenInfo *DestroyTokenInfo(TokenInfo *token_info)
 %
 %    o end: point to the end of the token sequence.
 %
-%    o extent: maximum extent of the token.
+%    o extent: maximum extent of the token.  A longer token is truncated to
+%      this extent, but it is always consumed in full.
 %
 %    o token: copy the token to this buffer.
 %
 */
+static inline const char *GetNumericSentinel(const char *magick_restrict text)
+{
+  char
+    *q;
+
+  const char
+    *p;
+
+  size_t
+    digits;
+
+  /*
+    Return a pointer to the first character past a leading number, or text if
+    it does not start with one.  Plain decimals are scanned in place; exponents,
+    hexadecimal, infinities, and NaNs are left to StringToDouble().
+  */
+  p=text;
+  if ((*p == '+') || (*p == '-'))
+    p++;
+  digits=0;
+  for ( ; (*p >= '0') && (*p <= '9'); p++)
+    digits++;
+  if (*p == '.')
+    for (p++; (*p >= '0') && (*p <= '9'); p++)
+      digits++;
+  switch (*p)
+  {
+    case 'E': case 'e':
+    case 'X': case 'x':
+    {
+      if (digits == 0)
+        return(text);
+      break;
+    }
+    case 'I': case 'i':
+    case 'N': case 'n':
+    {
+      if (digits != 0)
+        return(p);
+      break;
+    }
+    default:
+      return(digits != 0 ? p : text);
+  }
+  (void) StringToDouble(text,&q);
+  /*
+    A word that merely starts with inf or nan (e.g. NanumGothic) is no number.
+  */
+  if ((q != text) && (isalpha((int) ((unsigned char) *text)) != 0) &&
+      ((isalnum((int) ((unsigned char) *q)) != 0) || (*q == '_')))
+    return(text);
+  return((const char *) q);
+}
+
 MagickExport magick_hot_spot size_t GetNextToken(
   const char *magick_restrict start,const char **magick_restrict end,
   const size_t extent,char *magick_restrict token)
@@ -182,10 +237,8 @@ MagickExport magick_hot_spot size_t GetNextToken(
     *magick_restrict q;
 
   const char
-    *magick_restrict p;
-
-  double
-    value;
+    *magick_restrict p,
+    *sentinel;
 
   ssize_t
     i;
@@ -229,8 +282,6 @@ MagickExport magick_hot_spot size_t GetNextToken(
             }
         if (i < (ssize_t) (extent-1))
           token[i++]=(*p);
-        if ((size_t) (p-start) >= (extent-1))
-          break;
       }
       break;
     }
@@ -249,17 +300,12 @@ MagickExport magick_hot_spot size_t GetNextToken(
     }
     default:
     {
-      value=StringToDouble(p,&q);
-      (void) value;
-      if ((p != q) && (*p != ','))
+      sentinel=GetNumericSentinel(p);
+      if (p != sentinel)
         {
-          for ( ; (p < q) && (*p != ','); p++)
-          {
+          for ( ; p < sentinel; p++)
             if (i < (ssize_t) (extent-1))
               token[i++]=(*p);
-            if ((size_t) (p-start) >= (extent-1))
-              break;
-          }
           if (*p == '%')
             {
               if (i < (ssize_t) (extent-1))
@@ -295,14 +341,10 @@ MagickExport magick_hot_spot size_t GetNextToken(
                 token[i++]=(*p);
               if ((*p == ')') && (*(p-1) != '\\'))
                 break;
-              if ((size_t) (p-start) >= (extent-1))
-                break;
             }
             if (*p == '\0')
               break;
           }
-        if ((size_t) (p-start) >= (extent-1))
-          break;
       }
       break;
     }
@@ -354,6 +396,22 @@ MagickExport magick_hot_spot size_t GetNextToken(
 %
 */
 
+static inline int GetGlobCode(const char *magick_restrict text,
+  unsigned int *magick_restrict octets)
+{
+  int
+    code;
+
+  /*
+    Map each octet that is not valid UTF-8 (e.g. a Latin-1 filename) to its own
+    code beyond the Unicode range, otherwise they all compare equal.
+  */
+  code=GetNextUTFCode(text,octets);
+  if (code < 0)
+    code=0x110000+(int) ((unsigned char) *text);
+  return(code);
+}
+
 static inline int GlobFoldCase(const int code)
 {
   if ((code >= 'A') && (code <= 'Z'))
@@ -361,8 +419,8 @@ static inline int GlobFoldCase(const int code)
   return(code);
 }
 
-static inline MagickBooleanType GlobInRange(const int code,const int low,
-  const int high,const MagickBooleanType case_insensitive)
+static inline MagickBooleanType GlobInRange(const int code,const int low,const int high,
+  const MagickBooleanType case_insensitive)
 {
   if ((code >= low) && (code <= high))
     return(MagickTrue);
@@ -384,8 +442,7 @@ static inline MagickBooleanType GlobInRange(const int code,const int low,
 }
 
 static int GlobExpression_(const char *magick_restrict expression,
-  const char *magick_restrict pattern,const MagickBooleanType case_insensitive,
-  const size_t depth)
+  const char *magick_restrict pattern,const MagickBooleanType case_insensitive,const size_t depth)
 {
 #define GlobNoMatch  0
 #define GlobMatched  1
@@ -403,10 +460,10 @@ static int GlobExpression_(const char *magick_restrict expression,
   /*
     A lone '*' always matches.
   */
-  if ((GetUTFCode(pattern) == '*') &&
-      (GetUTFCode(pattern+GetUTFOctets(pattern)) == 0))
+  if ((GetUTFCode(pattern) == '*') && (GetUTFCode(pattern+GetUTFOctets(pattern)) == 0))
     return(GlobMatched);
-  if ((strchr(pattern,'{') == NULL) &&
+  if ((depth == 0) &&
+      (strchr(pattern,'{') == NULL) &&
       (strchr(pattern,'*') == NULL) &&
       (strchr(pattern,'?') == NULL) &&
       (strchr(pattern,'[') != NULL))
@@ -415,7 +472,9 @@ static int GlobExpression_(const char *magick_restrict expression,
         path[MagickPathExtent]= { 0 };
 
       /*
-        If no glob characters exist, ensure no subimage specifier.
+        If no glob characters exist, ensure no subimage specifier.  Only the
+        complete pattern qualifies: when recursing, pattern is the remainder of
+        a glob (e.g. the [0-9] of *[0-9]).
       */
       GetPathComponent(pattern,SubimagePath,path);
       if (*path != '\0')
@@ -423,9 +482,13 @@ static int GlobExpression_(const char *magick_restrict expression,
     }
   while (GetUTFCode(pattern) != 0)
   {
+    unsigned int
+      eoctets,
+      poctets;
+
     int
-      ecode = GetUTFCode(expression),
-      pcode = GetUTFCode(pattern);
+      ecode = GetGlobCode(expression,&eoctets),
+      pcode = GetGlobCode(pattern,&poctets);
 
     if ((ecode == 0) && (pcode != '*') && (pcode != '{'))
       break;
@@ -433,6 +496,9 @@ static int GlobExpression_(const char *magick_restrict expression,
     {
       case '*':
       {
+        MagickBooleanType
+          literal;
+
         do
         {
           /*
@@ -441,22 +507,33 @@ static int GlobExpression_(const char *magick_restrict expression,
           pattern+=GetUTFOctets(pattern);
         }
         while (GetUTFCode(pattern) == '*');
-        if (GetUTFCode(pattern) == 0)
+        pcode=GetGlobCode(pattern,&poctets);
+        if (pcode == 0)
           return(GlobMatched);
+        literal=(pcode != '?') && (pcode != '[') && (pcode != '{') && (pcode != '\\') ?
+           MagickTrue : MagickFalse;
+        if (case_insensitive != MagickFalse)
+          pcode=GlobFoldCase(pcode);
         while (1)
         {
           int
             status;
 
           /*
-            Try to match at each position.
+            Try to match at each position; skip those that cannot match the
+            literal that follows the '*'.
           */
-          status=GlobExpression_(expression,pattern,case_insensitive,depth+1);
-          if (status != GlobNoMatch)
-            return(status);
-          if (GetUTFCode(expression) == 0)
+          ecode=GetGlobCode(expression,&eoctets);
+          if ((literal == MagickFalse) ||
+              (pcode == (case_insensitive != MagickFalse ? GlobFoldCase(ecode) : ecode)))
+            {
+              status=GlobExpression_(expression,pattern,case_insensitive,depth+1);
+              if (status != GlobNoMatch)
+                return(status);
+            }
+          if (ecode == 0)
             break;
-          expression+=GetUTFOctets(expression);
+          expression+=eoctets;
         }
         /*
           Every suffix of the expression has been tried: no earlier '*' can do
@@ -468,8 +545,8 @@ static int GlobExpression_(const char *magick_restrict expression,
       {
         if (ecode == 0)
           return(GlobNoMatch);
-        pattern+=GetUTFOctets(pattern);
-        expression+=GetUTFOctets(expression);
+        pattern+=poctets;
+        expression+=eoctets;
         break;
       }
       case '[':
@@ -504,17 +581,17 @@ static int GlobExpression_(const char *magick_restrict expression,
             *next;
 
           int
-            code = GetUTFCode(p),
+            code,
             high;
 
-          size_t
-            octets = GetUTFOctets(p);
+          unsigned int
+            octets;
 
+          code=GetGlobCode(p,&octets);
           if (code == '\\')
             {
               p+=octets;
-              code=GetUTFCode(p);
-              octets=GetUTFOctets(p);
+              code=GetGlobCode(p,&octets);
             }
           next=p+octets;
           high=code;
@@ -529,13 +606,13 @@ static int GlobExpression_(const char *magick_restrict expression,
               range=next+GetUTFOctets(next);
               if (range < q)
                 {
-                  high=GetUTFCode(range);
+                  high=GetGlobCode(range,&octets);
                   if (high == '\\')
                     {
-                      range+=GetUTFOctets(range);
-                      high=GetUTFCode(range);
+                      range+=octets;
+                      high=GetGlobCode(range,&octets);
                     }
-                  next=range+GetUTFOctets(range);
+                  next=range+octets;
                 }
             }
           if (GlobInRange(ecode,code,high,case_insensitive) != MagickFalse)
@@ -545,7 +622,7 @@ static int GlobExpression_(const char *magick_restrict expression,
         if (matched == MagickFalse)
           return(GlobNoMatch);
         pattern=q+GetUTFOctets(q);  /* skip ']' */
-        expression+=GetUTFOctets(expression);
+        expression+=eoctets;
         break;
       }
       case '{':
@@ -609,8 +686,7 @@ static int GlobExpression_(const char *magick_restrict expression,
           if (next > end)
             next=end;
           length=(size_t) (next-alternative);
-          subpattern=(char *) AcquireQuantumMemory(length+rest_length+1,
-            sizeof(*subpattern));
+          subpattern=(char *) AcquireQuantumMemory(length+rest_length+1,sizeof(*subpattern));
           if (subpattern == (char *) NULL)
             {
               errno=ENOMEM;
@@ -618,8 +694,7 @@ static int GlobExpression_(const char *magick_restrict expression,
             }
           (void) memcpy(subpattern,alternative,length);
           (void) memcpy(subpattern+length,rest,rest_length+1);
-          status=GlobExpression_(expression,subpattern,case_insensitive,
-            depth+1);
+          status=GlobExpression_(expression,subpattern,case_insensitive,depth+1);
           subpattern=(char *) RelinquishMagickMemory(subpattern);
           if (status == GlobMatched)
             return(GlobMatched);
@@ -632,8 +707,8 @@ static int GlobExpression_(const char *magick_restrict expression,
 #if defined(MagickGlobEscapes)
       case '\\':
       {
-        pattern+=GetUTFOctets(pattern);
-        pcode=GetUTFCode(pattern);
+        pattern+=poctets;
+        pcode=GetGlobCode(pattern,&poctets);
         if (pcode == 0)
           return(GlobNoMatch);
         magick_fallthrough;
@@ -654,8 +729,8 @@ static int GlobExpression_(const char *magick_restrict expression,
           }
         if (pc != ec)
           return(GlobNoMatch);
-        pattern+=GetUTFOctets(pattern);
-        expression+=GetUTFOctets(expression);
+        pattern+=poctets;
+        expression+=eoctets;
         break;
       }
     }
@@ -907,14 +982,12 @@ static ssize_t sindex(int c,const char *string)
   return(-1);
 }
 
-static void StoreToken(TokenInfo *token_info,char *string,
-  size_t max_token_length,int c)
+static void StoreToken(TokenInfo *token_info,char *string,size_t max_token_length,int c)
 {
   ssize_t
     i;
 
-  if ((token_info->offset < 0) ||
-      ((size_t) token_info->offset >= (max_token_length-1)))
+  if ((token_info->offset < 0) || ((size_t) token_info->offset >= (max_token_length-1)))
     return;
   i=token_info->offset++;
   string[i]=(char) c;
@@ -937,10 +1010,9 @@ static void StoreToken(TokenInfo *token_info,char *string,
   }
 }
 
-MagickExport int Tokenizer(TokenInfo *token_info,const unsigned flag,
-  char *token,const size_t max_token_length,const char *line,const char *white,
-  const char *break_set,const char *quote,const char escape,char *breaker,
-  int *next,char *quoted)
+MagickExport int Tokenizer(TokenInfo *token_info,const unsigned flag,char *token,
+  const size_t max_token_length,const char *line,const char *white,const char *break_set,
+  const char *quote,const char escape,char *breaker,int *next,char *quoted)
 {
   int
     c;
@@ -1047,7 +1119,7 @@ MagickExport int Tokenizer(TokenInfo *token_info,const unsigned flag,
       }
     if (c == (int) escape)
       {
-        if (line[(*next)+1] == '\0')
+        if ((line[(*next)+1] == '\0') && (token_info->state != IN_OZONE))
           {
             *breaker='\0';
             StoreToken(token_info,token,max_token_length,c);

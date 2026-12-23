@@ -74,6 +74,12 @@
 #include <mach-o/dyld.h>
 #endif
 
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
+#  if !defined(fsync)
+#    define fsync  _commit
+#  endif
+#endif
+
 /*
   Static declarations.
 */
@@ -234,11 +240,9 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
             *path='\0';
             if (getcwd(path,MagickPathExtent) == (char *) NULL)
               return(MagickFalse);
-            if ((strlen(path)+strlen(DirectorySeparator)+strlen(source)) >=
-                MagickPathExtent)
+            if ((strlen(path)+strlen(DirectorySeparator)+strlen(source)) >= MagickPathExtent)
               return(MagickFalse);
-            (void) ConcatenateMagickString(path,DirectorySeparator,
-              MagickPathExtent);
+            (void) ConcatenateMagickString(path,DirectorySeparator,MagickPathExtent);
             (void) ConcatenateMagickString(path,source,MagickPathExtent);
             if (symlink(path,destination) == 0)
               return(MagickTrue);
@@ -366,8 +370,7 @@ MagickExport void AppendImageFormat(const char *format,char *filename)
       char
         message[MagickPathExtent];
 
-      (void) FormatLocaleString(message,MagickPathExtent,"%s:%s",format,
-        filename);
+      (void) FormatLocaleString(message,MagickPathExtent,"%s:%s",format,filename);
       (void) CopyMagickString(filename,message,MagickPathExtent);
       return;
     }
@@ -381,8 +384,7 @@ MagickExport void AppendImageFormat(const char *format,char *filename)
       GetPathComponent(filename,RootPath,root);
       (void) CopyMagickString(filename,root,MagickPathExtent);
       GetPathComponent(filename,RootPath,root);
-      (void) FormatLocaleString(filename,MagickPathExtent,"%s.%s.%s",root,
-        format,extension);
+      (void) FormatLocaleString(filename,MagickPathExtent,"%s.%s.%s",root,format,extension);
       return;
     }
   GetPathComponent(filename,RootPath,root);
@@ -417,11 +419,11 @@ MagickExport void AppendImageFormat(const char *format,char *filename)
 */
 MagickExport unsigned char *Base64Decode(const char *source,size_t *length)
 {
-  int
-    state;
-
   const char
     *p;
+
+  int
+    state;
 
   size_t
     i,
@@ -449,6 +451,32 @@ MagickExport unsigned char *Base64Decode(const char *source,size_t *length)
     signed char
       value;
 
+    if (state == 0)
+      {
+        /*
+          Decode runs of complete quantums.  Any other character, including the
+          terminating null, has a negative value and is left to the code below.
+        */
+        for ( ; ; p+=(ptrdiff_t) 4)
+        {
+          signed char
+            a,
+            b,
+            c,
+            d;
+
+          if (((a=Base64DecodeTable[(unsigned char) p[0]]) < 0) ||
+              ((b=Base64DecodeTable[(unsigned char) p[1]]) < 0) ||
+              ((c=Base64DecodeTable[(unsigned char) p[2]]) < 0) ||
+              ((d=Base64DecodeTable[(unsigned char) p[3]]) < 0))
+            break;
+          decode[i++]=(unsigned char) ((a << 2) | (b >> 4));
+          decode[i++]=(unsigned char) (((b & 0x0f) << 4) | (c >> 2));
+          decode[i++]=(unsigned char) (((c & 0x03) << 6) | d);
+        }
+        if (*p == '\0')
+          break;
+      }
     value=Base64DecodeTable[(unsigned char) *p];
     if (value == -2)
       continue;
@@ -578,8 +606,8 @@ MagickExport unsigned char *Base64Decode(const char *source,size_t *length)
 %    o encode_length:  The number of bytes encoded.
 %
 */
-MagickExport char *Base64Encode(const unsigned char *blob,
-  const size_t blob_length,size_t *encode_length)
+MagickExport char *Base64Encode(const unsigned char *blob,const size_t blob_length,
+  size_t *encode_length)
 {
   char
     *encode;
@@ -921,11 +949,9 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
           if ((size_t) (count+1) >= vector_capacity)
             {
               vector_capacity=(size_t) count+2;
-              vector=(char **) ResizeQuantumMemory(vector,vector_capacity,
-                sizeof(*vector));
+              vector=(char **) ResizeQuantumMemory(vector,vector_capacity,sizeof(*vector));
               if (vector == (char **) NULL)
-                ThrowFatalException(ResourceLimitFatalError,
-                  "MemoryAllocationFailed");
+                ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
             }
           vector[count++]=ConstantString(option);
         }
@@ -951,11 +977,23 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
         */
         GetPathComponent(option,HeadPath,path);
         GetPathComponent(option,SubimagePath,subimage);
+        if (*path == '\0')
+          {
+            char
+              canonical[MagickPathExtent];
+
+            /*
+              The head of a file in the root directory (e.g. /image*.png) is
+              empty: do not mistake it for the current directory.
+            */
+            GetPathComponent(option,CanonicalPath,canonical);
+            if (IsBasenameSeparator(*canonical) != MagickFalse)
+              (void) CopyMagickString(path,DirectorySeparator,MagickPathExtent);
+          }
         ExpandFilename(path);
         if (*home_directory == '\0')
           getcwd_utf8(home_directory,MagickPathExtent-1);
-        filelist=ListFiles(*path == '\0' ? home_directory : path,filename,
-          &number_files);
+        filelist=ListFiles(*path == '\0' ? home_directory : path,filename,&number_files);
       }
     else
       {
@@ -1002,10 +1040,9 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
       if (*path != '\0')
         {
           (void) CopyMagickString(candidate,path,MagickPathExtent);
-          (void) ConcatenateMagickString(candidate,DirectorySeparator,
-            MagickPathExtent);
-          (void) ConcatenateMagickString(candidate,filelist[j],
-            MagickPathExtent);
+          if (LocaleCompare(path,DirectorySeparator) != 0)
+            (void) ConcatenateMagickString(candidate,DirectorySeparator,MagickPathExtent);
+          (void) ConcatenateMagickString(candidate,filelist[j],MagickPathExtent);
         }
       else
         (void) CopyMagickString(candidate,filelist[j],MagickPathExtent);
@@ -1022,13 +1059,10 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
     /*
       Transfer file list to argument vector.
     */
-    if (((size_t) count+number_files+((size_t) *number_arguments-(size_t) i)) >=
-        vector_capacity)
+    if (((size_t) count+number_files+((size_t) *number_arguments-(size_t) i)) >= vector_capacity)
       {
-        vector_capacity=(size_t) count+number_files+
-          ((size_t) *number_arguments-(size_t) i)+1;
-        vector=(char **) ResizeQuantumMemory(vector,vector_capacity,
-          sizeof(*vector));
+        vector_capacity=(size_t) count+number_files+((size_t) *number_arguments-(size_t) i)+1;
+        vector=(char **) ResizeQuantumMemory(vector,vector_capacity,sizeof(*vector));
         if (vector == (char **) NULL)
           {
             for (j=0; j < (ssize_t) number_files; j++)
@@ -1039,8 +1073,14 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
       }
     for (j=0; j < (ssize_t) number_files; j++)
     {
+      /*
+        Only a file list (e.g. @filelist.txt) may contribute options; the name
+        of a file or directory found by a wildcard is never one.
+      */
       option=filelist[j];
-      parameters=ParseCommandOption(MagickCommandOptions,MagickFalse,option);
+      parameters=0;
+      if (*(*arguments)[i] == '@')
+        parameters=ParseCommandOption(MagickCommandOptions,MagickFalse,option);
       if (parameters > 0)
         {
           ssize_t
@@ -1068,9 +1108,18 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
           continue;
         }
       (void) CopyMagickString(filename,path,MagickPathExtent);
-      if (*path != '\0')
-        (void) ConcatenateMagickString(filename,DirectorySeparator,
-          MagickPathExtent);
+      if ((*path != '\0') && (LocaleCompare(path,DirectorySeparator) != 0))
+        (void) ConcatenateMagickString(filename,DirectorySeparator,MagickPathExtent);
+      if ((*path == '\0') && (*magick == '\0') &&
+          (*(*arguments)[i] != '@') && ((*option == '-') ||
+           ((*option == '+') && (isalpha((int) ((unsigned char) *(option+1))) != 0))))
+        {
+          /*
+            Ensure the filename is not interpreted as an option.
+          */
+          (void) CopyMagickString(filename,".",MagickPathExtent);
+          (void) ConcatenateMagickString(filename,DirectorySeparator,MagickPathExtent);
+        }
       if (filelist[j] != (char *) NULL)
         (void) ConcatenateMagickString(filename,filelist[j],MagickPathExtent);
       filelist[j]=DestroyString(filelist[j]);
@@ -1084,16 +1133,14 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
           *file_path='\0';
           if (*magick != '\0')
             {
-              (void) ConcatenateMagickString(file_path,magick,
-                MagickPathExtent);
+              (void) ConcatenateMagickString(file_path,magick,MagickPathExtent);
               (void) ConcatenateMagickString(file_path,":",MagickPathExtent);
             }
           (void) ConcatenateMagickString(file_path,filename,MagickPathExtent);
           if (*subimage != '\0')
             {
               (void) ConcatenateMagickString(file_path,"[",MagickPathExtent);
-              (void) ConcatenateMagickString(file_path,subimage,
-                MagickPathExtent);
+              (void) ConcatenateMagickString(file_path,subimage,MagickPathExtent);
               (void) ConcatenateMagickString(file_path,"]",MagickPathExtent);
             }
           if (strlen(file_path) >= (MagickPathExtent-1))
@@ -1122,8 +1169,7 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
         (void) ConcatenateString(&command_line,vector[i]);
         (void) ConcatenateString(&command_line,"}");
       }
-      (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),
-        "Command line: %s",command_line);
+      (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),"Command line: %s",command_line);
       command_line=DestroyString(command_line);
     }
   *number_arguments=(int) count;
@@ -1173,13 +1219,11 @@ MagickPrivate MagickBooleanType GetExecutionPath(char *path,const size_t extent)
     ssize_t
       count;
 
-    (void) FormatLocaleString(link_path,MagickPathExtent,"/proc/%.17g/exe",
-      (double) getpid());
+    (void) FormatLocaleString(link_path,MagickPathExtent,"/proc/%.17g/exe",(double) getpid());
     count=readlink(link_path,execution_path,PATH_MAX);
     if (count == -1)
       {
-        (void) FormatLocaleString(link_path,MagickPathExtent,"/proc/%.17g/file",
-          (double) getpid());
+        (void) FormatLocaleString(link_path,MagickPathExtent,"/proc/%.17g/file",(double) getpid());
         count=readlink(link_path,execution_path,PATH_MAX);
       }
     if ((count > 0) && (count <= (ssize_t) PATH_MAX))
@@ -1238,7 +1282,7 @@ MagickPrivate MagickBooleanType GetExecutionPath(char *path,const size_t extent)
 
     count=0;
     program_name=program_invocation_name;
-    if (*program_invocation_name != '/')
+    if ((*program_invocation_name != '/') && (directory != (char *) NULL))
       {
         size_t
           name_extent;
@@ -1343,14 +1387,13 @@ MagickExport MagickBooleanType GetPathAttributes(const char *path,
   MagickBooleanType
     status;
 
-  if (path == (const char *) NULL)
+  if ((path == (const char *) NULL) || (attributes == (void *) NULL))
     {
       errno=EINVAL;
       return(MagickFalse);
     }
   (void) memset(attributes,0,sizeof(struct stat));
-  status=stat_utf8(path,(struct stat *) attributes) == 0 ? MagickTrue :
-    MagickFalse;
+  status=stat_utf8(path,(struct stat *) attributes) == 0 ? MagickTrue : MagickFalse;
   return(status);
 }
 
@@ -1420,8 +1463,8 @@ MagickExport void GetPathComponent(const char *path,PathType type,
           if (q != (char *) NULL)
             {
               ExceptionInfo *exception = AcquireExceptionInfo();
-              char *literal = (char *) GetImageRegistry(StringRegistryType,
-                "filename:literal",exception);
+              char *literal = (char *) GetImageRegistry(StringRegistryType,"filename:literal",
+                exception);
               exception=DestroyExceptionInfo(exception);
               if ((IsStringTrue(literal) == MagickFalse) ||
                   (IsPathAccessible(path) == MagickFalse))
@@ -1610,8 +1653,7 @@ MagickExport void GetPathComponent(const char *path,PathType type,
 %    o number_components:  return the number of components in the list
 %
 */
-MagickPrivate char **GetPathComponents(const char *path,
-  size_t *number_components)
+MagickPrivate char **GetPathComponents(const char *path,size_t *number_components)
 {
   char
     **components;
@@ -1756,11 +1798,10 @@ MagickExport MagickBooleanType GetPathTemplate(char *path)
       return(MagickFalse);
     }
   if (directory[directory_length-1] == *DirectorySeparator)
-    (void) FormatLocaleString(path,MagickPathExtent,"%smagick-"
-      MagickPathTemplate,directory);
+    (void) FormatLocaleString(path,MagickPathExtent,"%smagick-" MagickPathTemplate,directory);
   else
-    (void) FormatLocaleString(path,MagickPathExtent,
-      "%s%smagick-" MagickPathTemplate,directory,DirectorySeparator);
+    (void) FormatLocaleString(path,MagickPathExtent,"%s%smagick-" MagickPathTemplate,directory,
+      DirectorySeparator);
   directory=DestroyString(directory);
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
   {
@@ -1934,7 +1975,6 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
     max_entries;
 
   struct dirent
-    *buffer,
     *entry;
 
   /*
@@ -1960,37 +2000,43 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
       (void) closedir(current_directory);
       return((char **) NULL);
     }
-  buffer=(struct dirent *) AcquireMagickMemory(sizeof(*buffer)+FILENAME_MAX+1);
-  if (buffer == (struct dirent *) NULL)
-    {
-      filelist=(char **) RelinquishMagickMemory(filelist);
-      (void) closedir(current_directory);
-      return((char **) NULL);
-    }
   directory_length=strlen(directory);
-  while ((MagickReadDirectory(current_directory,buffer,&entry) == 0) &&
+  while ((MagickReadDirectory(current_directory,(struct dirent *) NULL,&entry) == 0) &&
          (entry != (struct dirent *) NULL))
   {
-    int
-      is_directory;
+    MagickBooleanType
+      match;
 
     if ((LocaleCompare(entry->d_name,".") == 0) ||
         (LocaleCompare(entry->d_name,"..") == 0))
       continue;
-    if ((directory_length > 0) &&
-        (directory[directory_length-1] == *DirectorySeparator))
-      (void) FormatLocaleString(full_path,MagickPathExtent,"%s%s",directory,
-        entry->d_name);
-    else
-      (void) FormatLocaleString(full_path,MagickPathExtent,"%s%s%s",directory,
-        DirectorySeparator,entry->d_name);
-    is_directory=IsPathDirectory(full_path);
-    if ((is_directory > 0) ||
+    /*
+      List an entry if it matches the pattern or if it is a directory.
+    */
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
-        (GlobExpression(entry->d_name,pattern,MagickTrue) != MagickFalse))
+    match=GlobExpression(entry->d_name,pattern,MagickTrue);
 #else
-        (GlobExpression(entry->d_name,pattern,MagickFalse) != MagickFalse))
+    match=GlobExpression(entry->d_name,pattern,MagickFalse);
 #endif
+#if defined(DT_DIR) && defined(DT_LNK) && defined(DT_UNKNOWN)
+    /*
+      The entry type, when known, spares a stat() of each unmatched file.
+    */
+    if ((match == MagickFalse) && (entry->d_type != DT_DIR) &&
+        (entry->d_type != DT_LNK) && (entry->d_type != DT_UNKNOWN))
+      continue;
+#endif
+    if (match == MagickFalse)
+      {
+        if ((directory_length > 0) && (directory[directory_length-1] == *DirectorySeparator))
+          (void) FormatLocaleString(full_path,MagickPathExtent,"%s%s",directory,entry->d_name);
+        else
+          (void) FormatLocaleString(full_path,MagickPathExtent,"%s%s%s",directory,
+            DirectorySeparator,entry->d_name);
+        if (IsPathDirectory(full_path) > 0)
+          match=MagickTrue;
+      }
+    if (match != MagickFalse)
       {
         if (*number_entries >= max_entries)
           {
@@ -2006,8 +2052,8 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
               filelist on failure, which would leak its strings and then be
               freed again below.
             */
-            resized_filelist=(char **) AcquireQuantumMemory((size_t)
-              max_entries,sizeof(*filelist));
+            resized_filelist=(char **) AcquireQuantumMemory((size_t) max_entries,
+              sizeof(*filelist));
             if (resized_filelist == (char **) NULL)
               {
                 size_t
@@ -2019,8 +2065,7 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
                 *number_entries=0;
                 break;
               }
-            (void) memcpy(resized_filelist,filelist,*number_entries*
-              sizeof(*filelist));
+            (void) memcpy(resized_filelist,filelist,*number_entries*sizeof(*filelist));
             filelist=(char **) RelinquishMagickMemory(filelist);
             filelist=resized_filelist;
           }
@@ -2037,19 +2082,17 @@ MagickPrivate char **ListFiles(const char *directory,const char *pattern,
               continue;
         }
 #endif
-        filelist[*number_entries]=(char *) AcquireString(entry->d_name);
+        filelist[*number_entries]=ConstantString(entry->d_name);
         (*number_entries)++;
       }
   }
-  buffer=(struct dirent *) RelinquishMagickMemory(buffer);
   (void) closedir(current_directory);
   if (filelist == (char **) NULL)
     return((char **) NULL);
   /*
     Sort filelist in ascending order.
   */
-  qsort((void *) filelist,(size_t) *number_entries,sizeof(*filelist),
-    FileCompare);
+  qsort((void *) filelist,(size_t) *number_entries,sizeof(*filelist),FileCompare);
   return(filelist);
 }
 
@@ -2118,8 +2161,7 @@ MagickExport void MagickDelay(const MagickSizeType milliseconds)
     (void) select(0,(XFD_SET *) NULL,(XFD_SET *) NULL,(XFD_SET *) NULL,&timer);
   }
 #elif defined(MAGICKCORE_HAVE_POLL)
-  (void) poll((struct pollfd *) NULL,0,(int) (milliseconds > INT_MAX ? INT_MAX :
-    milliseconds));
+  (void) poll((struct pollfd *) NULL,0,(int) (milliseconds > INT_MAX ? INT_MAX : milliseconds));
 #elif defined(MAGICKCORE_WINDOWS_SUPPORT)
   {
     MagickSizeType
@@ -2131,8 +2173,7 @@ MagickExport void MagickDelay(const MagickSizeType milliseconds)
       DWORD
         chunk;
 
-      chunk=(DWORD) (remaining > (MagickSizeType) 0x7fffffff ? 0x7fffffff :
-        remaining);
+      chunk=(DWORD) (remaining > (MagickSizeType) 0x7fffffff ? 0x7fffffff : remaining);
       Sleep(chunk);
       remaining-=(MagickSizeType) chunk;
     }
@@ -2306,6 +2347,12 @@ MagickPrivate MagickBooleanType ShredFile(const char *path)
         break;
     }
     if (j < (MagickOffsetType) length)
+      break;
+    /*
+      Commit this pass to storage; otherwise passes coalesce in the page cache
+      and are discarded altogether once the file is removed.
+    */
+    if (fsync(file) != 0)
       break;
   }
   key=DestroyStringInfo(key);

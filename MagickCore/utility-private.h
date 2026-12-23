@@ -22,6 +22,7 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/nt-base.h"
 #include "MagickCore/nt-base-private.h"
+#include "MagickCore/string_.h"
 #if defined(MAGICKCORE_HAVE_UTIME_H)
 #include <utime.h>
 #endif
@@ -281,10 +282,22 @@ static inline char *realpath_utf8(const char *path)
     }
 #if !defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__CYGWIN__)
 #if defined(MAGICKCORE_HAVE_REALPATH)
-  /*
-    This does not work for non-existing files.
-  */
-  return(realpath(path,(char *) NULL));
+  {
+    char
+      *canonical_path,
+      *real_path;
+
+    /*
+      This does not work for non-existing files.  The C library allocates the
+      path; return a copy the caller can safely pass to DestroyString().
+    */
+    real_path=realpath(path,(char *) NULL);
+    if (real_path == (char *) NULL)
+      return((char *) NULL);
+    canonical_path=AcquireString(real_path);
+    free(real_path);
+    return(canonical_path);
+  }
 #else
   return(AcquireString(path));
 #endif
