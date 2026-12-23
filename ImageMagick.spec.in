@@ -2,6 +2,11 @@
 
 %bcond_without libheif
 
+# Verify the release tarball against its detached signature. Off by default
+# because "make rpm" builds from a locally generated, unsigned tarball.
+# Enable with: rpmbuild --with gpgcheck
+%bcond_with gpgcheck
+
 %if 0%{?flatpak}
 %bcond_with perl
 %else
@@ -12,27 +17,30 @@
 %global __brp_remove_la_files %nil
 %global Version @PACKAGE_BASE_VERSION@
 %global Patchlevel @MAGICK_PATCHLEVEL_VERSION@
-%global libsover 10
-%global libcxxsover 5
+%global libsover @MAGICK_LIBRARY_CURRENT_MIN@
+%global libcxxsover @MAGICKPP_LIBRARY_CURRENT_MIN@
 
 Name:           ImageMagick
 Epoch:          1
 Version:        %{Version}
 Release:        %{Patchlevel}
-Summary:        ImageMagick is a powerful open-source software suite for creating, editing, converting, and manipulating images in over 200 formats.
+Summary:        Create, edit, convert, and manipulate images in over 200 formats
 
 License:        ImageMagick
 URL:            https://imagemagick.org/
 Source0:        https://imagemagick.org/archive/releases/%{name}-%{Version}-%{Patchlevel}.tar.xz
+%if %{with gpgcheck}
 Source1:        https://imagemagick.org/archive/releases/%{name}-%{Version}-%{Patchlevel}.tar.xz.asc
 Source2:        ImageMagick.keyring
+%endif
 
 BuildRequires:  pkgconfig(bzip2)
-BuildRequires:  pkgconfig(freetype2)
+BuildRequires:  pkgconfig(liblzma)
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  pkgconfig(freetype2) >= 2.8.0
 BuildRequires:  pkgconfig(libjpeg)
 BuildRequires:  pkgconfig(libpng)
 BuildRequires:  pkgconfig(libtiff-4)
-BuildRequires:  giflib-devel
 BuildRequires:  pkgconfig(zlib)
 %if %{with perl}
 BuildRequires:  perl-devel >= 5.8.1
@@ -43,7 +51,6 @@ BuildRequires:  libgs-devel
 BuildRequires:  ghostscript
 BuildRequires:  pkgconfig(ddjvuapi)
 BuildRequires:  pkgconfig(libwmf)
-BuildRequires:  pkgconfig(jasper)
 BuildRequires:  libtool-ltdl-devel
 BuildRequires:  pkgconfig(x11)
 BuildRequires:  pkgconfig(xext)
@@ -57,18 +64,21 @@ BuildRequires:  pkgconfig(IlmBase), pkgconfig(OpenEXR) < 2.5.6
 BuildRequires:  pkgconfig(OpenEXR)
 %endif
 BuildRequires:  pkgconfig(fftw3)
-BuildRequires:  pkgconfig(libwebp)
+BuildRequires:  pkgconfig(libwebp) >= 0.4.1
+BuildRequires:  pkgconfig(libwebpmux) >= 0.5.0
+BuildRequires:  pkgconfig(libwebpdemux) >= 0.5.0
 BuildRequires:  jbigkit-devel
-BuildRequires:  pkgconfig(libjxl)
+BuildRequires:  pkgconfig(libjxl) >= 0.7.0
+BuildRequires:  pkgconfig(libjxl_threads)
 BuildRequires:  pkgconfig(libopenjp2) >= 2.1.0
-BuildRequires:  pkgconfig(libcgraph) >= 2.9.0
+BuildRequires:  pkgconfig(libgvc) >= 2.9.0
 BuildRequires:  pkgconfig(raqm)
 %if 0%{?fedora} || 0%{?rhel} > 8
 BuildRequires:  pkgconfig(lqr-1)
 %endif
-BuildRequires:  pkgconfig(libraw) >= 0.14.8
+BuildRequires:  pkgconfig(libraw_r) >= 0.14.8
 %if 0%{?fedora} >= 43
-BuildRequires:  pkgconfig(libuhdr) >= 1.3.0
+BuildRequires:  pkgconfig(libuhdr) >= 1.4.0
 %endif
 BuildRequires:  pkgconfig(libzstd)
 BuildRequires:  pkgconfig(libzip) >= 1.0.0
@@ -77,7 +87,9 @@ BuildRequires:  pkgconfig(pangocairo) >= 1.28.1
 BuildRequires:  urw-base35-fonts-devel
 BuildRequires:  autoconf automake gcc gcc-c++
 BuildRequires:  make
+%if %{with gpgcheck}
 BuildRequires:  gnupg2
+%endif
 # for doc
 BuildRequires:  doxygen
 
@@ -121,7 +133,7 @@ Recommends: urw-base35-fonts
 Recommends: open-sans-fonts
 
 %description libs
-This packages contains a shared libraries to use within other applications.
+This package contains the shared libraries to use within other applications.
 
 
 %package djvu
@@ -131,22 +143,20 @@ Obsoletes: %{name}7-djvu       < %{epoch}:%{version}-%{release}
 Provides:  %{name}7-djvu       = %{epoch}:%{version}-%{release}
 
 %description djvu
-This packages contains a plugin for ImageMagick which makes it possible to
+This package contains a plugin for ImageMagick which makes it possible to
 save and load DjvU files from ImageMagick and libMagickCore using applications.
 
 
 %if %{with libheif}
 %package heic
 Summary: HEIC plugin for ImageMagick
-BuildRequires:  pkgconfig(libheif) >= 1.4.0
-%if 0%{?rhel} == 7
-# ensure we use our on EL-7
-Requires:       libheif%{?_isa} >= 1.4.0
-%endif
+BuildRequires:  pkgconfig(libheif) >= 1.7.0
 Requires:       %{name}-libs%{?_isa} = %{epoch}:%{version}-%{release}
+Obsoletes:      %{name}7-heic        < %{epoch}:%{version}-%{release}
+Provides:       %{name}7-heic        = %{epoch}:%{version}-%{release}
 
 %description heic
-This packages contains a plugin for ImageMagick which makes it possible to
+This package contains a plugin for ImageMagick which makes it possible to
 save and load HEIC files from ImageMagick and libMagickCore using applications.
 %endif
 
@@ -199,7 +209,7 @@ Obsoletes:      %{name}7-c++-devel    < %{epoch}:%{version}-%{release}
 Provides:       %{name}7-c++-devel    = %{epoch}:%{version}-%{release}
 
 %description c++-devel
-ImageMagick-devel contains the static libraries and header files you'll
+ImageMagick-c++-devel contains the library links and header files you'll
 need to develop ImageMagick applications using the Magick++ C++ bindings.
 ImageMagick is an image manipulation program.
 
@@ -211,13 +221,22 @@ however.
 
 
 %prep
+%if %{with gpgcheck}
+%{gpgverify} --keyring='%{SOURCE2}' --signature='%{SOURCE1}' --data='%{SOURCE0}'
+%endif
 %autosetup -p1 -n %{name}-%{Version}-%{Patchlevel}
+
+# Set aside pristine copies of the demos for %%doc: the build and the test
+# suite leave objects, binaries and output images in the original directories.
+mkdir -p rpm-doc/c++ rpm-doc/perl
+cp -pr Magick++/demo rpm-doc/c++/
+cp -pr PerlMagick/demo rpm-doc/perl/
+# Do not ship the bundled font (the originals stay in place for the tests)
+rm rpm-doc/perl/demo/Generic.ttf
 
 
 %build
-autoconf -f -i -v
-# Reduce thread contention, upstream sets this flag for Linux hosts
-export CFLAGS="%{optflags} -DIMPNG_SETJMP_IS_THREAD_SAFE"
+autoreconf -f -i -v
 %configure \
         --enable-shared \
         --disable-static \
@@ -254,7 +273,9 @@ export CFLAGS="%{optflags} -DIMPNG_SETJMP_IS_THREAD_SAFE"
         --with-gvc \
         --with-raqm \
 %if %{with libheif}
-        --with-heic \
+        --with-heic
+%else
+        --without-heic
 %endif
 
 # Do *NOT* use %%{?_smp_mflags}, this causes PerlMagick to be silently misbuild
@@ -277,7 +298,7 @@ rm %{buildroot}%{_libdir}/*.la
 chmod 755 %{buildroot}%{perl_vendorarch}/auto/Image/Magick/Q16HDRI/Q16HDRI.so
 
 # perlmagick: fix perl path of demo files
-%{__perl} -MExtUtils::MakeMaker -e 'MY->fixin(@ARGV)' PerlMagick/demo/*.pl
+%{__perl} -MExtUtils::MakeMaker -e 'MY->fixin(@ARGV)' rpm-doc/perl/demo/*.pl
 
 # perlmagick: cleanup various perl tempfiles from the build which get installed
 find %{buildroot} -name "*.bs" |xargs rm -f
@@ -291,9 +312,9 @@ find %{buildroot}%{perl_vendorarch} -type d -print \
         | sed "s@^%{buildroot}@%dir @g" \
         | grep -v '^%dir %{perl_vendorarch}$' \
         | grep -v '/auto$' >> perl-pkg-files
-if [ -z perl-pkg-files ] ; then
+if [ ! -s perl-pkg-files ] ; then
         echo "ERROR: EMPTY FILE LIST"
-        exit -1
+        exit 1
 fi
 %endif
 
@@ -328,7 +349,6 @@ multilibFileVersions %{buildroot}%{_includedir}/%{name}-7/MagickCore/version.h
 export LD_LIBRARY_PATH=%{buildroot}/%{_libdir}
 %make_build check
 %endif
-rm PerlMagick/demo/Generic.ttf
 
 %files
 %doc NOTICE AUTHORS.txt
@@ -345,6 +365,9 @@ rm PerlMagick/demo/Generic.ttf
 %{_libdir}/%{name}-%{Version}
 %{_datadir}/%{name}-7
 %exclude %{_libdir}/%{name}-%{Version}/modules-Q16HDRI/coders/djvu.*
+%if %{with libheif}
+%exclude %{_libdir}/%{name}-%{Version}/modules-Q16HDRI/coders/heic.*
+%endif
 %dir %{_sysconfdir}/%{name}-7
 %config(noreplace) %{_sysconfdir}/%{name}-7/*.xml
 
@@ -384,7 +407,7 @@ rm PerlMagick/demo/Generic.ttf
 %{_libdir}/libMagick++-7.Q16HDRI.so.%{libcxxsover}{,.*}
 
 %files c++-devel
-%doc Magick++/demo
+%doc rpm-doc/c++/demo
 %{_bindir}/Magick++-config
 %{_includedir}/%{name}-7/Magick++/
 %{_includedir}/%{name}-7/Magick++.h
@@ -396,7 +419,7 @@ rm PerlMagick/demo/Generic.ttf
 %if %{with perl}
 %files perl -f perl-pkg-files
 %{_mandir}/man3/*
-%doc PerlMagick/demo/ PerlMagick/Changelog PerlMagick/README.txt
+%doc rpm-doc/perl/demo/ PerlMagick/Changelog PerlMagick/README.txt
 %endif
 
 %changelog
