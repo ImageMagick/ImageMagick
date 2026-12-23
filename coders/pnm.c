@@ -621,7 +621,11 @@ static Image *ReadPNMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
-    if (((MagickSizeType) image->columns*image->rows/8) > GetBlobSize(image))
+    extent=0;
+    if (((image->columns != 0) && (image->rows != 0) &&
+         (HeapOverflowSanityCheckGetSize(image->columns,image->rows,
+           &extent) != MagickFalse)) ||
+        (((MagickSizeType) extent/8) > GetBlobSize(image)))
       ThrowPNMException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
