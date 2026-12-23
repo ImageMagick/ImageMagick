@@ -2534,7 +2534,7 @@ static inline void KmeansMetrics(const Image *magick_restrict image,
     Squared color distance of a pixel to the mean of every cluster.  The
     clusters are independent of each other, keep these loops vectorizable.
   */
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
   #pragma omp simd
 #endif
   for (i=0; i < number_colors; i++)
@@ -2565,7 +2565,7 @@ static inline void KmeansMetrics(const Image *magick_restrict image,
     }
   else
     {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
       #pragma omp simd
 #endif
       for (i=0; i < number_colors; i++)
@@ -2574,7 +2574,7 @@ static inline void KmeansMetrics(const Image *magick_restrict image,
         metrics[i]=3.0*metrics[i]+gammas[i]*pixel*pixel;
       }
     }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
   #pragma omp simd
 #endif
   for (i=0; i < number_colors; i++)

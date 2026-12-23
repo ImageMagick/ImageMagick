@@ -217,7 +217,11 @@ static inline const char *GetNumericSentinel(const char *magick_restrict text)
       break;
     }
     default:
-      return(digits != 0 ? p : text);
+    {
+      if (digits != 0)
+        return(p);
+      return(text);
+    }
   }
   (void) StringToDouble(text,&q);
   /*
