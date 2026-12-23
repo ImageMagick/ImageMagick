@@ -150,7 +150,7 @@ MagickExport QuantumInfo *AcquireQuantumInfo(const ImageInfo *image_info,
 %
 %    o quantum_info: the quantum info.
 %
-%    o extent: the quantum info.
+%    o extent: the size, in bytes, of each per-thread pixel staging buffer.
 %
 */
 static MagickBooleanType AcquireQuantumPixels(QuantumInfo *quantum_info,
@@ -161,11 +161,18 @@ static MagickBooleanType AcquireQuantumPixels(QuantumInfo *quantum_info,
 
   assert(quantum_info != (QuantumInfo *) NULL);
   assert(quantum_info->signature == MagickCoreSignature);
+  if (extent >= (size_t) MAGICK_SSIZE_MAX)
+    return(MagickFalse);  /* extent+1 below must not overflow */
   quantum_info->number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  if (quantum_info->number_threads == 0)
+    quantum_info->number_threads=1;
   quantum_info->pixels=(MemoryInfo **) AcquireQuantumMemory(
     quantum_info->number_threads,sizeof(*quantum_info->pixels));
   if (quantum_info->pixels == (MemoryInfo **) NULL)
-    return(MagickFalse);
+    {
+      quantum_info->extent=0;
+      return(MagickFalse);
+    }
   quantum_info->extent=extent;
   (void) memset(quantum_info->pixels,0,quantum_info->number_threads*
     sizeof(*quantum_info->pixels));
@@ -275,6 +282,7 @@ static void DestroyQuantumPixels(QuantumInfo *quantum_info)
       }
   quantum_info->pixels=(MemoryInfo **) RelinquishMagickMemory(
     quantum_info->pixels);
+  quantum_info->extent=0;
 }
 
 /*
@@ -311,6 +319,8 @@ MagickExport size_t GetQuantumExtent(const Image *image,
   size_t
     channels;
 
+  assert(image != (const Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   assert(quantum_info != (QuantumInfo *) NULL);
   assert(quantum_info->signature == MagickCoreSignature);
   channels=1;
@@ -323,14 +333,24 @@ MagickExport size_t GetQuantumExtent(const Image *image,
     case RGBAQuantum: channels=4; break;
     case RGBOQuantum: channels=4; break;
     case BGRAQuantum: channels=4; break;
+    case BGROQuantum: channels=4; break;
     case CMYKQuantum: channels=4; break;
     case CMYKAQuantum: channels=5; break;
+    case CMYKOQuantum: channels=5; break;
     case MultispectralQuantum: channels=GetImageChannels(image); break;
     case CbYCrAQuantum: channels=4; break;
     case CbYCrQuantum: channels=3; break;
     case CbYCrYQuantum: channels=4; break;
     default: break;
   }
+  if (image->columns == 1)
+    {
+      if ((quantum_type == GrayQuantum) && (quantum_info->depth == 10) &&
+          (quantum_info->pack == MagickFalse))
+        return(4+quantum_info->pad);
+      if (quantum_type == CbYCrYQuantum)
+        channels=6;
+    }
   if (quantum_info->pack == MagickFalse)
     return((size_t) (channels*image->columns*((quantum_info->depth+7)/8))+
       (quantum_info->pad*image->columns));
@@ -411,7 +431,8 @@ MagickExport QuantumFormatType GetQuantumFormat(const QuantumInfo *quantum_info)
 %
 %  The format of the GetQuantumInfo method is:
 %
-%      GetQuantumInfo(const ImageInfo *image_info,QuantumInfo *quantum_info)
+%      void GetQuantumInfo(const ImageInfo *image_info,
+%        QuantumInfo *quantum_info)
 %
 %  A description of each parameter follows:
 %
@@ -435,7 +456,13 @@ MagickExport void GetQuantumInfo(const ImageInfo *image_info,
   quantum_info->semaphore=AcquireSemaphoreInfo();
   quantum_info->signature=MagickCoreSignature;
   if (image_info == (const ImageInfo *) NULL)
-    return;
+    {
+      /*
+        Leave the bit-packing state valid even without image options.
+      */
+      ResetQuantumState(quantum_info);
+      return;
+    }
   option=GetImageOption(image_info,"quantum:format");
   if (option != (char *) NULL)
     quantum_info->format=(QuantumFormatType) ParseCommandOption(
@@ -483,12 +510,11 @@ MagickExport void GetQuantumInfo(const ImageInfo *image_info,
 %
 %  The format of the GetQuantumPixels method is:
 %
-%      unsigned char *QuantumPixels GetQuantumPixels(
-%        const QuantumInfo *quantum_info)
+%      unsigned char *GetQuantumPixels(const QuantumInfo *quantum_info)
 %
 %  A description of each parameter follows:
 %
-%    o image: the image.
+%    o quantum_info: the quantum info.
 %
 */
 MagickExport unsigned char *GetQuantumPixels(const QuantumInfo *quantum_info)
@@ -498,6 +524,8 @@ MagickExport unsigned char *GetQuantumPixels(const QuantumInfo *quantum_info)
 
   assert(quantum_info != (QuantumInfo *) NULL);
   assert(quantum_info->signature == MagickCoreSignature);
+  assert(quantum_info->pixels != (MemoryInfo **) NULL);
+  assert((id >= 0) && ((size_t) id < quantum_info->number_threads));
   return((unsigned char *) GetVirtualMemoryBlob(quantum_info->pixels[id]));
 }
 
@@ -585,7 +613,10 @@ MagickExport QuantumType GetQuantumType(Image *image,ExceptionInfo *exception)
 */
 MagickPrivate void ResetQuantumState(QuantumInfo *quantum_info)
 {
-  static const unsigned int mask[32] =
+  /*
+    33 entries: the 32-bit packers index mask[n] for n bits, n in [0,32].
+  */
+  static const unsigned int mask[33] =
   {
     0x00000000U, 0x00000001U, 0x00000003U, 0x00000007U, 0x0000000fU,
     0x0000001fU, 0x0000003fU, 0x0000007fU, 0x000000ffU, 0x000001ffU,
@@ -593,7 +624,7 @@ MagickPrivate void ResetQuantumState(QuantumInfo *quantum_info)
     0x00007fffU, 0x0000ffffU, 0x0001ffffU, 0x0003ffffU, 0x0007ffffU,
     0x000fffffU, 0x001fffffU, 0x003fffffU, 0x007fffffU, 0x00ffffffU,
     0x01ffffffU, 0x03ffffffU, 0x07ffffffU, 0x0fffffffU, 0x1fffffffU,
-    0x3fffffffU, 0x7fffffffU
+    0x3fffffffU, 0x7fffffffU, 0xffffffffU
   };
 
   assert(quantum_info != (QuantumInfo *) NULL);
@@ -611,13 +642,13 @@ MagickPrivate void ResetQuantumState(QuantumInfo *quantum_info)
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   S e t Q u a n t u m F o r m a t                                           %
+%   S e t Q u a n t u m A l p h a T y p e                                     %
 %                                                                             %
 %                                                                             %
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  SetQuantumAlphaType() sets the quantum format.
+%  SetQuantumAlphaType() sets the quantum alpha type.
 %
 %  The format of the SetQuantumAlphaType method is:
 %
@@ -669,10 +700,6 @@ MagickExport void SetQuantumAlphaType(QuantumInfo *quantum_info,
 MagickExport MagickBooleanType SetQuantumDepth(const Image *image,
   QuantumInfo *quantum_info,const size_t depth)
 {
-  size_t
-    extent,
-    quantum;
-
   /*
     Allocate the quantum pixel buffer.
   */
@@ -696,22 +723,7 @@ MagickExport MagickBooleanType SetQuantumDepth(const Image *image,
           else
             quantum_info->depth=16;
     }
-  /*
-    Speculative allocation since we don't yet know the quantum type.
-  */
-  quantum=(GetPixelChannels(image)+quantum_info->pad+3)*
-    ((quantum_info->depth+7)/8)*sizeof(double);
-  extent=MagickMax(image->columns,image->rows)*quantum;
-  if ((MagickMax(image->columns,image->rows) != 0) &&
-      (quantum != (extent/MagickMax(image->columns,image->rows))))
-    return(MagickFalse);
-  if (quantum_info->pixels != (MemoryInfo **) NULL)
-    {
-      if (extent <= quantum_info->extent)
-        return(MagickTrue);
-      DestroyQuantumPixels(quantum_info);
-    }
-  return(AcquireQuantumPixels(quantum_info,extent));
+  return(SetQuantumExtent(image,quantum_info));
 }
 
 /*
@@ -727,7 +739,7 @@ MagickExport MagickBooleanType SetQuantumDepth(const Image *image,
 %
 %  SetQuantumEndian() sets the quantum endian.
 %
-%  The endian of the SetQuantumEndian method is:
+%  The format of the SetQuantumEndian method is:
 %
 %      MagickBooleanType SetQuantumEndian(const Image *image,
 %        QuantumInfo *quantum_info,const EndianType endian)
@@ -751,7 +763,75 @@ MagickExport MagickBooleanType SetQuantumEndian(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   quantum_info->endian=endian;
-  return(SetQuantumDepth(image,quantum_info,quantum_info->depth));
+  return(SetQuantumExtent(image,quantum_info));
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   S e t Q u a n t u m E x t e n t                                           %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  SetQuantumExtent() sets the quantum pixel buffer extent.
+%
+%  The format of the SetQuantumExtent method is:
+%
+%      MagickBooleanType SetQuantumExtent(const Image *image,
+%        QuantumInfo *quantum_info)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image.
+%
+%    o quantum_info: the quantum info.
+%
+*/
+MagickExport MagickBooleanType SetQuantumExtent(const Image *image,
+  QuantumInfo *quantum_info)
+{
+  size_t
+    bytes,
+    channels,
+    extent,
+    quantum;
+
+  /*
+    Speculative allocation since we don't yet know the quantum type.
+  */
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(quantum_info != (QuantumInfo *) NULL);
+  assert(quantum_info->signature == MagickCoreSignature);
+  /*
+    Check every multiplication: (channels+pad+3)*bytes*sizeof(double) can wrap
+    long before the final multiplication by the row length does.
+  */
+  channels=GetPixelChannels(image)+3;
+  if (quantum_info->pad >= ((size_t) MAGICK_SSIZE_MAX-channels))
+    return(MagickFalse);
+  bytes=((quantum_info->depth+7)/8)*sizeof(double);
+  if (bytes == 0)
+    bytes=sizeof(double);
+  quantum=channels+quantum_info->pad;
+  if (quantum > ((size_t) MAGICK_SSIZE_MAX/bytes))
+    return(MagickFalse);
+  quantum*=bytes;
+  extent=MagickMax(image->columns,image->rows)*quantum;
+  if ((MagickMax(image->columns,image->rows) != 0) &&
+      (quantum != (extent/MagickMax(image->columns,image->rows))))
+    return(MagickFalse);
+  if (quantum_info->pixels != (MemoryInfo **) NULL)
+    {
+      if (extent <= quantum_info->extent)
+        return(MagickTrue);
+      DestroyQuantumPixels(quantum_info);
+    }
+  return(AcquireQuantumPixels(quantum_info,extent));
 }
 
 /*
@@ -791,7 +871,7 @@ MagickExport MagickBooleanType SetQuantumFormat(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   quantum_info->format=format;
-  return(SetQuantumDepth(image,quantum_info,quantum_info->depth));
+  return(SetQuantumExtent(image,quantum_info));
 }
 
 /*
@@ -809,7 +889,7 @@ MagickExport MagickBooleanType SetQuantumFormat(const Image *image,
 %
 %  The format of the SetQuantumImageType method is:
 %
-%      void ImageType SetQuantumImageType(Image *image,
+%      void SetQuantumImageType(Image *image,
 %        const QuantumType quantum_type)
 %
 %  A description of each parameter follows:
@@ -879,8 +959,8 @@ MagickExport void SetQuantumImageType(Image *image,
 %
 %  The format of the SetQuantumMetaChannel method is:
 %
-%      void SetQuantumMetaChannel(const Image *image,QuantumInfo *quantum_info,
-%        const ssize_t meta_channel)
+%      MagickBooleanType SetQuantumMetaChannel(const Image *image,
+%        QuantumInfo *quantum_info,const ssize_t meta_channel)
 %
 %  A description of each parameter follows:
 %
@@ -892,8 +972,10 @@ MagickExport void SetQuantumImageType(Image *image,
 %
 */
 MagickExport MagickBooleanType SetQuantumMetaChannel(const Image *image,
-  QuantumInfo *quantum_info, const ssize_t meta_channel) 
+  QuantumInfo *quantum_info,const ssize_t meta_channel)
 {
+  assert(image != (const Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   assert(quantum_info != (QuantumInfo *) NULL);
   assert(quantum_info->signature == MagickCoreSignature);
   if ((meta_channel < -1) ||
@@ -972,10 +1054,26 @@ MagickExport MagickBooleanType SetQuantumPad(const Image *image,
   assert(quantum_info->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (pad >= (MAGICK_SSIZE_MAX/GetImageChannels(image)))
+  if ((GetImageChannels(image) == 0) ||
+      (pad >= (MAGICK_SSIZE_MAX/GetImageChannels(image))))
     return(MagickFalse);
-  quantum_info->pad=pad;
-  return(SetQuantumDepth(image,quantum_info,quantum_info->depth));
+  {
+    size_t
+      previous_pad;
+
+    /*
+      Keep the old pad if the buffer cannot be resized for the new one, so
+      pad and buffer extent never disagree.
+    */
+    previous_pad=quantum_info->pad;
+    quantum_info->pad=pad;
+    if (SetQuantumExtent(image,quantum_info) == MagickFalse)
+      {
+        quantum_info->pad=previous_pad;
+        return(MagickFalse);
+      }
+  }
+  return(MagickTrue);
 }
 
 /*

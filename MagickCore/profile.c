@@ -56,6 +56,7 @@
 #include "MagickCore/option.h"
 #include "MagickCore/option-private.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/profile-private.h"
 #include "MagickCore/property.h"
@@ -80,16 +81,6 @@
 #  include <libxml/parser.h>
 #  include <libxml/tree.h>
 #endif
-
-/*
-  Forward declarations
-*/
-static MagickBooleanType
-  SetImageProfileInternal(Image *,const char *,StringInfo *,
-    const MagickBooleanType,ExceptionInfo *);
-
-static void
-  WriteTo8BimProfile(Image *,const char*,const StringInfo *);
 
 /*
   Typedef declarations
@@ -119,6 +110,83 @@ typedef struct _CMSExceptionInfo
 } CMSExceptionInfo;
 
 /*
+  Global declarations.
+*/
+static size_t
+  max_profile_count = 0;
+
+/*
+  Forward declarations
+*/
+static MagickBooleanType
+  SetImageProfileInternal(Image *,const char *,StringInfo *,
+    const MagickBooleanType,ExceptionInfo *);
+
+static void
+  WriteTo8BimProfile(Image *,const char*,const StringInfo *,ExceptionInfo *);
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   A p p e n d I m a g e P r o f i l e P r o p e r t y                       %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  AppendImageProfileProperty() appends a semicolon-delimited value to an image
+%  property when the image contains the requested profile.
+%
+%  The format of the AppendImageProfileProperty method is:
+%
+%      void AppendImageProfileProperty(Image *image,const char *profile,
+%        const char *property,const char *value,ExceptionInfo *exception)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image.
+%
+%    o profile: the image profile name.
+%
+%    o property: the image property name.
+%
+%    o value: the property value to append.
+%
+%    o exception: return any errors or warnings in this structure.
+%
+*/
+MagickPrivate void AppendImageProfileProperty(Image *image,const char *profile,
+  const char *property,const char *value,ExceptionInfo *exception)
+{
+  char
+    *property_value;
+
+  const char
+    *current;
+
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(profile != (const char *) NULL);
+  assert(property != (const char *) NULL);
+  assert(value != (const char *) NULL);
+  if (GetImageProfile(image,profile) == (const StringInfo *) NULL)
+    return;
+  current=GetImageProperty(image,property,exception);
+  if ((current == (const char *) NULL) || (*current == '\0'))
+    {
+      (void) SetImageProperty(image,property,value,exception);
+      return;
+    }
+  property_value=AcquireString(current);
+  (void) ConcatenateString(&property_value,";");
+  (void) ConcatenateString(&property_value,value);
+  (void) SetImageProperty(image,property,property_value,exception);
+  property_value=DestroyString(property_value);
+}
+
+/*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
 %                                                                             %
@@ -144,24 +212,17 @@ typedef struct _CMSExceptionInfo
 %
 */
 
-typedef char
-  *(*CloneKeyFunc)(const char *);
-
-typedef StringInfo
-  *(*CloneValueFunc)(const StringInfo *);
-
 static inline void *CloneProfileKey(void *key)
 {
-  return((void *) ((CloneKeyFunc) ConstantString)((const char *) key));
+  return((void *) ConstantString((const char *) key));
 }
 
 static inline void *CloneProfileValue(void *value)
 {
-  return((void *) ((CloneValueFunc) CloneStringInfo)((const StringInfo *) value));
+  return((void *) CloneStringInfo((const StringInfo *) value));
 }
 
-MagickExport MagickBooleanType CloneImageProfiles(Image *image,
-  const Image *clone_image)
+MagickExport MagickBooleanType CloneImageProfiles(Image *image,const Image *clone_image)
 {
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -169,7 +230,7 @@ MagickExport MagickBooleanType CloneImageProfiles(Image *image,
   assert(clone_image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (clone_image->profiles != (void *) NULL)
+  if ((clone_image->profiles != (void *) NULL) && (image->profiles != clone_image->profiles))
     {
       if (image->profiles != (void *) NULL)
         DestroyImageProfiles(image);
@@ -211,7 +272,7 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return(MagickFalse);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
   return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->profiles,name));
 }
 
@@ -239,6 +300,8 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
 */
 MagickExport void DestroyImageProfiles(Image *image)
 {
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
   if (image->profiles != (SplayTreeInfo *) NULL)
     image->profiles=DestroySplayTree((SplayTreeInfo *) image->profiles);
 }
@@ -267,8 +330,7 @@ MagickExport void DestroyImageProfiles(Image *image)
 %    o name: the profile name.
 %
 */
-MagickExport const StringInfo *GetImageProfile(const Image *image,
-  const char *name)
+MagickExport const StringInfo *GetImageProfile(const Image *image,const char *name)
 {
   const StringInfo
     *profile;
@@ -279,9 +341,54 @@ MagickExport const StringInfo *GetImageProfile(const Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return((StringInfo *) NULL);
-  profile=(const StringInfo *) GetValueFromSplayTree((SplayTreeInfo *)
-    image->profiles,name);
+  profile=(const StringInfo *) GetValueFromSplayTree((SplayTreeInfo *) image->profiles,name);
   return(profile);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   G e t M a x P r o f i l e C o u n t                                       %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetMaxProfileCount() returns the max profile count value.
+%
+%  The format of the GetMaxProfileCount method is:
+%
+%      size_t GetMaxProfileCount(void)
+%
+*/
+static size_t GetMaxProfileCountFromPolicy(void)
+{
+  char
+    *value;
+
+  size_t
+    max=(size_t) MAGICK_SSIZE_MAX;
+
+  value=GetPolicyValue("system:max-profile-count");
+  if (value != (char *) NULL)
+    {
+      /*
+        The security policy sets a max profile count limit.
+      */
+      max=StringToSizeType(value,100.0);
+      max=MagickMax(1,max);
+      value=DestroyString(value);
+    }
+  return(MagickMin(max,(size_t) MAGICK_SSIZE_MAX));
+}
+
+MagickExport size_t GetMaxProfileCount(void)
+{
+  if (max_profile_count == 0)
+    max_profile_count=GetMaxProfileCountFromPolicy();
+  return(max_profile_count);
 }
 
 /*
@@ -303,7 +410,7 @@ MagickExport const StringInfo *GetImageProfile(const Image *image,
 %
 %  A description of each parameter follows:
 %
-%    o hash_info: the hash info.
+%    o image: the image.
 %
 */
 MagickExport char *GetNextImageProfile(const Image *image)
@@ -342,7 +449,7 @@ MagickExport char *GetNextImageProfile(const Image *image)
 %  The format of the ProfileImage method is:
 %
 %      MagickBooleanType ProfileImage(Image *image,const char *name,
-%        const void *datum,const size_t length,const MagickBooleanType clone)
+%        const void *datum,const size_t length,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -354,7 +461,7 @@ MagickExport char *GetNextImageProfile(const Image *image)
 %
 %    o length: the length of the profile.
 %
-%    o clone: should be MagickFalse.
+%    o exception: return any errors or warnings in this structure.
 %
 */
 
@@ -410,28 +517,46 @@ static void cmsDeleteContext(cmsContext magick_unused(ContextID))
 }
 #endif
 
+static inline size_t GetProfileThreadCount(void)
+{
+  MagickSizeType
+    limit;
+
+  /*
+    Snapshot the (mutable, process-wide) thread limit once.  Treat zero as one
+    and clamp so it converts safely to size_t and to an OpenMP thread count.
+  */
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit == 0)
+    limit=1;
+  if (limit > (MagickSizeType) INT_MAX)
+    limit=(MagickSizeType) INT_MAX;
+  return((size_t) limit);
+}
+
 static void **DestroyPixelTLS(void **pixels)
 {
   ssize_t
     i;
 
+  /*
+    The array is terminated by a NULL sentinel (slots are filled in order), so
+    cleanup never consults GetMagickResourceLimit(ThreadResource), which may
+    have changed since allocation.
+  */
   if (pixels == (void **) NULL)
     return((void **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixels[i] != (void *) NULL)
-      pixels[i]=RelinquishMagickMemory(pixels[i]);
+  for (i=0; pixels[i] != (void *) NULL; i++)
+    pixels[i]=RelinquishMagickMemory(pixels[i]);
   pixels=(void **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
 
 static void **AcquirePixelTLS(const size_t columns,const size_t channels,
-  MagickBooleanType highres)
+  MagickBooleanType highres,size_t *number_threads)
 {
   ssize_t
     i;
-
-  size_t
-    number_threads;
 
   size_t
     size;
@@ -439,19 +564,25 @@ static void **AcquirePixelTLS(const size_t columns,const size_t channels,
   void
     **pixels;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixels=(void **) AcquireQuantumMemory(number_threads,sizeof(*pixels));
+  *number_threads=GetProfileThreadCount();
+  pixels=(void **) AcquireQuantumMemory(*number_threads+1,sizeof(*pixels));
   if (pixels == (void **) NULL)
-    return((void **) NULL);
-  (void) memset(pixels,0,number_threads*sizeof(*pixels));
+    {
+      *number_threads=0;
+      return((void **) NULL);
+    }
+  (void) memset(pixels,0,(*number_threads+1)*sizeof(*pixels));
   size=sizeof(double);
   if (highres == MagickFalse)
     size=sizeof(Quantum);
-  for (i=0; i < (ssize_t) number_threads; i++)
+  for (i=0; i < (ssize_t) *number_threads; i++)
   {
     pixels[i]=AcquireQuantumMemory(columns,channels*size);
     if (pixels[i] == (void *) NULL)
-      return(DestroyPixelTLS(pixels));
+      {
+        *number_threads=0;
+        return(DestroyPixelTLS(pixels));
+      }
   }
   return(pixels);
 }
@@ -461,40 +592,45 @@ static cmsHTRANSFORM *DestroyTransformTLS(cmsHTRANSFORM *transform)
   ssize_t
     i;
 
-  assert(transform != (cmsHTRANSFORM *) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (transform[i] != (cmsHTRANSFORM) NULL)
-      cmsDeleteTransform(transform[i]);
+  /*
+    NULL-sentinel terminated; see DestroyPixelTLS().
+  */
+  if (transform == (cmsHTRANSFORM *) NULL)
+    return((cmsHTRANSFORM *) NULL);
+  for (i=0; transform[i] != (cmsHTRANSFORM) NULL; i++)
+    cmsDeleteTransform(transform[i]);
   transform=(cmsHTRANSFORM *) RelinquishMagickMemory(transform);
   return(transform);
 }
 
 static cmsHTRANSFORM *AcquireTransformTLS(const LCMSInfo *source_info,
   const LCMSInfo *target_info,const cmsUInt32Number flags,
-  cmsContext cms_context)
+  cmsContext cms_context,size_t *number_threads)
 {
   cmsHTRANSFORM
     *transform;
 
-  size_t
-    number_threads;
-
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  transform=(cmsHTRANSFORM *) AcquireQuantumMemory(number_threads,
+  *number_threads=GetProfileThreadCount();
+  transform=(cmsHTRANSFORM *) AcquireQuantumMemory(*number_threads+1,
     sizeof(*transform));
   if (transform == (cmsHTRANSFORM *) NULL)
-    return((cmsHTRANSFORM *) NULL);
-  (void) memset(transform,0,number_threads*sizeof(*transform));
-  for (i=0; i < (ssize_t) number_threads; i++)
+    {
+      *number_threads=0;
+      return((cmsHTRANSFORM *) NULL);
+    }
+  (void) memset(transform,0,(*number_threads+1)*sizeof(*transform));
+  for (i=0; i < (ssize_t) *number_threads; i++)
   {
-    transform[i]=cmsCreateTransformTHR(cms_context,source_info->profile,
-      source_info->type,target_info->profile,target_info->type,
-      (cmsUInt32Number) target_info->intent,flags);
+    transform[i]=cmsCreateTransformTHR(cms_context,source_info->profile,source_info->type,
+      target_info->profile,target_info->type,(cmsUInt32Number) target_info->intent,flags);
     if (transform[i] == (cmsHTRANSFORM) NULL)
-      return(DestroyTransformTLS(transform));
+      {
+        *number_threads=0;
+        return(DestroyTransformTLS(transform));
+      }
   }
   return(transform);
 }
@@ -540,7 +676,7 @@ static void TransformDoublePixels(const int id,const Image* image,
   (source_info->scale[index]*(((double) QuantumScale*(double) pixel)+ \
   source_info->translate[index]))
 #define SetLCMSPixel(target_info,pixel,index) ClampToQuantum( \
-  target_info->scale[index]*(((double) QuantumRange*(double) pixel)+ \
+  (double) QuantumRange*((target_info->scale[index]*(double) pixel)+ \
   target_info->translate[index]))
 
   double
@@ -589,9 +725,8 @@ static void TransformDoublePixels(const int id,const Image* image,
   }
 }
 
-static void TransformQuantumPixels(const int id,const Image* image,
-  const LCMSInfo *source_info,const LCMSInfo *target_info,
-  const cmsHTRANSFORM *transform,Quantum *q)
+static void TransformQuantumPixels(const int id,const Image* image,const LCMSInfo *source_info,
+  const LCMSInfo *target_info,const cmsHTRANSFORM *transform,Quantum *q)
 {
   Quantum
     *p;
@@ -1029,6 +1164,7 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
       (void) ThrowMagickException(exception,GetMagickModule(),
         MissingDelegateWarning,"DelegateLibrarySupportNotBuiltIn",
         "'%s' (LCMS)",image->filename);
+      profile=DestroyStringInfo(profile);
 #else
       {
         cmsContext
@@ -1044,6 +1180,8 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
         /*
           Transform pixel colors as defined by the color profiles.
         */
+        (void) memset(&source_info,0,sizeof(source_info));
+        (void) memset(&target_info,0,sizeof(target_info));
         cms_exception.image=image;
         cms_exception.exception=exception;
         cms_context=cmsCreateContext(NULL,&cms_exception);
@@ -1054,15 +1192,13 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
               "ColorspaceColorProfileMismatch",name);
           }
         cmsSetLogErrorHandlerTHR(cms_context,CMSExceptionHandler);
-        source_info.profile=cmsOpenProfileFromMemTHR(cms_context,
-          GetStringInfoDatum(profile),(cmsUInt32Number)
-          GetStringInfoLength(profile));
+        source_info.profile=cmsOpenProfileFromMemTHR(cms_context,GetStringInfoDatum(profile),
+          (cmsUInt32Number) GetStringInfoLength(profile));
         if (source_info.profile == (cmsHPROFILE) NULL)
           {
             profile=DestroyStringInfo(profile);
             cmsDeleteContext(cms_context);
-            ThrowBinaryException(ResourceLimitError,
-              "ColorspaceColorProfileMismatch",name);
+            ThrowBinaryException(ResourceLimitError,"ColorspaceColorProfileMismatch",name);
           }
         if ((cmsGetDeviceClass(source_info.profile) != cmsSigLinkClass) &&
             (icc_profile == (StringInfo *) NULL))
@@ -1087,6 +1223,12 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
             MagickOffsetType
               progress;
 
+            size_t
+              number_threads,
+              source_threads,
+              target_threads,
+              transform_threads;
+
             ssize_t
               y;
 
@@ -1098,11 +1240,11 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                   GetStringInfoDatum(icc_profile),(cmsUInt32Number)
                   GetStringInfoLength(icc_profile));
                 if (source_info.profile == (cmsHPROFILE) NULL)
-                  ThrowProfileException(ResourceLimitError,
-                    "ColorspaceColorProfileMismatch",name);
+                  ThrowProfileException(ResourceLimitError,"ColorspaceColorProfileMismatch",name);
               }
             highres=MagickTrue;
-#if !defined(MAGICKCORE_HDRI_SUPPORT) || (MAGICKCORE_QUANTUM_DEPTH > 16)
+#if !defined(MAGICKCORE_HDRI_SUPPORT) && \
+    ((MAGICKCORE_QUANTUM_DEPTH == 8) || (MAGICKCORE_QUANTUM_DEPTH == 16))
             {
               const char
                 *artifact;
@@ -1160,10 +1302,8 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                     source_info.scale[0]=100.0;
                     source_info.scale[1]=255.0;
                     source_info.scale[2]=255.0;
-#if !defined(MAGICKCORE_HDRI_SUPPORT)
                     source_info.translate[1]=(-0.5);
                     source_info.translate[2]=(-0.5);
-#endif
                   }
 #if (MAGICKCORE_QUANTUM_DEPTH == 8)
                 else
@@ -1203,8 +1343,7 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                 break;
               }
               default:
-                ThrowProfileException(ImageError,
-                  "ColorspaceColorProfileMismatch",name);
+                ThrowProfileException(ImageError,"ColorspaceColorProfileMismatch",name);
             }
             signature=cmsGetPCS(source_info.profile);
             if (target_info.profile != (cmsHPROFILE) NULL)
@@ -1256,10 +1395,8 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                     target_info.scale[0]=0.01;
                     target_info.scale[1]=1/255.0;
                     target_info.scale[2]=1/255.0;
-#if !defined(MAGICKCORE_HDRI_SUPPORT)
                     target_info.translate[1]=0.5;
                     target_info.translate[2]=0.5;
-#endif
                   }
 #if (MAGICKCORE_QUANTUM_DEPTH == 8)
                 else
@@ -1294,13 +1431,12 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                   target_info.type=(cmsUInt32Number) TYPE_XYZ_8;
 #elif (MAGICKCORE_QUANTUM_DEPTH == 16)
                 else
-                  source_info.type=(cmsUInt32Number) TYPE_XYZ_16;
+                  target_info.type=(cmsUInt32Number) TYPE_XYZ_16;
 #endif
                 break;
               }
               default:
-                ThrowProfileException(ImageError,
-                  "ColorspaceColorProfileMismatch",name);
+                ThrowProfileException(ImageError,"ColorspaceColorProfileMismatch",name);
             }
             switch (image->rendering_intent)
             {
@@ -1335,45 +1471,50 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
             if (image->black_point_compensation != MagickFalse)
               flags|=cmsFLAGS_BLACKPOINTCOMPENSATION;
 #endif
-            transform=AcquireTransformTLS(&source_info,&target_info,flags,
-              cms_context);
+            transform=AcquireTransformTLS(&source_info,&target_info,flags,cms_context,
+              &transform_threads);
             if (transform == (cmsHTRANSFORM *) NULL)
-              ThrowProfileException(ImageError,"UnableToCreateColorTransform",
-                name);
+              ThrowProfileException(ImageError,"UnableToCreateColorTransform",name);
             /*
               Transform image as dictated by the source & target image profiles.
             */
-            source_info.pixels=AcquirePixelTLS(image->columns,
-              source_info.channels,highres);
-            target_info.pixels=AcquirePixelTLS(image->columns,
-              target_info.channels,highres);
-            if ((source_info.pixels == (void **) NULL) ||
-                (target_info.pixels == (void **) NULL))
+            source_info.pixels=AcquirePixelTLS(image->columns,source_info.channels,highres,
+              &source_threads);
+            target_info.pixels=AcquirePixelTLS(image->columns,target_info.channels,highres,
+              &target_threads);
+            if ((source_info.pixels == (void **) NULL) || (target_info.pixels == (void **) NULL))
               {
                 target_info.pixels=DestroyPixelTLS(target_info.pixels);
                 source_info.pixels=DestroyPixelTLS(source_info.pixels);
                 transform=DestroyTransformTLS(transform);
-                ThrowProfileException(ResourceLimitError,
-                  "MemoryAllocationFailed",image->filename);
+                ThrowProfileException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
               }
             if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
               {
                 target_info.pixels=DestroyPixelTLS(target_info.pixels);
                 source_info.pixels=DestroyPixelTLS(source_info.pixels);
                 transform=DestroyTransformTLS(transform);
+                profile=DestroyStringInfo(profile);
                 if (source_info.profile != (cmsHPROFILE) NULL)
                   (void) cmsCloseProfile(source_info.profile);
                 if (target_info.profile != (cmsHPROFILE) NULL)
                   (void) cmsCloseProfile(target_info.profile);
+                cmsDeleteContext(cms_context);
                 return(MagickFalse);
               }
             if (target_info.colorspace == CMYKColorspace)
               (void) SetImageColorspace(image,target_info.colorspace,exception);
+            /*
+              Never run more threads than there are per-thread slots, even if
+              the thread limit changed after the arrays were allocated.
+            */
+            number_threads=MagickMin(transform_threads,MagickMin(source_threads,target_threads));
             progress=0;
             image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
             #pragma omp parallel for schedule(static) shared(status) \
-              magick_number_threads(image,image,image->rows,1)
+              num_threads(MagickMax(1,MagickMin((int) number_threads, \
+                GetMagickNumberThreads(image,image,image->rows,1))))
 #endif
             for (y=0; y < (ssize_t) image->rows; y++)
             {
@@ -1388,6 +1529,11 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
 
               if (status == MagickFalse)
                 continue;
+              if ((id < 0) || ((size_t) id >= number_threads))
+                {
+                  status=MagickFalse;  /* no per-thread slot for this thread */
+                  continue;
+                }
               q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
                 exception);
               if (q == (Quantum *) NULL)
@@ -1450,6 +1596,8 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
             if ((status != MagickFalse) &&
                 (cmsGetDeviceClass(source_info.profile) != cmsSigLinkClass))
               status=SetImageProfilePrivate(image,profile,exception);
+            else
+              profile=DestroyStringInfo(profile);
             if (target_info.profile != (cmsHPROFILE) NULL)
               (void) cmsCloseProfile(target_info.profile);
           }
@@ -1497,9 +1645,8 @@ MagickExport StringInfo *RemoveImageProfile(Image *image,const char *name)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->profiles == (SplayTreeInfo *) NULL)
     return((StringInfo *) NULL);
-  WriteTo8BimProfile(image,name,(StringInfo *) NULL);
-  profile=(StringInfo *) RemoveNodeFromSplayTree((SplayTreeInfo *)
-    image->profiles,name);
+  WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
+  profile=(StringInfo *) RemoveNodeFromSplayTree((SplayTreeInfo *) image->profiles,name);
   return(profile);
 }
 
@@ -1556,7 +1703,7 @@ MagickExport void ResetImageProfileIterator(const Image *image)
 %  The format of the SetImageProfile method is:
 %
 %      MagickBooleanType SetImageProfile(Image *image,const char *name,
-%        const StringInfo *profile)
+%        const StringInfo *profile,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -1566,6 +1713,8 @@ MagickExport void ResetImageProfileIterator(const Image *image)
 %      Photoshop wrapper for iptc profiles).
 %
 %    o profile: A StringInfo structure that contains the named profile.
+%
+%    o exception: return any errors or warnings in this structure.
 %
 */
 
@@ -1613,23 +1762,19 @@ static inline void WriteResourceLong(unsigned char *p,
 }
 
 static void WriteTo8BimProfile(Image *image,const char *name,
-  const StringInfo *profile)
+  const StringInfo *profile,ExceptionInfo *exception)
 {
   const unsigned char
     *datum,
+    *p,
     *q;
 
-  const unsigned char
-    *p;
-
   size_t
+    count,
     length;
 
   StringInfo
     *profile_8bim;
-
-  ssize_t
-    count;
 
   unsigned char
     length_byte;
@@ -1641,6 +1786,12 @@ static void WriteTo8BimProfile(Image *image,const char *name,
     id,
     profile_id;
 
+  if ((image->profiles == (SplayTreeInfo *) NULL) ||
+      (name == (const char *) NULL))
+    return;
+  if ((profile != (const StringInfo *) NULL) &&
+      ((MagickSizeType) profile->length >= (MagickSizeType) 0xffffffffUL))
+    return;  /* 8BIM resource sizes are 32-bit (and padded to even) */
   if (LocaleCompare(name,"icc") == 0)
     profile_id=0x040f;
   else
@@ -1651,13 +1802,20 @@ static void WriteTo8BimProfile(Image *image,const char *name,
         profile_id=0x0424;
       else
         return;
-  profile_8bim=(StringInfo *) GetValueFromSplayTree((SplayTreeInfo *)
-    image->profiles,"8bim");
+  profile_8bim=(StringInfo *) GetValueFromSplayTree((SplayTreeInfo *) image->profiles,"8bim");
   if (profile_8bim == (StringInfo *) NULL)
     return;
   datum=GetStringInfoDatum(profile_8bim);
   length=GetStringInfoLength(profile_8bim);
-  for (p=datum; p < (datum+length-16); )
+  if (length < 12)
+    return;
+  /*
+    A resource is at least 12 bytes: signature, id, name, size.  (The old
+    `length-16' limit silently skipped any resource ending in the last 16
+    bytes of the block.)  Every later read is bounds checked.
+  */
+  p=datum;
+  while ((size_t) ((datum+length)-p) >= 12)
   {
     q=p;
     if (LocaleNCompare((char *) p,"8BIM",4) != 0)
@@ -1665,16 +1823,20 @@ static void WriteTo8BimProfile(Image *image,const char *name,
     p+=(ptrdiff_t) 4;
     p=ReadResourceShort(p,&id);
     p=ReadResourceByte(p,&length_byte);
+    if ((size_t) length_byte >= (size_t) ((datum+length)-p))
+      break;
     p+=(ptrdiff_t) length_byte;
     if (((length_byte+1) & 0x01) != 0)
       p++;
-    if (p > (datum+length-4))
+    if ((size_t) ((datum+length)-p) < 4)
       break;
     p=ReadResourceLong(p,&value);
-    count=(ssize_t) value;
+    if ((size_t) value > length)
+      break;
+    count=(size_t) value;
     if ((count & 0x01) != 0)
       count++;
-    if ((count < 0) || (p > (datum+length-count)) || (count > (ssize_t) length))
+    if (count > (size_t) ((datum+length)-p))
       break;
     if (id != profile_id)
       p+=(ptrdiff_t) count;
@@ -1682,16 +1844,38 @@ static void WriteTo8BimProfile(Image *image,const char *name,
       {
         size_t
           extent,
+          extract_extent,
+          max_size,
           offset;
-
-        ssize_t
-          extract_extent;
 
         StringInfo
           *extract_profile;
 
         extract_extent=0;
         extent=(size_t) ((datum+length)-(p+count));
+        if (profile != (StringInfo *) NULL)
+          {
+            /*
+              Enforce max-profile-size limit on the merged result here.
+            */
+            max_size=GetMaxProfileSize();
+            offset=(size_t) (p-datum);
+            extract_extent=profile->length;
+            if ((extract_extent & 0x01) != 0)
+              extract_extent++;
+            if ((extract_extent < profile->length) || ((offset+extent) > max_size) ||
+                (extract_extent > (max_size-(offset+extent))))
+              {
+                /*
+                  If too large do not merge.
+                */
+                if (exception != (ExceptionInfo *) NULL)
+                  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+                    "ProfileSizeExceedsLimit","`%s' (8bim)",name);
+                profile=(const StringInfo *) NULL;
+                extract_extent=0;
+              }
+          }
         if (profile == (StringInfo *) NULL)
           {
             offset=(size_t) (q-datum);
@@ -1701,22 +1885,31 @@ static void WriteTo8BimProfile(Image *image,const char *name,
         else
           {
             offset=(size_t) (p-datum);
-            extract_extent=(ssize_t) profile->length;
+            extract_extent=profile->length;
             if ((extract_extent & 0x01) != 0)
               extract_extent++;
-            extract_profile=AcquireStringInfo(offset+(size_t) extract_extent+
-              extent);
+            extract_profile=AcquireStringInfo(offset+extract_extent+extent);
             (void) memcpy(extract_profile->datum,datum,offset-4);
-            WriteResourceLong(extract_profile->datum+offset-4,(unsigned int)
-              profile->length);
-            (void) memcpy(extract_profile->datum+offset,
-              profile->datum,profile->length);
+            WriteResourceLong(extract_profile->datum+offset-4,(unsigned int) profile->length);
+            (void) memcpy(extract_profile->datum+offset,profile->datum,profile->length);
           }
-        (void) memcpy(extract_profile->datum+offset+extract_extent,
-          p+count,extent);
-        (void) AddValueToSplayTree((SplayTreeInfo *) image->profiles,
-          ConstantString("8bim"),CloneStringInfo(extract_profile));
-        extract_profile=DestroyStringInfo(extract_profile);
+        (void) memcpy(extract_profile->datum+offset+extract_extent,p+count,extent);
+        SetStringInfoName(extract_profile,"8bim");
+        /*
+          The splay tree takes ownership of the new resource block.
+        */
+        {
+          char
+            *profile_key;
+
+          profile_key=ConstantString("8bim");
+          if (AddValueToSplayTree((SplayTreeInfo *) image->profiles,
+                profile_key,extract_profile) == MagickFalse)
+            {
+              profile_key=DestroyString(profile_key);
+              extract_profile=DestroyStringInfo(extract_profile);
+            }
+        }
         break;
       }
   }
@@ -1732,10 +1925,8 @@ static void GetProfilesFromResourceBlock(Image *image,
     *p;
 
   size_t
+    count,
     length;
-
-  ssize_t
-    count;
 
   StringInfo
     *profile;
@@ -1749,25 +1940,38 @@ static void GetProfilesFromResourceBlock(Image *image,
   unsigned short
     id;
 
+  /*
+    A resource is at least 12 bytes: signature, id, name, size.  (The old
+    `length-16' limit silently skipped any resource ending in the last 16
+    bytes of the block.)  Every later read is bounds checked.
+  */
   datum=GetStringInfoDatum(resource_block);
   length=GetStringInfoLength(resource_block);
-  for (p=datum; p < (datum+length-16); )
+  if (length < 12)
+    return;
+  p=datum;
+  while ((size_t) ((datum+length)-p) >= 12)
   {
     if (LocaleNCompare((char *) p,"8BIM",4) != 0)
       break;
     p+=(ptrdiff_t) 4;
     p=ReadResourceShort(p,&id);
     p=ReadResourceByte(p,&length_byte);
+    if ((size_t) length_byte >= (size_t) ((datum+length)-p))
+      break;
     p+=(ptrdiff_t) length_byte;
     if (((length_byte+1) & 0x01) != 0)
       p++;
-    if (p > (datum+length-4))
+    if ((size_t) ((datum+length)-p) < 4)
       break;
     p=ReadResourceLong(p,&value);
-    count=(ssize_t) value;
-    if ((p > (datum+length-count)) || (count > (ssize_t) length) ||
-        (count <= 0))
+    if ((size_t) value > length)
       break;
+    count=(size_t) value;
+    if (count > (size_t) ((datum+length)-p))
+      break;
+    if (count == 0)
+      continue;  /* empty resource: nothing to read, keep parsing */
     switch (id)
     {
       case 0x03ed:
@@ -1781,24 +1985,29 @@ static void GetProfilesFromResourceBlock(Image *image,
         /*
           Resolution.
         */
-        if (count < 10)
-          break;
-        p=ReadResourceLong(p,&resolution);
-        image->resolution.x=((double) resolution)/65536.0;
-        p=ReadResourceShort(p,&units)+2;
-        p=ReadResourceLong(p,&resolution)+4;
-        image->resolution.y=((double) resolution)/65536.0;
-        /*
-          Values are always stored as pixels per inch.
-        */
-        if ((ResolutionType) units != PixelsPerCentimeterResolution)
-          image->units=PixelsPerInchResolution;
-        else
+        if (count >= 16)
           {
-            image->units=PixelsPerCentimeterResolution;
-            image->resolution.x/=2.54;
-            image->resolution.y/=2.54;
+            const unsigned char
+              *r;
+
+            /*
+              Values are always stored as pixels per inch.
+            */
+            r=ReadResourceLong(p,&resolution);
+            image->resolution.x=((double) resolution)/65536.0;
+            r=ReadResourceShort(r,&units)+2;
+            r=ReadResourceLong(r,&resolution)+4;
+            image->resolution.y=((double) resolution)/65536.0;
+            if ((ResolutionType) units != PixelsPerCentimeterResolution)
+              image->units=PixelsPerInchResolution;
+            else
+              {
+                image->units=PixelsPerCentimeterResolution;
+                image->resolution.x/=2.54;
+                image->resolution.y/=2.54;
+              }
           }
+        p+=(ptrdiff_t) count;  /* always consume the whole resource */
         break;
       }
       case 0x0404:
@@ -1806,10 +2015,10 @@ static void GetProfilesFromResourceBlock(Image *image,
         /*
           IPTC profile.
         */
-        profile=BlobToProfileStringInfo("iptc",p,(size_t) count,exception);
+        profile=BlobToProfileStringInfo("iptc",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),
-            profile,MagickTrue,exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
+            exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -1826,10 +2035,10 @@ static void GetProfilesFromResourceBlock(Image *image,
         /*
           ICC Profile.
         */
-        profile=BlobToProfileStringInfo("icc",p,(size_t) count,exception);
+        profile=BlobToProfileStringInfo("icc",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),
-            profile,MagickTrue,exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
+            exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -1838,10 +2047,10 @@ static void GetProfilesFromResourceBlock(Image *image,
         /*
           EXIF Profile.
         */
-        profile=BlobToProfileStringInfo("exif",p,(size_t) count,exception);
+        profile=BlobToProfileStringInfo("exif",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),
-            profile,MagickTrue,exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
+            exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -1850,10 +2059,10 @@ static void GetProfilesFromResourceBlock(Image *image,
         /*
           XMP Profile.
         */
-        profile=BlobToProfileStringInfo("xmp",p,(size_t) count,exception);
+        profile=BlobToProfileStringInfo("xmp",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),
-            profile,MagickTrue,exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
+            exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -1870,11 +2079,11 @@ static void GetProfilesFromResourceBlock(Image *image,
 
 static void PatchCorruptProfile(const char *name,StringInfo *profile)
 {
-  unsigned char
-    *p;
-
   size_t
     length;
+
+  unsigned char
+    *p;
 
   /*
     Detect corrupt profiles and if discovered, repair.
@@ -1930,42 +2139,49 @@ static void PatchCorruptProfile(const char *name,StringInfo *profile)
 static MagickBooleanType ValidateXMPProfile(Image *image,
   const StringInfo *profile,ExceptionInfo *exception)
 {
-#if defined(MAGICKCORE_XML_DELEGATE)
-  xmlDocPtr
-    document;
+  const char
+    *artifact;
 
   /*
-    Validate XMP profile.
+    Validate the XMP profile only when the caller asked for it.  Without this
+    early exit a build lacking libxml2 rejected *every* XMP profile.
   */
-  const char *artifact=GetImageArtifact(image,"xmp:validate");
+  artifact=GetImageArtifact(image,"xmp:validate");
   if (IsStringTrue(artifact) == MagickFalse)
     return(MagickTrue);
-  document=xmlReadMemory((const char *) GetStringInfoDatum(profile),(int)
-    GetStringInfoLength(profile),"xmp.xml",NULL,XML_PARSE_NOERROR |
-    XML_PARSE_NOWARNING);
-  if (document == (xmlDocPtr) NULL)
-    {
-      (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
-        "CorruptImageProfile","`%s' (XMP)",image->filename);
-      return(MagickFalse);
-    }
-  xmlFreeDoc(document);
-  return(MagickTrue);
+#if defined(MAGICKCORE_XML_DELEGATE)
+  {
+    xmlDocPtr
+      document;
+
+    document=xmlReadMemory((const char *) GetStringInfoDatum(profile),(int)
+      GetStringInfoLength(profile),"xmp.xml",NULL,XML_PARSE_NOERROR | XML_PARSE_NOWARNING |
+      XML_PARSE_NONET);
+    if (document == (xmlDocPtr) NULL)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
+          "CorruptImageProfile","`%s' (XMP)",image->filename);
+        return(MagickFalse);
+      }
+    xmlFreeDoc(document);
+  }
 #else
+  /*
+    Validation was requested but cannot be done: warn, keep the profile.
+  */
   (void) profile;
-  (void) ThrowMagickException(exception,GetMagickModule(),
-    MissingDelegateWarning,"DelegateLibrarySupportNotBuiltIn","`%s' (XML)",
-    image->filename);
-  return(MagickFalse);
+  (void) ThrowMagickException(exception,GetMagickModule(),MissingDelegateWarning,
+    "DelegateLibrarySupportNotBuiltIn","`%s' (XML)",image->filename);
 #endif
+  return(MagickTrue);
 }
 
 static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
-  StringInfo *profile,const MagickBooleanType recursive,
-  ExceptionInfo *exception)
+  StringInfo *profile,const MagickBooleanType recursive,ExceptionInfo *exception)
 {
   char
-    key[MagickPathExtent];
+    key[MagickPathExtent],
+    *profile_key;
 
   MagickBooleanType
     status;
@@ -1979,17 +2195,48 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
   assert(name != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if ((profile == (StringInfo *) NULL) || (name == (const char *) NULL))
+    {
+      if (profile != (StringInfo *) NULL)
+        profile=DestroyStringInfo(profile);
+      return(MagickFalse);
+    }
+  /*
+    The profile-count limit applies to new profiles; replacing an existing
+    profile of the same name must keep working when the limit is reached.
+  */
+  if ((image->profiles != (SplayTreeInfo*) NULL) &&
+      (GetNumberOfNodesInSplayTree((SplayTreeInfo*) image->profiles) >= GetMaxProfileCount()) &&
+      (GetValueFromSplayTree((SplayTreeInfo *) image->profiles,name) == (const void *) NULL))
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitWarning,"MaximumProfilesExceeded","`%s'",name);
+      profile=DestroyStringInfo(profile);
+      return(MagickTrue);
+    }
   length=GetStringInfoLength(profile);
   if ((length == 0) || (length > GetMaxProfileSize()))
     {
       if (length != 0)
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitWarning,"ProfileSizeExceedsLimit","`%llu'",
-          (unsigned long long) length);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+          "ProfileSizeExceedsLimit","`%llu'",(unsigned long long) length);
       profile=DestroyStringInfo(profile);
       return(MagickTrue);
     }
   PatchCorruptProfile(name,profile);
+  /*
+    The repair can change the length (EXIF gains a 6-byte header, XMP loses
+    trailing garbage): re-validate and use the new length from here on.
+  */
+  length=GetStringInfoLength(profile);
+  if ((length == 0) || (length > GetMaxProfileSize()))
+    {
+      if (length != 0)
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+          "ProfileSizeExceedsLimit","`%llu'",(unsigned long long) length);
+      profile=DestroyStringInfo(profile);
+      return(MagickTrue);
+    }
   if ((LocaleCompare(name,"xmp") == 0) &&
       (ValidateXMPProfile(image,profile,exception) == MagickFalse))
     {
@@ -1997,44 +2244,46 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
       return(MagickTrue);
     }
   if (image->profiles == (SplayTreeInfo *) NULL)
-    image->profiles=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,
-      DestroyProfile);
+    image->profiles=NewSplayTree(CompareSplayTreeString,RelinquishMagickMemory,DestroyProfile);
   (void) CopyMagickString(key,name,MagickPathExtent);
   /*
    * When an app1 profile starts with an exif header then store it as an exif
    * profile instead. The PatchCorruptProfile method already ensures that the
    * profile starts with exif instead of MM or II.
    */
-  if ((length > 4) && (LocaleCompare(key,"app1") == 0) && 
+  if ((length > 4) && (LocaleCompare(key,"app1") == 0) &&
       (LocaleNCompare((const char *) GetStringInfoDatum(profile),"exif",4) == 0))
     (void) CopyMagickString(key,"exif",MagickPathExtent);
   else
     LocaleLower(key);
-  status=AddValueToSplayTree((SplayTreeInfo *) image->profiles,
-    ConstantString(key),profile);
+  profile_key=ConstantString(key);
+  status=AddValueToSplayTree((SplayTreeInfo *) image->profiles,profile_key,
+    profile);
   if (status == MagickFalse)
-    profile=DestroyStringInfo(profile);
+    {
+      profile_key=DestroyString(profile_key);
+      profile=DestroyStringInfo(profile);
+    }
   else
     {
       if (LocaleCompare(key,"8bim") == 0)
         GetProfilesFromResourceBlock(image,profile,exception);
       else
         if (recursive == MagickFalse)
-          WriteTo8BimProfile(image,key,profile);
+          WriteTo8BimProfile(image,key,profile,exception);
     }
   return(status);
 }
 
-MagickExport StringInfo *AcquireProfileStringInfo(const char *name,
-  const size_t length,ExceptionInfo *exception)
+MagickExport StringInfo *AcquireProfileStringInfo(const char *name,const size_t length,
+  ExceptionInfo *exception)
 {
   StringInfo
     *profile = (StringInfo *) NULL;
 
   if (length > GetMaxProfileSize())
-    (void) ThrowMagickException(exception,GetMagickModule(),
-      ResourceLimitWarning,"ProfileSizeExceedsLimit","`%llu'",
-      (unsigned long long) length);
+    (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitWarning,
+      "ProfileSizeExceedsLimit","`%llu'",(unsigned long long) length);
   else
     {
       profile=AcquireStringInfo(length);
@@ -2064,8 +2313,7 @@ MagickExport MagickBooleanType SetImageProfile(Image *image,const char *name,
   if (profile == (const StringInfo *) NULL)
     return(MagickFalse);
   clone_profile=CloneStringInfo(profile);
-  return(SetImageProfileInternal(image,name,clone_profile,MagickFalse,
-    exception));
+  return(SetImageProfileInternal(image,name,clone_profile,MagickFalse,exception));
 }
 
 MagickExport MagickBooleanType SetImageProfilePrivate(Image *image,
@@ -2073,8 +2321,7 @@ MagickExport MagickBooleanType SetImageProfilePrivate(Image *image,
 {
   if (profile == (const StringInfo *) NULL)
     return(MagickFalse);
-  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,
-    MagickFalse,exception));
+  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickFalse,exception));
 }
 
 /*
@@ -2112,8 +2359,7 @@ static inline int ReadProfileByte(unsigned char **p,size_t *length)
   return(c);
 }
 
-static inline signed short ReadProfileShort(const EndianType endian,
-  unsigned char *buffer)
+static inline signed short ReadProfileShort(const EndianType endian,unsigned char *buffer)
 {
   union
   {
@@ -2140,8 +2386,7 @@ static inline signed short ReadProfileShort(const EndianType endian,
   return((signed short) quantum.signed_value);
 }
 
-static inline signed int ReadProfileLong(const EndianType endian,
-  unsigned char *buffer)
+static inline signed int ReadProfileLong(const EndianType endian,unsigned char *buffer)
 {
   union
   {
@@ -2185,8 +2430,7 @@ static inline signed int ReadProfileMSBLong(unsigned char **p,size_t *length)
   return(value);
 }
 
-static inline signed short ReadProfileMSBShort(unsigned char **p,
-  size_t *length)
+static inline signed short ReadProfileMSBShort(unsigned char **p,size_t *length)
 {
   signed short
     value;
@@ -2199,8 +2443,7 @@ static inline signed short ReadProfileMSBShort(unsigned char **p,
   return(value);
 }
 
-static inline void WriteProfileLong(const EndianType endian,
-  const size_t value,unsigned char *p)
+static inline void WriteProfileLong(const EndianType endian,const size_t value,unsigned char *p)
 {
   unsigned char
     buffer[4];
@@ -2221,8 +2464,7 @@ static inline void WriteProfileLong(const EndianType endian,
   (void) memcpy(p,buffer,4);
 }
 
-static void WriteProfileShort(const EndianType endian,
-  const unsigned short value,unsigned char *p)
+static void WriteProfileShort(const EndianType endian,const unsigned short value,unsigned char *p)
 {
   unsigned char
     buffer[2];
@@ -2239,14 +2481,63 @@ static void WriteProfileShort(const EndianType endian,
   (void) memcpy(p,buffer,2);
 }
 
-static void SyncExifProfile(const Image *image,unsigned char *exif,
-  size_t length)
+static inline void WriteProfileDimension(const EndianType endian,const size_t dimension,
+  const ssize_t format,const int components,unsigned char *entry,unsigned char *value)
+{
+  if ((components != 1) || ((format != 3) && (format != 4)))
+    return;
+  if ((format == 3) && (dimension <= MAGICK_USHORT_MAX))
+    {
+      WriteProfileShort(endian,(unsigned short) dimension,value);
+      return;
+    }
+  if (dimension > UINT32_MAX)
+    return;
+  if (format == 3)
+    WriteProfileShort(endian,4,entry+2);
+  WriteProfileLong(endian,dimension,value);
+}
+
+static inline size_t ExifResolution(const double resolution)
+{
+  ssize_t
+    value;
+
+  value=CastDoubleToSsizeT(resolution+0.5);
+  return((size_t) MagickMax(value,0));
+}
+
+static inline void WriteProfileRationals(const EndianType endian,
+  const double *values,const size_t number_values,unsigned char *p)
+{
+#define ExifRationalDenominator  100000
+
+  size_t
+    i;
+
+  for (i=0; i < number_values; i++)
+    if ((IsNaN(values[i]) != 0) || (values[i] < 0.0) ||
+        ((values[i]*ExifRationalDenominator+0.5) >= 4294967296.0))
+      return;
+  for (i=0; i < number_values; i++)
+  {
+    WriteProfileLong(endian,(size_t) floor(values[i]*
+      ExifRationalDenominator+0.5),p+8*i);
+    WriteProfileLong(endian,ExifRationalDenominator,p+8*i+4);
+  }
+}
+
+static void SyncExifProfile(const Image *image,unsigned char *exif,size_t length)
 {
 #define MaxDirectoryStack  16
 #define EXIF_DELIMITER  "\n"
 #define EXIF_NUM_FORMATS  12
+#define TAG_IMAGE_WIDTH  0x0100
+#define TAG_IMAGE_LENGTH  0x0101
 #define TAG_EXIF_OFFSET  0x8769
 #define TAG_INTEROP_OFFSET  0xa005
+#define TAG_PIXEL_X_DIMENSION  0xa002
+#define TAG_PIXEL_Y_DIMENSION  0xa003
 
   typedef struct _DirectoryInfo
   {
@@ -2264,6 +2555,7 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
     endian;
 
   size_t
+    directory_length,
     entry,
     number_entries;
 
@@ -2275,33 +2567,36 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
     level,
     offset;
 
-  static int
+  static const int
     format_bytes[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
 
   unsigned char
-    *directory;
+    *directory,
+    *exif_directory,
+    *ifd0;
 
   if (length < 16)
     return;
   id=(ssize_t) ReadProfileShort(LSBEndian,exif);
   if ((id != 0x4949) && (id != 0x4D4D))
     {
-      while (length != 0)
+      static const unsigned char
+        exif_header[6] = { 0x45, 0x78, 0x69, 0x66, 0x00, 0x00 };
+
+      /*
+        Locate the "Exif\0\0" header (a byte-wise state machine would miss
+        it after a partial match such as "EExif").
+      */
+      while ((length >= sizeof(exif_header)) &&
+             (memcmp(exif,exif_header,sizeof(exif_header)) != 0))
       {
-        if (ReadProfileByte(&exif,&length) != 0x45)
-          continue;
-        if (ReadProfileByte(&exif,&length) != 0x78)
-          continue;
-        if (ReadProfileByte(&exif,&length) != 0x69)
-          continue;
-        if (ReadProfileByte(&exif,&length) != 0x66)
-          continue;
-        if (ReadProfileByte(&exif,&length) != 0x00)
-          continue;
-        if (ReadProfileByte(&exif,&length) != 0x00)
-          continue;
-        break;
+        exif++;
+        length--;
       }
+      if (length < sizeof(exif_header))
+        return;
+      exif+=sizeof(exif_header);
+      length-=sizeof(exif_header);
       if (length < 16)
         return;
       id=(ssize_t) ReadProfileShort(LSBEndian,exif);
@@ -2323,10 +2618,14 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
   if ((offset < 0) || ((size_t) offset >= length))
     return;
   directory=exif+offset;
+  exif_directory=(unsigned char *) NULL;
+  ifd0=directory;
   level=0;
   entry=0;
   exif_resources=NewSplayTree((int (*)(const void *,const void *)) NULL,
     (void *(*)(void *)) NULL,(void *(*)(void *)) NULL);
+  if (exif_resources == (SplayTreeInfo *) NULL)
+    return;
   do
   {
     if (level > 0)
@@ -2340,21 +2639,29 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
     /*
       Determine how many entries there are in the current IFD.
     */
-    number_entries=(size_t) ReadProfileShort(endian,directory);
+    directory_length=length-(size_t) (directory-exif);
+    if (directory_length < 6)
+      continue;
+    number_entries=(size_t) (unsigned short) ReadProfileShort(endian,
+      directory);
+    if (number_entries > ((directory_length-6)/12))
+      continue;
     for ( ; entry < number_entries; entry++)
     {
       int
         components;
 
-      unsigned char
-        *p,
-        *q;
-
       size_t
         number_bytes;
 
       ssize_t
-        format,
+        format;
+
+      unsigned char
+        *p,
+        *q;
+
+      unsigned short
         tag_value;
 
       q=(unsigned char *) (directory+2+(12*entry));
@@ -2363,16 +2670,17 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
       if (GetValueFromSplayTree(exif_resources,q) == q)
         break;
       (void) AddValueToSplayTree(exif_resources,q,q);
-      tag_value=(ssize_t) ReadProfileShort(endian,q);
+      tag_value=(unsigned short) ReadProfileShort(endian,q);
       format=(ssize_t) ReadProfileShort(endian,q+2);
-      if ((format < 0) || ((format-1) >= EXIF_NUM_FORMATS))
-        break;
+      if ((format < 1) || (format > EXIF_NUM_FORMATS))
+        break;  /* corrupt EXIF: format 0 is not a TIFF type */
       components=(int) ReadProfileLong(endian,q+4);
       if (components < 0)
         break;  /* corrupt EXIF */
+      if ((format_bytes[format] != 0) &&
+          ((size_t) components > (length/(size_t) format_bytes[format])))
+        continue;  /* cannot fit in the profile; also prevents overflow */
       number_bytes=(size_t) components*(size_t) format_bytes[format];
-      if ((ssize_t) number_bytes < components)
-        break;  /* prevent overflow */
       if (number_bytes <= 4)
         p=q+8;
       else
@@ -2381,58 +2689,141 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
             The directory entry contains an offset.
           */
           offset=(ssize_t) ReadProfileLong(endian,q+8);
-          if ((offset < 0) ||
-              ((size_t) (offset+(ssize_t) number_bytes) > length))
+          if ((offset < 0) || ((size_t) offset > length) ||
+              (number_bytes > (length-(size_t) offset)))
             continue;
-          if (~length < number_bytes)
-            continue;  /* prevent overflow */
           p=(unsigned char *) (exif+offset);
         }
       switch (tag_value)
       {
+        case TAG_IMAGE_WIDTH:
+        case TAG_IMAGE_LENGTH:
+        {
+          if (directory == ifd0)
+            WriteProfileDimension(endian,tag_value == TAG_IMAGE_WIDTH ?
+              image->columns : image->rows,format,components,q,p);
+          break;
+        }
+        case TAG_PIXEL_X_DIMENSION:
+        case TAG_PIXEL_Y_DIMENSION:
+        {
+          if (directory == exif_directory)
+            WriteProfileDimension(endian,tag_value == TAG_PIXEL_X_DIMENSION ?
+              image->columns : image->rows,format,components,q,p);
+          break;
+        }
         case 0x011a:
         {
-          (void) WriteProfileLong(endian,(size_t) (image->resolution.x+0.5),p);
-          if (number_bytes == 8)
-            (void) WriteProfileLong(endian,1UL,p+4);
+          /*
+            XResolution is a single RATIONAL (numerator, denominator).
+          */
+          if ((directory != ifd0) || (format != 5) || (components != 1))
+            break;
+          WriteProfileLong(endian,ExifResolution(image->resolution.x),p);
+          WriteProfileLong(endian,1UL,p+4);
           break;
         }
         case 0x011b:
         {
-          (void) WriteProfileLong(endian,(size_t) (image->resolution.y+0.5),p);
-          if (number_bytes == 8)
-            (void) WriteProfileLong(endian,1UL,p+4);
+          if ((directory != ifd0) || (format != 5) || (components != 1))
+            break;
+          WriteProfileLong(endian,ExifResolution(image->resolution.y),p);
+          WriteProfileLong(endian,1UL,p+4);
+          break;
+        }
+        case 0x013e:
+        {
+          double
+            xy[2];
+
+          /*
+            WhitePoint is two RATIONALs (x, y).
+          */
+          if ((directory != ifd0) || (format != 5) || (components != 2) ||
+              (image->chromaticity.white_point.y <= 0.0))
+            break;
+          xy[0]=image->chromaticity.white_point.x;
+          xy[1]=image->chromaticity.white_point.y;
+          WriteProfileRationals(endian,xy,2,p);
+          break;
+        }
+        case 0x013f:
+        {
+          double
+            xy[6];
+
+          /*
+            PrimaryChromaticities is six RATIONALs (red, green, blue x, y).
+          */
+          if ((directory != ifd0) || (format != 5) || (components != 6) ||
+              (image->chromaticity.red_primary.y <= 0.0) ||
+              (image->chromaticity.green_primary.y <= 0.0) ||
+              (image->chromaticity.blue_primary.y <= 0.0))
+            break;
+          xy[0]=image->chromaticity.red_primary.x;
+          xy[1]=image->chromaticity.red_primary.y;
+          xy[2]=image->chromaticity.green_primary.x;
+          xy[3]=image->chromaticity.green_primary.y;
+          xy[4]=image->chromaticity.blue_primary.x;
+          xy[5]=image->chromaticity.blue_primary.y;
+          WriteProfileRationals(endian,xy,6,p);
+          break;
+        }
+        case 0xa500:
+        {
+          double
+            gamma;
+
+          /*
+            Gamma is the decoding exponent, the reciprocal of image->gamma.
+          */
+          if ((directory != exif_directory) || (format != 5) ||
+              (components != 1) || (image->gamma < MagickEpsilon))
+            break;
+          gamma=1.0/image->gamma;
+          WriteProfileRationals(endian,&gamma,1,p);
           break;
         }
         case 0x0112:
         {
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,(size_t) image->orientation,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) image->orientation,
-            p);
+          /*
+            Orientation: rewrite only a single SHORT or LONG value; any other
+            type/count would be overwritten with a mis-sized integer.
+          */
+          if ((directory != ifd0) || (components != 1))
+            break;
+          if (format == 4)
+            WriteProfileLong(endian,(size_t) image->orientation,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) image->orientation,p);
           break;
         }
         case 0x0128:
         {
-          if (number_bytes == 4)
-            {
-              (void) WriteProfileLong(endian,((size_t) image->units)+1,p);
-              break;
-            }
-          (void) WriteProfileShort(endian,(unsigned short) (image->units+1),p);
+          /*
+            ResolutionUnit: same single SHORT/LONG restriction.
+          */
+          if ((directory != ifd0) || (components != 1))
+            break;
+          if (format == 4)
+            WriteProfileLong(endian,((size_t) image->units)+1,p);
+          else
+            if (format == 3)
+              WriteProfileShort(endian,(unsigned short) (image->units+1),p);
           break;
         }
         default:
           break;
       }
-      if ((tag_value == TAG_EXIF_OFFSET) || (tag_value == TAG_INTEROP_OFFSET))
+      if (((tag_value == TAG_EXIF_OFFSET) || (tag_value == TAG_INTEROP_OFFSET)) && (format == 4) &&
+          (components == 1) && (number_bytes == 4))
         {
           offset=(ssize_t) ReadProfileLong(endian,p);
-          if (((size_t) offset < length) && (level < (MaxDirectoryStack-2)))
+          if (((size_t) offset < (length-1)) && (level < (MaxDirectoryStack-2)))
             {
+              if ((directory == ifd0) && (tag_value == TAG_EXIF_OFFSET))
+                exif_directory=exif+offset;
               directory_stack[level].directory=directory;
               entry++;
               directory_stack[level].entry=entry;
@@ -2440,19 +2831,18 @@ static void SyncExifProfile(const Image *image,unsigned char *exif,
               directory_stack[level].directory=exif+offset;
               directory_stack[level].entry=0;
               level++;
-              if ((directory+2+(12*number_entries)) > (exif+length))
-                break;
-              offset=(ssize_t) ReadProfileLong(endian,directory+2+(12*
-                number_entries));
-              if ((offset != 0) && ((size_t) offset < length) &&
+              if ((directory+2+(12*number_entries)+4) > (exif+length))
+                break;  /* next-IFD pointer would be read past the end */
+              offset=(ssize_t) ReadProfileLong(endian,directory+2+(12*number_entries));
+              if ((offset != 0) && ((size_t) offset < (length-1)) &&
                   (level < (MaxDirectoryStack-2)))
                 {
                   directory_stack[level].directory=exif+offset;
                   directory_stack[level].entry=0;
                   level++;
                 }
+              break;
             }
-          break;
         }
     }
   } while (level > 0);
@@ -2494,7 +2884,7 @@ static void Sync8BimProfile(const Image *image,const StringInfo *profile)
       return;
     p+=(ptrdiff_t) count;
     length-=(size_t) count;
-    if ((*p & 0x01) == 0)
+    if ((count & 0x01) == 0)  /* pad the Pascal name to an even size */
       (void) ReadProfileByte(&p,&length);
     count=(ssize_t) ReadProfileMSBLong(&p,&length);
     if ((count > (ssize_t) length) || (count < 0))
@@ -2524,8 +2914,7 @@ static void Sync8BimProfile(const Image *image,const StringInfo *profile)
   return;
 }
 
-static void ReplaceXmpValue(StringInfo *profile,size_t start,size_t end,
-  const char *value)
+static void ReplaceXMPValue(StringInfo *profile,size_t start,size_t end,const char *value)
 {
   char
     *datum;
@@ -2543,16 +2932,16 @@ static void ReplaceXmpValue(StringInfo *profile,size_t start,size_t end,
   datum=(char *) GetStringInfoDatum(profile);
   (void) memmove(datum+start+value_length,datum+end,length-end);
   (void) memcpy(datum+start,value,value_length);
+  *(datum+new_length)='\0';
   if (new_length < length)
     {
       SetStringInfoLength(profile,new_length);
       datum=(char *) GetStringInfoDatum(profile);
-      *(datum+new_length)='\0';
     }
 }
 
-static MagickBooleanType GetXmpOffsets(const StringInfo *profile,
-  const char *tag,size_t *start,size_t *end)
+static MagickBooleanType GetXMPOffsets(const StringInfo *profile,const char *tag,size_t *start,
+  size_t *end)
 {
   char
     *datum,
@@ -2564,58 +2953,112 @@ static MagickBooleanType GetXmpOffsets(const StringInfo *profile,
 
   datum=(char *) GetStringInfoDatum(profile);
   length=GetStringInfoLength(profile);
-  pos=strstr(datum,tag);
   tag_length=strlen(tag);
-  if ((pos == (char *) NULL) || ((pos-datum) < 1) || (*(pos-1) != '<') ||
-      (((size_t) (pos-datum)+tag_length) > length) ||
-      (*(pos+tag_length) != '>'))
+  /*
+    Find the element form <tag>value</tag>; skip other occurrences of the
+    text (closing tags, attributes, other namespaces) instead of giving up.
+  */
+  for (pos=strstr(datum,tag); pos != (char *) NULL; pos=strstr(pos+1,tag))
+  {
+    if ((pos == datum) || (*(pos-1) != '<'))
+      continue;
+    if (((size_t) (pos-datum)+tag_length) >= length)
+      break;
+    if (*(pos+tag_length) != '>')
+      continue;
+    *start=(size_t) (pos-datum)+tag_length+1;
+    pos=strstr(datum+*start,"<");
+    if (pos == (char *) NULL)
+      return(MagickFalse);
+    *end=(size_t) (pos-datum);
+    return(MagickTrue);
+  }
+  return(MagickFalse);
+}
+
+static MagickBooleanType TryAccumulate(const double term,const unsigned long previous,
+  const unsigned long before_previous,unsigned long *result)
+{
+  double
+    accumulated;
+
+  *result=0;
+  if (!(term < (double) MAGICK_ULONG_MAX))
     return(MagickFalse);
-  *start=(size_t) (pos-datum)+tag_length+1;
-  pos=strstr(datum+*start,"<");
-  if (pos == (char *) NULL)
+  accumulated=(term*previous)+before_previous;
+  if (!(accumulated >= 0.0) || !(accumulated < (double) MAGICK_ULONG_MAX))
     return(MagickFalse);
-  *end=(size_t) (pos-datum);
+  *result=(unsigned long) accumulated;
   return(MagickTrue);
 }
 
-static void GetXmpNumeratorAndDenominator(double value,
-  unsigned long *numerator,unsigned long *denominator)
+static void GetXMPNumeratorAndDenominator(double value,unsigned long *numerator,
+  unsigned long *denominator)
 {
   double
-    df;
+    remainder;
+
+  ssize_t
+    i;
+
+  unsigned long
+    den,
+    new_den,
+    new_num,
+    num,
+    prev_den,
+    prev_num;
 
   *numerator=0;
   *denominator=1;
-  if (value <= MagickEpsilon)
-    return;
-  if (value > (double) MAGICK_ULONG_MAX)
+  if (!(value > MagickEpsilon))
+    return;  /* also rejects NaN */
+  if (value >= (double) MAGICK_ULONG_MAX)
     {
-      *numerator = MAGICK_ULONG_MAX;
-      *denominator = 1;
+      *numerator=MAGICK_ULONG_MAX;
+      *denominator=1;
       return;
     }
   if (floor(value) == value)
     {
-      *numerator = (unsigned long) value;
-      *denominator = 1;
+      *numerator=(unsigned long) value;
+      *denominator=1;
       return;
     }
-  *numerator=1;
-  df=1.0;
-  while(fabs(df - value) > MagickEpsilon)
+  num=1;
+  prev_num=0;
+  den=0;
+  prev_den=1;
+  remainder=value;
+  for (i=0; i < 128; i++)
   {
-    if (df < value)
-      (*numerator)++;
-    else
-      {
-        (*denominator)++;
-        *numerator=(unsigned long) (value*(*denominator));
-      }
-    df=*numerator/(double)*denominator;
+    double
+      approximation,
+      fraction,
+      term;
+
+    term=floor(remainder);
+    if ((TryAccumulate(term,num,prev_num,&new_num) == MagickFalse) ||
+        (TryAccumulate(term,den,prev_den,&new_den) == MagickFalse) ||
+        (new_den == 0))
+      break;
+    prev_num=num;
+    num=new_num;
+    prev_den=den;
+    den=new_den;
+    approximation=num/(double) den;
+    if (fabs(approximation-value) <= MagickEpsilon)
+      break;
+    fraction=remainder-term;
+    if (fraction <= 0.0)
+      break;
+    remainder=1.0/fraction;
   }
+  *numerator=num;
+  *denominator=(den == 0 ? 1 : den);
 }
 
-static void SyncXmpProfile(const Image *image,StringInfo *profile)
+static void SyncXMPProfile(const Image *image,StringInfo *profile)
 {
   char
     value[MagickPathExtent];
@@ -2629,37 +3072,32 @@ static void SyncXmpProfile(const Image *image,StringInfo *profile)
     numerator;
 
   *value='\0';
-  if (GetXmpOffsets(profile,"tiff:XResolution",&start,&end) != MagickFalse)
+  if (GetXMPOffsets(profile,"tiff:XResolution",&start,&end) != MagickFalse)
     {
-      GetXmpNumeratorAndDenominator(image->resolution.x,&numerator,
-        &denominator);
-      (void) FormatLocaleString(value,MagickPathExtent,"%lu/%lu",numerator,
-        denominator);
-      ReplaceXmpValue(profile,start,end,value);
+      GetXMPNumeratorAndDenominator(image->resolution.x,&numerator,&denominator);
+      (void) FormatLocaleString(value,MagickPathExtent,"%lu/%lu",numerator,denominator);
+      ReplaceXMPValue(profile,start,end,value);
     }
-  if (GetXmpOffsets(profile,"tiff:YResolution",&start,&end) != MagickFalse)
+  if (GetXMPOffsets(profile,"tiff:YResolution",&start,&end) != MagickFalse)
     {
-      if ((fabs(image->resolution.x-image->resolution.y) > MagickEpsilon) ||
-          (*value == '\0'))
+      if ((fabs(image->resolution.x-image->resolution.y) > MagickEpsilon) || (*value == '\0'))
         {
-          GetXmpNumeratorAndDenominator(image->resolution.y,&numerator,
+          GetXMPNumeratorAndDenominator(image->resolution.y,&numerator,
             &denominator);
           (void) FormatLocaleString(value,MagickPathExtent,"%lu/%lu",
             numerator,denominator);
         }
-      ReplaceXmpValue(profile,start,end,value);
+      ReplaceXMPValue(profile,start,end,value);
     }
-  if (GetXmpOffsets(profile,"tiff:ResolutionUnit",&start,&end) != MagickFalse)
+  if (GetXMPOffsets(profile,"tiff:ResolutionUnit",&start,&end) != MagickFalse)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%d",
-        ((int) image->units)+1);
-      ReplaceXmpValue(profile,start,end,value);
+      (void) FormatLocaleString(value,MagickPathExtent,"%d",((int) image->units)+1);
+      ReplaceXMPValue(profile,start,end,value);
     }
-  if (GetXmpOffsets(profile,"tiff:Orientation",&start,&end) != MagickFalse)
+  if (GetXMPOffsets(profile,"tiff:Orientation",&start,&end) != MagickFalse)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%d",
-        (int) image->orientation);
-      ReplaceXmpValue(profile,start,end,value);
+      (void) FormatLocaleString(value,MagickPathExtent,"%d",(int) image->orientation);
+      ReplaceXMPValue(profile,start,end,value);
     }
 }
 
@@ -2677,20 +3115,46 @@ MagickPrivate void SyncImageProfiles(Image *image)
       profile));
   profile=(StringInfo *) GetImageProfile(image,"XMP");
   if (profile != (StringInfo *) NULL)
-    SyncXmpProfile(image,profile);
+    SyncXMPProfile(image,profile);
 }
 
-static void UpdateClipPath(unsigned char *blob,size_t length,
-  const size_t old_columns,const size_t old_rows,
-  const RectangleInfo *new_geometry)
+static inline void SkipProfileBytes(unsigned char **p,size_t *length,const size_t count)
+{
+  size_t
+    extent;
+
+  extent=MagickMin(*length,count);
+  *p+=extent;
+  *length-=extent;
+}
+
+static inline signed int ClipPathCoordinate(const double value)
+{
+  if (value != value)
+    return(0);  /* NaN */
+  if (value <= (double) INT_MIN)
+    return(INT_MIN);
+  if (value >= (double) INT_MAX)
+    return(INT_MAX);
+  return((signed int) value);
+}
+
+static void UpdateClipPath(unsigned char *blob,size_t length,const size_t old_columns,
+  const size_t old_rows,const RectangleInfo *new_geometry)
 {
   ssize_t
     i,
     knot_count,
     selector;
 
+  if ((new_geometry->width == 0) || (new_geometry->height == 0))
+    return;
   knot_count=0;
-  while (length != 0)
+  /*
+    Path records are always 26 bytes: a 2-byte selector plus 24 bytes of
+    payload.  Never touch a truncated trailing record.
+  */
+  while (length >= 26)
   {
     selector=(ssize_t) ReadProfileMSBShort(&blob,&length);
     switch (selector)
@@ -2700,16 +3164,16 @@ static void UpdateClipPath(unsigned char *blob,size_t length,
       {
         if (knot_count != 0)
           {
-            blob+=24;
-            length-=(size_t) MagickMin(length,24U);
+            SkipProfileBytes(&blob,&length,24);
             break;
           }
         /*
           Expected subpath length record.
         */
         knot_count=(ssize_t) ReadProfileMSBShort(&blob,&length);
-        blob+=22;
-        length-=(size_t) MagickMin(length,22);
+        if (knot_count < 0)
+          knot_count=0;
+        SkipProfileBytes(&blob,&length,22);
         break;
       }
       case 1:
@@ -2722,8 +3186,7 @@ static void UpdateClipPath(unsigned char *blob,size_t length,
             /*
               Unexpected subpath knot.
             */
-            blob+=24;
-            length-=(size_t) MagickMin(length,24);
+            SkipProfileBytes(&blob,&length,24);
             break;
           }
         /*
@@ -2742,13 +3205,13 @@ static void UpdateClipPath(unsigned char *blob,size_t length,
           y=(double) ReadProfileMSBLong(&blob,&length);
           y=y*old_rows/4096.0/4096.0;
           y-=new_geometry->y;
-          yy=(signed int) ((y*4096*4096)/new_geometry->height);
-          WriteProfileLong(MSBEndian,(size_t) yy,blob-4);
+          yy=ClipPathCoordinate((y*4096*4096)/new_geometry->height);
+          WriteProfileLong(MSBEndian,(size_t) (unsigned int) yy,blob-4);
           x=(double) ReadProfileMSBLong(&blob,&length);
           x=x*old_columns/4096.0/4096.0;
           x-=new_geometry->x;
-          xx=(signed int) ((x*4096*4096)/new_geometry->width);
-          WriteProfileLong(MSBEndian,(size_t) xx,blob-4);
+          xx=ClipPathCoordinate((x*4096*4096)/new_geometry->width);
+          WriteProfileLong(MSBEndian,(size_t) (unsigned int) xx,blob-4);
         }
         knot_count--;
         break;
@@ -2758,17 +3221,15 @@ static void UpdateClipPath(unsigned char *blob,size_t length,
       case 8:
       default:
       {
-        blob+=24;
-        length-=(size_t) MagickMin(length,24);
+        SkipProfileBytes(&blob,&length,24);
         break;
       }
     }
   }
 }
 
-MagickPrivate void Update8BIMClipPath(const Image *image,
-  const size_t old_columns,const size_t old_rows,
-  const RectangleInfo *new_geometry)
+MagickPrivate void Update8BIMClipPath(const Image *image,const size_t old_columns,
+  const size_t old_rows,const RectangleInfo *new_geometry)
 {
   const StringInfo
     *profile;
@@ -2802,22 +3263,18 @@ MagickPrivate void Update8BIMClipPath(const Image *image,
       continue;
     id=(ssize_t) ReadProfileMSBShort(&info,&length);
     count=(ssize_t) ReadProfileByte(&info,&length);
-    if ((count != 0) && ((size_t) count <= length))
-      {
-        info+=count;
-        length-=(size_t) count;
-      }
+    if ((count < 0) || ((size_t) count > length))
+      break;  /* truncated resource name */
+    info+=count;
+    length-=(size_t) count;
     if ((count & 0x01) == 0)
       (void) ReadProfileByte(&info,&length);
     count=(ssize_t) ReadProfileMSBLong(&info,&length);
     if ((count < 0) || ((size_t) count > length))
-      {
-        length=0;
-        continue;
-      }
+      break;  /* truncated resource data */
     if ((id > 1999) && (id < 2999))
       UpdateClipPath(info,(size_t) count,old_columns,old_rows,new_geometry);
     info+=count;
-    length-=(size_t) MagickMin(length,(size_t) count);
+    length-=(size_t) count;
   }
 }

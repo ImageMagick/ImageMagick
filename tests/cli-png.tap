@@ -1,0 +1,114 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for PNG.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:space:]]+)?rw' >/dev/null; then
+  echo "1..0 # SKIP PNG coder unavailable"
+  exit 0
+fi
+echo "1..7"
+
+# A 1-bit palette PNG still has 8-bit palette colors.
+${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
+  -define png:bit-depth=1 -define png:color-type=3 png_palette_out.png &&
+  ${MAGICK} png_palette_out.png png_palette_out.ppm &&
+  actual=$(${MAGICK} png_palette_out.ppm -format '%[pixel:p{0,0}]' info:) &&
+  [ "$actual" = "srgb(200,30,30)" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected 'srgb(200,30,30)', got '$actual'"
+  }
+
+# A density that is not a whole number of pixels per meter survives a round trip.
+${MAGICK} -size 1x1 xc:white -units PixelsPerCentimeter -density 157.48 \
+  png_density_out.png &&
+  ${MAGICK} png_density_out.png png_density_copy.png &&
+  actual=$(${MAGICK} png_density_copy.png \
+    -format '%[resolution.x]x%[resolution.y]' info:) &&
+  [ "$actual" = "157.48x157.48" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '157.48x157.48', got '$actual'"
+  }
+
+# 72 pixels per inch is 2834.65 pixels per meter, stored as 2835.
+expected='x_res=2835, y_res=2835, units=1'
+${MAGICK} -size 1x1 xc:white -units PixelsPerInch -density 72 \
+  png_density_out.png &&
+  actual=$(${MAGICK} png_density_out.png -format '%[png:pHYs]' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '$expected', got '$actual'"
+  }
+
+# A density without units is rounded as well.
+expected='x_res=73, y_res=73, units=0'
+${MAGICK} -size 1x1 xc:white -density 72.6 png_density_out.png &&
+  actual=$(${MAGICK} png_density_out.png -format '%[png:pHYs]' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '$expected', got '$actual'"
+  }
+
+# Text outside ASCII of 128 bytes or more is written as a compressed iTXt chunk.
+expected=$(printf '\303\234%0200d' 0)
+actual=
+${MAGICK} -size 1x1 xc:white -set comment "$expected" png_itxt_out.png &&
+  ${MAGICK} png_itxt_out.png png_itxt_copy.png &&
+  actual=$(${MAGICK} png_itxt_copy.png -format '%c' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok - compressed iTXt" || {
+    echo "not ok - compressed iTXt"
+    echo "# expected '$expected', got '$actual'"
+  }
+
+# Inspect encoded frame delays, including the last frame, without decoding APNG
+# through ImageMagick's video reader.
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null &&
+   ffmpeg -hide_banner -muxers | grep -E '^[[:space:]]*E[[:space:]]+apng[[:space:]]' >/dev/null; then
+  apng_delays()
+  {
+    ffprobe -v error -select_streams v:0 -show_entries packet=duration_time \
+      -of csv=p=0 "$1"
+  }
+
+  expected=$(printf '%s\n' 0.040000 0.140000 0.270000 0.070000)
+  actual=
+  ${MAGICK} -size 8x8 -delay 4 xc:red -delay 14 xc:green \
+    -delay 27 xc:blue -delay 7 xc:white APNG:png_variable_delays_out.png &&
+    actual=$(apng_delays png_variable_delays_out.png) &&
+    [ "$actual" = "$expected" ] && echo "ok - APNG variable delays" || {
+      echo "not ok - APNG variable delays"
+      printf '%s\n' "$actual" | sed 's/^/# /'
+    }
+
+  expected=$(printf '%s\n' 0.140000 0.140000 0.140000)
+  actual=
+  ${MAGICK} -size 8x8 -delay 14 xc:red xc:green xc:blue \
+    APNG:png_equal_delays_out.png &&
+    actual=$(apng_delays png_equal_delays_out.png) &&
+    [ "$actual" = "$expected" ] && echo "ok - APNG equal delays" || {
+      echo "not ok - APNG equal delays"
+      printf '%s\n' "$actual" | sed 's/^/# /'
+    }
+else
+  echo "ok - APNG variable delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
+  echo "ok - APNG equal delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
+fi
+
+rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
+  png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
+:

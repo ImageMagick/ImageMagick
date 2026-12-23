@@ -181,8 +181,8 @@ MAGICKPP_LIB_VERSION_TEXT="${PACKAGE_BASE_VERSION}"
 AC_SUBST([MAGICKPP_LIB_VERSION_TEXT])
 
 # Definition used to define MagickLibVersionNumber in version.h
-MAGICK_LIB_VERSION_NUMBER="${MAGICK_LIBRARY_CURRENT},${MAGICK_LIBRARY_AGE},${MAGICK_LIBRARY_REVISION}"
-AC_SUBST([MAGICK_LIB_VERSION_NUMBER])
+MAGICKPP_LIB_VERSION_NUMBER="${MAGICKPP_LIBRARY_CURRENT},${MAGICKPP_LIBRARY_AGE},${MAGICKPP_LIBRARY_REVISION}"
+AC_SUBST([MAGICKPP_LIB_VERSION_NUMBER])
 
 PERLMAINCC=$CC
 
@@ -356,7 +356,7 @@ if test "${GCC}" != "yes"; then
         *-*-hpux* )
             # aCC: HP ANSI C++ B3910B A.03.34
             CFLAGS="${CFLAGS} -Wp,-H30000"
-            if test -n "${CXXFLAGS}"; then
+            if test -z "${CXXFLAGS}"; then
                 CXXFLAGS='-AA'
             else
                 CXXFLAGS="${CXXFLAGS} -AA"
@@ -364,7 +364,7 @@ if test "${GCC}" != "yes"; then
         ;;
         *-dec-osf5.* )
             # Compaq alphaev68-dec-osf5.1 compiler
-            if test -n "${CXXFLAGS}"; then
+            if test -z "${CXXFLAGS}"; then
                 CXXFLAGS='-std strict_ansi -noimplicit_include'
             else
                 CXXFLAGS="${CXXFLAGS} -std strict_ansi -noimplicit_include"
@@ -622,11 +622,10 @@ AC_ARG_ENABLE([deprecated],
     [AS_HELP_STRING([--disable-deprecated],
                     [exclude deprecated methods in MagickCore and MagickWand APIs])],
     [enable_deprecated=$enableval],
-    [enable_deprecated='no'])
+    [enable_deprecated='yes'])
 
-if test "$enable_deprecated" = 'yes'; then
+if test "$enable_deprecated" = 'no'; then
   AC_DEFINE([EXCLUDE_DEPRECATED],[1],[exclude deprecated methods in MagickCore API])
-else
   DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --disable-deprecated "
 fi
 
@@ -847,11 +846,12 @@ m4_define([_MAGICK_SECURITY_POLICY],
     magick_cv_with_security_policy=$security_policy],
     [AC_CACHE_VAL([magick_cv_with_security_policy],
       [magick_cv_with_security_policy=]MAGICK_SECURITY_POLICY_DEFAULT)
-    MAGICK_SECURITY_POLICY=$magick_cv_with_security_policy])
+    security_policy=$magick_cv_with_security_policy])
   AC_MSG_RESULT([$security_policy])
 ]) # MAGICK_SECURITY_POLICY
 
 _MAGICK_SECURITY_POLICY([open])
+MAGICK_SECURITY_POLICY=$security_policy
 AC_SUBST([MAGICK_SECURITY_POLICY])
 
 # Disable/Enable support for full delegate paths
@@ -984,7 +984,7 @@ AC_HEADER_ASSERT
 AC_HEADER_DIRENT
 
 # Check additional headers
-AC_CHECK_HEADERS(arm/limits.h arpa/inet.h complex.h errno.h fcntl.h float.h inttypes.h limits.h linux/unistd.h locale.h machine/param.h mach-o/dyld.h malloc.h netdb.h netinet/in.h OS.h process.h sun_prefetch.h stdarg.h stddef.h stdint.h strings.h sys/ipc.h sys/loadavg.h sys/mman.h sys/resource.h sys/sendfile.h sys/socket.h sys/syslimits.h sys/time.h sys/times.h sys/uio.h unistd.h sys/wait.h utime.h wchar.h xlocale.h)
+AC_CHECK_HEADERS(arm/limits.h arpa/inet.h complex.h errno.h fcntl.h float.h inttypes.h limits.h linux/unistd.h locale.h machine/param.h mach-o/dyld.h malloc.h netdb.h netinet/in.h OS.h process.h sun_prefetch.h stdarg.h stdatomic.h stddef.h stdint.h strings.h sys/ipc.h sys/loadavg.h sys/mman.h sys/resource.h sys/sendfile.h sys/socket.h sys/syslimits.h sys/time.h sys/times.h sys/uio.h unistd.h sys/wait.h utime.h wchar.h xlocale.h)
 
 ########
 #
@@ -1130,6 +1130,7 @@ AC_CHECK_DECLS([pread, pwrite],[],[],[
 #include <unistd.h>])
 
 AC_CHECK_DECLS([strlcpy],[],[],[
+#include <string.h>
 #include <strings.h>])
 
 AC_CHECK_DECLS([vsnprintf],[],[],[
@@ -1268,10 +1269,10 @@ AC_CACHE_CHECK([for X11 configure files],[im_cv_x_configure],
 X11_CONFIGURE_PATH="$im_cv_x_configure"
 case "${build_os}" in
   mingw* )
-    X11ConfigurePath=`$WinPathScript "$X11ConfigurePath=" 1`
+    X11_CONFIGURE_PATH=`$WinPathScript "$X11_CONFIGURE_PATH" 1`
   ;;
 esac
-AC_DEFINE_UNQUOTED([X11_CONFIGURE_PATH],["$X11ConfigurePath"],[Location of X11 configure files])
+AC_DEFINE_UNQUOTED([X11_CONFIGURE_PATH],["$X11_CONFIGURE_PATH"],[Location of X11 configure files])
 
 #
 # Find OpenMP library
@@ -1369,13 +1370,13 @@ if test "$have_threads" = 'yes' -a "$with_mtmalloc" != 'no'; then
     passed=0
 
     AC_CHECK_HEADER([mtmalloc.h],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`],[])
-    AC_CHECK_LIB([mtalloc],[mallocctl],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`],[])
+    AC_CHECK_LIB([mtmalloc],[mallocctl],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`],[])
 
     if test $passed -gt 0; then
         if test $failed -gt 0; then
             have_mtmalloc='no (some components failed test)'
         else
-            MTMALLOC_LIBS=-lmtalloc
+            MTMALLOC_LIBS=-lmtmalloc
             LIBS="$MTMALLOC_LIBS $LIBS"
             CFLAGS="$CFLAGS -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-free"
             AC_DEFINE([HAVE_MTMALLOC],[1],[Define if you have the mtmalloc memory allocation library])
@@ -1523,7 +1524,7 @@ if test "$with_bzlib" != 'no'; then
   AC_CHECK_HEADER([bzlib.h],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`])
   AC_CHECK_LIB([bz2],[BZ2_bzDecompress],[found_libbz=`expr $found_libbz + 1`],,)
   if test "$native_win32_build" = 'yes'; then
-    AC_CHECK_LIB([bz2],[_imp__BZ2_decompress],[found_libbz=`expr $found_libbz + 1`],,)
+    AC_CHECK_LIB([bz2],[_imp__BZ2_bzDecompress],[found_libbz=`expr $found_libbz + 1`],,)
   fi
   if test $found_libbz -gt 0; then
     passed=`expr $passed + 1`
@@ -1577,7 +1578,7 @@ if test "$no_x" != 'yes'; then
     if test "$have_shmctl" != 'yes'; then
         PERSIST_LIBS=$LIBS
         LIBS="$LIBS -lcygipc"
-        AC_TRY_LINK_FUNC([shmctl],[have_shmctl='yes'; IPC_LIBS='-lcygipc'],[])
+        AC_LINK_IFELSE([AC_LANG_CALL([],[shmctl])],[have_shmctl='yes'; IPC_LIBS='-lcygipc'],[])
         LIBS=$PERSIST_LIBS
     fi
 
@@ -1600,6 +1601,8 @@ fi
 AM_CONDITIONAL([X11_DELEGATE],[test "$have_x" = 'yes'])
 AC_SUBST([X11_LIBS])
 AC_SUBST([XEXT_LIBS])
+AC_SUBST([XT_LIBS])
+AC_SUBST([IPC_LIBS])
 
 dnl ===========================================================================
 
@@ -1692,7 +1695,7 @@ ZSTD_LIBS=""
 ZSTD_PKG=""
 if test "x$with_zstd" = "xyes"; then
   AC_MSG_RESULT([-------------------------------------------------------------])
-  PKG_CHECK_MODULES([LIBZSTD],[libzstd >= 1.0.0],[have_zstd=yes],[have_zstd=no])
+  PKG_CHECK_MODULES([ZSTD],[libzstd >= 1.0.0],[have_zstd=yes],[have_zstd=no])
   AC_MSG_RESULT([])
 fi
 
@@ -1844,11 +1847,11 @@ if test "$with_dps" != 'no' && test "$with_x" != 'no'; then
     # ImageMagick itself doesn't use -lXt.
     have_libdps='no'
     LIBDPS_XT=''
-    AC_CHECK_LIB([dps],[DPSInitialize],[have_libdps='yes'],[have_libdps='no',])
+    AC_CHECK_LIB([dps],[DPSInitialize],[have_libdps='yes'],[have_libdps='no'])
     if test "$have_libdps" != 'yes'; then
         # Unset cache variable so we can try again.
         unset ac_cv_lib_dps_DPSInitialize
-        AC_CHECK_LIB([dps],[DPSInitialize],[have_libdps='yes'],[have_libdps='no',-lXt])
+        AC_CHECK_LIB([dps],[DPSInitialize],[have_libdps='yes'],[have_libdps='no'],[-lXt])
         if test "$have_libdps" = 'yes'; then
             LIBDPS_XT='-lXt'
         fi
@@ -1858,7 +1861,7 @@ if test "$with_dps" != 'no' && test "$with_x" != 'no'; then
     else
         failed=`expr $failed + 1`
     fi
-    AC_CHECK_LIB([dpstk],[XDPSPixelsPerPoint],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`,-ldps $LIBDPS_XT])
+    AC_CHECK_LIB([dpstk],[XDPSPixelsPerPoint],[passed=`expr $passed + 1`],[failed=`expr $failed + 1`],[-ldps $LIBDPS_XT])
     AC_MSG_CHECKING([if DPS package is complete])
     if test $passed -gt 0; then
         if test $failed -gt 0; then
@@ -2314,6 +2317,7 @@ if test "$with_gvc" != 'yes'; then
     DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-gvc=$with_gvc "
 fi
 
+have_gvc='no'
 GVC_PKG=""
 if test "x$with_gvc" = "xyes"; then
   AC_MSG_RESULT([-------------------------------------------------------------])
@@ -2386,7 +2390,7 @@ HEIF_LIBS=""
 HEIF_PKG=""
 if test "x$with_heic" = "xyes"; then
   AC_MSG_RESULT([-------------------------------------------------------------])
-  PKG_CHECK_MODULES([HEIF],[libheif >= 1.4.0],[have_heic=yes],[have_heic=no])
+  PKG_CHECK_MODULES([HEIF],[libheif >= 1.7.0],[have_heic=yes],[have_heic=no])
   AC_MSG_RESULT([])
 fi
 
@@ -2409,6 +2413,10 @@ AC_ARG_WITH([jbig],
                     [disable JBIG support])],
     [with_jbig=$withval],
     [with_jbig='yes'])
+
+if test "$with_jbig" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-jbig=$with_jbig "
+fi
 
 have_jbig='no'
 JBIG_LIBS=''
@@ -2507,6 +2515,10 @@ AC_ARG_WITH([jxl],
                     [disable JPEG-XL support])],
     [with_jxl=$withval],
     [with_jxl='yes'])
+
+if test "$with_jxl" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-jxl=$with_jxl "
+fi
 
 # Check for the JPEG-XL library.
 have_jxl='no'
@@ -2722,7 +2734,7 @@ PANGO_LIBS=""
 PANGO_PKG=""
 if test "x$with_pango" = "xyes"; then
   AC_MSG_RESULT([-------------------------------------------------------------])
-  PKG_CHECK_MODULES([PANGO],[pangocairo >= 1.28.1],[have_pangocairo=yes],[have_pangocairo=no])
+  PKG_CHECK_MODULES([PANGOCAIRO],[pangocairo >= 1.28.1],[have_pangocairo=yes],[have_pangocairo=no])
   AC_MSG_RESULT([])
   PKG_CHECK_MODULES([PANGO],[pango >= 1.28.1],[have_pango=yes],[have_pango=no])
   AC_MSG_RESULT([])
@@ -2730,7 +2742,9 @@ fi
 
 if test "${have_pango}x${have_pangocairo}" = 'yesxyes'; then
   AC_DEFINE([PANGOCAIRO_DELEGATE],[1],[Define if you have PANGOCAIRO library])
-  CFLAGS="$PANGO_CFLAGS $PANGOCAIRO_CFLAGS $CFLAGS"
+  PANGO_CFLAGS="$PANGOCAIRO_CFLAGS $PANGO_CFLAGS"
+  PANGO_LIBS="$PANGOCAIRO_LIBS $PANGO_LIBS"
+  CFLAGS="$PANGO_CFLAGS $CFLAGS"
 fi
 
 AM_CONDITIONAL([PANGOCAIRO_DELEGATE],[test "$have_pangocairo" = 'yes'])
@@ -2782,7 +2796,7 @@ AC_ARG_WITH([raw],
     [with_raw='yes'])
 
 if test "$with_raw" != 'yes'; then
-    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-libraw=$with_raw "
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-raw=$with_raw "
 fi
 
 have_raw='no'
@@ -2883,6 +2897,62 @@ AC_SUBST([TIFF_LIBS])
 dnl ===========================================================================
 
 #
+# Check for the ThorVG delegate library (renders LOTTIE, also requires ZIP).
+#
+AC_ARG_WITH([thorvg],
+    [AS_HELP_STRING([--without-thorvg],
+                    [disable ThorVG support])],
+    [with_thorvg=$withval],
+    [with_thorvg='yes'])
+
+if test "$with_thorvg" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-thorvg=$with_thorvg "
+fi
+
+have_thorvg='no'
+THORVG_CFLAGS=""
+THORVG_LIBS=""
+THORVG_PKG=""
+if test "x$with_thorvg" = "xyes" && test "$have_zip" = 'yes'; then
+  AC_MSG_RESULT([-------------------------------------------------------------])
+  PKG_CHECK_MODULES([THORVG],[thorvg-1 >= 1.0.0],[have_thorvg=yes],[have_thorvg=no])
+  AC_MSG_RESULT([])
+fi
+
+if test "$have_thorvg" = 'yes'; then
+  # The C bindings are an optional part of ThorVG (meson -Dbindings=capi).
+  AC_MSG_CHECKING([whether ThorVG has C bindings])
+  thorvg_save_CFLAGS="$CFLAGS"
+  thorvg_save_LIBS="$LIBS"
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+  LIBS="$THORVG_LIBS $LIBS"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <thorvg_capi.h>]],
+      [[Tvg_Animation animation;
+        (void) tvg_engine_init(0);
+        animation=tvg_animation_new();
+        (void) tvg_animation_del(animation);
+        (void) tvg_engine_term();]])],
+    [have_thorvg='yes'],[have_thorvg='no'])
+  AC_MSG_RESULT([$have_thorvg])
+  CFLAGS="$thorvg_save_CFLAGS"
+  LIBS="$thorvg_save_LIBS"
+fi
+
+if test "$have_thorvg" = 'yes'; then
+  AC_DEFINE([THORVG_DELEGATE],[1],[Define if you have ThorVG library])
+  CFLAGS="$THORVG_CFLAGS $CFLAGS"
+else
+  THORVG_CFLAGS=""
+  THORVG_LIBS=""
+fi
+
+AM_CONDITIONAL([THORVG_DELEGATE],[test "$have_thorvg" = 'yes'])
+AC_SUBST([THORVG_CFLAGS])
+AC_SUBST([THORVG_LIBS])
+
+dnl ===========================================================================
+
+#
 # Check for google libultrahdr delegate library
 #
 AC_ARG_WITH([uhdr],
@@ -2896,13 +2966,59 @@ if test "$with_uhdr" != 'yes'; then
 fi
 
 have_uhdr='no'
+have_uhdr_shared='no'
+have_uhdr_static='no'
 UHDR_CFLAGS=""
 UHDR_LIBS=""
 UHDR_PKG=""
 if test "$with_uhdr" != 'no'; then
     AC_MSG_RESULT([-------------------------------------------------------------])
-    PKG_CHECK_MODULES([UHDR],[libuhdr >= 1.3.0],[have_uhdr=yes],[have_uhdr=no])
+    PKG_CHECK_MODULES([UHDR_SHARED],[libuhdr >= 1.4.0],
+      [have_uhdr_shared=yes],[have_uhdr_shared=no])
+    PKG_CHECK_MODULES_STATIC([UHDR_STATIC],[libuhdr >= 1.4.0],
+      [have_uhdr_static=yes],[have_uhdr_static=no])
     AC_MSG_RESULT([])
+fi
+
+if test "$have_uhdr_shared" = 'yes' || test "$have_uhdr_static" = 'yes'; then
+  AC_MSG_CHECKING([whether libuhdr links from C])
+  uhdr_links_from_c='no'
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  for uhdr_link_mode in shared static; do
+    if test "$uhdr_link_mode" = 'shared'; then
+      if test "$have_uhdr_shared" != 'yes'; then
+        continue
+      fi
+      candidate_cflags="$UHDR_SHARED_CFLAGS"
+      candidate_libs="$UHDR_SHARED_LIBS"
+    else
+      if test "$have_uhdr_static" != 'yes'; then
+        continue
+      fi
+      candidate_cflags="$UHDR_STATIC_CFLAGS"
+      candidate_libs="$UHDR_STATIC_LIBS"
+    fi
+    CPPFLAGS="$candidate_cflags $saved_CPPFLAGS"
+    for cxx_runtime in '' '-lstdc++' '-lc++' '-lc++ -lc++abi'; do
+      LIBS="$candidate_libs $cxx_runtime $MATH_LIBS $saved_LIBS"
+      AC_LINK_IFELSE(
+        [AC_LANG_PROGRAM([[#include <ultrahdr_api.h>]],
+          [[uhdr_codec_private_t *decoder=uhdr_create_decoder();
+            uhdr_codec_private_t *encoder=uhdr_create_encoder();
+            (void) uhdr_encode(encoder);
+            uhdr_release_encoder(encoder);
+            uhdr_release_decoder(decoder);]])],
+        [UHDR_CFLAGS="$candidate_cflags"
+         UHDR_LIBS="$candidate_libs $cxx_runtime"
+         uhdr_links_from_c='yes'
+         have_uhdr='yes'
+         break 2],[])
+    done
+  done
+  CPPFLAGS="$saved_CPPFLAGS"
+  LIBS="$saved_LIBS"
+  AC_MSG_RESULT([$uhdr_links_from_c])
 fi
 
 if test "$have_uhdr" = 'yes'; then
@@ -3097,7 +3213,7 @@ dnl ===========================================================================
 
 # Check for functions
 #
-AC_CHECK_FUNCS([acosh _aligned_malloc aligned_malloc asinh atanh atoll atexit cabs carg cimag creal clock clock_getres clock_gettime ctime_r directio erf _exit execvp fchmod floor fork ftime ftruncate getc_unlocked getcwd getentropy getexecname getdtablesize getloadavg getpagesize getpid getpwnam_r getrlimit getrusage gettimeofday gmtime_r isnan j0 j1 lltostr localtime_r lstat memmove memset mkdir mkstemp mmap munmap nanosleep newlocale _NSGetExecutablePath pclose _pclose poll popen _popen posix_fadvise posix_fallocate posix_madvise posix_memalign posix_spawnp pow pread putenv pwrite qsort_r raise rand_r readlink realpath select seekdir sendfile setlocale socket sqrt setvbuf stat strcasestr strchr strrchr strcspn strdup strpbrk strspn strstr strtod strtod_l strtol strtoul symlink sysconf sigemptyset sigaction spawnvp strerror strlcat strlcpy strcasecmp strncasecmp system telldir tempnam times ulltostr uselocale usleep utime utimensat vfprintf vfprintf_l vsprintf vsnprintf vsnprintf_l waitpid _wfopen _wstat])
+AC_CHECK_FUNCS([acosh _aligned_malloc aligned_malloc asinh atanh atoll atexit cabs carg cimag creal clock clock_getres clock_gettime ctime_r directio erf _exit execvp fchmod floor fork ftime ftruncate getc_unlocked getcwd getentropy getexecname getdtablesize getloadavg getpagesize getpid getpwnam_r getrlimit getrusage gettimeofday gmtime_r isnan j0 j1 link lltostr localtime_r lstat memmove memset mkdir mkstemp mmap munmap nanosleep newlocale _NSGetExecutablePath pclose _pclose poll popen _popen posix_fadvise posix_fallocate posix_madvise posix_memalign posix_spawnp pow pread putenv pwrite qsort_r raise rand_r readlink realpath select seekdir sendfile setlocale socket sqrt setvbuf stat strcasestr strchr strrchr strcspn strdup strpbrk strspn strstr strtod strtod_l strtol strtoul symlink sysconf sigemptyset sigaction spawnvp strerror strlcat strlcpy strcasecmp strncasecmp system telldir tempnam times ulltostr uselocale usleep utime utimensat vfprintf vfprintf_l vsprintf vsnprintf vsnprintf_l waitpid _wfopen _wstat])
 
 # Substitute compiler name to build/link PerlMagick
 #
@@ -3127,7 +3243,7 @@ case "${build_os}" in
     DEFINE_INCLUDEARCH_PATH=`$WinPathScript "$DEFINE_INCLUDEARCH_PATH" 1`
     ;;
 esac
-AC_DEFINE_UNQUOTED([INCLUDEARCH_PATH],["$DEFINE_INCLUDE_PATH"],[Directory where ImageMagick architecture headers live.])
+AC_DEFINE_UNQUOTED([INCLUDEARCH_PATH],["$DEFINE_INCLUDEARCH_PATH"],[Directory where ImageMagick architecture headers live.])
 AC_SUBST([INCLUDEARCH_PATH])
 
 # Subdirectory under lib to place ImageMagick lib files
@@ -3301,6 +3417,8 @@ BPGEncodeDelegateDefault='bpgenc'
 BlenderDecodeDelegateDefault='blender'
 BrowseDelegateDefault='xdg-open'
 ClipboardDelegateDefault='xclip'
+C2PADecodeDelegateDefault='c2patool'
+C2PAEncodeDelegateDefault='c2patool'
 DNGDecodeDelegateDefault='darktable-cli'
 DOCDecodeDelegateDefault='libreoffice'
 GVCDecodeDelegateDefault='dot'
@@ -3350,6 +3468,8 @@ AC_PATH_PROG([BPGEncodeDelegate],["$BPGEncodeDelegateDefault"],["$BPGEncodeDeleg
 AC_PATH_PROG([BlenderDecodeDelegate],["$BlenderDecodeDelegateDefault"],["$BlenderDecodeDelegateDefault"])
 AC_PATH_PROGS([BrowseDelegate],["$BrowseDelegateDefault" brave-browser microsoft-edge google-chrome firefox konqueror lynx],["$BrowseDelegateDefault"])
 AC_PATH_PROGS([ClipboardDelegate],["$ClipboardDelegateDefault"],["$ClipboardDelegateDefault"])
+AC_PATH_PROG([C2PADecodeDelegate],["$C2PADecodeDelegateDefault"],["$C2PADecodeDelegateDefault"])
+AC_PATH_PROG([C2PAEncodeDelegate],["$C2PAEncodeDelegateDefault"],["$C2PAEncodeDelegateDefault"])
 AC_PATH_PROG([DNGDecodeDelegate],["$DNGDecodeDelegateDefault"],["$DNGDecodeDelegateDefault"])
 AC_PATH_PROG([DOCDecodeDelegate],["$DOCDecodeDelegateDefault"],["$DOCDecodeDelegateDefault"])
 AC_PATH_PROG([DVIDecodeDelegate],["$DVIDecodeDelegateDefault"],["$DVIDecodeDelegateDefault"])
@@ -3384,7 +3504,7 @@ AC_PATH_PROG([TraceEncodeDelegate],["$TraceEncodeDelegateDefault"],["$TraceEncod
 AC_PATH_PROG([Fig2devDelegate],["$Fig2devDelegateDefault"],["$Fig2devDelegateDefault"])
 AC_PATH_PROG([WebPDecodeDelegate],["$WebPDecodeDelegateDefault"],["$WebPDecodeDelegateDefault"])
 AC_PATH_PROG([WebPEncodeDelegate],["$WebPEncodeDelegateDefault"],["$WebPEncodeDelegateDefault"])
-AC_PATH_PROG([WWWDecodeDelegate],["$WWWDecodeDelegateDefault"],["$WWWDecodeDelegateDelegateDefault"])
+AC_PATH_PROG([WWWDecodeDelegate],["$WWWDecodeDelegateDefault"],["$WWWDecodeDelegateDefault"])
 AC_PATH_PROG([XPSDelegate],["$XPSDelegateDefault"],["$XPSDelegateDefault"])
 
 # Prefer lpr to lp; lp needs options tacked on.
@@ -3401,6 +3521,7 @@ DisplayDelegate="${BIN_DIR}/${DisplayDelegateDefault}"
 MogrifyDelegate="${BIN_DIR}/${MogrifyDelegateDefault}"
 
 # Set delegate booleans
+have_c2pa='no'; if test "$C2PADecodeDelegate" != "$C2PADecodeDelegateDefault" ; then have_c2pa='yes'; fi
 have_gs='no'         ; if test "$PSDelegate" != "$PSDelegateDefault"; then have_gs='yes'; fi
 have_hp2xx='no'      ; if test "$HPGLDecodeDelegate" !=  "$HPGLDecodeDelegateDefault" ; then have_hp2xx='yes'; fi
 have_ilbmtoppm='no'  ; if test "$ILBMDecodeDelegate" != "$ILBMDecodeDelegateDefault" ; then have_ilbmtoppm='yes'; fi
@@ -3442,7 +3563,7 @@ dejavu_font_dir=''
 if test "${with_dejavu_font_dir}" != 'default'; then
   dejavu_font_dir="${with_dejavu_font_dir}/"
 else
-  for font_dir in "${prefix}/share/fonts/dejavu" "${prefix}/share/dejavu-serif-fonts/fonts/" '/usr/share/fonts/dejavu-serif-fonts/' '/usr/share/fonts/truetype/dejavu/'; do
+  for font_dir in "${prefix}/share/fonts/dejavu/" "${prefix}/share/dejavu-serif-fonts/fonts/" '/usr/share/fonts/dejavu-serif-fonts/' '/usr/share/fonts/truetype/dejavu/'; do
     if test -f "${font_dir}DejaVuSerif.ttf"; then
       dejavu_font_dir="${font_dir}"
       break 1
@@ -3508,7 +3629,7 @@ urw_base35_font_dir=''
 if test "${with_urw_base35_font_dir}" != 'default'; then
   urw_base35_font_dir="${with_urw_base35_font_dir}/"
 else
-  for font_dir in "${prefix}/share/urw-base35/fonts/" "${prefix}/share/fonts/opentype/urw-base35" '/usr/share/fonts/urw-base35/' '/usr/share/fonts/opentype/urw-base35/'; do
+  for font_dir in "${prefix}/share/urw-base35/fonts/" "${prefix}/share/fonts/opentype/urw-base35/" '/usr/share/fonts/urw-base35/' '/usr/share/fonts/opentype/urw-base35/'; do
     if test -f "${font_dir}URWGothic-Book.otf"; then
       urw_base35_font_dir="${font_dir}"
       break 1
@@ -3529,7 +3650,7 @@ urw_base35_type1_font_dir=''
 if test "${with_urw_base35_type1_font_dir}" != 'default'; then
   urw_base35_type1_font_dir="${with_urw_base35_type1_font_dir}/"
 else
-  for font_dir in "${prefix}/share/urw-base35/fonts/" "${prefix}/share/fonts/type1/urw-base35" '/usr/share/fonts/urw-base35/' '/usr/share/fonts/type1/urw-base35/'; do
+  for font_dir in "${prefix}/share/urw-base35/fonts/" "${prefix}/share/fonts/type1/urw-base35/" '/usr/share/fonts/urw-base35/' '/usr/share/fonts/type1/urw-base35/'; do
     if test -f "${font_dir}URWGothic-Book.t1"; then
       urw_base35_type1_font_dir="${font_dir}"
       break 1
@@ -3667,6 +3788,8 @@ if test "$with_frozenpaths" != 'yes'; then
   BrowseDelegate="$BrowseDelegateDefault"
   ClipboardDelegate="$ClipboardDelegateDefault"
   ConvertDelegate="$ConvertDelegateDefault"
+  C2PADecodeDelegate="$C2PADecodeDelegateDefault"
+  C2PAEncodeDelegate="$C2PAEncodeDelegateDefault"
   DisplayDelegate="$DisplayDelegateDefault"
   DNGDecodeDelegate="$DNGDecodeDelegateDefault"
   DOCDecodeDelegate="$DOCDecodeDelegateDefault"
@@ -3708,6 +3831,8 @@ AC_SUBST([BlenderDecodeDelegate])
 AC_SUBST([BrowseDelegate])
 AC_SUBST([ClipboardDelegate])
 AC_SUBST([ConvertDelegate])
+AC_SUBST([C2PADecodeDelegate])
+AC_SUBST([C2PAEncodeDelegate])
 AC_SUBST([GVCDecodeDelegate])
 AC_SUBST([DVIDecodeDelegate])
 AC_SUBST([EditorDelegate])
@@ -3764,7 +3889,7 @@ AM_CONDITIONAL([P7ZIP_DELEGATE],[test "x$P7ZIP" != "x"])
 ZIP=''
 AC_CHECK_PROGS([ZIP],[zip])
 AC_SUBST([ZIP])
-AM_CONDITIONAL([ZIP_DELEGATE],[test "x$ZIP" != "x"])
+AM_CONDITIONAL([ZIPPROG_DELEGATE],[test "x$ZIP" != "x"])
 
 #
 # GhostPCL related configuration.
@@ -3790,7 +3915,7 @@ if test $have_pcl = 'yes'; then
 
     # PCLCMYKDevice
     AC_MSG_CHECKING([for pcl CMYK device])
-    if $PCLDelegate -dBATCH -sDEVICE=$PCLColorDevice -sOutputFile=/dev/null < /dev/null 1>&AS_MESSAGE_LOG_FD 2>&AS_MESSAGE_LOG_FD; then
+    if $PCLDelegate -dBATCH -sDEVICE=$PCLCMYKDevice -sOutputFile=/dev/null < /dev/null 1>&AS_MESSAGE_LOG_FD 2>&AS_MESSAGE_LOG_FD; then
         :
     else
         PCLCMYKDevice=$PCLColorDevice
@@ -3836,7 +3961,7 @@ if test $have_xps = 'yes'; then
 
     # XPSCMYKDevice
     AC_MSG_CHECKING([for xps CMYK device])
-    if $XPSDelegate -dBATCH -sDEVICE=$XPSColorDevice -sOutputFile=/dev/null < /dev/null 1>&AS_MESSAGE_LOG_FD 2>&AS_MESSAGE_LOG_FD; then
+    if $XPSDelegate -dBATCH -sDEVICE=$XPSCMYKDevice -sOutputFile=/dev/null < /dev/null 1>&AS_MESSAGE_LOG_FD 2>&AS_MESSAGE_LOG_FD; then
         :
     else
         XPSCMYKDevice=$XPSColorDevice
@@ -4025,6 +4150,9 @@ fi
 if test "$have_cairo"    = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES cairo"
 fi
+if test "$have_c2pa"   = 'yes' ; then
+   MAGICK_DELEGATES="$MAGICK_DELEGATES C2PA"
+fi
 if test "$have_dmr"    = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES dmr"
 fi
@@ -4112,6 +4240,9 @@ fi
 if test "$have_rsvg"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES rsvg"
 fi
+if test "$have_thorvg" = 'yes' ; then
+   MAGICK_DELEGATES="$MAGICK_DELEGATES thorvg"
+fi
 if test "$have_tiff"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES tiff"
 fi
@@ -4196,7 +4327,7 @@ fi
 if test "$build_modules" != 'no'; then
     MAGICK_DEP_LIBS="$USER_LIBS $LCMS_LIBS $DMR_LIBS $FREETYPE_LIBS $RAQM_LIBS $LQR_LIBS $FFTW_LIBS $XML_LIBS $FLIF_LIBS $FONTCONFIG_LIBS $XEXT_LIBS $IPC_LIBS $X11_LIBS $XT_LIBS $BZLIB_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS"
 else
-    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $UHDR_LIBS"
+    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $THORVG_LIBS $UHDR_LIBS"
 fi
 MAGICK_EXTRA_DEP_LIBS="$GOMP_LIBS"
 AC_SUBST([MAGICK_DEP_LIBS])
@@ -4247,6 +4378,11 @@ AC_MSG_RESULT([-------------------------------------------------------------])
 AC_MSG_RESULT([Update ImageMagick configuration])
 
 rm -f magick-version
+
+result_apple_font_dir='none'
+if test "${apple_font_dir}x" != 'x'; then
+    result_apple_font_dir=$apple_font_dir
+fi
 
 result_dejavu_font_dir='none'
 if test "${dejavu_font_dir}x" != 'x'; then
@@ -4391,6 +4527,7 @@ Delegate library configuration:
   RAQM              --with-raqm=$with_raqm			$have_raqm
   RAW               --with-raw=$with_raw			$have_raw
   RSVG              --with-rsvg=$with_rsvg			$have_rsvg
+  THORVG            --with-thorvg=$with_thorvg			$have_thorvg
   TIFF              --with-tiff=$with_tiff			$have_tiff
   UHDR              --with-uhdr=$with_uhdr			$have_uhdr
   WEBP              --with-webp=$with_webp			$have_webp
@@ -4427,7 +4564,7 @@ Options used to compile and link:
   CC                = $CC
   CFLAGS            = $CFLAGS
   CPPFLAGS          = $CPPFLAGS
-  PCFLAGS           = $PCFLAGS
+  PCFLAGS           = $MAGICK_PCFLAGS
   DEFS              = $DEFS
   LDFLAGS           = $LDFLAGS
   LIBS              = $MAGICK_DEP_LIBS $MAGICK_EXTRA_DEP_LIBS

@@ -108,14 +108,18 @@ MagickExport MagickBooleanType AppendValueToLinkedList(
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if (list_info->elements == list_info->capacity)
-    return(MagickFalse);
   next=(ElementInfo *) AcquireMagickMemory(sizeof(*next));
   if (next == (ElementInfo *) NULL)
     return(MagickFalse);
   next->value=(void *) value;
   next->next=(ElementInfo *) NULL;
   LockSemaphoreInfo(list_info->semaphore);
+  if (list_info->elements == list_info->capacity)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      next=(ElementInfo *) RelinquishMagickMemory(next);
+      return(MagickFalse);
+    }
   if (list_info->next == (ElementInfo *) NULL)
     list_info->next=next;
   if (list_info->elements == 0)
@@ -294,9 +298,12 @@ MagickExport void *GetLastValueInLinkedList(LinkedListInfo *list_info)
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if (list_info->elements == 0)
-    return((void *) NULL);
   LockSemaphoreInfo(list_info->semaphore);
+  if (list_info->elements == 0)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return((void *) NULL);
+    }
   value=list_info->tail->value;
   UnlockSemaphoreInfo(list_info->semaphore);
   return(value);
@@ -407,7 +414,7 @@ MagickExport void *GetValueFromLinkedList(LinkedListInfo *list_info,
   ElementInfo
     *next;
 
-  ssize_t
+  size_t
     i;
 
   void
@@ -415,9 +422,12 @@ MagickExport void *GetValueFromLinkedList(LinkedListInfo *list_info,
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if (index >= list_info->elements)
-    return((void *) NULL);
   LockSemaphoreInfo(list_info->semaphore);
+  if (index >= list_info->elements)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return((void *) NULL);
+    }
   if (index == 0)
     {
       value=list_info->head->value;
@@ -431,7 +441,7 @@ MagickExport void *GetValueFromLinkedList(LinkedListInfo *list_info,
       return(value);
     }
   next=list_info->head;
-  for (i=0; i < (ssize_t) index; i++)
+  for (i=0; i < index; i++)
     next=next->next;
   value=next->value;
   UnlockSemaphoreInfo(list_info->semaphore);
@@ -454,12 +464,12 @@ MagickExport void *GetValueFromLinkedList(LinkedListInfo *list_info,
 %
 %  The format of the InsertValueInLinkedList method is:
 %
-%      MagickBooleanType InsertValueInLinkedList(ListInfo *list_info,
+%      MagickBooleanType InsertValueInLinkedList(LinkedListInfo *list_info,
 %        const size_t index,const void *value)
 %
 %  A description of each parameter follows:
 %
-%    o list_info: the hashmap info.
+%    o list_info: the linked-list info.
 %
 %    o index: the index.
 %
@@ -472,15 +482,12 @@ MagickExport MagickBooleanType InsertValueInLinkedList(
   ElementInfo
     *next;
 
-  ssize_t
+  size_t
     i;
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
   if (value == (const void *) NULL)
-    return(MagickFalse);
-  if ((index > list_info->elements) ||
-      (list_info->elements == list_info->capacity))
     return(MagickFalse);
   next=(ElementInfo *) AcquireMagickMemory(sizeof(*next));
   if (next == (ElementInfo *) NULL)
@@ -488,6 +495,13 @@ MagickExport MagickBooleanType InsertValueInLinkedList(
   next->value=(void *) value;
   next->next=(ElementInfo *) NULL;
   LockSemaphoreInfo(list_info->semaphore);
+  if ((index > list_info->elements) ||
+      (list_info->elements == list_info->capacity))
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      next=(ElementInfo *) RelinquishMagickMemory(next);
+      return(MagickFalse);
+    }
   if (list_info->elements == 0)
     {
       if (list_info->next == (ElementInfo *) NULL)
@@ -518,13 +532,9 @@ MagickExport MagickBooleanType InsertValueInLinkedList(
               *element;
 
             element=list_info->head;
-            next->next=element->next;
-            for (i=1; i < (ssize_t) index; i++)
-            {
+            for (i=1; i < index; i++)
               element=element->next;
-              next->next=element->next;
-            }
-            next=next->next;
+            next->next=element->next;
             element->next=next;
             if (list_info->next == next->next)
               list_info->next=next;
@@ -550,15 +560,14 @@ MagickExport MagickBooleanType InsertValueInLinkedList(
 %
 %  The format of the InsertValueInSortedLinkedList method is:
 %
-%      MagickBooleanType InsertValueInSortedLinkedList(ListInfo *list_info,
+%      MagickBooleanType InsertValueInSortedLinkedList(
+%        LinkedListInfo *list_info,
 %        int (*compare)(const void *,const void *),void **replace,
 %        const void *value)
 %
 %  A description of each parameter follows:
 %
-%    o list_info: the hashmap info.
-%
-%    o index: the index.
+%    o list_info: the linked-list info.
 %
 %    o compare: the compare method.
 %
@@ -577,7 +586,7 @@ MagickExport MagickBooleanType InsertValueInSortedLinkedList(
   ElementInfo
     *next;
 
-  ssize_t
+  int
     i;
 
   assert(list_info != (LinkedListInfo *) NULL);
@@ -585,46 +594,67 @@ MagickExport MagickBooleanType InsertValueInSortedLinkedList(
   if ((compare == (int (*)(const void *,const void *)) NULL) ||
       (value == (const void *) NULL))
     return(MagickFalse);
-  if (list_info->elements == list_info->capacity)
-    return(MagickFalse);
   next=(ElementInfo *) AcquireMagickMemory(sizeof(*next));
   if (next == (ElementInfo *) NULL)
     return(MagickFalse);
   next->value=(void *) value;
   element=(ElementInfo *) NULL;
   LockSemaphoreInfo(list_info->semaphore);
+  /*
+    Locate the insertion point: on exit, element is the predecessor (NULL for
+    the head) and next->next is the successor (NULL for the tail).
+  */
+  i=1;
   next->next=list_info->head;
   while (next->next != (ElementInfo *) NULL)
   {
-    i=(ssize_t) compare(value,next->next->value);
+    i=compare(value,next->next->value);
     if ((i < 0) || ((replace != (void **) NULL) && (i == 0)))
-      {
-        if (i == 0)
-          {
-            *replace=next->next->value;
-            next->next=next->next->next;
-            if (element != (ElementInfo *) NULL)
-              element->next=(ElementInfo *) RelinquishMagickMemory(
-                element->next);
-            list_info->elements--;
-          }
-        if (element != (ElementInfo *) NULL)
-          element->next=next;
-        else
-          list_info->head=next;
-        break;
-      }
+      break;
     element=next->next;
     next->next=next->next->next;
   }
-  if (next->next == (ElementInfo *) NULL)
+  if ((next->next != (ElementInfo *) NULL) && (i == 0))
     {
-      if (element != (ElementInfo *) NULL)
-        element->next=next;
-      else
-        list_info->head=next;
-      list_info->tail=next;
+      ElementInfo
+        *duplicate;
+
+      /*
+        Replace the duplicate in place; the element count does not grow, so a
+        full list may still accept a replacement.
+      */
+      duplicate=next->next;
+      *replace=duplicate->value;
+      next->next=duplicate->next;
+      if (list_info->next == duplicate)
+        list_info->next=next;
+      if (list_info->tail == duplicate)
+        list_info->tail=next;
+      duplicate=(ElementInfo *) RelinquishMagickMemory(duplicate);
+      list_info->elements--;
     }
+  else
+    {
+      if (list_info->elements == list_info->capacity)
+        {
+          UnlockSemaphoreInfo(list_info->semaphore);
+          next=(ElementInfo *) RelinquishMagickMemory(next);
+          return(MagickFalse);
+        }
+      /*
+        Keep the iterator consistent with InsertValueInLinkedList(): a value
+        inserted immediately before the iterator position (or appended to an
+        exhausted or empty iterator) is returned next.
+      */
+      if (list_info->next == next->next)
+        list_info->next=next;
+    }
+  if (element != (ElementInfo *) NULL)
+    element->next=next;
+  else
+    list_info->head=next;
+  if (next->next == (ElementInfo *) NULL)
+    list_info->tail=next;
   list_info->elements++;
   UnlockSemaphoreInfo(list_info->semaphore);
   return(MagickTrue);
@@ -783,15 +813,22 @@ MagickExport void *RemoveElementByValueFromLinkedList(LinkedListInfo *list_info,
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if ((list_info->elements == 0) || (value == (const void *) NULL))
+  if (value == (const void *) NULL)
     return((void *) NULL);
   LockSemaphoreInfo(list_info->semaphore);
+  if (list_info->elements == 0)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return((void *) NULL);
+    }
   if (value == list_info->head->value)
     {
       if (list_info->next == list_info->head)
         list_info->next=list_info->head->next;
       next=list_info->head;
       list_info->head=list_info->head->next;
+      if (list_info->head == (ElementInfo *) NULL)
+        list_info->tail=(ElementInfo *) NULL;
       next=(ElementInfo *) RelinquishMagickMemory(next);
     }
   else
@@ -861,9 +898,12 @@ MagickExport void *RemoveElementFromLinkedList(LinkedListInfo *list_info,
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if (index >= list_info->elements)
-    return((void *) NULL);
   LockSemaphoreInfo(list_info->semaphore);
+  if (index >= list_info->elements)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return((void *) NULL);
+    }
   if (index == 0)
     {
       if (list_info->next == list_info->head)
@@ -871,6 +911,8 @@ MagickExport void *RemoveElementFromLinkedList(LinkedListInfo *list_info,
       value=list_info->head->value;
       next=list_info->head;
       list_info->head=list_info->head->next;
+      if (list_info->head == (ElementInfo *) NULL)
+        list_info->tail=(ElementInfo *) NULL;
       next=(ElementInfo *) RelinquishMagickMemory(next);
     }
   else
@@ -925,9 +967,12 @@ MagickExport void *RemoveLastElementFromLinkedList(LinkedListInfo *list_info)
 
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
-  if (list_info->elements == 0)
-    return((void *) NULL);
   LockSemaphoreInfo(list_info->semaphore);
+  if (list_info->elements == 0)
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return((void *) NULL);
+    }
   if (list_info->next == list_info->tail)
     list_info->next=(ElementInfo *) NULL;
   if (list_info->elements == 1UL)
@@ -965,7 +1010,7 @@ MagickExport void *RemoveLastElementFromLinkedList(LinkedListInfo *list_info)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ResetLinkedListIterator() resets the lined-list iterator.  Use it in
+%  ResetLinkedListIterator() resets the linked-list iterator.  Use it in
 %  conjunction with GetNextValueInLinkedList() to iterate over all the values
 %  in the linked-list.
 %
@@ -1021,14 +1066,20 @@ MagickPrivate void SetHeadElementInLinkedList(LinkedListInfo *list_info,
   assert(list_info != (LinkedListInfo *) NULL);
   assert(list_info->signature == MagickCoreSignature);
   assert(element != (ElementInfo *) NULL);
+  LockSemaphoreInfo(list_info->semaphore);
   if (element == list_info->head)
-    return;
+    {
+      UnlockSemaphoreInfo(list_info->semaphore);
+      return;
+    }
   prev=list_info->head;
   while (prev != (ElementInfo *) NULL)
   {
     if (prev->next == element)
       {
         prev->next=element->next;
+        if (element == list_info->tail)
+          list_info->tail=prev;
         element->next=list_info->head;
         if (list_info->head == list_info->next)
           list_info->next=element;
@@ -1037,4 +1088,5 @@ MagickPrivate void SetHeadElementInLinkedList(LinkedListInfo *list_info,
       }
     prev=prev->next;
   }
+  UnlockSemaphoreInfo(list_info->semaphore);
 }

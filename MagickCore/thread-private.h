@@ -18,6 +18,8 @@
 #ifndef MAGICKCORE_THREAD_PRIVATE_H
 #define MAGICKCORE_THREAD_PRIVATE_H
 
+#include <limits.h>
+#include <string.h>
 #include "MagickCore/cache.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/resource_.h"
@@ -29,14 +31,12 @@ extern "C" {
 
 #define magick_number_threads(source,destination,chunk,factor) \
   num_threads(GetMagickNumberThreads((source),(destination),(chunk),(factor)))
-#if defined(__clang__) || (__GNUC__ > 3) || ((__GNUC__ == 3) && (__GNUC_MINOR__ > 10))
+#if defined(__clang__) || (__GNUC__ > 3) || ((__GNUC__ == 3) && (__GNUC_MINOR__ >= 1))
 #define MagickCachePrefetch(address,mode,locality) \
   __builtin_prefetch(address,mode,locality)
 #else
 #define MagickCachePrefetch(address,mode,locality) \
-  magick_unreferenced(address); \
-  magick_unreferenced(mode); \
-  magick_unreferenced(locality);
+  ((void) (address), (void) (mode), (void) (locality))
 #endif
 
 #if defined(MAGICKCORE_THREAD_SUPPORT)
@@ -48,7 +48,7 @@ extern "C" {
 #endif
 
 static inline int GetMagickNumberThreads(const Image *source,
-  const Image *destination,const size_t chunk,const int factor)
+  const Image *destination,const size_t chunk,const double factor)
 {
   const CacheType
     destination_type = (CacheType) GetImagePixelCacheType(destination),
@@ -57,20 +57,26 @@ static inline int GetMagickNumberThreads(const Image *source,
   size_t
     max_threads = (size_t) GetMagickResourceLimit(ThreadResource),
     number_threads = 1UL,
-    workload_factor = 64UL << factor;
+    pixels_per_thread = CastDoubleToSizeT(262144.0*factor);
 
-  /*
-    Determine number of threads based on workload.
-  */
-  number_threads=(chunk <= workload_factor) ? 1UL :
-    (chunk >= (workload_factor << 6)) ? max_threads :
-    1UL+(chunk-workload_factor)*(max_threads-1L)/(((workload_factor << 6))-1L);
-  /*
-    Limit threads for non-memory or non-map cache sources/destinations.
-  */
+  if (max_threads == 0)
+    max_threads=1UL;
+  if (pixels_per_thread != 0)
+    {
+      const size_t total_pixels = ((source->columns != 0) &&
+        (chunk > (~((size_t) 0))/source->columns)) ? ~((size_t) 0) :
+        chunk*source->columns;  /* saturate instead of wrapping */
+      number_threads=(total_pixels < pixels_per_thread) ? 1UL :
+        MagickMin(max_threads,total_pixels/pixels_per_thread+
+        ((total_pixels % pixels_per_thread) != 0 ? 1UL : 0UL));
+    }
   if (((source_type != MemoryCache) && (source_type != MapCache)) ||
       ((destination_type != MemoryCache) && (destination_type != MapCache)))
-    number_threads=MagickMin(number_threads,4);
+    number_threads=MagickMin(number_threads,4UL);
+  if (number_threads < 1UL)
+    number_threads=1UL;  /* num_threads(0) is invalid in OpenMP */
+  if (number_threads > (size_t) INT_MAX)
+    number_threads=(size_t) INT_MAX;
   return((int) number_threads);
 }
 
@@ -84,6 +90,47 @@ static inline MagickThreadType GetMagickThreadId(void)
   return(getpid());
 #endif
 }
+
+static inline size_t GetMagickThreadSlotCount(const size_t element_size)
+{
+  MagickSizeType
+    limit;
+
+  size_t
+    max_threads,
+    number_threads;
+
+  /*
+    Per-thread working buffers.
+  */
+  max_threads=(size_t) MAGICK_SSIZE_MAX/(element_size != 0 ? element_size : 1)-1;
+  limit=GetMagickResourceLimit(ThreadResource);
+  if (limit > (MagickSizeType) max_threads)
+    limit=(MagickSizeType) max_threads;
+  number_threads=(size_t) limit;
+  if (number_threads == 0)
+    number_threads=1;
+  return(number_threads);
+}
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+static inline int GetMagickNumberThreadsCapped(const Image *source,const Image *destination,
+  const size_t chunk,const double factor,const size_t slots)
+{
+  int
+    number_threads;
+
+  number_threads=GetMagickNumberThreads(source,destination,chunk,factor);
+  if ((slots < (size_t) INT_MAX) && ((size_t) number_threads > slots))
+    number_threads=(int) slots;
+  if (number_threads < 1)
+    number_threads=1;
+  return(number_threads);
+}
+
+#define magick_number_threads_capped(source,destination,chunk,factor,slots) \
+  num_threads(GetMagickNumberThreadsCapped((source),(destination),(chunk),(factor),(slots)))
+#endif
 
 static inline void GetMagickThreadFilename(const char *filename,
   char *thread_filename)
@@ -103,7 +150,8 @@ static inline void GetMagickThreadFilename(const char *filename,
   id=GetMagickThreadId();
   (void) memcpy(bytes,&id,sizeof(id));
   for (i=0; i < (ssize_t) sizeof(bytes); i++)
-    (void) FormatLocaleString(thread_id+2*i,MagickPathExtent,"%02x",bytes[i]);
+    (void) FormatLocaleString(thread_id+2*i,sizeof(thread_id)-(size_t) (2*i),
+      "%02x",bytes[i]);
   thread_id[sizeof(thread_id)-1]='\0';
   (void) FormatLocaleString(thread_filename,MagickPathExtent,"%s|%s",thread_id,
     filename);
@@ -183,7 +231,7 @@ static inline void SetOpenMPMaximumThreads(const int magick_unused(threads))
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
 static inline void SetOpenMPMaxActiveLevels(const int value)
 {
-#if defined(MAGICKCORE_WINDOWS_SUPPORT)
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) && !defined(__MINGW32__)
   omp_set_nested(value);
 #else
   omp_set_max_active_levels(value ? 2 : 1);

@@ -105,8 +105,10 @@
   Define Declarations.
 */
 #define ThrowMSLException(severity,tag,reason) \
-  (void) ThrowMagickException(msl_info->exception,GetMagickModule(),severity, \
-    tag,"`%s'",reason);
+  do { \
+    (void) ThrowMagickException(msl_info->exception,GetMagickModule(),severity, \
+      tag,"`%s'",reason); \
+  } while (0)
 
 /*
   Typedef declarations.
@@ -269,6 +271,7 @@ static ssize_t MSLPushImage(MSLInfo *msl_info,Image *image)
     msl_info->exception);
   msl_info->image[n]=(Image *) image;
   if ((msl_info->image_info[n] == (ImageInfo *) NULL) ||
+      (msl_info->draw_info[n] == (DrawInfo *) NULL) ||
       (msl_info->attributes[n] == (Image *) NULL))
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed")
   if (msl_info->number_groups != 0)
@@ -281,8 +284,8 @@ static void MSLPopImage(MSLInfo *msl_info)
   if (msl_info->number_groups != 0)
     return;
   if (msl_info->image[msl_info->n] != (Image *) NULL)
-    msl_info->image[msl_info->n]=DestroyImage(msl_info->image[msl_info->n]);
-  msl_info->attributes[msl_info->n]=DestroyImage(
+    msl_info->image[msl_info->n]=DestroyImageList(msl_info->image[msl_info->n]);
+  msl_info->attributes[msl_info->n]=DestroyImageList(
     msl_info->attributes[msl_info->n]);
   msl_info->draw_info[msl_info->n]=DestroyDrawInfo(
     msl_info->draw_info[msl_info->n]);
@@ -412,8 +415,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -429,8 +436,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickNoiseOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedNoiseType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedNoiseType",
+                            value);
+                          break;
+                        }
                       noise=(NoiseType) option;
                       break;
                     }
@@ -452,7 +462,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           if (noise_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=noise_image;
           break;
         }
@@ -517,8 +527,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickAlignOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedAlignType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedAlignType",
+                            value);
+                          break;
+                        }
                       draw_info->align=(AlignType) option;
                       break;
                     }
@@ -527,8 +540,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       draw_info->stroke_antialias=(MagickBooleanType) option;
                       draw_info->text_antialias=(MagickBooleanType) option;
                       break;
@@ -598,8 +615,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickGravityOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedGravityType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedGravityType",
+                            value);
+                          break;
+                        }
                       draw_info->gravity=(GravityType) option;
                       break;
                     }
@@ -666,8 +687,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStretchOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStretchType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedStretchType",
+                            value);
+                          break;
+                        }
                       draw_info->stretch=(StretchType) option;
                       break;
                     }
@@ -687,8 +712,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStyleOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStyleType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedStyleType",
+                            value);
+                          break;
+                        }
                       draw_info->style=(StyleType) option;
                       break;
                     }
@@ -775,7 +803,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               }
             }
           (void) FormatLocaleString(text,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) geometry.width,(double)
+            "%.17gx%.17g%+.20g%+.20g",(double) geometry.width,(double)
             geometry.height,(double) geometry.x,(double) geometry.y);
           CloneString(&draw_info->geometry,text);
           draw_info->affine.sx=affine.sx*current.sx+affine.ry*current.rx;
@@ -824,8 +852,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       stack=(MagickBooleanType) option;
                       break;
                     }
@@ -845,7 +877,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (append_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=append_image;
           break;
         }
@@ -865,11 +897,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             }
 
           new_image=AutoOrientImage(msl_info->image[n],
-              msl_info->image[n]->orientation, exception);
+            msl_info->image[n]->orientation,msl_info->exception);
           if (new_image == (Image *) NULL)
             break;
 
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=new_image;
           break;
         }
@@ -910,8 +942,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -971,7 +1007,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           if (blur_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=blur_image;
           break;
         }
@@ -1008,8 +1044,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickComposeOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedComposeType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedComposeType",
+                            value);
+                          break;
+                        }
                       msl_info->image[n]->compose=(CompositeOperator) option;
                       break;
                     }
@@ -1081,7 +1121,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->image[n]->compose,msl_info->exception);
           if (border_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=border_image;
           break;
         }
@@ -1160,7 +1200,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (colorize_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=colorize_image;
           break;
         }
@@ -1232,7 +1272,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->exception);
         if (newImage == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=newImage;
         break;
         }
@@ -1337,7 +1377,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (chop_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=chop_image;
           break;
         }
@@ -1510,8 +1550,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickComposeOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedComposeType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedComposeType",
+                            value);
+                          break;
+                        }
                       compose=(CompositeOperator) option;
                       break;
                     }
@@ -1531,6 +1575,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       if ((prop != (const char *) NULL)  &&
                           (LocaleCompare(prop,value) == 0))
                         {
+                          if (msl_info->image[j] == (Image *) NULL)
+                            break;
                           composite_image=CloneImage(msl_info->image[j],0,0,
                             MagickFalse,exception);
                           break;
@@ -1576,8 +1622,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -1609,8 +1659,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickGravityOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedGravityType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedGravityType",
+                            value);
+                          break;
+                        }
                       msl_info->image[n]->gravity=(GravityType) option;
                       break;
                     }
@@ -1631,23 +1685,28 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 case 'm':
                 {
                   if (LocaleCompare(keyword,"mask") == 0)
-                    for (j=0; j < msl_info->n; j++)
                     {
-                      const char
-                        *property;
+                      for (j=0; j < msl_info->n; j++)
+                      {
+                        const char
+                          *property;
 
-                      property=GetImageProperty(msl_info->attributes[j],"id",
-                        exception);
-                      if ((property != (const char *) NULL)  &&
-                          (LocaleCompare(property,value) == 0))
-                        {
-                          SetImageType(composite_image,TrueColorAlphaType,
-                            exception);
-                          (void) CompositeImage(composite_image,
-                            msl_info->image[j],CopyAlphaCompositeOp,MagickTrue,
-                            0,0,exception);
-                          break;
-                        }
+                        property=GetImageProperty(msl_info->attributes[j],"id",
+                          exception);
+                        if ((property != (const char *) NULL)  &&
+                            (LocaleCompare(property,value) == 0))
+                          {
+                            if (msl_info->image[j] == (Image *) NULL)
+                              break;
+                            SetImageType(composite_image,TrueColorAlphaType,
+                              exception);
+                            (void) CompositeImage(composite_image,
+                              msl_info->image[j],CopyAlphaCompositeOp,MagickTrue,
+                              0,0,exception);
+                            break;
+                          }
+                      }
+                      break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
                     keyword);
@@ -1687,6 +1746,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       {
                         q=GetCacheViewAuthenticPixels(composite_view,0,r,
                           composite_image->columns,1,exception);
+                        if (q == (Quantum *) NULL)
+                          break;
                         for (k=0; k < (ssize_t) composite_image->columns; k++)
                         {
                           if (GetPixelAlpha(composite_image,q) == OpaqueAlpha)
@@ -1709,6 +1770,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"rotate") == 0)
                     {
+                      if (rotate_image != (Image *) NULL)
+                        rotate_image=DestroyImageList(rotate_image);
                       rotate_image=RotateImage(composite_image,
                         StringToDouble(value,(char **) NULL),exception);
                       break;
@@ -1728,8 +1791,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       tile=(MagickBooleanType) option;
                       (void) tile;
                       if (rotate_image != (Image *) NULL)
@@ -1752,7 +1819,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                                compose,MagickTrue,x,y,exception);
                          }
                       if (rotate_image != (Image *) NULL)
-                        rotate_image=DestroyImage(rotate_image);
+                        rotate_image=DestroyImageList(rotate_image);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -1793,7 +1860,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             }
           image=msl_info->image[n];
           (void) FormatLocaleString(composite_geometry,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) composite_image->columns,
+            "%.17gx%.17g%+.20g%+.20g",(double) composite_image->columns,
             (double) composite_image->rows,(double) geometry.x,(double)
             geometry.y);
           flags=ParseGravityGeometry(image,composite_geometry,&geometry,
@@ -1813,7 +1880,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 composite_image->rows)/2;
               CompositeImage(image,rotate_image,compose,MagickTrue,geometry.x,
                 geometry.y,exception);
-              rotate_image=DestroyImage(rotate_image);
+              rotate_image=DestroyImageList(rotate_image);
             }
           (void) SetImageChannelMask(image,channel_mask);
           composite_image=DestroyImage(composite_image);
@@ -1852,8 +1919,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       sharpen=(MagickBooleanType) option;
                       break;
                     }
@@ -1971,7 +2042,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (crop_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=crop_image;
           break;
         }
@@ -2057,7 +2128,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (despeckle_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=despeckle_image;
           break;
         }
@@ -2144,8 +2215,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickAlignOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedAlignType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedAlignType",
+                            value);
+                          break;
+                        }
                       draw_info->align=(AlignType) option;
                       break;
                     }
@@ -2154,8 +2228,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       draw_info->stroke_antialias=(MagickBooleanType) option;
                       draw_info->text_antialias=(MagickBooleanType) option;
                       break;
@@ -2227,8 +2305,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickGravityOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedGravityType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedGravityType",
+                            value);
+                          break;
+                        }
                       draw_info->gravity=(GravityType) option;
                       break;
                     }
@@ -2314,8 +2396,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStretchOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStretchType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedStretchType",
+                            value);
+                          break;
+                        }
                       draw_info->stretch=(StretchType) option;
                       break;
                     }
@@ -2335,8 +2421,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStyleOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStyleType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedStyleType",
+                            value);
+                          break;
+                        }
                       draw_info->style=(StyleType) option;
                       break;
                     }
@@ -2425,7 +2514,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               }
             }
           (void) FormatLocaleString(text,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) geometry.width,(double)
+            "%.17gx%.17g%+.20g%+.20g",(double) geometry.width,(double)
             geometry.height,(double) geometry.x,(double) geometry.y);
           CloneString(&draw_info->geometry,text);
           draw_info->affine.sx=affine.sx*current.sx+affine.ry*current.rx;
@@ -2508,7 +2597,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (edge_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=edge_image;
           break;
         }
@@ -2587,7 +2676,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry_info.sigma,msl_info->exception);
           if (emboss_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=emboss_image;
           break;
         }
@@ -2619,7 +2708,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (enhance_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=enhance_image;
           break;
         }
@@ -2674,7 +2763,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (newImage == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=newImage;
           break;
         }
@@ -2707,7 +2796,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (flip_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=flip_image;
           break;
         }
@@ -2739,7 +2828,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (flop_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=flop_image;
           break;
         }
@@ -2780,8 +2869,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickComposeOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedComposeType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedComposeType",
+                            value);
+                          break;
+                        }
                       msl_info->image[n]->compose=(CompositeOperator) option;
                       break;
                     }
@@ -2887,7 +2980,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->image[n]->compose,msl_info->exception);
           if (frame_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=frame_image;
           break;
         }
@@ -2948,8 +3041,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -3023,28 +3120,34 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               {
                 if (LocaleCompare(keyword,"height") == 0)
                   {
-                    (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+                    char
+                      text[MagickPathExtent];
+
+                    (void) FormatLocaleString(text,MagickPathExtent,"%.17g",
                       (double) msl_info->image[n]->rows);
-                    (void) SetImageProperty(msl_info->attributes[n],key,value,
-                      exception);
+                    (void) SetImageProperty(msl_info->attributes[n],key,text,
+                      msl_info->exception);
                     break;
                   }
                 ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-                magick_fallthrough;
+                break;
               }
               case 'W':
               case 'w':
               {
                 if (LocaleCompare(keyword,"width") == 0)
                   {
-                    (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+                    char
+                      text[MagickPathExtent];
+
+                    (void) FormatLocaleString(text,MagickPathExtent,"%.17g",
                       (double) msl_info->image[n]->columns);
-                    (void) SetImageProperty(msl_info->attributes[n],key,value,
-                      exception);
+                    (void) SetImageProperty(msl_info->attributes[n],key,text,
+                      msl_info->exception);
                     break;
                   }
                 ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-                magick_fallthrough;
+                break;
               }
               default:
               {
@@ -3199,7 +3302,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->image[n]->interpolate,msl_info->exception);
           if (implode_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=implode_image;
           break;
         }
@@ -3311,7 +3414,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (magnify_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=magnify_image;
           break;
         }
@@ -3355,8 +3458,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       dither=(MagickBooleanType) option;
                       break;
                     }
@@ -3378,6 +3485,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       if ((prop != (const char *) NULL)  &&
                           (LocaleCompare(prop,value) == 0))
                         {
+                          if (msl_info->image[j] == (Image *) NULL)
+                            break;
                           affinity_image=CloneImage(msl_info->image[j],0,0,
                             MagickFalse,exception);
                           break;
@@ -3608,7 +3717,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (median_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=median_image;
           break;
         }
@@ -3640,7 +3749,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (minify_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=minify_image;
           break;
         }
@@ -3808,8 +3917,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -3825,8 +3938,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       gray=(MagickBooleanType) option;
                       break;
                     }
@@ -3876,8 +3993,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -3966,7 +4087,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry_info.sigma,msl_info->exception);
           if (paint_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=paint_image;
           break;
         }
@@ -4006,8 +4127,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       option=ParseChannelOption(value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedChannelType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedChannelType",
+                            value);
+                          break;
+                        }
                       channel=(ChannelType) option;
                       break;
                     }
@@ -4152,16 +4277,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     if ((*p == ':') && (IsPathDirectory(keyword) < 0) &&
                         (IsPathAccessible(keyword) == MagickFalse))
                       {
-                        char
-                          *q;
-
                         /*
                           Look for profile name (e.g. name:profile).
                         */
                         (void) CopyMagickString(name,filename,(size_t)
                           (p-filename+1));
-                        for (q=filename; *q != '\0'; q++)
-                          *q=(*++p);
+                        (void) memmove(filename,p+1,strlen(p));
                         break;
                       }
                   new_profile=FileToStringInfo(filename,~0UL,exception);
@@ -4185,7 +4306,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     GetStringInfoLength(profile),exception);
                 profile_name=GetNextImageProfile(profile_image);
               }
-              profile_image=DestroyImage(profile_image);
+              profile_image=DestroyImageList(profile_image);
             }
             break;
           }
@@ -4233,8 +4354,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickColorspaceOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,
-                          "UnrecognizedColorspaceType",value);
+                        {
+                          ThrowMSLException(OptionError,
+                            "UnrecognizedColorspaceType",value);
+                          break;
+                        }
                       quantize_info.colorspace=(ColorspaceType) option;
                       break;
                     }
@@ -4250,8 +4374,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickDitherOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       quantize_info.dither_method=(DitherMethod) option;
                       break;
                     }
@@ -4267,8 +4395,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       quantize_info.measure_error=(MagickBooleanType) option;
                       break;
                     }
@@ -4366,8 +4498,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickAlignOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedAlignType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedAlignType",
+                            value);
+                          break;
+                        }
                       draw_info->align=(AlignType) option;
                       break;
                     }
@@ -4376,8 +4511,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedBooleanType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedBooleanType",
+                            value);
+                          break;
+                        }
                       draw_info->stroke_antialias=(MagickBooleanType) option;
                       draw_info->text_antialias=(MagickBooleanType) option;
                       break;
@@ -4449,8 +4588,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickGravityOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedGravityType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedGravityType",
+                            value);
+                          break;
+                        }
                       draw_info->gravity=(GravityType) option;
                       break;
                     }
@@ -4516,8 +4659,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStretchOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStretchType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,
+                              "UnrecognizedStretchType",
+                            value);
+                          break;
+                        }
                       draw_info->stretch=(StretchType) option;
                       break;
                     }
@@ -4537,8 +4684,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickStyleOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedStyleType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedStyleType",
+                            value);
+                          break;
+                        }
                       draw_info->style=(StyleType) option;
                       break;
                     }
@@ -4625,7 +4775,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               }
             }
           (void) FormatLocaleString(text,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) geometry.width,(double)
+            "%.17gx%.17g%+.20g%+.20g",(double) geometry.width,(double)
             geometry.height,(double) geometry.x,(double) geometry.y);
           CloneString(&draw_info->geometry,text);
           draw_info->affine.sx=affine.sx*current.sx+affine.ry*current.rx;
@@ -4741,8 +4891,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedNoiseType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedNoiseType",
+                            value);
+                          break;
+                        }
                       raise=(MagickBooleanType) option;
                       break;
                     }
@@ -4793,6 +4946,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 if (LocaleCompare(keyword,"filename") == 0)
                   {
                     char
+                      *guard_key,
                       thread_filename[MagickPathExtent];
 
                     Image
@@ -4808,13 +4962,21 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                           "VectorGraphicsNestedTooDeeply","`%s'",value);
                         break;
                       }
-                    (void) AddValueToSplayTree(msl_tree,ConstantString(
-                      thread_filename),(void *) 1);
+                    guard_key=ConstantString(thread_filename);
+                    if ((guard_key == (char *) NULL) ||
+                        (AddValueToSplayTree(msl_tree,guard_key,(void *) 1) == MagickFalse))
+                      {
+                        guard_key=DestroyString(guard_key);
+                        ThrowMSLException(ResourceLimitError,
+                          "MemoryAllocationFailed",value);
+                        break;
+                      }
                     *msl_info->image_info[n]->magick='\0';
                     (void) CopyMagickString(msl_info->image_info[n]->filename,
                       value,MagickPathExtent);
                     next=ReadImage(msl_info->image_info[n],exception);
                     CatchException(exception);
+                    (void) DeleteNodeFromSplayTree(msl_tree,thread_filename);
                     if (next == (Image *) NULL)
                       continue;
                     AppendImageToList(&msl_info->image[n],next);
@@ -4896,7 +5058,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (paint_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=paint_image;
           break;
         }
@@ -5119,7 +5281,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->image[n]->filter,msl_info->exception);
         if (resample_image == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=resample_image;
       }
       break;
@@ -5160,8 +5322,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickFilterOptions,MagickFalse,
                         value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedNoiseType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedNoiseType",
+                            value);
+                          break;
+                        }
                       filter=(FilterType) option;
                       break;
                     }
@@ -5218,7 +5383,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry.height,filter,msl_info->exception);
           if (resize_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=resize_image;
           break;
         }
@@ -5298,90 +5463,10 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (roll_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=roll_image;
           break;
         }
-      else if (LocaleCompare((const char *) tag,"roll") == 0)
-      {
-        if ((n < 1) || (msl_info->image[n] == (Image *) NULL))
-        {
-          ThrowMSLException(OptionError,"NoImagesDefined",
-            (const char *) tag);
-          break;
-        }
-        /* init the values */
-        width=msl_info->image[n]->columns;
-        height=msl_info->image[n]->rows;
-        x = y = 0;
-        if (attributes == (const xmlChar **) NULL)
-          break;
-        for (i=0; (attributes[i] != (const xmlChar *) NULL); i++)
-        {
-          keyword=(const char *) attributes[i++];
-          attribute=InterpretImageProperties(msl_info->image_info[n],
-            msl_info->attributes[n],(const char *) attributes[i],exception);
-          CloneString(&value,attribute);
-          attribute=DestroyString(attribute);
-        switch (*keyword)
-        {
-          case 'G':
-          case 'g':
-          {
-          if (LocaleCompare(keyword,"geometry") == 0)
-            {
-            (void) ParseMetaGeometry(value,&x,&y,&width,&height);
-            break;
-            }
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-          case 'X':
-          case 'x':
-          {
-          if (LocaleCompare(keyword,"x") == 0)
-            {
-            x = StringToLong( value );
-            break;
-            }
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-          case 'Y':
-          case 'y':
-          {
-          if (LocaleCompare(keyword,"y") == 0)
-            {
-            y = StringToLong( value );
-            break;
-            }
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-          default:
-          {
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-        }
-        }
-
-        /*
-          process image.
-        */
-        {
-        Image
-          *newImage;
-
-        newImage=RollImage(msl_info->image[n], x, y, msl_info->exception);
-        if (newImage == (Image *) NULL)
-          break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
-        msl_info->image[n]=newImage;
-        }
-
-        break;
-      }
       if (LocaleCompare((const char *) tag,"rotate") == 0)
         {
           Image
@@ -5445,73 +5530,10 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (rotate_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=rotate_image;
           break;
         }
-      else if (LocaleCompare((const char *) tag,"rotate") == 0)
-      {
-        /* init the values */
-        double  degrees = 0;
-
-        if ((n < 1) || (msl_info->image[n] == (Image *) NULL))
-        {
-          ThrowMSLException(OptionError,"NoImagesDefined",
-            (const char *) tag);
-          break;
-        }
-        if (attributes == (const xmlChar **) NULL)
-          break;
-        for (i=0; (attributes[i] != (const xmlChar *) NULL); i++)
-        {
-          keyword=(const char *) attributes[i++];
-          attribute=InterpretImageProperties(msl_info->image_info[n],
-            msl_info->attributes[n],(const char *) attributes[i],exception);
-          CloneString(&value,attribute);
-          attribute=DestroyString(attribute);
-        switch (*keyword)
-        {
-          case 'D':
-          case 'd':
-          {
-          if (LocaleCompare(keyword,"degrees") == 0)
-            {
-            degrees = StringToDouble(value,(char **) NULL);
-            break;
-            }
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-          default:
-          {
-          ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-          break;
-          }
-        }
-        }
-
-        /*
-          process image.
-        */
-        {
-        Image
-          *newImage;
-
-        newImage=RotateImage(msl_info->image[n], degrees, msl_info->exception);
-        if (newImage == (Image *) NULL)
-          break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
-        msl_info->image[n]=newImage;
-        }
-
-        break;
-      }
-      ThrowMSLException(OptionError,"UnrecognizedElement",(const char *) tag);
-      break;
-    }
-    case 'S':
-    case 's':
-    {
       if (LocaleCompare((const char *) tag,"sample") == 0)
         {
           Image
@@ -5585,7 +5607,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry.height,msl_info->exception);
           if (sample_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=sample_image;
           break;
         }
@@ -5662,7 +5684,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry.height,msl_info->exception);
           if (scale_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=scale_image;
           break;
         }
@@ -5711,8 +5733,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickColorspaceOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,
-                          "UnrecognizedColorspaceType",value);
+                        {
+                          ThrowMSLException(OptionError,
+                            "UnrecognizedColorspaceType",value);
+                          break;
+                        }
                       colorspace=(ColorspaceType) option;
                       break;
                     }
@@ -5790,9 +5815,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
 
                     property=GetImageProperty(msl_info->attributes[j],"id",
                       exception);
-                    if (LocaleCompare(property,value) == 0)
+                    if ((property != (const char *) NULL) &&
+                        (msl_info->image[j] != (Image *) NULL) &&
+                        (LocaleCompare(property,value) == 0))
                       {
-                        SetImageMask(msl_info->image[n],ReadPixelMask,
+                        (void) SetImageMask(msl_info->image[n],ReadPixelMask,
                           msl_info->image[j],exception);
                         break;
                       }
@@ -5808,9 +5835,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
 
                     property=GetImageProperty(msl_info->attributes[j],"id",
                       exception);
-                    if (LocaleCompare(property,value) == 0)
+                    if ((property != (const char *) NULL) &&
+                        (msl_info->image[j] != (Image *) NULL) &&
+                        (LocaleCompare(property,value) == 0))
                       {
-                        SetImageMask(msl_info->image[n],ReadPixelMask,
+                        (void) SetImageMask(msl_info->image[n],ReadPixelMask,
                           msl_info->image[j],exception);
                         break;
                       }
@@ -5825,8 +5854,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   colorspace=(ColorspaceType) ParseCommandOption(
                     MagickColorspaceOptions,MagickFalse,value);
                   if (colorspace < 0)
-                    ThrowMSLException(OptionError,"UnrecognizedColorspace",
-                      value);
+                    {
+                      ThrowMSLException(OptionError,"UnrecognizedColorspace",
+                        value);
+                      break;
+                    }
                   (void) TransformImageColorspace(msl_info->image[n],
                     (ColorspaceType) colorspace,exception);
                   break;
@@ -5898,11 +5930,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 if (image_option != (const char *) NULL)
                   flags=ParseAbsoluteGeometry(image_option,&page_geometry);
                 flags=ParseAbsoluteGeometry(value,&page_geometry);
-                (void) FormatLocaleString(page,MagickPathExtent,"%.20gx%.20g",
+                (void) FormatLocaleString(page,MagickPathExtent,"%.17gx%.17g",
                   (double) page_geometry.width,(double) page_geometry.height);
                 if (((flags & XValue) != 0) || ((flags & YValue) != 0))
                   (void) FormatLocaleString(page,MagickPathExtent,
-                    "%.20gx%.20g%+.20g%+.20g",(double) page_geometry.width,
+                    "%.17gx%.17g%+.20g%+.20g",(double) page_geometry.width,
                     (double) page_geometry.height,(double) page_geometry.x,
                     (double) page_geometry.y);
                 (void) SetImageOption(msl_info->image_info[n],keyword,page);
@@ -5994,8 +6026,11 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       option=ParseCommandOption(MagickBooleanOptions,
                         MagickFalse,value);
                       if (option < 0)
-                        ThrowMSLException(OptionError,"UnrecognizedNoiseType",
-                          value);
+                        {
+                          ThrowMSLException(OptionError,"UnrecognizedNoiseType",
+                            value);
+                          break;
+                        }
                       gray=(MagickBooleanType) option;
                       break;
                     }
@@ -6015,7 +6050,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry_info.sigma,msl_info->exception);
           if (shade_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=shade_image;
           break;
         }
@@ -6117,7 +6152,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             (ssize_t) ceil(geometry_info.psi-0.5),msl_info->exception);
           if (shadow_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=shadow_image;
           break;
         }
@@ -6189,7 +6224,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->exception);
         if (newImage == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=newImage;
         break;
         }
@@ -6277,7 +6312,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->exception);
         if (newImage == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=newImage;
         }
 
@@ -6371,7 +6406,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             geometry_info.sigma,msl_info->exception);
           if (shear_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=shear_image;
           break;
         }
@@ -6522,7 +6557,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->exception);
           if (spread_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=spread_image;
           break;
         }
@@ -6588,11 +6623,13 @@ static void MSLStartElement(void *context,const xmlChar *tag,
         newImage=SteganoImage(msl_info->image[n], watermark, msl_info->exception);
         if (newImage == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=newImage;
         break;
-        } else
-          ThrowMSLException(OptionError,"MissingWatermarkImage",keyword);
+        }
+        ThrowMSLException(OptionError,"MissingWatermarkImage",
+          (const char *) tag);
+        break;
       }
       else if (LocaleCompare((const char *) tag,"stereo") == 0)
       {
@@ -6655,11 +6692,13 @@ static void MSLStartElement(void *context,const xmlChar *tag,
         newImage=StereoImage(msl_info->image[n], stereoImage, msl_info->exception);
         if (newImage == (Image *) NULL)
           break;
-        msl_info->image[n]=DestroyImage(msl_info->image[n]);
+        msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=newImage;
         break;
-        } else
-          ThrowMSLException(OptionError,"Missing stereo image",keyword);
+        }
+        ThrowMSLException(OptionError,"MissingStereoImage",
+          (const char *) tag);
+        break;
       }
       if (LocaleCompare((const char *) tag,"strip") == 0)
         {
@@ -6747,10 +6786,25 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               ThrowMSLException(OptionError,"NoSuchImage",(const char *) tag);
               break;
             }
-          swap=CloneImage(p,0,0,MagickTrue,msl_info->exception);
-          ReplaceImageInList(&p,CloneImage(q,0,0,MagickTrue,
-            msl_info->exception));
-          ReplaceImageInList(&q,swap);
+          if (p == q)
+            break;
+          {
+            Image
+              *q_clone;
+
+            swap=CloneImage(p,0,0,MagickTrue,msl_info->exception);
+            q_clone=CloneImage(q,0,0,MagickTrue,msl_info->exception);
+            if ((swap == (Image *) NULL) || (q_clone == (Image *) NULL))
+              {
+                if (swap != (Image *) NULL)
+                  swap=DestroyImage(swap);
+                if (q_clone != (Image *) NULL)
+                  q_clone=DestroyImage(q_clone);
+                break;
+              }
+            ReplaceImageInList(&p,q_clone);
+            ReplaceImageInList(&q,swap);
+          }
           msl_info->image[n]=GetFirstImageInList(q);
           break;
         }
@@ -6817,7 +6871,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             msl_info->image[n]->interpolate,msl_info->exception);
           if (swirl_image == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=swirl_image;
           break;
         }
@@ -6890,6 +6944,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                       if ((prop != (const char *) NULL)  &&
                           (LocaleCompare(prop,value) == 0))
                         {
+                          if (msl_info->image[j] == (Image *) NULL)
+                            break;
                           texture_image=CloneImage(msl_info->image[j],0,0,
                             MagickFalse,exception);
                           break;
@@ -6906,7 +6962,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               }
             }
           (void) TextureImage(msl_info->image[n],texture_image,exception);
-          texture_image=DestroyImage(texture_image);
+          texture_image=DestroyImageList(texture_image);
           break;
         }
       else if (LocaleCompare((const char *) tag,"threshold") == 0)
@@ -7025,7 +7081,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           newImage=CropImage(msl_info->image[n],&rectInfo, msl_info->exception);
           if (newImage == (Image *) NULL)
             break;
-          msl_info->image[n]=DestroyImage(msl_info->image[n]);
+          msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=newImage;
           break;
         }
@@ -7065,7 +7121,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     break;
                   }
                 (void) SetMSLAttributes(msl_info,keyword,value);
-                magick_fallthrough;
+                break;
               }
               default:
               {
@@ -7165,10 +7221,12 @@ static void MSLEndElement(void *context,const xmlChar *tag)
           while ((i--) && (msl_info->n > 0))
           {
             if (msl_info->image[msl_info->n] != (Image *) NULL)
-              msl_info->image[msl_info->n]=DestroyImage(
+              msl_info->image[msl_info->n]=DestroyImageList(
                 msl_info->image[msl_info->n]);
-            msl_info->attributes[msl_info->n]=DestroyImage(
+            msl_info->attributes[msl_info->n]=DestroyImageList(
               msl_info->attributes[msl_info->n]);
+            msl_info->draw_info[msl_info->n]=DestroyDrawInfo(
+              msl_info->draw_info[msl_info->n]);
             msl_info->image_info[msl_info->n]=DestroyImageInfo(
               msl_info->image_info[msl_info->n]);
             msl_info->n--;
@@ -7182,18 +7240,7 @@ static void MSLEndElement(void *context,const xmlChar *tag)
     case 'i':
     {
       if (LocaleCompare((const char *) tag, "image") == 0)
-        {
-          if (msl_info->image_info[msl_info->n] != (ImageInfo *) NULL)
-            {
-              char
-                thread_filename[MagickPathExtent];
-
-              GetMagickThreadFilename(
-                msl_info->image_info[msl_info->n]->filename,thread_filename);
-              (void) DeleteNodeFromSplayTree(msl_tree,thread_filename);
-            }
-          MSLPopImage(msl_info);
-        }
+        MSLPopImage(msl_info);
       break;
     }
     case 'L':
@@ -7240,44 +7287,44 @@ static void MSLEndElement(void *context,const xmlChar *tag)
 
 static void MSLCharacters(void *context,const xmlChar *c,int length)
 {
+  char
+    *content;
+
   MSLInfo
     *msl_info;
+
+  size_t
+    extent,
+    offset;
 
   xmlParserCtxtPtr
     parser;
 
-  char
-    *p;
-
-  ssize_t
-    i;
-
   /*
-    Receiving some characters from the parser.
+    Receiving some characters from the parser.  The buffer is not
+    NUL-terminated, so it must be logged with an explicit precision.
   */
+  if ((c == (const xmlChar *) NULL) || (length <= 0))
+    return;
   (void) LogMagickEvent(CoderEvent,GetMagickModule(),
-    "  SAX.characters(%s,%d)",c,length);
+    "  SAX.characters(%.*s,%d)",length,(const char *) c,length);
   parser=(xmlParserCtxtPtr) context;
   msl_info=(MSLInfo *) parser->_private;
+  offset=0;
   if (msl_info->content != (char *) NULL)
-    msl_info->content=(char *) ResizeQuantumMemory(msl_info->content,
-      strlen(msl_info->content)+(size_t) length+MagickPathExtent,
-      sizeof(*msl_info->content));
-  else
-    {
-      msl_info->content=(char *) NULL;
-      if (~(size_t) length >= (MagickPathExtent-1))
-        msl_info->content=(char *) AcquireQuantumMemory((size_t) (length+
-          MagickPathExtent),sizeof(*msl_info->content));
-      if (msl_info->content != (char *) NULL)
-        *msl_info->content='\0';
-    }
-  if (msl_info->content == (char *) NULL)
+    offset=strlen(msl_info->content);
+  if ((size_t) length >= (~(size_t) 0)-offset-MagickPathExtent)
     return;
-  p=msl_info->content+strlen(msl_info->content);
-  for (i=0; i < length; i++)
-    *p++=(char) c[i];
-  *p='\0';
+  extent=offset+(size_t) length+MagickPathExtent;
+  content=(char *) ResizeQuantumMemory(msl_info->content,extent,
+    sizeof(*content));
+  msl_info->content=content;
+  if (content == (char *) NULL)
+    return;
+  if (offset == 0)
+    *content='\0';
+  (void) memcpy(content+offset,c,(size_t) length);
+  content[offset+(size_t) length]='\0';
 }
 
 static void MSLWarning(void *context,const char *format,...)
@@ -7303,20 +7350,15 @@ static void MSLWarning(void *context,const char *format,...)
     extra parameters.
   */
   va_start(operands,format);
-  (void) LogMagickEvent(CoderEvent,GetMagickModule(),"  SAX.warning: ");
-  (void) LogMagickEvent(CoderEvent,GetMagickModule(),format,operands);
+  (void) vsnprintf(reason,MagickPathExtent,format,operands);
+  va_end(operands);
+  (void) LogMagickEvent(CoderEvent,GetMagickModule(),"  SAX.warning: %s",
+    reason);
   parser=(xmlParserCtxtPtr) context;
   msl_info=(MSLInfo *) parser->_private;
-  (void) msl_info;
-#if !defined(MAGICKCORE_HAVE_VSNPRINTF)
-  (void) vsprintf(reason,format,operands);
-#else
-  (void) vsnprintf(reason,MagickPathExtent,format,operands);
-#endif
   message=GetExceptionMessage(errno);
   ThrowMSLException(CoderError,reason,message);
   message=DestroyString(message);
-  va_end(operands);
 }
 
 static void MSLError(void *context,const char *format,...)
@@ -7341,18 +7383,12 @@ static void MSLError(void *context,const char *format,...)
     extra parameters.
   */
   va_start(operands,format);
-  (void) LogMagickEvent(CoderEvent,GetMagickModule(),"  SAX.error: ");
-  (void) LogMagickEvent(CoderEvent,GetMagickModule(),format,operands);
+  (void) vsnprintf(reason,MagickPathExtent,format,operands);
+  va_end(operands);
+  (void) LogMagickEvent(CoderEvent,GetMagickModule(),"  SAX.error: %s",reason);
   parser=(xmlParserCtxtPtr) context;
   msl_info=(MSLInfo *) parser->_private;
-  (void) msl_info;
-#if !defined(MAGICKCORE_HAVE_VSNPRINTF)
-  (void) vsprintf(reason,format,operands);
-#else
-  (void) vsnprintf(reason,MagickPathExtent,format,operands);
-#endif
   ThrowMSLException(DelegateFatalError,reason,"SAX error");
-  va_end(operands);
   xmlStopParser(parser);
 }
 
@@ -7365,8 +7401,8 @@ static void DestroyMSLInfo(MSLInfo *msl_info)
   while (msl_info->n >= 0)
   {
     if (msl_info->image[msl_info->n] != (Image *) NULL)
-      msl_info->image[msl_info->n]=DestroyImage(msl_info->image[msl_info->n]);
-    msl_info->attributes[msl_info->n]=DestroyImage(msl_info->attributes[msl_info->n]);
+      msl_info->image[msl_info->n]=DestroyImageList(msl_info->image[msl_info->n]);
+    msl_info->attributes[msl_info->n]=DestroyImageList(msl_info->attributes[msl_info->n]);
     msl_info->draw_info[msl_info->n]=DestroyDrawInfo(msl_info->draw_info[msl_info->n]);
     msl_info->image_info[msl_info->n]=DestroyImageInfo(msl_info->image_info[msl_info->n]);
     msl_info->n--;
@@ -7440,7 +7476,7 @@ static MagickBooleanType ProcessMSLScript(const ImageInfo *image_info,
   msl_info.draw_info=(DrawInfo **) AcquireQuantumMemory(1,
     sizeof(*msl_info.draw_info));
   /* top of the stack is the MSL file itself */
-  msl_info.image=(Image **) AcquireMagickMemory(sizeof(*msl_info.image));
+  msl_info.image=(Image **) AcquireQuantumMemory(1,sizeof(*msl_info.image));
   msl_info.attributes=(Image **) AcquireQuantumMemory(1,
     sizeof(*msl_info.attributes));
   msl_info.group_info=(MSLGroupInfo *) AcquireQuantumMemory(1,
@@ -7454,6 +7490,10 @@ static MagickBooleanType ProcessMSLScript(const ImageInfo *image_info,
   *msl_info.image_info=CloneImageInfo(image_info);
   *msl_info.draw_info=CloneDrawInfo(image_info,(DrawInfo *) NULL);
   *msl_info.attributes=AcquireImage(image_info,exception);
+  if ((*msl_info.image_info == (ImageInfo *) NULL) ||
+      (*msl_info.draw_info == (DrawInfo *) NULL) ||
+      (*msl_info.attributes == (Image *) NULL))
+    ThrowFatalException(ResourceLimitFatalError,"UnableToInterpretMSLImage");
   (void) SetImageExtent(*msl_info.attributes,1,1,exception);
   msl_info.group_info[0].numImages=0;
   /* the first slot is used to point to the MSL file image */
@@ -7544,7 +7584,7 @@ static Image *ReadMSLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image=(Image *) NULL;
   status=ProcessMSLScript(image_info,&image,exception);
   if ((status == MagickFalse) && (image != (Image *) NULL))
-    image=DestroyImage(image);
+    image=DestroyImageList(image);
   return(GetFirstImageInList(image));
 }
 #endif
@@ -7585,6 +7625,7 @@ ModuleExport size_t RegisterMSLImage(void)
   entry->decoder=(DecodeImageHandler *) ReadMSLImage;
 #endif
   entry->format_type=ImplicitFormatType;
+  entry->flags&=~CoderBlobSupportFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -7665,7 +7706,10 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
 
           adjoin=ParseCommandOption(MagickBooleanOptions,MagickFalse,value);
           if (adjoin < 0)
-            ThrowMSLException(OptionError,"UnrecognizedType",value);
+            {
+              ThrowMSLException(OptionError,"UnrecognizedType",value);
+              break;
+            }
           image_info->adjoin=(MagickBooleanType) adjoin;
           break;
         }
@@ -7676,7 +7720,10 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
 
           alpha=ParseCommandOption(MagickAlphaChannelOptions,MagickFalse,value);
           if (alpha < 0)
-            ThrowMSLException(OptionError,"UnrecognizedType",value);
+            {
+              ThrowMSLException(OptionError,"UnrecognizedType",value);
+              break;
+            }
           if (image != (Image *) NULL)
             (void) SetImageAlphaChannel(image,(AlphaChannelOption) alpha,
               exception);
@@ -7689,7 +7736,10 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
 
           antialias=ParseCommandOption(MagickBooleanOptions,MagickFalse,value);
           if (antialias < 0)
-            ThrowMSLException(OptionError,"UnrecognizedGravityType",value);
+            {
+              ThrowMSLException(OptionError,"UnrecognizedGravityType",value);
+              break;
+            }
           image_info->antialias=(MagickBooleanType) antialias;
           break;
         }
@@ -7701,6 +7751,8 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
           limit=MagickResourceInfinity;
           if (LocaleCompare(value,"unlimited") != 0)
             limit=(MagickSizeType) StringToDoubleInterval(value,100.0);
+          if (limit > GetMagickResourceLimit(AreaResource))
+            limit=GetMagickResourceLimit(AreaResource);  /* never raise */
           (void) SetMagickResourceLimit(AreaResource,limit);
           break;
         }
@@ -7715,7 +7767,6 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
           break;
         }
       ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-      break;
       break;
     }
     case 'B':
@@ -7746,7 +7797,6 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
           break;
         }
       ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
-      break;
       break;
     }
     case 'D':
@@ -7789,7 +7839,10 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
 
           gravity=ParseCommandOption(MagickGravityOptions,MagickFalse,value);
           if (gravity < 0)
-            ThrowMSLException(OptionError,"UnrecognizedGravityType",value);
+            {
+              ThrowMSLException(OptionError,"UnrecognizedGravityType",value);
+              break;
+            }
           (void) SetImageOption(image_info,keyword,value);
           break;
         }
@@ -7847,6 +7900,7 @@ static MagickBooleanType SetMSLAttributes(MSLInfo *msl_info,const char *keyword,
           image->quality=(size_t) StringToLong(value);
           break;
         }
+      ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
       break;
     }
     case 'S':

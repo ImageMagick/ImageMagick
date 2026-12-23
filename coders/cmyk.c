@@ -158,8 +158,7 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
           return((Image *) NULL);
         }
       if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-          image->filename);
+        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
     }
   /*
     Create virtual canvas to support cropping (i.e. image.cmyk[100x100+10+20]).
@@ -183,19 +182,35 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   pixels=GetQuantumPixels(quantum_info);
-  if (image_info->number_scenes != 0)
-    while (image->scene < image_info->scene)
+  if ((image_info->number_scenes != 0) &&
+      (image_info->interlace != PartitionInterlace))
     {
+      ssize_t
+        planes;
+
       /*
-        Skip to next image.
+        Skip to the first requested scene; a scene holds rows x planes chunks.
       */
-      image->scene++;
+      planes=1;
       length=GetQuantumExtent(canvas_image,quantum_info,quantum_type);
-      for (y=0; y < (ssize_t) image->rows; y++)
+      if ((image_info->interlace == LineInterlace) ||
+          (image_info->interlace == PlaneInterlace))
+        {
+          planes=(canvas_image->alpha_trait != UndefinedPixelTrait) ? 5 : 4;
+          length=GetQuantumExtent(canvas_image,quantum_info,CyanQuantum);
+        }
+      while (image->scene < image_info->scene)
       {
-        stream=ReadBlobStream(image,length,pixels,&count);
+        image->scene++;
+        count=(ssize_t) length;
+        for (y=0; y < (ssize_t) (image->rows*(size_t) planes); y++)
+        {
+          stream=ReadBlobStream(image,length,pixels,&count);
+          if (count != (ssize_t) length)
+            break;
+        }
         if (count != (ssize_t) length)
-          break;
+          break;  /* end of data: no more frames to skip */
       }
     }
   count=0;
@@ -294,14 +309,14 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
       }
       case LineInterlace:
       {
-        static QuantumType
+        static const QuantumType
           quantum_types[5] =
           {
             CyanQuantum,
             MagentaQuantum,
             YellowQuantum,
             BlackQuantum,
-            OpacityQuantum
+            AlphaQuantum
           };
 
         /*
@@ -374,7 +389,7 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
                       SetPixelBlack(image,GetPixelBlack(canvas_image,p),q);
                       break;
                     }
-                    case OpacityQuantum:
+                    case AlphaQuantum:
                     {
                       SetPixelAlpha(image,GetPixelAlpha(canvas_image,p),q);
                       break;
@@ -390,6 +405,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
               }
             stream=ReadBlobStream(image,length,pixels,&count);
           }
+          if (status == MagickFalse)
+            break;
           if (image->previous == (Image *) NULL)
             {
               status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
@@ -456,6 +473,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
             }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,LoadImageTag,1,6);
@@ -508,6 +527,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
            }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,LoadImageTag,2,6);
@@ -560,6 +581,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
             }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,LoadImageTag,3,6);
@@ -612,6 +635,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
             }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,LoadImageTag,4,6);
@@ -667,6 +692,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
                 }
               stream=ReadBlobStream(image,length,pixels,&count);
             }
+            if (status == MagickFalse)
+              break;
             if (image->previous == (Image *) NULL)
               {
                 status=SetImageProgress(image,LoadImageTag,5,6);
@@ -674,6 +701,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
                   break;
               }
           }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,LoadImageTag,6,6);
@@ -757,18 +786,30 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
             }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,1,5);
+            status=SetImageProgress(image,LoadImageTag,1,6);
             if (status == MagickFalse)
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("M",image->filename);
         status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
         if (status == MagickFalse)
           break;
+        if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
+          {
+            status=MagickFalse;
+            ThrowFileException(exception,CorruptImageError,
+              "UnexpectedEndOfFile",image->filename);
+            break;
+          }
         length=GetQuantumExtent(canvas_image,quantum_info,MagentaQuantum);
         for (i=0; i < (ssize_t) scene; i++)
         {
@@ -828,18 +869,30 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
            }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,2,5);
+            status=SetImageProgress(image,LoadImageTag,2,6);
             if (status == MagickFalse)
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("Y",image->filename);
         status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
         if (status == MagickFalse)
           break;
+        if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
+          {
+            status=MagickFalse;
+            ThrowFileException(exception,CorruptImageError,
+              "UnexpectedEndOfFile",image->filename);
+            break;
+          }
         length=GetQuantumExtent(canvas_image,quantum_info,YellowQuantum);
         for (i=0; i < (ssize_t) scene; i++)
         {
@@ -900,18 +953,30 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
            }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,3,5);
+            status=SetImageProgress(image,LoadImageTag,3,6);
             if (status == MagickFalse)
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("K",image->filename);
         status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
         if (status == MagickFalse)
           break;
+        if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
+          {
+            status=MagickFalse;
+            ThrowFileException(exception,CorruptImageError,
+              "UnexpectedEndOfFile",image->filename);
+            break;
+          }
         length=GetQuantumExtent(canvas_image,quantum_info,BlackQuantum);
         for (i=0; i < (ssize_t) scene; i++)
         {
@@ -972,20 +1037,32 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
            }
           stream=ReadBlobStream(image,length,pixels,&count);
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,3,5);
+            status=SetImageProgress(image,LoadImageTag,4,6);
             if (status == MagickFalse)
               break;
           }
         if (image->alpha_trait != UndefinedPixelTrait)
           {
             if (CloseBlob(image) == MagickFalse)
-              break;
+              {
+                status=MagickFalse;
+                break;
+              }
             AppendImageFormat("A",image->filename);
             status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
             if (status == MagickFalse)
               break;
+            if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
+              {
+                status=MagickFalse;
+                ThrowFileException(exception,CorruptImageError,
+                  "UnexpectedEndOfFile",image->filename);
+                break;
+              }
             length=GetQuantumExtent(canvas_image,quantum_info,AlphaQuantum);
             for (i=0; i < (ssize_t) scene; i++)
             {
@@ -1022,7 +1099,7 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
               if (q == (Quantum *) NULL)
                 break;
               length=ImportQuantumPixels(canvas_image,(CacheView *) NULL,
-                quantum_info,YellowQuantum,(unsigned char *) stream,exception);
+                quantum_info,AlphaQuantum,(unsigned char *) stream,exception);
               if (SyncAuthenticPixels(canvas_image,exception) == MagickFalse)
                 break;
               if (((y-image->extract_info.y) >= 0) && 
@@ -1046,22 +1123,29 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
                }
               stream=ReadBlobStream(image,length,pixels,&count);
             }
+            if (status == MagickFalse)
+              break;
             if (image->previous == (Image *) NULL)
               {
-                status=SetImageProgress(image,LoadImageTag,4,5);
+                status=SetImageProgress(image,LoadImageTag,5,6);
                 if (status == MagickFalse)
                   break;
               }
           }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,5,5);
+            status=SetImageProgress(image,LoadImageTag,6,6);
             if (status == MagickFalse)
               break;
           }
         break;
       }
     }
+    if (image_info->interlace == PartitionInterlace)
+      (void) CopyMagickString(image->filename,image_info->filename,
+        MagickPathExtent);
     if (status == MagickFalse)
       break;
     SetQuantumImageType(image,quantum_type);
@@ -1071,6 +1155,8 @@ static Image *ReadCMYKImage(const ImageInfo *image_info,
     if (image_info->number_scenes != 0)
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    if (image_info->interlace == PartitionInterlace)
+      break;
     if (count == (ssize_t) length)
       {
         /*
@@ -1181,7 +1267,7 @@ ModuleExport void UnregisterCMYKImage(void)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  WriteCMYKImage() writes an image to a file in cyan, magenta, yellow, and
-%  black,rasterfile format.
+%  black raster format.
 %
 %  The format of the WriteCMYKImage method is:
 %
@@ -1200,6 +1286,9 @@ ModuleExport void UnregisterCMYKImage(void)
 static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
+  InterlaceType
+    interlace;
+
   MagickBooleanType
     status = MagickTrue;
 
@@ -1232,7 +1321,18 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image_info->interlace != PartitionInterlace)
+  interlace=image_info->interlace;
+  if ((interlace == PartitionInterlace) && (image_info->blob != (void *) NULL))
+    {
+      /*
+        An in-memory blob is a single buffer and cannot be partitioned into one
+        file per plane.  Reopening it for each plane reattaches
+        image_info->blob, which is stale once the blob has been resized.  Open
+        the blob once and write the planes contiguously instead.
+      */
+      interlace=PlaneInterlace;
+    }
+  if (interlace != PartitionInterlace)
     {
       /*
         Open output image file.
@@ -1254,14 +1354,14 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
     if (LocaleCompare(image_info->magick,"CMYKA") == 0)
       {
         quantum_type=CMYKAQuantum;
-        if ((image->alpha_trait & BlendPixelTrait) == 0)
+        if (image->alpha_trait == UndefinedPixelTrait)
           (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
       }
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-    switch (image_info->interlace)
+    switch (interlace)
     {
       case NoInterlace:
       default:
@@ -1276,12 +1376,18 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             quantum_type,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           if (image->previous == (Image *) NULL)
             {
               status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -1304,34 +1410,52 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             CyanQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             MagentaQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             YellowQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             BlackQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           if (quantum_type == CMYKAQuantum)
             {
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
                 AlphaQuantum,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
           if (image->previous == (Image *) NULL)
             {
@@ -1355,13 +1479,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             CyanQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,1,6);
@@ -1375,13 +1507,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             MagentaQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,2,6);
@@ -1395,13 +1535,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             YellowQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,3,6);
@@ -1415,13 +1563,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             BlackQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,4,6);
@@ -1437,13 +1593,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
               p=GetVirtualPixels(image,0,y,image->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
                 AlphaQuantum,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-              break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
+            if (status == MagickFalse)
+              break;
             if (image->previous == (Image *) NULL)
               {
                 status=SetImageProgress(image,SaveImageTag,5,6);
@@ -1451,9 +1615,8 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
                   break;
               }
           }
-        if (image_info->interlace == PartitionInterlace)
-          (void) CopyMagickString(image->filename,image_info->filename,
-            MagickPathExtent);
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,6,6);
@@ -1482,13 +1645,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             CyanQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,1,6);
@@ -1496,7 +1667,10 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("M",image->filename);
         status=OpenBlob(image_info,image,scene == 0 ? WriteBinaryBlobMode :
           AppendBinaryBlobMode,exception);
@@ -1512,13 +1686,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             MagentaQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,2,6);
@@ -1526,7 +1708,10 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("Y",image->filename);
         status=OpenBlob(image_info,image,scene == 0 ? WriteBinaryBlobMode :
           AppendBinaryBlobMode,exception);
@@ -1542,13 +1727,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             YellowQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,3,6);
@@ -1556,7 +1749,10 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
               break;
           }
         if (CloseBlob(image) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         AppendImageFormat("K",image->filename);
         status=OpenBlob(image_info,image,scene == 0 ? WriteBinaryBlobMode :
           AppendBinaryBlobMode,exception);
@@ -1572,13 +1768,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             BlackQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,4,6);
@@ -1588,7 +1792,10 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
         if (quantum_type == CMYKAQuantum)
           {
             if (CloseBlob(image) == MagickFalse)
-              break;
+              {
+                status=MagickFalse;
+                break;
+              }
             AppendImageFormat("A",image->filename);
             status=OpenBlob(image_info,image,scene == 0 ? WriteBinaryBlobMode :
               AppendBinaryBlobMode,exception);
@@ -1604,13 +1811,21 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
 
               p=GetVirtualPixels(image,0,y,image->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
                 AlphaQuantum,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
+            if (status == MagickFalse)
+              break;
             if (image->previous == (Image *) NULL)
               {
                 status=SetImageProgress(image,SaveImageTag,5,6);
@@ -1621,6 +1836,8 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
         (void) CloseBlob(image);
         (void) CopyMagickString(image->filename,image_info->filename,
           MagickPathExtent);
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,6,6);
@@ -1631,6 +1848,8 @@ static MagickBooleanType WriteCMYKImage(const ImageInfo *image_info,
       }
     }
     quantum_info=DestroyQuantumInfo(quantum_info);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

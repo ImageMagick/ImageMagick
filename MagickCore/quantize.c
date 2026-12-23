@@ -75,14 +75,14 @@
 %  tree for the image.  Reduction collapses the tree until the number it
 %  represents, at most, the number of colors desired in the output image.
 %  Assignment defines the output image's color map and sets each pixel's
-%  color by restorage_class in the reduced tree.  Our goal is to minimize
+%  color by reclassification in the reduced tree.  Our goal is to minimize
 %  the numerical discrepancies between the original colors and quantized
 %  colors (quantization error).
 %
 %  Classification begins by initializing a color description tree of
 %  sufficient depth to represent each possible input color in a leaf.
 %  However, it is impractical to generate a fully-formed color description
-%  tree in the storage_class phase for realistic values of Cmax.  If
+%  tree in the classification phase for realistic values of Cmax.  If
 %  colors components in the input image are quantized to k-bit precision,
 %  so that Cmax= 2k-1, the tree would need k levels below the root node to
 %  allow representing each possible input color in a leaf.  This becomes
@@ -95,7 +95,7 @@
 %  Chooses a maximum depth for the tree as a function of the desired
 %  number of colors in the output image (currently log2(colormap size)).
 %
-%  For each pixel in the input image, storage_class scans downward from
+%  For each pixel in the input image, classification scans downward from
 %  the root of the color description tree.  At each level of the tree it
 %  identifies the single node which represents a cube in RGB space
 %  containing the pixel's color.  It updates the following data for each
@@ -201,6 +201,7 @@
 #include "MagickCore/quantum.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/random_.h"
+#include "MagickCore/random-private.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -214,6 +215,8 @@
 #else
 #define CacheShift  3
 #endif
+#define CacheBlockShift  9
+#define CacheBlocks  ((size_t) 1UL << (4*(8-CacheShift)-CacheBlockShift))
 #define ErrorQueueLength  16
 #define ErrorRelativeWeight  MagickSafeReciprocal(16)
 #define MaxQNodes  266817
@@ -249,6 +252,8 @@ typedef struct _QNodeInfo
 
   size_t
     color_number,
+    first_color,  /* colormap entries of the subtree start here, */
+    last_color,  /* and end before this one */
     id,
     level;
 } QNodeInfo;
@@ -296,13 +301,11 @@ typedef struct _QCubeInfo
   QNodes
     *node_queue;
 
-  MemoryInfo
-    *memory_info;
-
   ssize_t
-    *cache;
+    **cache;
 
   DoublePixelPacket
+    *colormap,  /* image colormap, associated with alpha */
     error[ErrorQueueLength];
 
   double
@@ -313,7 +316,11 @@ typedef struct _QCubeInfo
     *quantize_info;
 
   MagickBooleanType
-    associate_alpha;
+    associate_alpha,
+    sequence_alpha;  /* an image of the sequence has an alpha channel */
+
+  Quantum
+    *pixels;  /* authentic pixels of an in-memory image, otherwise NULL */
 
   ssize_t
     x,
@@ -346,7 +353,7 @@ static MagickBooleanType
   SetImageColormap(Image *,QCubeInfo *,ExceptionInfo *);
 
 static void
-  ClosestColor(const Image *,QCubeInfo *,const QNodeInfo *),
+  ClosestColor(QCubeInfo *,const QNodeInfo *),
   DefineImageColormap(Image *,QCubeInfo *,QNodeInfo *),
   DestroyQCubeInfo(QCubeInfo *),
   PruneLevel(QCubeInfo *,const QNodeInfo *),
@@ -391,8 +398,8 @@ MagickExport QuantizeInfo *AcquireQuantizeInfo(const ImageInfo *image_info)
         NoDitherMethod : RiemersmaDitherMethod;
       option=GetImageOption(image_info,"dither");
       if (option != (const char *) NULL)
-        quantize_info->dither_method=(DitherMethod) ParseCommandOption(
-          MagickDitherOptions,MagickFalse,option);
+        quantize_info->dither_method=(DitherMethod) ParseCommandOption(MagickDitherOptions,
+          MagickFalse,option);
       quantize_info->measure_error=image_info->verbose;
     }
   return(quantize_info);
@@ -438,15 +445,13 @@ MagickExport QuantizeInfo *AcquireQuantizeInfo(const ImageInfo *image_info)
 %
 */
 
-static inline void AssociateAlphaPixel(const Image *image,
-  const QCubeInfo *cube_info,const Quantum *pixel,
-  DoublePixelPacket *alpha_pixel)
+static inline void AssociateAlphaPixel(const Image *image,const QCubeInfo *cube_info,
+  const Quantum *pixel,DoublePixelPacket *alpha_pixel)
 {
   double
     alpha;
 
-  if ((cube_info->associate_alpha == MagickFalse) ||
-      (GetPixelAlpha(image,pixel) == OpaqueAlpha))
+  if ((cube_info->associate_alpha == MagickFalse) || (GetPixelAlpha(image,pixel) == OpaqueAlpha))
     {
       alpha_pixel->red=(double) GetPixelRed(image,pixel);
       alpha_pixel->green=(double) GetPixelGreen(image,pixel);
@@ -461,14 +466,13 @@ static inline void AssociateAlphaPixel(const Image *image,
   alpha_pixel->alpha=(double) GetPixelAlpha(image,pixel);
 }
 
-static inline void AssociateAlphaPixelInfo(const QCubeInfo *cube_info,
-  const PixelInfo *pixel,DoublePixelPacket *alpha_pixel)
+static inline void AssociateAlphaPixelInfo(const QCubeInfo *cube_info,const PixelInfo *pixel,
+  DoublePixelPacket *alpha_pixel)
 {
   double
     alpha;
 
-  if ((cube_info->associate_alpha == MagickFalse) ||
-      (pixel->alpha == (double) OpaqueAlpha))
+  if ((cube_info->associate_alpha == MagickFalse) || (pixel->alpha == (double) OpaqueAlpha))
     {
       alpha_pixel->red=(double) pixel->red;
       alpha_pixel->green=(double) pixel->green;
@@ -483,28 +487,130 @@ static inline void AssociateAlphaPixelInfo(const QCubeInfo *cube_info,
   alpha_pixel->alpha=(double) pixel->alpha;
 }
 
-static inline size_t ColorToQNodeId(const QCubeInfo *cube_info,
-  const DoublePixelPacket *pixel,size_t index)
+static inline size_t SpreadBits(const unsigned char value)
 {
   size_t
-    id;
+    bits;
 
-  id=(size_t) (((ScaleQuantumToChar(ClampPixel(pixel->red)) >> index) & 0x01) |
-    ((ScaleQuantumToChar(ClampPixel(pixel->green)) >> index) & 0x01) << 1 |
-    ((ScaleQuantumToChar(ClampPixel(pixel->blue)) >> index) & 0x01) << 2);
-  if (cube_info->associate_alpha != MagickFalse)
-    id|=((((size_t) ScaleQuantumToChar(ClampPixel(pixel->alpha)) >> index) &
-      0x1) << 3);
-  return(id);
+  /*
+    Move bit n of the value to bit 4*n.
+  */
+  bits=(size_t) value;
+  bits=(bits | (bits << 12)) & 0x000f000fU;
+  bits=(bits | (bits << 6)) & 0x03030303U;
+  bits=(bits | (bits << 3)) & 0x11111111U;
+  return(bits);
 }
 
-static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
-  ExceptionInfo *exception)
+static inline size_t ColorToQNodePath(const QCubeInfo *cube_info,const DoublePixelPacket *pixel)
+{
+  size_t
+    path;
+
+  /*
+    Child ids of a color at every level of the tree, four bits per level.
+  */
+  path=SpreadBits(ScaleQuantumToChar(ClampPixel(pixel->red))) |
+    (SpreadBits(ScaleQuantumToChar(ClampPixel(pixel->green))) << 1) |
+    (SpreadBits(ScaleQuantumToChar(ClampPixel(pixel->blue))) << 2);
+  if (cube_info->associate_alpha != MagickFalse)
+    path|=SpreadBits(ScaleQuantumToChar(ClampPixel(pixel->alpha))) << 3;
+  return(path);
+}
+
+static inline size_t QNodePathToId(const size_t path,const size_t index)
+{
+  return((path >> (4*index)) & 0x0f);
+}
+
+static inline size_t FindClosestColor(QCubeInfo *cube_info,
+  const DoublePixelPacket *pixel)
+{
+  const QNodeInfo
+    *node_info;
+
+  size_t
+    path;
+
+  ssize_t
+    index;
+
+  /*
+    Identify the deepest node containing the pixel's color.
+  */
+  path=ColorToQNodePath(cube_info,pixel);
+  node_info=cube_info->root;
+  for (index=MaxTreeDepth-1; index > 0; index--)
+  {
+    const QNodeInfo
+      *child;
+
+    child=node_info->child[QNodePathToId(path,(size_t) index)];
+    if (child == (const QNodeInfo *) NULL)
+      break;
+    node_info=child;
+  }
+  /*
+    Find closest color among siblings and their children.
+  */
+  cube_info->target=(*pixel);
+  cube_info->distance=(double) (4.0*((double) QuantumRange+1.0)*((double) QuantumRange+1.0)+1.0);
+  ClosestColor(cube_info,node_info->parent);
+  return(cube_info->color_number);
+}
+
+static inline double ClampColor(const double value)
+{
+  /*
+    ClampPixel() without the loss of precision, NaN is mapped to zero.
+  */
+  if (!(value > 0.0))
+    return(0.0);
+  if (value > (double) QuantumRange)
+    return((double) QuantumRange);
+  return(value);
+}
+
+static inline MagickBooleanType IsPixelRun(const Image *magick_restrict image,
+  const Quantum *magick_restrict p,const Quantum *magick_restrict q)
+{
+  /*
+    IsPixelEquivalent() for two pixels of the same image.  It is called for
+    every pixel, initializing a PixelInfo structure here is costly.
+  */
+  if (image->alpha_trait != UndefinedPixelTrait)
+    {
+      const MagickRealType
+        alpha = (MagickRealType) GetPixelAlpha(image,p),
+        beta = (MagickRealType) GetPixelAlpha(image,q);
+
+      if (AbsolutePixelValue(alpha-beta) >= MagickEpsilon)
+        return(MagickFalse);
+      if ((AbsolutePixelValue(alpha-(MagickRealType) TransparentAlpha) < MagickEpsilon) ||
+          (AbsolutePixelValue(beta-(MagickRealType) TransparentAlpha) < MagickEpsilon))
+        return(MagickTrue);  /* no color component if pixel is transparent */
+    }
+  if (AbsolutePixelValue((MagickRealType) GetPixelRed(image,p)-(MagickRealType) GetPixelRed(image,q)) >= MagickEpsilon)
+    return(MagickFalse);
+  if (AbsolutePixelValue((MagickRealType) GetPixelGreen(image,p)-(MagickRealType) GetPixelGreen(image,q)) >= MagickEpsilon)
+    return(MagickFalse);
+  if (AbsolutePixelValue((MagickRealType) GetPixelBlue(image,p)-(MagickRealType) GetPixelBlue(image,q)) >= MagickEpsilon)
+    return(MagickFalse);
+  if ((image->colorspace == CMYKColorspace) &&
+      (AbsolutePixelValue((MagickRealType) GetPixelBlack(image,p)-(MagickRealType) GetPixelBlack(image,q)) >= MagickEpsilon))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
+static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,ExceptionInfo *exception)
 {
 #define AssignImageTag  "Assign/Image"
 
   ColorspaceType
     colorspace;
+
+  MagickBooleanType
+    status;
 
   ssize_t
     y;
@@ -512,10 +618,10 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
   /*
     Allocate image colormap.
   */
+  status=MagickTrue;
   colorspace=image->colorspace;
   if (cube_info->quantize_info->colorspace != UndefinedColorspace)
-    (void) TransformImageColorspace(image,cube_info->quantize_info->colorspace,
-      exception);
+    (void) TransformImageColorspace(image,cube_info->quantize_info->colorspace,exception);
   cube_info->transparent_pixels=0;
   cube_info->transparent_index=(-1);
   if (SetImageColormap(image,cube_info,exception) == MagickFalse)
@@ -524,19 +630,19 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
     Create a reduced color image.
   */
   if (cube_info->quantize_info->dither_method != NoDitherMethod)
-    (void) DitherImage(image,cube_info,exception);
+    status=DitherImage(image,cube_info,exception);
   else
     {
       CacheView
         *image_view;
 
-      MagickBooleanType
-        status;
+      MagickOffsetType
+        progress;
 
-      status=MagickTrue;
+      progress=0;
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static) shared(status) \
+      #pragma omp parallel for schedule(static) shared(progress,status) \
         magick_number_threads(image,image,image->rows,1)
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
@@ -553,8 +659,7 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
 
         if (status == MagickFalse)
           continue;
-        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-          exception);
+        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
         if (q == (Quantum *) NULL)
           {
             status=MagickFalse;
@@ -566,61 +671,36 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
           DoublePixelPacket
             pixel;
 
-          const QNodeInfo
-            *node_info;
+          size_t
+            index;
 
           ssize_t
             i;
 
-          size_t
-            id,
-            index;
-
-          /*
-            Identify the deepest node containing the pixel's color.
-          */
           for (count=1; (x+count) < (ssize_t) image->columns; count++)
-          {
-            PixelInfo
-              packet;
-
-            GetPixelInfoPixel(image,q+count*(ssize_t) GetPixelChannels(image),
-              &packet);
-            if (IsPixelEquivalent(image,q,&packet) == MagickFalse)
+            if (IsPixelRun(image,q,q+count*(ssize_t) GetPixelChannels(image)) == MagickFalse)
               break;
-          }
           AssociateAlphaPixel(image,&cube,q,&pixel);
-          node_info=cube.root;
-          for (index=MaxTreeDepth-1; (ssize_t) index > 0; index--)
-          {
-            id=ColorToQNodeId(&cube,&pixel,index);
-            if (node_info->child[id] == (QNodeInfo *) NULL)
-              break;
-            node_info=node_info->child[id];
-          }
           /*
-            Find closest color among siblings and their children.
+            The colormap is in gamut, so is the color to match: a HDRI color
+            far out of range would otherwise not match any colormap entry.
           */
-          cube.target=pixel;
-          cube.distance=(double) (4.0*((double) QuantumRange+1.0)*
-            ((double) QuantumRange+1.0)+1.0);
-          ClosestColor(image,&cube,node_info->parent);
-          index=cube.color_number;
+          pixel.red=ClampColor(pixel.red);
+          pixel.green=ClampColor(pixel.green);
+          pixel.blue=ClampColor(pixel.blue);
+          pixel.alpha=ClampColor(pixel.alpha);
+          index=FindClosestColor(&cube,&pixel);
           for (i=0; i < (ssize_t) count; i++)
           {
             if (image->storage_class == PseudoClass)
               SetPixelIndex(image,(Quantum) index,q);
             if (cube.quantize_info->measure_error == MagickFalse)
               {
-                SetPixelRed(image,ClampToQuantum(
-                  image->colormap[index].red),q);
-                SetPixelGreen(image,ClampToQuantum(
-                  image->colormap[index].green),q);
-                SetPixelBlue(image,ClampToQuantum(
-                  image->colormap[index].blue),q);
+                SetPixelRed(image,ClampToQuantum(image->colormap[index].red),q);
+                SetPixelGreen(image,ClampToQuantum(image->colormap[index].green),q);
+                SetPixelBlue(image,ClampToQuantum(image->colormap[index].blue),q);
                 if (cube.associate_alpha != MagickFalse)
-                  SetPixelAlpha(image,ClampToQuantum(
-                    image->colormap[index].alpha),q);
+                  SetPixelAlpha(image,ClampToQuantum(image->colormap[index].alpha),q);
               }
             q+=(ptrdiff_t) GetPixelChannels(image);
           }
@@ -632,7 +712,11 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
             MagickBooleanType
               proceed;
 
-            proceed=SetImageProgress(image,AssignImageTag,(MagickOffsetType) y,
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+            #pragma omp atomic
+#endif
+            progress++;
+            proceed=SetImageProgress(image,AssignImageTag,progress,
               image->rows);
             if (proceed == MagickFalse)
               status=MagickFalse;
@@ -651,8 +735,8 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
       /*
         Monochrome image.
       */
-      intensity=GetPixelInfoLuma(image->colormap+0) < (double)
-        QuantumRange/2.0 ? 0.0 : (double) QuantumRange;
+      intensity=GetPixelInfoLuma(image->colormap+0) < (double) QuantumRange/2.0 ? 0.0 :
+        (double) QuantumRange;
       if (image->colors > 1)
         {
           intensity=0.0;
@@ -674,7 +758,7 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
   if ((cube_info->quantize_info->colorspace != UndefinedColorspace) &&
       (IssRGBCompatibleColorspace(colorspace) == MagickFalse))
     (void) TransformImageColorspace(image,colorspace,exception);
-  return(MagickTrue);
+  return(status);
 }
 
 /*
@@ -691,7 +775,7 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
 %  ClassifyImageColors() begins by initializing a color description tree
 %  of sufficient depth to represent each possible input color in a leaf.
 %  However, it is impractical to generate a fully-formed color
-%  description tree in the storage_class phase for realistic values of
+%  description tree in the classification phase for realistic values of
 %  Cmax.  If colors components in the input image are quantized to k-bit
 %  precision, so that Cmax= 2k-1, the tree would need k levels below the
 %  root node to allow representing each possible input color in a leaf.
@@ -704,7 +788,7 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,
 %  Chooses a maximum depth for the tree as a function of the desired
 %  number of colors in the output image (currently log2(colormap size)).
 %
-%  For each pixel in the input image, storage_class scans downward from
+%  For each pixel in the input image, classification scans downward from
 %  the root of the color description tree.  At each level of the tree it
 %  identifies the single node which represents a cube in RGB space
 %  containing It updates the following data for each such node:
@@ -743,8 +827,8 @@ static inline void SetAssociatedAlpha(const Image *image,QCubeInfo *cube_info)
   MagickBooleanType
     associate_alpha;
 
-  associate_alpha=image->alpha_trait != UndefinedPixelTrait ? MagickTrue :
-    MagickFalse;
+  associate_alpha=(image->alpha_trait != UndefinedPixelTrait) ||
+    (cube_info->sequence_alpha != MagickFalse) ? MagickTrue : MagickFalse;
   if ((cube_info->quantize_info->number_colors == 2) &&
       ((cube_info->quantize_info->colorspace == LinearGRAYColorspace) ||
        (cube_info->quantize_info->colorspace == GRAYColorspace)))
@@ -752,8 +836,8 @@ static inline void SetAssociatedAlpha(const Image *image,QCubeInfo *cube_info)
   cube_info->associate_alpha=associate_alpha;
 }
 
-static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
-  const Image *image,ExceptionInfo *exception)
+static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,const Image *image,
+  ExceptionInfo *exception)
 {
 #define ClassifyImageTag  "Classify/Image"
 
@@ -770,7 +854,8 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
     pixel;
 
   MagickBooleanType
-    proceed;
+    proceed,
+    status;
 
   QNodeInfo
     *node_info;
@@ -778,7 +863,8 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
   size_t
     id,
     index,
-    level;
+    level,
+    path;
 
   ssize_t
     count,
@@ -792,18 +878,18 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
     {
       if ((cube_info->quantize_info->colorspace != UndefinedColorspace) &&
           (cube_info->quantize_info->colorspace != CMYKColorspace))
-        (void) TransformImageColorspace((Image *) image,
-          cube_info->quantize_info->colorspace,exception);
+        (void) TransformImageColorspace((Image *) image,cube_info->quantize_info->colorspace,
+          exception);
       else
         if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-          (void) TransformImageColorspace((Image *) image,sRGBColorspace,
-            exception);
+          (void) TransformImageColorspace((Image *) image,sRGBColorspace,exception);
     }
   midpoint.red=(double) QuantumRange/2.0;
   midpoint.green=(double) QuantumRange/2.0;
   midpoint.blue=(double) QuantumRange/2.0;
   midpoint.alpha=(double) QuantumRange/2.0;
   error.alpha=0.0;
+  status=MagickTrue;
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -815,7 +901,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
 
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     if (cube_info->nodes > MaxQNodes)
       {
         /*
@@ -830,16 +919,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
         Start at the root and descend the color cube tree.
       */
       for (count=1; (x+(ssize_t) count) < (ssize_t) image->columns; count++)
-      {
-        PixelInfo
-          packet;
-
-        GetPixelInfoPixel(image,p+count*(ssize_t) GetPixelChannels(image),
-          &packet);
-        if (IsPixelEquivalent(image,p,&packet) == MagickFalse)
+        if (IsPixelRun(image,p,p+count*(ssize_t) GetPixelChannels(image)) == MagickFalse)
           break;
-      }
       AssociateAlphaPixel(image,cube_info,p,&pixel);
+      path=ColorToQNodePath(cube_info,&pixel);
       index=MaxTreeDepth-1;
       bisect=((double) QuantumRange+1.0)/2.0;
       mid=midpoint;
@@ -850,7 +933,7 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
           distance;
 
         bisect*=0.5;
-        id=ColorToQNodeId(cube_info,&pixel,index);
+        id=QNodePathToId(path,index);
         mid.red+=(id & 1) != 0 ? bisect : -bisect;
         mid.green+=(id & 2) != 0 ? bisect : -bisect;
         mid.blue+=(id & 4) != 0 ? bisect : -bisect;
@@ -863,10 +946,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
             node_info->child[id]=GetQNodeInfo(cube_info,id,level,node_info);
             if (node_info->child[id] == (QNodeInfo *) NULL)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                  image->filename);
-                continue;
+                (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                  "MemoryAllocationFailed","`%s'",image->filename);
+                status=MagickFalse;
+                break;
               }
             if (level == MaxTreeDepth)
               cube_info->colors++;
@@ -880,33 +963,31 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
         error.blue=QuantumScale*(pixel.blue-mid.blue);
         if (cube_info->associate_alpha != MagickFalse)
           error.alpha=QuantumScale*(pixel.alpha-mid.alpha);
-        distance=(double) (error.red*error.red+error.green*error.green+
-          error.blue*error.blue+error.alpha*error.alpha);
+        distance=(double) (error.red*error.red+error.green*error.green+error.blue*error.blue+
+          error.alpha*error.alpha);
         if (IsNaN(distance) != 0)
           distance=0.0;
         node_info->quantize_error+=count*sqrt(distance);
         cube_info->root->quantize_error+=node_info->quantize_error;
         index--;
       }
+      if (status == MagickFalse)
+        break;
       /*
         Sum RGB for this leaf for later derivation of the mean cube color.
       */
-      node_info->number_unique=(size_t) ((ssize_t) node_info->number_unique+
-        count);
-      node_info->total_color.red+=count*QuantumScale*(double)
-        ClampPixel(pixel.red);
-      node_info->total_color.green+=count*QuantumScale*(double)
-        ClampPixel(pixel.green);
-      node_info->total_color.blue+=count*QuantumScale*(double)
-        ClampPixel(pixel.blue);
+      node_info->number_unique+=(MagickSizeType) count;
+      node_info->total_color.red+=count*QuantumScale*(double) ClampPixel(pixel.red);
+      node_info->total_color.green+=count*QuantumScale*(double) ClampPixel(pixel.green);
+      node_info->total_color.blue+=count*QuantumScale*(double) ClampPixel(pixel.blue);
       if (cube_info->associate_alpha != MagickFalse)
-        node_info->total_color.alpha+=count*QuantumScale*(double)
-          ClampPixel(pixel.alpha);
+        node_info->total_color.alpha+=count*QuantumScale*(double) ClampPixel(pixel.alpha);
       else
-        node_info->total_color.alpha+=count*QuantumScale*(double)
-          ClampPixel((double) OpaqueAlpha);
+        node_info->total_color.alpha+=count*QuantumScale*(double) ClampPixel((double) OpaqueAlpha);
       p+=(ptrdiff_t) count*(ssize_t) GetPixelChannels(image);
     }
+    if (status == MagickFalse)
+      break;
     if (cube_info->colors > cube_info->maximum_colors)
       {
         PruneToCubeDepth(cube_info,cube_info->root);
@@ -915,8 +996,12 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
     proceed=SetImageProgress(image,ClassifyImageTag,(MagickOffsetType) y,
       image->rows);
     if (proceed == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
+  if (status != MagickFalse)
   for (y++; y < (ssize_t) image->rows; y++)
   {
     const Quantum
@@ -927,7 +1012,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
 
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     if (cube_info->nodes > MaxQNodes)
       {
         /*
@@ -942,16 +1030,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
         Start at the root and descend the color cube tree.
       */
       for (count=1; (x+(ssize_t) count) < (ssize_t) image->columns; count++)
-      {
-        PixelInfo
-          packet;
-
-        GetPixelInfoPixel(image,p+count*(ssize_t) GetPixelChannels(image),
-          &packet);
-        if (IsPixelEquivalent(image,p,&packet) == MagickFalse)
+        if (IsPixelRun(image,p,p+count*(ssize_t) GetPixelChannels(image)) == MagickFalse)
           break;
-      }
       AssociateAlphaPixel(image,cube_info,p,&pixel);
+      path=ColorToQNodePath(cube_info,&pixel);
       index=MaxTreeDepth-1;
       bisect=((double) QuantumRange+1.0)/2.0;
       mid=midpoint;
@@ -962,7 +1044,7 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
           distance;
 
         bisect*=0.5;
-        id=ColorToQNodeId(cube_info,&pixel,index);
+        id=QNodePathToId(path,index);
         mid.red+=(id & 1) != 0 ? bisect : -bisect;
         mid.green+=(id & 2) != 0 ? bisect : -bisect;
         mid.blue+=(id & 4) != 0 ? bisect : -bisect;
@@ -975,10 +1057,10 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
             node_info->child[id]=GetQNodeInfo(cube_info,id,level,node_info);
             if (node_info->child[id] == (QNodeInfo *) NULL)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","%s",
-                  image->filename);
-                continue;
+                (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                  "MemoryAllocationFailed","`%s'",image->filename);
+                status=MagickFalse;
+                break;
               }
             if (level == cube_info->depth)
               cube_info->colors++;
@@ -1000,36 +1082,36 @@ static MagickBooleanType ClassifyImageColors(QCubeInfo *cube_info,
         cube_info->root->quantize_error+=node_info->quantize_error;
         index--;
       }
+      if (status == MagickFalse)
+        break;
       /*
         Sum RGB for this leaf for later derivation of the mean cube color.
       */
-      node_info->number_unique=(size_t) ((ssize_t) node_info->number_unique+
-        count);
-      node_info->total_color.red+=count*QuantumScale*(double)
-        ClampPixel(pixel.red);
-      node_info->total_color.green+=count*QuantumScale*(double)
-        ClampPixel(pixel.green);
-      node_info->total_color.blue+=count*QuantumScale*(double)
-        ClampPixel(pixel.blue);
+      node_info->number_unique+=(MagickSizeType) count;
+      node_info->total_color.red+=count*QuantumScale*(double) ClampPixel(pixel.red);
+      node_info->total_color.green+=count*QuantumScale*(double) ClampPixel(pixel.green);
+      node_info->total_color.blue+=count*QuantumScale*(double) ClampPixel(pixel.blue);
       if (cube_info->associate_alpha != MagickFalse)
-        node_info->total_color.alpha+=count*QuantumScale*(double)
-          ClampPixel(pixel.alpha);
+        node_info->total_color.alpha+=count*QuantumScale*(double) ClampPixel(pixel.alpha);
       else
-        node_info->total_color.alpha+=count*QuantumScale*(double)
-          ClampPixel((MagickRealType) OpaqueAlpha);
+        node_info->total_color.alpha+=count*QuantumScale*(double) ClampPixel((MagickRealType) OpaqueAlpha);
       p+=(ptrdiff_t) count*(ssize_t) GetPixelChannels(image);
     }
-    proceed=SetImageProgress(image,ClassifyImageTag,(MagickOffsetType) y,
-      image->rows);
-    if (proceed == MagickFalse)
+    if (status == MagickFalse)
       break;
+    proceed=SetImageProgress(image,ClassifyImageTag,(MagickOffsetType) y,image->rows);
+    if (proceed == MagickFalse)
+      {
+        status=MagickFalse;
+        break;
+      }
   }
   image_view=DestroyCacheView(image_view);
   if (cube_info->quantize_info->colorspace != image->colorspace)
     if ((cube_info->quantize_info->colorspace != UndefinedColorspace) &&
         (cube_info->quantize_info->colorspace != CMYKColorspace))
       (void) TransformImageColorspace((Image *) image,sRGBColorspace,exception);
-  return(y < (ssize_t) image->rows ? MagickFalse : MagickTrue);
+  return(status);
 }
 
 /*
@@ -1086,94 +1168,87 @@ MagickExport QuantizeInfo *CloneQuantizeInfo(const QuantizeInfo *quantize_info)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ClosestColor() traverses the color cube tree at a particular node and
-%  determines which colormap entry best represents the input color.
+%  ClosestColor() determines which colormap entry, at or below a particular
+%  node of the color cube tree, best represents the input color.
+%
+%  DefineImageColormap() numbers the colormap in the order it traverses the
+%  tree, the entries of any subtree are therefore adjacent and are searched
+%  without visiting its nodes.
 %
 %  The format of the ClosestColor method is:
 %
-%      void ClosestColor(const Image *image,QCubeInfo *cube_info,
-%        const QNodeInfo *node_info)
+%      void ClosestColor(QCubeInfo *cube_info,const QNodeInfo *node_info)
 %
 %  A description of each parameter follows.
-%
-%    o image: the image.
 %
 %    o cube_info: A pointer to the Cube structure.
 %
 %    o node_info: the address of a structure of type QNodeInfo which points to a
-%      node in the color cube tree that is to be pruned.
+%      node in the color cube tree that is to be searched.
 %
 */
-static void ClosestColor(const Image *image,QCubeInfo *cube_info,
-  const QNodeInfo *node_info)
+static void ClosestColor(QCubeInfo *cube_info,const QNodeInfo *node_info)
 {
-  size_t
-    number_children;
+  const DoublePixelPacket
+    *magick_restrict p;
 
-  ssize_t
+  const DoublePixelPacket
+    target = cube_info->target;
+
+  const MagickBooleanType
+    associate_alpha = cube_info->associate_alpha;
+
+  double
+    beta,
+    blue,
+    closest,
+    green,
+    red;
+
+  size_t
+    color_number,
     i;
 
-  /*
-    Traverse any children.
-  */
-  number_children=cube_info->associate_alpha == MagickFalse ? 8UL : 16UL;
-  for (i=0; i < (ssize_t) number_children; i++)
-    if (node_info->child[i] != (QNodeInfo *) NULL)
-      ClosestColor(image,cube_info,node_info->child[i]);
-  if (node_info->number_unique != 0)
-    {
-      double
-        alpha,
-        beta,
-        distance,
-        pixel;
+  beta=1.0;
+  if (associate_alpha != MagickFalse)
+    beta=(double) (QuantumScale*target.alpha);
+  red=beta*target.red;
+  green=beta*target.green;
+  blue=beta*target.blue;
+  closest=cube_info->distance;
+  color_number=cube_info->color_number;
+  p=cube_info->colormap+node_info->first_color;
+  for (i=node_info->first_color; i < node_info->last_color; i++)
+  {
+    double
+      distance,
+      pixel;
 
-      DoublePixelPacket
-        *magick_restrict q;
-
-      PixelInfo
-        *magick_restrict p;
-
-      /*
-        Determine if this color is "closest".
-      */
-      p=image->colormap+node_info->color_number;
-      q=(&cube_info->target);
-      alpha=1.0;
-      beta=1.0;
-      if (cube_info->associate_alpha != MagickFalse)
-        {
-          alpha=(MagickRealType) (QuantumScale*p->alpha);
-          beta=(MagickRealType) (QuantumScale*q->alpha);
-        }
-      pixel=alpha*p->red-beta*q->red;
-      distance=pixel*pixel;
-      if (distance <= cube_info->distance)
-        {
-          pixel=alpha*p->green-beta*q->green;
-          distance+=pixel*pixel;
-          if (distance <= cube_info->distance)
-            {
-              pixel=alpha*p->blue-beta*q->blue;
-              distance+=pixel*pixel;
-              if (distance <= cube_info->distance)
-                {
-                  if (cube_info->associate_alpha != MagickFalse)
-                    {
-                      pixel=p->alpha-q->alpha;
-                      distance+=pixel*pixel;
-                    }
-                  if (distance <= cube_info->distance)
-                    {
-                      cube_info->distance=distance;
-                      cube_info->color_number=node_info->color_number;
-                    }
-                }
-            }
-        }
-    }
+    /*
+      Determine if this color is "closest".
+    */
+    pixel=p->red-red;
+    distance=pixel*pixel;
+    pixel=p->green-green;
+    distance+=pixel*pixel;
+    pixel=p->blue-blue;
+    distance+=pixel*pixel;
+    if (associate_alpha != MagickFalse)
+      {
+        pixel=p->alpha-target.alpha;
+        distance+=pixel*pixel;
+      }
+    if (distance <= closest)
+      {
+        closest=distance;
+        color_number=i;
+      }
+    p++;
+  }
+  cube_info->distance=closest;
+  cube_info->color_number=color_number;
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -1215,6 +1290,7 @@ MagickExport MagickBooleanType CompressImageColormap(Image *image,
   GetQuantizeInfo(&quantize_info);
   quantize_info.number_colors=image->colors;
   quantize_info.tree_depth=MaxTreeDepth;
+  quantize_info.dither_method=NoDitherMethod;  /* preserve the image colors */
   return(QuantizeImage(&quantize_info,image,exception));
 }
 
@@ -1231,7 +1307,7 @@ MagickExport MagickBooleanType CompressImageColormap(Image *image,
 %
 %  DefineImageColormap() traverses the color cube tree and notes each colormap
 %  entry.  A colormap entry is any node in the color cube tree where the
-%  of unique colors is not zero.
+%  number of unique colors is not zero.
 %
 %  The format of the DefineImageColormap method is:
 %
@@ -1260,6 +1336,7 @@ static void DefineImageColormap(Image *image,QCubeInfo *cube_info,
   /*
     Traverse any children.
   */
+  node_info->first_color=image->colors;
   number_children=cube_info->associate_alpha == MagickFalse ? 8UL : 16UL;
   for (i=0; i < (ssize_t) number_children; i++)
     if (node_info->child[i] != (QNodeInfo *) NULL)
@@ -1280,12 +1357,10 @@ static void DefineImageColormap(Image *image,QCubeInfo *cube_info,
       alpha=MagickSafeReciprocal(alpha);
       if (cube_info->associate_alpha == MagickFalse)
         {
-          q->red=(double) ClampToQuantum(alpha*(double) QuantumRange*
-            node_info->total_color.red);
+          q->red=(double) ClampToQuantum(alpha*(double) QuantumRange*node_info->total_color.red);
           q->green=(double) ClampToQuantum(alpha*(double) QuantumRange*
             node_info->total_color.green);
-          q->blue=(double) ClampToQuantum(alpha*(double) QuantumRange*
-            node_info->total_color.blue);
+          q->blue=(double) ClampToQuantum(alpha*(double) QuantumRange*node_info->total_color.blue);
           q->alpha=(double) OpaqueAlpha;
         }
       else
@@ -1327,6 +1402,7 @@ static void DefineImageColormap(Image *image,QCubeInfo *cube_info,
         }
       node_info->color_number=image->colors++;
     }
+  node_info->last_color=image->colors;
 }
 
 /*
@@ -1356,6 +1432,9 @@ static void DestroyQCubeInfo(QCubeInfo *cube_info)
   QNodes
     *nodes;
 
+  ssize_t
+    i;
+
   /*
     Release color cube tree storage.
   */
@@ -1364,12 +1443,18 @@ static void DestroyQCubeInfo(QCubeInfo *cube_info)
     nodes=cube_info->node_queue->next;
     cube_info->node_queue->nodes=(QNodeInfo *) RelinquishMagickMemory(
       cube_info->node_queue->nodes);
-    cube_info->node_queue=(QNodes *) RelinquishMagickMemory(
-      cube_info->node_queue);
+    cube_info->node_queue=(QNodes *) RelinquishMagickMemory(cube_info->node_queue);
     cube_info->node_queue=nodes;
   } while (cube_info->node_queue != (QNodes *) NULL);
-  if (cube_info->memory_info != (MemoryInfo *) NULL)
-    cube_info->memory_info=RelinquishVirtualMemory(cube_info->memory_info);
+  if (cube_info->cache != (ssize_t **) NULL)
+    {
+      for (i=0; i < (ssize_t) CacheBlocks; i++)
+        if (cube_info->cache[i] != (ssize_t *) NULL)
+          cube_info->cache[i]=(ssize_t *) RelinquishMagickMemory(cube_info->cache[i]);
+      cube_info->cache=(ssize_t **) RelinquishMagickMemory(cube_info->cache);
+    }
+  if (cube_info->colormap != (DoublePixelPacket *) NULL)
+    cube_info->colormap=(DoublePixelPacket *) RelinquishMagickMemory(cube_info->colormap);
   cube_info->quantize_info=DestroyQuantizeInfo(cube_info->quantize_info);
   cube_info=(QCubeInfo *) RelinquishMagickMemory(cube_info);
 }
@@ -1439,48 +1524,7 @@ MagickExport QuantizeInfo *DestroyQuantizeInfo(QuantizeInfo *quantize_info)
 %
 */
 
-static DoublePixelPacket **DestroyPixelTLS(DoublePixelPacket **pixels)
-{
-  ssize_t
-    i;
-
-  assert(pixels != (DoublePixelPacket **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (pixels[i] != (DoublePixelPacket *) NULL)
-      pixels[i]=(DoublePixelPacket *) RelinquishMagickMemory(pixels[i]);
-  pixels=(DoublePixelPacket **) RelinquishMagickMemory(pixels);
-  return(pixels);
-}
-
-static DoublePixelPacket **AcquirePixelTLS(const size_t count)
-{
-  DoublePixelPacket
-    **pixels;
-
-  size_t
-    number_threads;
-
-  ssize_t
-    i;
-
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  pixels=(DoublePixelPacket **) AcquireQuantumMemory(number_threads,
-    sizeof(*pixels));
-  if (pixels == (DoublePixelPacket **) NULL)
-    return((DoublePixelPacket **) NULL);
-  (void) memset(pixels,0,number_threads*sizeof(*pixels));
-  for (i=0; i < (ssize_t) number_threads; i++)
-  {
-    pixels[i]=(DoublePixelPacket *) AcquireQuantumMemory(count,2*
-      sizeof(**pixels));
-    if (pixels[i] == (DoublePixelPacket *) NULL)
-      return(DestroyPixelTLS(pixels));
-  }
-  return(pixels);
-}
-
-static inline ssize_t CacheOffset(QCubeInfo *cube_info,
-  const DoublePixelPacket *pixel)
+static inline ssize_t CacheOffset(QCubeInfo *cube_info,const DoublePixelPacket *pixel)
 {
 #define RedShift(pixel) (((pixel) >> CacheShift) << (0*(8-CacheShift)))
 #define GreenShift(pixel) (((pixel) >> CacheShift) << (1*(8-CacheShift)))
@@ -1498,6 +1542,27 @@ static inline ssize_t CacheOffset(QCubeInfo *cube_info,
   return(offset);
 }
 
+static inline ssize_t *GetCacheEntry(QCubeInfo *cube_info,const DoublePixelPacket *pixel)
+{
+  ssize_t
+    **block,
+    offset;
+
+  /*
+    Cache blocks are allocated on first use, -1 marks an entry not set yet.
+  */
+  offset=CacheOffset(cube_info,pixel);
+  block=cube_info->cache+(offset >> CacheBlockShift);
+  if (*block == (ssize_t *) NULL)
+    {
+      *block=(ssize_t *) AcquireQuantumMemory((size_t) 1UL << CacheBlockShift,sizeof(**block));
+      if (*block == (ssize_t *) NULL)
+        return((ssize_t *) NULL);
+      (void) memset(*block,(-1),sizeof(**block) << CacheBlockShift);
+    }
+  return(*block+(offset & ((1L << CacheBlockShift)-1)));
+}
+
 static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
   ExceptionInfo *exception)
 {
@@ -1506,8 +1571,11 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
   CacheView
     *image_view;
 
+  const double
+    diffusion = cube_info->diffusion;
+
   DoublePixelPacket
-    **pixels;
+    *pixels;
 
   MagickBooleanType
     status;
@@ -1518,16 +1586,13 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
   /*
     Distribute quantization error using Floyd-Steinberg.
   */
-  pixels=AcquirePixelTLS(image->columns);
-  if (pixels == (DoublePixelPacket **) NULL)
-    return(MagickFalse);
+  pixels=(DoublePixelPacket *) AcquireQuantumMemory(image->columns,2*sizeof(*pixels));
+  if (pixels == (DoublePixelPacket *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   status=MagickTrue;
   image_view=AcquireAuthenticCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    const int
-      id = GetOpenMPThreadId();
-
     DoublePixelPacket
       *current,
       *previous;
@@ -1554,8 +1619,8 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
         continue;
       }
     cube=(*cube_info);
-    current=pixels[id]+(y & 0x01)*image->columns;
-    previous=pixels[id]+((y+1) & 0x01)*image->columns;
+    current=pixels+(y & 0x01)*image->columns;
+    previous=pixels+((y+1) & 0x01)*image->columns;
     v=(ssize_t) ((y & 0x01) != 0 ? -1 : 1);
     for (x=0; x < (ssize_t) image->columns; x++)
     {
@@ -1564,44 +1629,43 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
         pixel;
 
       ssize_t
-        i;
+        *entry;
 
       ssize_t
         u;
 
       u=(y & 0x01) != 0 ? (ssize_t) image->columns-1-x : x;
-      AssociateAlphaPixel(image,&cube,q+u*(ssize_t) GetPixelChannels(image),
-        &pixel);
+      AssociateAlphaPixel(image,&cube,q+u*(ssize_t) GetPixelChannels(image),&pixel);
       if (x > 0)
         {
-          pixel.red+=7.0*cube_info->diffusion*current[u-v].red/16;
-          pixel.green+=7.0*cube_info->diffusion*current[u-v].green/16;
-          pixel.blue+=7.0*cube_info->diffusion*current[u-v].blue/16;
+          pixel.red+=7.0*diffusion*current[u-v].red/16;
+          pixel.green+=7.0*diffusion*current[u-v].green/16;
+          pixel.blue+=7.0*diffusion*current[u-v].blue/16;
           if (cube.associate_alpha != MagickFalse)
-            pixel.alpha+=7.0*cube_info->diffusion*current[u-v].alpha/16;
+            pixel.alpha+=7.0*diffusion*current[u-v].alpha/16;
         }
       if (y > 0)
         {
           if (x < (ssize_t) (image->columns-1))
             {
-              pixel.red+=cube_info->diffusion*previous[u+v].red/16;
-              pixel.green+=cube_info->diffusion*previous[u+v].green/16;
-              pixel.blue+=cube_info->diffusion*previous[u+v].blue/16;
+              pixel.red+=diffusion*previous[u+v].red/16;
+              pixel.green+=diffusion*previous[u+v].green/16;
+              pixel.blue+=diffusion*previous[u+v].blue/16;
               if (cube.associate_alpha != MagickFalse)
-                pixel.alpha+=cube_info->diffusion*previous[u+v].alpha/16;
+                pixel.alpha+=diffusion*previous[u+v].alpha/16;
             }
-          pixel.red+=5.0*cube_info->diffusion*previous[u].red/16;
-          pixel.green+=5.0*cube_info->diffusion*previous[u].green/16;
-          pixel.blue+=5.0*cube_info->diffusion*previous[u].blue/16;
+          pixel.red+=5.0*diffusion*previous[u].red/16;
+          pixel.green+=5.0*diffusion*previous[u].green/16;
+          pixel.blue+=5.0*diffusion*previous[u].blue/16;
           if (cube.associate_alpha != MagickFalse)
-            pixel.alpha+=5.0*cube_info->diffusion*previous[u].alpha/16;
+            pixel.alpha+=5.0*diffusion*previous[u].alpha/16;
           if (x > 0)
             {
-              pixel.red+=3.0*cube_info->diffusion*previous[u-v].red/16;
-              pixel.green+=3.0*cube_info->diffusion*previous[u-v].green/16;
-              pixel.blue+=3.0*cube_info->diffusion*previous[u-v].blue/16;
+              pixel.red+=3.0*diffusion*previous[u-v].red/16;
+              pixel.green+=3.0*diffusion*previous[u-v].green/16;
+              pixel.blue+=3.0*diffusion*previous[u-v].blue/16;
               if (cube.associate_alpha != MagickFalse)
-                pixel.alpha+=3.0*cube_info->diffusion*previous[u-v].alpha/16;
+                pixel.alpha+=3.0*diffusion*previous[u-v].alpha/16;
             }
         }
       pixel.red=(double) ClampPixel(pixel.red);
@@ -1609,56 +1673,31 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
       pixel.blue=(double) ClampPixel(pixel.blue);
       if (cube.associate_alpha != MagickFalse)
         pixel.alpha=(double) ClampPixel(pixel.alpha);
-      i=CacheOffset(&cube,&pixel);
-      if (cube.cache[i] < 0)
+      entry=GetCacheEntry(&cube,&pixel);
+      if ((entry == (ssize_t *) NULL) || (*entry < 0))
         {
-          QNodeInfo
-            *node_info;
-
-          size_t
-            node_id;
-
-          /*
-            Identify the deepest node containing the pixel's color.
-          */
-          node_info=cube.root;
-          for (index=MaxTreeDepth-1; (ssize_t) index > 0; index--)
-          {
-            node_id=ColorToQNodeId(&cube,&pixel,index);
-            if (node_info->child[node_id] == (QNodeInfo *) NULL)
-              break;
-            node_info=node_info->child[node_id];
-          }
-          /*
-            Find closest color among siblings and their children.
-          */
-          cube.target=pixel;
-          cube.distance=(double) (4.0*((double) QuantumRange+1.0)*((double)
-            QuantumRange+1.0)+1.0);
-          ClosestColor(image,&cube,node_info->parent);
-          cube.cache[i]=(ssize_t) cube.color_number;
+          (void) FindClosestColor(&cube,&pixel);
+          if (entry != (ssize_t *) NULL)
+            *entry=(ssize_t) cube.color_number;
         }
       /*
         Assign pixel to closest colormap entry.
       */
-      index=(size_t) cube.cache[i];
+      index=(entry != (ssize_t *) NULL) ? (size_t) *entry : cube.color_number;
       if (image->storage_class == PseudoClass)
-        SetPixelIndex(image,(Quantum) index,q+u*(ssize_t)
-          GetPixelChannels(image));
+        SetPixelIndex(image,(Quantum) index,q+u*(ssize_t) GetPixelChannels(image));
       if (cube.quantize_info->measure_error == MagickFalse)
         {
-          SetPixelRed(image,ClampToQuantum(image->colormap[index].red),
-            q+u*(ssize_t) GetPixelChannels(image));
-          SetPixelGreen(image,ClampToQuantum(image->colormap[index].green),
-            q+u*(ssize_t) GetPixelChannels(image));
-          SetPixelBlue(image,ClampToQuantum(image->colormap[index].blue),
-            q+u*(ssize_t) GetPixelChannels(image));
+          SetPixelRed(image,ClampToQuantum(image->colormap[index].red),q+u*(ssize_t)
+            GetPixelChannels(image));
+          SetPixelGreen(image,ClampToQuantum(image->colormap[index].green),q+u*(ssize_t)
+            GetPixelChannels(image));
+          SetPixelBlue(image,ClampToQuantum(image->colormap[index].blue),q+u*(ssize_t)
+             GetPixelChannels(image));
           if (cube.associate_alpha != MagickFalse)
-            SetPixelAlpha(image,ClampToQuantum(image->colormap[index].alpha),
-              q+u*(ssize_t) GetPixelChannels(image));
+            SetPixelAlpha(image,ClampToQuantum(image->colormap[index].alpha),q+u*(ssize_t)
+              GetPixelChannels(image));
         }
-      if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
-        status=MagickFalse;
       /*
         Store the error.
       */
@@ -1668,21 +1707,25 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
       current[u].blue=pixel.blue-color.blue;
       if (cube.associate_alpha != MagickFalse)
         current[u].alpha=pixel.alpha-color.alpha;
-      if (image->progress_monitor != (MagickProgressMonitor) NULL)
-        {
-          MagickBooleanType
-            proceed;
-
-          proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,
-            image->rows);
-          if (proceed == MagickFalse)
-            status=MagickFalse;
-        }
     }
+    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      status=MagickFalse;
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+        /*
+          Report progress once per row, not once per pixel.
+        */
+        proceed=SetImageProgress(image,DitherImageTag,(MagickOffsetType) y,image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
   }
   image_view=DestroyCacheView(image_view);
-  pixels=DestroyPixelTLS(pixels);
-  return(MagickTrue);
+  pixels=(DoublePixelPacket *) RelinquishMagickMemory(pixels);
+  return(status);
 }
 
 static MagickBooleanType RiemersmaDither(Image *image,CacheView *image_view,
@@ -1711,65 +1754,43 @@ static MagickBooleanType RiemersmaDither(Image *image,CacheView *image_view,
         *magick_restrict q;
 
       ssize_t
+        *entry,
         i;
 
       /*
         Distribute error.
       */
-      q=GetCacheViewAuthenticPixels(image_view,p->x,p->y,1,1,exception);
+      if (p->pixels != (Quantum *) NULL)
+        q=p->pixels+(ssize_t) GetPixelChannels(image)*(p->y*(ssize_t) image->columns+p->x);
+      else
+        q=GetCacheViewAuthenticPixels(image_view,p->x,p->y,1,1,exception);
       if (q == (Quantum *) NULL)
         return(MagickFalse);
       AssociateAlphaPixel(image,cube_info,q,&pixel);
       for (i=0; i < ErrorQueueLength; i++)
       {
-        pixel.red+=ErrorRelativeWeight*cube_info->diffusion*p->weights[i]*
-          p->error[i].red;
-        pixel.green+=ErrorRelativeWeight*cube_info->diffusion*p->weights[i]*
-          p->error[i].green;
-        pixel.blue+=ErrorRelativeWeight*cube_info->diffusion*p->weights[i]*
-          p->error[i].blue;
+        pixel.red+=p->weights[i]*p->error[i].red;
+        pixel.green+=p->weights[i]*p->error[i].green;
+        pixel.blue+=p->weights[i]*p->error[i].blue;
         if (cube_info->associate_alpha != MagickFalse)
-          pixel.alpha+=ErrorRelativeWeight*cube_info->diffusion*p->weights[i]*
-            p->error[i].alpha;
+          pixel.alpha+=p->weights[i]*p->error[i].alpha;
       }
       pixel.red=(double) ClampPixel(pixel.red);
       pixel.green=(double) ClampPixel(pixel.green);
       pixel.blue=(double) ClampPixel(pixel.blue);
       if (cube_info->associate_alpha != MagickFalse)
         pixel.alpha=(double) ClampPixel(pixel.alpha);
-      i=CacheOffset(cube_info,&pixel);
-      if (p->cache[i] < 0)
+      entry=GetCacheEntry(p,&pixel);
+      if ((entry == (ssize_t *) NULL) || (*entry < 0))
         {
-          QNodeInfo
-            *node_info;
-
-          size_t
-            id;
-
-          /*
-            Identify the deepest node containing the pixel's color.
-          */
-          node_info=p->root;
-          for (index=MaxTreeDepth-1; (ssize_t) index > 0; index--)
-          {
-            id=ColorToQNodeId(cube_info,&pixel,index);
-            if (node_info->child[id] == (QNodeInfo *) NULL)
-              break;
-            node_info=node_info->child[id];
-          }
-          /*
-            Find closest color among siblings and their children.
-          */
-          p->target=pixel;
-          p->distance=(double) (4.0*((double) QuantumRange+1.0)*((double)
-            QuantumRange+1.0)+1.0);
-          ClosestColor(image,p,node_info->parent);
-          p->cache[i]=(ssize_t) p->color_number;
+          (void) FindClosestColor(p,&pixel);
+          if (entry != (ssize_t *) NULL)
+            *entry=(ssize_t) p->color_number;
         }
       /*
         Assign pixel to closest colormap entry.
       */
-      index=(size_t) p->cache[i];
+      index=(entry != (ssize_t *) NULL) ? (size_t) *entry : p->color_number;
       if (image->storage_class == PseudoClass)
         SetPixelIndex(image,(Quantum) index,q);
       if (cube_info->quantize_info->measure_error == MagickFalse)
@@ -1780,13 +1801,13 @@ static MagickBooleanType RiemersmaDither(Image *image,CacheView *image_view,
           if (cube_info->associate_alpha != MagickFalse)
             SetPixelAlpha(image,ClampToQuantum(image->colormap[index].alpha),q);
         }
-      if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      if ((p->pixels == (Quantum *) NULL) &&
+          (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse))
         return(MagickFalse);
       /*
         Propagate the error as the last entry of the error queue.
       */
-      (void) memmove(p->error,p->error+1,(ErrorQueueLength-1)*
-        sizeof(p->error[0]));
+      (void) memmove(p->error,p->error+1,(ErrorQueueLength-1)*sizeof(p->error[0]));
       AssociateAlphaPixelInfo(cube_info,image->colormap+index,&color);
       p->error[ErrorQueueLength-1].red=pixel.red-color.red;
       p->error[ErrorQueueLength-1].green=pixel.green-color.green;
@@ -1808,63 +1829,85 @@ static MagickBooleanType RiemersmaDither(Image *image,CacheView *image_view,
   return(MagickTrue);
 }
 
-static MagickBooleanType Riemersma(Image *image,CacheView *image_view,
-  QCubeInfo *cube_info,const size_t level,const unsigned int direction,
-  ExceptionInfo *exception)
+static MagickBooleanType Riemersma(Image *image,CacheView *image_view,QCubeInfo *cube_info,
+  const size_t level,const unsigned int direction,ExceptionInfo *exception)
 {
   MagickBooleanType
     status;
 
+  ssize_t
+    extent,
+    x,
+    y;
+
+  /*
+    A curve of this level visits every cell of a square whose side is 2^level
+    and leaves the cursor on a neighboring corner.  The curve is sized to the
+    longer image dimension, so for an elongated image most of these squares
+    lie entirely outside it and visiting them cell by cell costs time
+    quadratic in that dimension.  Cells outside the image are never dithered,
+    so skip such a square and just advance the cursor to where the traversal
+    would have left it.
+  */
+  extent=(ssize_t) (((size_t) 1 << level)-1);
+  x=cube_info->x;
+  y=cube_info->y;
+  if ((direction == EastGravity) || (direction == SouthGravity))
+    {
+      x-=extent;
+      y-=extent;
+    }
+  if ((x >= (ssize_t) image->columns) || (y >= (ssize_t) image->rows) ||
+      ((x+extent) < 0) || ((y+extent) < 0))
+    {
+      switch (direction)
+      {
+        case WestGravity: cube_info->y+=extent; break;
+        case EastGravity: cube_info->y-=extent; break;
+        case NorthGravity: cube_info->x+=extent; break;
+        case SouthGravity: cube_info->x-=extent; break;
+        default: break;
+      }
+      return(MagickTrue);
+    }
   status=MagickTrue;
   if (level == 1)
     switch (direction)
     {
       case WestGravity:
       {
-        status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-          exception);
+        status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         break;
       }
       case EastGravity:
       {
-        status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-          exception);
+        status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         break;
       }
       case NorthGravity:
       {
-        status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-          exception);
+        status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         break;
       }
       case SouthGravity:
       {
-        status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-          exception);
+        status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         break;
       }
       default:
@@ -1875,98 +1918,70 @@ static MagickBooleanType Riemersma(Image *image,CacheView *image_view,
     {
       case WestGravity:
       {
-        status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,
-          exception);
+        status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,exception);
         break;
       }
       case EastGravity:
       {
-        status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,
-          exception);
+        status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,exception);
         break;
       }
       case NorthGravity:
       {
-        status=Riemersma(image,image_view,cube_info,level-1,WestGravity,
-          exception);
+        status=Riemersma(image,image_view,cube_info,level-1,WestGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,EastGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,EastGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,NorthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,EastGravity,exception);
         break;
       }
       case SouthGravity:
       {
-        status=Riemersma(image,image_view,cube_info,level-1,EastGravity,
-          exception);
+        status=Riemersma(image,image_view,cube_info,level-1,EastGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,NorthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,WestGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,WestGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,SouthGravity,exception);
         if (status != MagickFalse)
-          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,
-            exception);
+          status=RiemersmaDither(image,image_view,cube_info,SouthGravity,exception);
         if (status != MagickFalse)
-          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,
-            exception);
+          status=Riemersma(image,image_view,cube_info,level-1,WestGravity,exception);
         break;
       }
       default:
@@ -1984,12 +1999,18 @@ static MagickBooleanType DitherImage(Image *image,QCubeInfo *cube_info,
   const char
     *artifact;
 
+  double
+    weight;
+
   MagickBooleanType
     status;
 
   size_t
     extent,
     level;
+
+  ssize_t
+    i;
 
   artifact=GetImageArtifact(image,"dither:diffusion-amount");
   if (artifact != (const char *) NULL)
@@ -2000,6 +2021,15 @@ static MagickBooleanType DitherImage(Image *image,QCubeInfo *cube_info,
     Distribute quantization error along a Hilbert curve.
   */
   (void) memset(cube_info->error,0,ErrorQueueLength*sizeof(*cube_info->error));
+  weight=1.0;
+  for (i=0; i < ErrorQueueLength; i++)
+  {
+    /*
+      Distribute weights along a curve of exponential decay.
+    */
+    cube_info->weights[i]=ErrorRelativeWeight*cube_info->diffusion*MagickSafeReciprocal(weight);
+    weight*=exp(log(1.0/ErrorRelativeWeight)/(ErrorQueueLength-1.0));
+  }
   cube_info->x=0;
   cube_info->y=0;
   extent=MagickMax(image->columns,image->rows);
@@ -2010,10 +2040,30 @@ static MagickBooleanType DitherImage(Image *image,QCubeInfo *cube_info,
   cube_info->span=(MagickSizeType) image->columns*image->rows;
   image_view=AcquireAuthenticCacheView(image,exception);
   status=MagickTrue;
-  if (level > 0)
+  cube_info->pixels=(Quantum *) NULL;
+  if (((GetImagePixelCacheType(image) == MemoryCache) ||
+       (GetImagePixelCacheType(image) == MapCache)) &&
+      ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) == 0))
+    {
+      /*
+        The curve visits pixels one at a time, address them directly rather
+        than request a cache region for each one.
+      */
+      cube_info->pixels=GetCacheViewAuthenticPixels(image_view,0,0,image->columns,image->rows,
+        exception);
+      if (cube_info->pixels == (Quantum *) NULL)
+        status=MagickFalse;
+    }
+  if ((status != MagickFalse) && (level > 0))
     status=Riemersma(image,image_view,cube_info,level,NorthGravity,exception);
   if (status != MagickFalse)
     status=RiemersmaDither(image,image_view,cube_info,ForgetGravity,exception);
+  if (cube_info->pixels != (Quantum *) NULL)
+    {
+      if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+        status=MagickFalse;
+      cube_info->pixels=(Quantum *) NULL;
+    }
   image_view=DestroyCacheView(image_view);
   return(status);
 }
@@ -2052,20 +2102,11 @@ static MagickBooleanType DitherImage(Image *image,QCubeInfo *cube_info,
 %    o maximum_colors: maximum colors.
 %
 */
-static QCubeInfo *GetQCubeInfo(const QuantizeInfo *quantize_info,
-  const size_t depth,const size_t maximum_colors)
+static QCubeInfo *GetQCubeInfo(const QuantizeInfo *quantize_info,const size_t depth,
+  const size_t maximum_colors)
 {
-  double
-    weight;
-
   QCubeInfo
     *cube_info;
-
-  size_t
-    length;
-
-  ssize_t
-    i;
 
   /*
     Initialize tree to describe color cube_info.
@@ -2085,7 +2126,10 @@ static QCubeInfo *GetQCubeInfo(const QuantizeInfo *quantize_info,
   */
   cube_info->root=GetQNodeInfo(cube_info,0,0,(QNodeInfo *) NULL);
   if (cube_info->root == (QNodeInfo *) NULL)
-    return((QCubeInfo *) NULL);
+    {
+      cube_info=(QCubeInfo *) RelinquishMagickMemory(cube_info);
+      return((QCubeInfo *) NULL);
+    }
   cube_info->root->parent=cube_info->root;
   cube_info->quantize_info=CloneQuantizeInfo(quantize_info);
   if (cube_info->quantize_info->dither_method == NoDitherMethod)
@@ -2093,24 +2137,14 @@ static QCubeInfo *GetQCubeInfo(const QuantizeInfo *quantize_info,
   /*
     Initialize dither resources.
   */
-  length=(size_t) (1UL << (4*(8-CacheShift)));
-  cube_info->memory_info=AcquireVirtualMemory(length,sizeof(*cube_info->cache));
-  if (cube_info->memory_info == (MemoryInfo *) NULL)
-    return((QCubeInfo *) NULL);
-  cube_info->cache=(ssize_t *) GetVirtualMemoryBlob(cube_info->memory_info);
-  /*
-    Initialize color cache.
-  */
-  (void) memset(cube_info->cache,(-1),sizeof(*cube_info->cache)*length);
-  /*
-    Distribute weights along a curve of exponential decay.
-  */
-  weight=1.0;
-  for (i=0; i < ErrorQueueLength; i++)
-  {
-    cube_info->weights[i]=MagickSafeReciprocal(weight);
-    weight*=exp(log(1.0/ErrorRelativeWeight)/(ErrorQueueLength-1.0));
-  }
+  cube_info->cache=(ssize_t **) AcquireQuantumMemory(CacheBlocks,
+    sizeof(*cube_info->cache));
+  if (cube_info->cache == (ssize_t **) NULL)
+    {
+      DestroyQCubeInfo(cube_info);
+      return((QCubeInfo *) NULL);
+    }
+  (void) memset(cube_info->cache,0,CacheBlocks*sizeof(*cube_info->cache));
   cube_info->diffusion=1.0;
   return(cube_info);
 }
@@ -2140,11 +2174,11 @@ static QCubeInfo *GetQCubeInfo(const QuantizeInfo *quantize_info,
 %
 %    o id: Specifies the child number of the node.
 %
-%    o level: Specifies the level in the storage_class the node resides.
+%    o level: Specifies the level in the tree the node resides.
 %
 */
-static QNodeInfo *GetQNodeInfo(QCubeInfo *cube_info,const size_t id,
-  const size_t level,QNodeInfo *parent)
+static QNodeInfo *GetQNodeInfo(QCubeInfo *cube_info,const size_t id,const size_t level,
+  QNodeInfo *parent)
 {
   QNodeInfo
     *node_info;
@@ -2160,10 +2194,12 @@ static QNodeInfo *GetQNodeInfo(QCubeInfo *cube_info,const size_t id,
       nodes=(QNodes *) AcquireMagickMemory(sizeof(*nodes));
       if (nodes == (QNodes *) NULL)
         return((QNodeInfo *) NULL);
-      nodes->nodes=(QNodeInfo *) AcquireQuantumMemory(QNodesInAList,
-        sizeof(*nodes->nodes));
+      nodes->nodes=(QNodeInfo *) AcquireQuantumMemory(QNodesInAList,sizeof(*nodes->nodes));
       if (nodes->nodes == (QNodeInfo *) NULL)
-        return((QNodeInfo *) NULL);
+        {
+          nodes=(QNodes *) RelinquishMagickMemory(nodes);
+          return((QNodeInfo *) NULL);
+        }
       nodes->next=cube_info->node_queue;
       cube_info->node_queue=nodes;
       cube_info->next_node=nodes->nodes;
@@ -2236,6 +2272,9 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     mean_error,
     mean_error_per_pixel;
 
+  MagickBooleanType
+    status;
+
   ssize_t
     index,
     y;
@@ -2246,7 +2285,8 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   image->total_colors=GetNumberColors(image,(FILE *) NULL,exception);
   (void) memset(&image->error,0,sizeof(image->error));
-  if (image->storage_class == DirectClass)
+  if ((image->storage_class == DirectClass) ||
+      (image->colormap == (PixelInfo *) NULL) || (image->colors == 0))
     return(MagickTrue);
   alpha=1.0;
   beta=1.0;
@@ -2254,6 +2294,7 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
   maximum_error=0.0;
   mean_error_per_pixel=0.0;
   mean_error=0.0;
+  status=MagickTrue;
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2265,10 +2306,15 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
 
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       index=(ssize_t) GetPixelIndex(image,p);
+      if ((index < 0) || (index >= (ssize_t) image->colors))
+        index=0;  /* corrupt index: never read outside the colormap */
       if (image->alpha_trait != UndefinedPixelTrait)
         {
           alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,p));
@@ -2296,9 +2342,10 @@ MagickExport MagickBooleanType GetImageQuantizeError(Image *image,
     }
   }
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    return(MagickFalse);
   image->error.mean_error_per_pixel=(double) mean_error_per_pixel/area;
-  image->error.normalized_mean_error=(double) QuantumScale*QuantumScale*
-    mean_error/area;
+  image->error.normalized_mean_error=(double) QuantumScale*QuantumScale*mean_error/area;
   image->error.normalized_maximum_error=(double) QuantumScale*maximum_error;
   return(MagickTrue);
 }
@@ -2384,15 +2431,24 @@ typedef struct _KmeansInfo
     distortion;
 } KmeansInfo;
 
+typedef struct _KmeansColormap
+{
+  double
+    *red,
+    *green,
+    *blue,
+    *alpha,
+    *black;
+} KmeansColormap;
+
 static KmeansInfo **DestroyKmeansTLS(KmeansInfo **kmeans_info)
 {
   ssize_t
     i;
 
   assert(kmeans_info != (KmeansInfo **) NULL);
-  for (i=0; i < (ssize_t) GetMagickResourceLimit(ThreadResource); i++)
-    if (kmeans_info[i] != (KmeansInfo *) NULL)
-      kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
+  for (i=0; kmeans_info[i] != (KmeansInfo *) NULL; i++)
+    kmeans_info[i]=(KmeansInfo *) RelinquishMagickMemory(kmeans_info[i]);
   kmeans_info=(KmeansInfo **) RelinquishMagickMemory(kmeans_info);
   return(kmeans_info);
 }
@@ -2405,10 +2461,14 @@ static int DominantColorCompare(const void *x,const void *y)
 
   pixel_1=(PixelInfo *) x;
   pixel_2=(PixelInfo *) y;
-  return((int) pixel_2->count-(int) pixel_1->count);
+  if (pixel_2->count > pixel_1->count)
+    return(1);
+  if (pixel_2->count < pixel_1->count)
+    return(-1);
+  return(0);
 }
 
-static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
+static KmeansInfo **AcquireKmeansTLS(const size_t number_colors,size_t *number_slots)
 {
   KmeansInfo
     **kmeans_info;
@@ -2419,70 +2479,115 @@ static KmeansInfo **AcquireKmeansTLS(const size_t number_colors)
   ssize_t
     i;
 
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
-  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads,
+  number_threads=GetMagickThreadSlotCount(sizeof(*kmeans_info));
+  *number_slots=number_threads;
+  kmeans_info=(KmeansInfo **) AcquireQuantumMemory(number_threads+1,
     sizeof(*kmeans_info));
   if (kmeans_info == (KmeansInfo **) NULL)
     return((KmeansInfo **) NULL);
-  (void) memset(kmeans_info,0,number_threads*sizeof(*kmeans_info));
+  (void) memset(kmeans_info,0,(number_threads+1)*sizeof(*kmeans_info));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
-    kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors,
-      sizeof(**kmeans_info));
+    kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors,sizeof(**kmeans_info));
     if (kmeans_info[i] == (KmeansInfo *) NULL)
       return(DestroyKmeansTLS(kmeans_info));
   }
   return(kmeans_info);
 }
 
-static inline double KmeansMetric(const Image *magick_restrict image,
-  const Quantum *magick_restrict p,const PixelInfo *magick_restrict q)
+static inline MagickBooleanType IsKmeansRun(const Image *magick_restrict image,
+  const Quantum *magick_restrict p,const Quantum *magick_restrict q)
 {
-  double
-    gamma,
-    metric,
-    pixel;
-
-  gamma=1.0;
-  metric=0.0;
-  if ((image->alpha_trait != UndefinedPixelTrait) ||
-      (q->alpha_trait != UndefinedPixelTrait))
-    {
-      pixel=(double) GetPixelAlpha(image,p)-(q->alpha_trait !=
-        UndefinedPixelTrait ? q->alpha : (double) OpaqueAlpha);
-      metric+=pixel*pixel;
-      if (image->alpha_trait != UndefinedPixelTrait)
-        gamma*=QuantumScale*(double) GetPixelAlpha(image,p);
-      if (q->alpha_trait != UndefinedPixelTrait)
-        gamma*=QuantumScale*q->alpha;
-    }
-  if (image->colorspace == CMYKColorspace)
-    {
-      pixel=QuantumScale*((double) GetPixelBlack(image,p)-q->black);
-      metric+=gamma*pixel*pixel;
-      gamma*=QuantumScale*((double) QuantumRange-(double)
-        GetPixelBlack(image,p));
-      gamma*=QuantumScale*((double) QuantumRange-q->black);
-    }
-  metric*=3.0;
-  pixel=QuantumScale*((double) GetPixelRed(image,p)-q->red);
-  if (IsHueCompatibleColorspace(image->colorspace) != MagickFalse)
-    {
-      if (fabs((double) pixel) > 0.5)
-        pixel-=0.5;
-      pixel*=2.0;
-    }
-  metric+=gamma*pixel*pixel;
-  pixel=QuantumScale*((double) GetPixelGreen(image,p)-q->green);
-  metric+=gamma*pixel*pixel;
-  pixel=QuantumScale*((double) GetPixelBlue(image,p)-q->blue);
-  metric+=gamma*pixel*pixel;
-  return(metric);
+  if ((GetPixelRed(image,p) == GetPixelRed(image,q)) &&
+      (GetPixelGreen(image,p) == GetPixelGreen(image,q)) &&
+      (GetPixelBlue(image,p) == GetPixelBlue(image,q)) &&
+      (GetPixelBlack(image,p) == GetPixelBlack(image,q)) &&
+      (GetPixelAlpha(image,p) == GetPixelAlpha(image,q)))
+    return(MagickTrue);
+  return(MagickFalse);
 }
 
-MagickExport MagickBooleanType KmeansImage(Image *image,
-  const size_t number_colors,const size_t max_iterations,const double tolerance,
-  ExceptionInfo *exception)
+static inline void KmeansMetrics(const Image *magick_restrict image,
+  const Quantum *magick_restrict p,const KmeansColormap *magick_restrict q,
+  const MagickBooleanType is_hue,double *magick_restrict metrics)
+{
+  const double
+    alpha = (double) GetPixelAlpha(image,p),
+    black = image->colorspace == CMYKColorspace ? (double) GetPixelBlack(image,p) : 0.0,
+    blue = (double) GetPixelBlue(image,p),
+    green = (double) GetPixelGreen(image,p),
+    red = (double) GetPixelRed(image,p);
+
+  const double
+    opacity = image->alpha_trait != UndefinedPixelTrait ? QuantumScale*alpha : 1.0;
+
+  const ssize_t
+    number_colors = (ssize_t) image->colors;
+
+  double
+    *magick_restrict gammas = metrics+number_colors;
+
+  ssize_t
+    i;
+
+  /*
+    Squared color distance of a pixel to the mean of every cluster.  The
+    clusters are independent of each other, keep these loops vectorizable.
+  */
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
+  #pragma omp simd
+#endif
+  for (i=0; i < number_colors; i++)
+  {
+    double pixel = QuantumScale*(alpha-q->alpha[i]);
+    metrics[i]=pixel*pixel;
+    gammas[i]=opacity*(QuantumScale*q->alpha[i]);
+  }
+  if (image->colorspace == CMYKColorspace)
+    for (i=0; i < number_colors; i++)
+    {
+      double pixel = QuantumScale*(black-q->black[i]);
+      metrics[i]+=gammas[i]*pixel*pixel;
+      gammas[i]*=QuantumScale*((double) QuantumRange-black);
+      gammas[i]*=QuantumScale*((double) QuantumRange-q->black[i]);
+    }
+  if (is_hue != MagickFalse)
+    for (i=0; i < number_colors; i++)
+    {
+      /*
+        Hue is an angle, measure the shorter arc.
+      */
+      double pixel = fabs(QuantumScale*(red-q->red[i]));
+      if (pixel > 0.5)
+        pixel=1.0-pixel;
+      pixel*=2.0;
+      metrics[i]=3.0*metrics[i]+gammas[i]*pixel*pixel;
+    }
+  else
+    {
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
+      #pragma omp simd
+#endif
+      for (i=0; i < number_colors; i++)
+      {
+        double pixel = QuantumScale*(red-q->red[i]);
+        metrics[i]=3.0*metrics[i]+gammas[i]*pixel*pixel;
+      }
+    }
+#if defined(MAGICKCORE_OPENMP_SUPPORT) && (_OPENMP >= 201307)
+  #pragma omp simd
+#endif
+  for (i=0; i < number_colors; i++)
+  {
+    double pixel = QuantumScale*(green-q->green[i]);
+    metrics[i]+=gammas[i]*pixel*pixel;
+    pixel=QuantumScale*(blue-q->blue[i]);
+    metrics[i]+=gammas[i]*pixel*pixel;
+  }
+}
+
+MagickExport MagickBooleanType KmeansImage(Image *image,const size_t number_colors,
+  const size_t max_iterations,const double tolerance,ExceptionInfo *exception)
 {
 #define KmeansImageTag  "Kmeans/Image"
 #define RandomColorComponent(info)  \
@@ -2498,15 +2603,20 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
     *colors;
 
   double
+    *kmeans_metrics,
     previous_tolerance;
 
   Image
     *dominant_image;
 
+  KmeansColormap
+    kmeans_colormap;
+
   KmeansInfo
     **kmeans_pixels;
 
   MagickBooleanType
+    is_hue,
     verbose,
     status;
 
@@ -2522,7 +2632,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (max_iterations == 0)
+  if ((number_colors == 0) || (max_iterations == 0))
     return(MagickFalse);
   colors=GetImageArtifact(image,"kmeans:seed-colors");
   if (colors == (const char *) NULL)
@@ -2550,8 +2660,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
       if (cube_info == (QCubeInfo *) NULL)
         {
           quantize_info=DestroyQuantizeInfo(quantize_info);
-          ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-            image->filename);
+          ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
         }
       status=ClassifyImageColors(cube_info,image,exception);
       if (status != MagickFalse)
@@ -2587,10 +2696,8 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
         for (q=p; *q != '\0'; q++)
           if (*q == ';')
             break;
-        (void) CopyMagickString(color,p,(size_t) MagickMin(q-p+1,
-          MagickPathExtent));
-        (void) QueryColorCompliance(color,AllCompliance,image->colormap+n,
-          exception);
+        (void) CopyMagickString(color,p,(size_t) MagickMin(q-p+1,MagickPathExtent));
+        (void) QueryColorCompliance(color,AllCompliance,image->colormap+n,exception);
         if (*q == '\0')
           {
             n++;
@@ -2625,13 +2732,27 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
   /*
     Iterative refinement.
   */
-  kmeans_pixels=AcquireKmeansTLS(number_colors);
+  kmeans_pixels=AcquireKmeansTLS(MagickMax(number_colors,image->colors),&number_threads);
   if (kmeans_pixels == (KmeansInfo **) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
+  /*
+    Five colormap vectors followed by two metric vectors for each thread.
+  */
+  kmeans_colormap.red=(double *) AcquireQuantumMemory(image->colors*(2*number_threads+5),
+    sizeof(*kmeans_colormap.red));
+  if (kmeans_colormap.red == (double *) NULL)
+    {
+      kmeans_pixels=DestroyKmeansTLS(kmeans_pixels);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
+    }
+  kmeans_colormap.green=kmeans_colormap.red+image->colors;
+  kmeans_colormap.blue=kmeans_colormap.green+image->colors;
+  kmeans_colormap.alpha=kmeans_colormap.blue+image->colors;
+  kmeans_colormap.black=kmeans_colormap.alpha+image->colors;
+  kmeans_metrics=kmeans_colormap.black+image->colors;
   previous_tolerance=0.0;
+  is_hue=IsHueCompatibleColorspace(image->colorspace);
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
   image_view=AcquireAuthenticCacheView(image,exception);
   for (n=0; n < (ssize_t) max_iterations; n++)
   {
@@ -2644,19 +2765,37 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
 
     for (j=0; j < (ssize_t) number_threads; j++)
       (void) memset(kmeans_pixels[j],0,image->colors*sizeof(*kmeans_pixels[j]));
+    for (j=0; j < (ssize_t) image->colors; j++)
+    {
+      const PixelInfo
+        *p;
+
+      p=image->colormap+j;
+      kmeans_colormap.red[j]=p->red;
+      kmeans_colormap.green[j]=p->green;
+      kmeans_colormap.blue[j]=p->blue;
+      kmeans_colormap.alpha[j]=p->alpha_trait != UndefinedPixelTrait ?
+        p->alpha : (double) OpaqueAlpha;
+      kmeans_colormap.black[j]=p->black;
+    }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp parallel for schedule(dynamic) shared(status) \
-      magick_number_threads(image,image,image->rows,1)
+      magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {
       const int
         id = GetOpenMPThreadId();
 
+      double
+        *metrics = kmeans_metrics+2*(size_t) id*image->colors,
+        min_distance = 0.0;
+
       Quantum
         *magick_restrict q;
 
       ssize_t
+        k,
         x;
 
       if (status == MagickFalse)
@@ -2667,44 +2806,47 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
           status=MagickFalse;
           continue;
         }
+      k=0;
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        double
-          min_distance;
-
         ssize_t
-          i,
-          k;
+          i;
 
         /*
           Assign each pixel whose mean has the least squared color distance.
         */
-        k=0;
-        min_distance=KmeansMetric(image,q,image->colormap+0);
-        for (i=1; i < (ssize_t) image->colors; i++)
-        {
-          double
-            distance;
-
-          if (min_distance <= MagickEpsilon)
-            break;
-          distance=KmeansMetric(image,q,image->colormap+i);
-          if (distance < min_distance)
+        if ((x == 0) || (IsKmeansRun(image,q-GetPixelChannels(image),q) == MagickFalse))
+          {
+            KmeansMetrics(image,q,&kmeans_colormap,is_hue,metrics);
+            k=0;
+            min_distance=metrics[0];
+            for (i=1; i < (ssize_t) image->colors; i++)
             {
-              min_distance=distance;
-              k=i;
+              if (min_distance <= MagickEpsilon)
+                break;
+              if (metrics[i] < min_distance)
+                {
+                  min_distance=metrics[i];
+                  k=i;
+                }
             }
-        }
+          }
+        if (IsNaN(min_distance) != 0)
+          {
+            /*
+              Not a number: it matches no cluster and must not enter a mean.
+            */
+            SetPixelIndex(image,(Quantum) 0,q);
+            q+=(ptrdiff_t) GetPixelChannels(image);
+            continue;
+          }
         kmeans_pixels[id][k].red+=QuantumScale*(double) GetPixelRed(image,q);
-        kmeans_pixels[id][k].green+=QuantumScale*(double)
-          GetPixelGreen(image,q);
+        kmeans_pixels[id][k].green+=QuantumScale*(double) GetPixelGreen(image,q);
         kmeans_pixels[id][k].blue+=QuantumScale*(double) GetPixelBlue(image,q);
         if (image->alpha_trait != UndefinedPixelTrait)
-          kmeans_pixels[id][k].alpha+=QuantumScale*(double)
-            GetPixelAlpha(image,q);
+          kmeans_pixels[id][k].alpha+=QuantumScale*(double) GetPixelAlpha(image,q);
         if (image->colorspace == CMYKColorspace)
-          kmeans_pixels[id][k].black+=QuantumScale*(double)
-            GetPixelBlack(image,q);
+          kmeans_pixels[id][k].black+=QuantumScale*(double) GetPixelBlack(image,q);
         kmeans_pixels[id][k].count++;
         kmeans_pixels[id][k].distortion+=min_distance;
         SetPixelIndex(image,(Quantum) k,q);
@@ -2746,25 +2888,20 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
         gamma;
 
       gamma=MagickSafeReciprocal((double) kmeans_pixels[0][j].count);
-      image->colormap[j].red=gamma*(double) QuantumRange*
-        kmeans_pixels[0][j].red;
-      image->colormap[j].green=gamma*(double) QuantumRange*
-        kmeans_pixels[0][j].green;
-      image->colormap[j].blue=gamma*(double) QuantumRange*
-        kmeans_pixels[0][j].blue;
+      image->colormap[j].red=gamma*(double) QuantumRange*kmeans_pixels[0][j].red;
+      image->colormap[j].green=gamma*(double) QuantumRange*kmeans_pixels[0][j].green;
+      image->colormap[j].blue=gamma*(double) QuantumRange*kmeans_pixels[0][j].blue;
       if (image->alpha_trait != UndefinedPixelTrait)
-        image->colormap[j].alpha=gamma*(double) QuantumRange*
-        kmeans_pixels[0][j].alpha;
+        image->colormap[j].alpha=gamma*(double) QuantumRange*kmeans_pixels[0][j].alpha;
       if (image->colorspace == CMYKColorspace)
-        image->colormap[j].black=gamma*(double) QuantumRange*
-        kmeans_pixels[0][j].black;
+        image->colormap[j].black=gamma*(double) QuantumRange*kmeans_pixels[0][j].black;
       image->colormap[j].count=(MagickSizeType) kmeans_pixels[0][j].count;
       distortion+=kmeans_pixels[0][j].distortion;
     }
     if (image->debug != MagickFalse)
-      (void) LogMagickEvent(ImageEvent,GetMagickModule(),
-        "distortion[%.20g]: %*g %*g\n",(double) n,GetMagickPrecision(),
-        distortion,GetMagickPrecision(),fabs(distortion-previous_tolerance));
+      (void) LogMagickEvent(ImageEvent,GetMagickModule(),"distortion[%.17g]: %*g %*g\n",
+        (double) n,GetMagickPrecision(),distortion,GetMagickPrecision(),fabs(distortion-
+        previous_tolerance));
     if (fabs(distortion-previous_tolerance) <= tolerance)
       break;
     previous_tolerance=distortion;
@@ -2773,8 +2910,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
         MagickBooleanType
           proceed;
 
-        proceed=SetImageProgress(image,KmeansImageTag,(MagickOffsetType) n,
-          max_iterations);
+        proceed=SetImageProgress(image,KmeansImageTag,(MagickOffsetType) n,max_iterations);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -2784,8 +2920,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
     for (n=0; n < (ssize_t) image->colors; n++)
     {
       GetColorTuple(image->colormap+n,MagickTrue,tuple);
-      (void) FormatLocaleFile(stderr,"%s %.20g\n",tuple,(double)
-        image->colormap[n].count);
+      (void) FormatLocaleFile(stderr,"%s %.17g\n",tuple,(double) image->colormap[n].count);
     }
   dominant_image=CloneImage(image,0,0,MagickTrue,exception);
   if (dominant_image != (Image *) NULL)
@@ -2799,10 +2934,11 @@ MagickExport MagickBooleanType KmeansImage(Image *image,
       dominant_image=DestroyImage(dominant_image);
       (void) SetImageProperty(image,"dominant-color",tuple,exception);
     }
+  kmeans_colormap.red=(double *) RelinquishMagickMemory(kmeans_colormap.red);
   kmeans_pixels=DestroyKmeansTLS(kmeans_pixels);
   if (image->progress_monitor != (MagickProgressMonitor) NULL)
-    (void) SetImageProgress(image,KmeansImageTag,(MagickOffsetType)
-      max_iterations-1,max_iterations);
+    (void) SetImageProgress(image,KmeansImageTag,(MagickOffsetType) max_iterations-1,
+      max_iterations);
   if (status == MagickFalse)
     return(status);
   return(SyncImage(image,exception));
@@ -2869,10 +3005,14 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
   MagickBooleanType
     status = MagickTrue;
 
+  MagickBooleanType
+    masked = MagickFalse;
+
   MagickOffsetType
     progress;
 
   ssize_t
+    n,
     y;
 
   assert(image != (Image *) NULL);
@@ -2881,7 +3021,23 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((dither_method != NoDitherMethod) && (levels > 1) && (levels < 17))
+  for (n=0; n < (ssize_t) GetPixelChannels(image); n++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,n);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if ((channel != RedPixelChannel) && (channel != GreenPixelChannel) &&
+        (channel != BluePixelChannel) && (channel != BlackPixelChannel) &&
+        (channel != AlphaPixelChannel))
+      continue;
+    if ((traits & UpdatePixelTrait) == 0)
+      masked=MagickTrue;
+  }
+  /*
+    Remapping or quantizing replaces every color channel, neither is an option
+    if the channel mask protects some of them.
+  */
+  if ((dither_method != NoDitherMethod) && (levels > 1) && (levels < 17) &&
+      (masked == MagickFalse))
     for (y=0; y < 1; y++)
     {
       Image 
@@ -2901,6 +3057,17 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         if ((traits & UpdatePixelTrait) != 0)
           channels++;
       }
+      if (pow((double) levels,(double) channels) > 16777216.0)
+        {
+          /*
+            levels^channels would overflow or exhaust memory (e.g. many
+            meta channels); refuse rather than allocate a gigantic map.
+          */
+          (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+            "WidthOrHeightExceedsLimit","`%s'",image->filename);
+          status=MagickFalse;
+          break;
+        }
       number_columns=(size_t) pow((double) levels,(double) channels);
       map_image=CloneImage(image,number_columns,1,MagickTrue,exception);
       if (map_image == (Image *) NULL)
@@ -2910,6 +3077,7 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         }
       if (SetImageStorageClass(map_image,DirectClass,exception) == MagickFalse)
         {
+          map_image=DestroyImage(map_image);
           status=MagickFalse;
           break;
         }
@@ -2933,15 +3101,17 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         map_image_view=AcquireAuthenticCacheView (map_image,exception);
         q=GetCacheViewAuthenticPixels(map_image_view,0,0,number_columns,1,
           exception);
-        if (q == (const Quantum *) NULL)
+        if (q == (Quantum *) NULL)
           {
             map_image_view=DestroyCacheView(map_image_view);
+            map_image=DestroyImage(map_image);
             status=MagickFalse;
             break;
           }
         for (x=0; x < (ssize_t) number_columns; x++)
         {
           size_t remainder = (size_t) x;
+          (void) memset(q,0,GetPixelChannels(map_image)*sizeof(*q));
           for (c=0; c < (ssize_t) GetPixelChannels(image); c++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,c);
@@ -2958,6 +3128,7 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
         if (SyncCacheViewAuthenticPixels(map_image_view,exception) == MagickFalse)
           {
             map_image_view=DestroyCacheView(map_image_view);
+            map_image=DestroyImage(map_image);
             status=MagickFalse;
             break;
           }
@@ -2970,7 +3141,7 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
           */
           QuantizeInfo *quantize_info = AcquireQuantizeInfo((ImageInfo *) NULL);
           quantize_info->dither_method=dither_method;
-          (void) RemapImage(quantize_info,image,map_image,exception);
+          status=RemapImage(quantize_info,image,map_image,exception);
           quantize_info=DestroyQuantizeInfo(quantize_info);
       }
       map_image=DestroyImage(map_image);
@@ -3027,8 +3198,7 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
   
         if (status == MagickFalse)
           continue;
-        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-          exception);
+        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
         if (q == (Quantum *) NULL)
           {
             status=MagickFalse;
@@ -3060,19 +3230,20 @@ MagickExport MagickBooleanType PosterizeImage(Image *image,const size_t levels,
             #pragma omp atomic
 #endif
             progress++;
-            proceed=SetImageProgress(image,PosterizeImageTag,progress,
-              image->rows);
+            proceed=SetImageProgress(image,PosterizeImageTag,progress,image->rows);
             if (proceed == MagickFalse)
               status=MagickFalse;
           }
       }
       image_view=DestroyCacheView(image_view);
+      if (masked == MagickFalse)
       {
         QuantizeInfo *quantize_info=AcquireQuantizeInfo((ImageInfo *) NULL);
-        quantize_info->number_colors=(size_t) MagickMin(levels*levels*levels,
-          MaxColormapSize);
+        quantize_info->number_colors=(levels > 40) ? (size_t) MaxColormapSize : (size_t)
+          MagickMin(levels*levels*levels,MaxColormapSize);
         quantize_info->dither_method=dither_method;
-        status=QuantizeImage(quantize_info,image,exception);
+        if (status != MagickFalse)
+          status=QuantizeImage(quantize_info,image,exception);
         quantize_info=DestroyQuantizeInfo(quantize_info);
       }
     }
@@ -3257,8 +3428,8 @@ static void PruneToCubeDepth(QCubeInfo *cube_info,const QNodeInfo *node_info)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType QuantizeImage(const QuantizeInfo *quantize_info,
-  Image *image,ExceptionInfo *exception)
+MagickExport MagickBooleanType QuantizeImage(const QuantizeInfo *quantize_info,Image *image,
+  ExceptionInfo *exception)
 {
   QCubeInfo
     *cube_info;
@@ -3359,8 +3530,8 @@ MagickExport MagickBooleanType QuantizeImage(const QuantizeInfo *quantize_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType QuantizeImages(const QuantizeInfo *quantize_info,
-  Image *images,ExceptionInfo *exception)
+MagickExport MagickBooleanType QuantizeImages(const QuantizeInfo *quantize_info,Image *images,
+  ExceptionInfo *exception)
 {
   Image
     *image;
@@ -3426,24 +3597,33 @@ MagickExport MagickBooleanType QuantizeImages(const QuantizeInfo *quantize_info,
   cube_info=GetQCubeInfo(quantize_info,depth,maximum_colors);
   if (cube_info == (QCubeInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",images->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",images->filename);
       return(MagickFalse);
     }
   number_images=GetImageListLength(images);
+  /*
+    The sequence shares one color tree, classify and assign all its images with
+    alpha if any of them has an alpha channel.
+  */
+  for (image=images; image != (Image *) NULL; image=GetNextImageInList(image))
+    if (image->alpha_trait != UndefinedPixelTrait)
+      cube_info->sequence_alpha=MagickTrue;
   image=images;
   for (i=0; image != (Image *) NULL; i++)
   {
     progress_monitor=SetImageProgressMonitor(image,(MagickProgressMonitor) NULL,
       image->client_data);
     status=ClassifyImageColors(cube_info,image,exception);
+    (void) SetImageProgressMonitor(image,progress_monitor,image->client_data);
     if (status == MagickFalse)
       break;
-    (void) SetImageProgressMonitor(image,progress_monitor,image->client_data);
-    proceed=SetImageProgress(image,AssignImageTag,(MagickOffsetType) i,
-      number_images);
+    proceed=SetImageProgress(image,AssignImageTag,(MagickOffsetType) i,number_images);
     if (proceed == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     image=GetNextImageInList(image);
   }
   if (status != MagickFalse)
@@ -3455,17 +3635,18 @@ MagickExport MagickBooleanType QuantizeImages(const QuantizeInfo *quantize_info,
       image=images;
       for (i=0; image != (Image *) NULL; i++)
       {
-        progress_monitor=SetImageProgressMonitor(image,(MagickProgressMonitor)
-          NULL,image->client_data);
+        progress_monitor=SetImageProgressMonitor(image,(MagickProgressMonitor) NULL,
+          image->client_data);
         status=AssignImageColors(image,cube_info,exception);
+        (void) SetImageProgressMonitor(image,progress_monitor,image->client_data);
         if (status == MagickFalse)
           break;
-        (void) SetImageProgressMonitor(image,progress_monitor,
-          image->client_data);
-        proceed=SetImageProgress(image,AssignImageTag,(MagickOffsetType) i,
-          number_images);
+        proceed=SetImageProgress(image,AssignImageTag,(MagickOffsetType) i,number_images);
         if (proceed == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         image=GetNextImageInList(image);
       }
     }
@@ -3523,8 +3704,7 @@ static size_t QuantizeErrorFlatten(const QCubeInfo *cube_info,
   number_children=cube_info->associate_alpha == MagickFalse ? 8UL : 16UL;
   for (i=0; i < (ssize_t) number_children ; i++)
     if (node_info->child[i] != (QNodeInfo *) NULL)
-      n+=QuantizeErrorFlatten(cube_info,node_info->child[i],offset+(ssize_t) n,
-        quantize_error);
+      n+=QuantizeErrorFlatten(cube_info,node_info->child[i],offset+(ssize_t) n,quantize_error);
   return(n);
 }
 
@@ -3647,9 +3827,9 @@ static int QuantizeErrorCompare(const void *error_p,const void *error_q)
   q=(double *) error_q;
   if (*p > *q)
     return(1);
-  if (fabs(*q-*p) <= MagickEpsilon)
-    return(0);
-  return(-1);
+  if (*p < *q)
+    return(-1);
+  return(0);
 }
 
 static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
@@ -3671,20 +3851,20 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
       double
         *quantize_error;
 
+      size_t
+        nodes;
+
       /*
         Enable rapid reduction of the number of unique colors.
       */
-      quantize_error=(double *) AcquireQuantumMemory(cube_info->nodes,
-        sizeof(*quantize_error));
+      quantize_error=(double *) AcquireQuantumMemory(cube_info->nodes,sizeof(*quantize_error));
       if (quantize_error != (double *) NULL)
         {
-          (void) QuantizeErrorFlatten(cube_info,cube_info->root,0,
+          nodes=QuantizeErrorFlatten(cube_info,cube_info->root,0,
             quantize_error);
-          qsort(quantize_error,cube_info->nodes,sizeof(double),
-            QuantizeErrorCompare);
-          if (cube_info->nodes > (110*(cube_info->maximum_colors+1)/100))
-            cube_info->next_threshold=quantize_error[cube_info->nodes-110*
-              (cube_info->maximum_colors+1)/100];
+          qsort(quantize_error,nodes,sizeof(double),QuantizeErrorCompare);
+          if (nodes > (110*(cube_info->maximum_colors+1)/100))
+            cube_info->next_threshold=quantize_error[nodes-110*(cube_info->maximum_colors+1)/100];
           quantize_error=(double *) RelinquishMagickMemory(quantize_error);
         }
   }
@@ -3695,8 +3875,7 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
     cube_info->colors=0;
     Reduce(cube_info,cube_info->root);
     offset=(MagickOffsetType) span-(MagickOffsetType) cube_info->colors;
-    proceed=SetImageProgress(image,ReduceImageTag,offset,span-
-      cube_info->maximum_colors+1);
+    proceed=SetImageProgress(image,ReduceImageTag,offset,span-cube_info->maximum_colors+1);
     if (proceed == MagickFalse)
       break;
   }
@@ -3732,8 +3911,8 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType RemapImage(const QuantizeInfo *quantize_info,
-  Image *image,const Image *remap_image,ExceptionInfo *exception)
+MagickExport MagickBooleanType RemapImage(const QuantizeInfo *quantize_info,Image *image,
+  const Image *remap_image,ExceptionInfo *exception)
 {
   QCubeInfo
     *cube_info;
@@ -3754,8 +3933,7 @@ MagickExport MagickBooleanType RemapImage(const QuantizeInfo *quantize_info,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   cube_info=GetQCubeInfo(quantize_info,MaxTreeDepth,MaxColormapSize);
   if (cube_info == (QCubeInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   cube_info->quantize_info->colorspace=remap_image->colorspace;
   status=ClassifyImageColors(cube_info,remap_image,exception);
   if (status != MagickFalse)
@@ -3802,8 +3980,8 @@ MagickExport MagickBooleanType RemapImage(const QuantizeInfo *quantize_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType RemapImages(const QuantizeInfo *quantize_info,
-  Image *images,const Image *remap_image,ExceptionInfo *exception)
+MagickExport MagickBooleanType RemapImages(const QuantizeInfo *quantize_info,Image *images,
+  const Image *remap_image,ExceptionInfo *exception)
 {
   Image
     *image;
@@ -3832,11 +4010,10 @@ MagickExport MagickBooleanType RemapImages(const QuantizeInfo *quantize_info,
   /*
     Classify image colors from the reference image.
   */
-  cube_info=GetQCubeInfo(quantize_info,MaxTreeDepth,
-    quantize_info->number_colors);
+  cube_info=GetQCubeInfo(quantize_info,MaxTreeDepth,MaxColormapSize);
   if (cube_info == (QCubeInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
+  cube_info->quantize_info->colorspace=remap_image->colorspace;
   status=ClassifyImageColors(cube_info,remap_image,exception);
   if (status != MagickFalse)
     {
@@ -3844,6 +4021,8 @@ MagickExport MagickBooleanType RemapImages(const QuantizeInfo *quantize_info,
         Classify image colors from the reference image.
       */
       cube_info->quantize_info->number_colors=cube_info->colors;
+      if (cube_info->colors > cube_info->maximum_colors)
+        ReduceImageColors(images,cube_info);
       image=images;
       for ( ; image != (Image *) NULL; image=GetNextImageInList(image))
       {
@@ -3899,11 +4078,11 @@ static int IntensityCompare(const void *x,const void *y)
   color_2=(PixelInfo *) y;
   intensity=GetPixelInfoIntensity((const Image *) NULL,color_1)-
     GetPixelInfoIntensity((const Image *) NULL,color_2);
-  if (intensity < (double) INT_MIN)
-    intensity=(double) INT_MIN;
-  if (intensity > (double) INT_MAX)
-    intensity=(double) INT_MAX;
-  return((int) intensity);
+  if (intensity < 0.0)
+    return(-1);
+  if (intensity > 0.0)
+    return(1);
+  return(0);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -3939,16 +4118,14 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
   colormap_index=(ssize_t *) AcquireQuantumMemory(extent,
     sizeof(*colormap_index));
   if (colormap_index == (ssize_t *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   if (image->storage_class != PseudoClass)
     {
       (void) memset(colormap_index,(-1),extent*sizeof(*colormap_index));
       if (AcquireImageColormap(image,MaxColormapSize,exception) == MagickFalse)
         {
           colormap_index=(ssize_t *) RelinquishMagickMemory(colormap_index);
-          ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-            image->filename);
+          ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
         }
       image->colors=0;
       status=MagickTrue;
@@ -3988,12 +4165,9 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
               if (colormap_index[intensity] < 0)
                 {
                   colormap_index[intensity]=(ssize_t) image->colors;
-                  image->colormap[image->colors].red=(double)
-                    GetPixelRed(image,q);
-                  image->colormap[image->colors].green=(double)
-                    GetPixelGreen(image,q);
-                  image->colormap[image->colors].blue=(double)
-                    GetPixelBlue(image,q);
+                  image->colormap[image->colors].red=(double) GetPixelRed(image,q);
+                  image->colormap[image->colors].green=(double) GetPixelGreen(image,q);
+                  image->colormap[image->colors].blue=(double) GetPixelBlue(image,q);
                   image->colors++;
                }
             }
@@ -4004,6 +4178,11 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
           status=MagickFalse;
       }
       image_view=DestroyCacheView(image_view);
+      if (status == MagickFalse)
+        {
+          colormap_index=(ssize_t *) RelinquishMagickMemory(colormap_index);
+          return(MagickFalse);
+        }
     }
   (void) memset(colormap_index,0,extent*sizeof(*colormap_index));
   for (i=0; i < (ssize_t) image->colors; i++)
@@ -4014,19 +4193,27 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
   if (colormap == (PixelInfo *) NULL)
     {
       colormap_index=(ssize_t *) RelinquishMagickMemory(colormap_index);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
   j=0;
   colormap[j]=image->colormap[0];
+  colormap[j].alpha=(double) OpaqueAlpha;
   for (i=0; i < (ssize_t) image->colors; i++)
   {
+    ssize_t
+      index;
+
+    /*
+      Alpha held a sort key, restore it before the colors are compared.
+    */
+    index=(ssize_t) image->colormap[i].alpha;
+    image->colormap[i].alpha=(double) OpaqueAlpha;
     if (IsPixelInfoEquivalent(&colormap[j],&image->colormap[i]) == MagickFalse)
       {
         j++;
         colormap[j]=image->colormap[i];
       }
-    colormap_index[(ssize_t) image->colormap[i].alpha]=j;
+    colormap_index[index]=j;
   }
   image->colors=(size_t) (j+1);
   image->colormap=(PixelInfo *) RelinquishMagickMemory(image->colormap);
@@ -4055,8 +4242,19 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      SetPixelIndex(image,(Quantum) colormap_index[ScaleQuantumToMap(
-        GetPixelIndex(image,q))],q);
+      double
+        index;
+
+      /*
+        Clamp the lookup: HDRI indexes are floating point and may be negative
+        or exceed the index table.
+      */
+      index=(double) GetPixelIndex(image,q)+0.5;
+      if ((IsNaN(index) != 0) || (index < 0.0))
+        index=0.0;
+      if (index >= (double) extent)
+        index=(double) (extent-1);
+      SetPixelIndex(image,(Quantum) colormap_index[(size_t) index],q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
@@ -4083,12 +4281,12 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
 %
 %  SetImageColormap() traverses the color cube tree and sets the colormap of
 %  the image.  A colormap entry is any node in the color cube tree where the
-%  of unique colors is not zero.
+%  number of unique colors is not zero.
 %
 %  The format of the SetImageColormap method is:
 %
 %      MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,
-%        ExceptionInfo *node_info)
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -4099,16 +4297,17 @@ static MagickBooleanType SetGrayscaleImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,
-  ExceptionInfo *exception)
+MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,ExceptionInfo *exception)
 {
   size_t
     number_colors;
 
+  ssize_t
+    i;
+
   number_colors=MagickMax(cube_info->maximum_colors,cube_info->colors);
   if (AcquireImageColormap(image,number_colors,exception) == MagickFalse)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   image->colors=0;
   DefineImageColormap(image,cube_info,cube_info->root);
   if (image->colors != number_colors)
@@ -4116,8 +4315,18 @@ MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,
       image->colormap=(PixelInfo *) ResizeQuantumMemory(image->colormap,
         image->colors+1,sizeof(*image->colormap));
       if (image->colormap == (PixelInfo *) NULL)
-        ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-          image->filename);
+        ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
+  /*
+    Associate the colormap with alpha to accelerate the closest color search.
+  */
+  if (cube_info->colormap != (DoublePixelPacket *) NULL)
+    cube_info->colormap=(DoublePixelPacket *) RelinquishMagickMemory(cube_info->colormap);
+  cube_info->colormap=(DoublePixelPacket *) AcquireQuantumMemory(image->colors+1,
+    sizeof(*cube_info->colormap));
+  if (cube_info->colormap == (DoublePixelPacket *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
+  for (i=0; i < (ssize_t) image->colors; i++)
+    AssociateAlphaPixelInfo(cube_info,image->colormap+i,cube_info->colormap+i);
   return(MagickTrue);
 }

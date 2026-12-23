@@ -50,6 +50,7 @@
 #include "MagickWand/MagickWand.h"
 #include "MagickWand/magick-wand-private.h"
 #include "MagickWand/wand.h"
+#include "MagickCore/draw-private.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/string-private.h"
 
@@ -197,6 +198,9 @@ static int MVGPrintf(DrawingWand *wand,const char *format,...)
         sizeof(*wand->mvg));
       if (wand->mvg == (char *) NULL)
         {
+          wand->mvg_alloc=0;
+          wand->mvg_length=0;
+          wand->mvg_width=0;
           ThrowDrawException(ResourceLimitError,"MemoryAllocationFailed",
             wand->name);
           return(-1);
@@ -225,15 +229,44 @@ static int MVGPrintf(DrawingWand *wand,const char *format,...)
     if (offset > 0)
       {
         va_start(argp,format);
-#if defined(MAGICKCORE_HAVE_VSNPRINTF)
         count=vsnprintf(wand->mvg+wand->mvg_length,(size_t) offset,format,argp);
-#else
-        count=vsprintf(wand->mvg+wand->mvg_length,format,argp);
-#endif
         va_end(argp);
       }
-    if ((count < 0) || (count > (int) offset))
-      ThrowDrawException(DrawError,"UnableToPrint",format)
+    if ((count >= 0) && ((ssize_t) count >= offset))
+      {
+        char
+          *mvg;
+
+        /*
+          Output was truncated (vsnprintf returns the length it needed, and
+          writing exactly 'offset' characters already drops the last one):
+          grow the buffer to fit and format again.  Restarting the va_list
+          with va_start is portable C89, unlike va_copy.
+        */
+        extent=wand->mvg_length+(size_t) count+10UL*MagickPathExtent;
+        mvg=(char *) ResizeQuantumMemory(wand->mvg,extent,sizeof(*wand->mvg));
+        if (mvg == (char *) NULL)
+          {
+            wand->mvg=(char *) NULL;  /* old block was released */
+            wand->mvg_alloc=0;
+            wand->mvg_length=0;
+            wand->mvg_width=0;
+            ThrowDrawException(ResourceLimitError,"MemoryAllocationFailed",
+              wand->name);
+            return(-1);
+          }
+        wand->mvg=mvg;
+        wand->mvg_alloc=extent;
+        offset=(ssize_t) (wand->mvg_alloc-wand->mvg_length-1);
+        va_start(argp,format);
+        count=vsnprintf(wand->mvg+wand->mvg_length,(size_t) offset,format,argp);
+        va_end(argp);
+      }
+    if ((count < 0) || ((ssize_t) count >= offset))
+      {
+        wand->mvg[wand->mvg_length]='\0';  /* discard any partial output */
+        ThrowDrawException(DrawError,"UnableToPrint",format)
+      }
     else
       {
         wand->mvg_length+=(size_t) count;
@@ -259,18 +292,19 @@ static int MVGAutoWrapPrintf(DrawingWand *wand,const char *format,...)
     argp;
 
   va_start(argp,format);
-#if defined(MAGICKCORE_HAVE_VSNPRINTF)
   count=vsnprintf(buffer,sizeof(buffer)-1,format,argp);
-#else
-  count=vsprintf(buffer,format,argp);
-#endif
   va_end(argp);
   buffer[sizeof(buffer)-1]='\0';
   if (count < 0)
     ThrowDrawException(DrawError,"UnableToPrint",format)
   else
     {
-      if (((wand->mvg_width+(size_t) count) > 78) && (buffer[count-1] != '\n'))
+      size_t
+        length;
+
+      length=strlen(buffer);  /* bounded by sizeof(buffer)-1, may be 0 */
+      if (((wand->mvg_width+length) > 78) && (length != 0) &&
+          (buffer[length-1] != '\n'))
         (void) MVGPrintf(wand, "\n");
       (void) MVGPrintf(wand,"%s",buffer);
     }
@@ -305,7 +339,7 @@ static void MVGAppendPointsCommand(DrawingWand *wand,const char *command,
   (void) MVGPrintf(wand,"%s",command);
   for (i=number_coordinates, coordinate=coordinates; i != 0; i--)
   {
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g",coordinate->x,coordinate->y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g",coordinate->x,coordinate->y);
     coordinate++;
   }
   (void) MVGPrintf(wand, "\n");
@@ -485,19 +519,21 @@ WandExport DrawingWand *CloneDrawingWand(const DrawingWand *wand)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   clone_wand=(DrawingWand *) AcquireMagickMemory(sizeof(*clone_wand));
   if (clone_wand == (DrawingWand *) NULL)
-    ThrowWandFatalException(ResourceLimitFatalError,
-      "MemoryAllocationFailed",GetExceptionMessage(errno));
+    ThrowWandFatalException(ResourceLimitFatalError,"MemoryAllocationFailed",
+      (char *) NULL);
   (void) memset(clone_wand,0,sizeof(*clone_wand));
   clone_wand->id=AcquireWandId();
   (void) FormatLocaleString(clone_wand->name,MagickPathExtent,
-    "DrawingWand-%.20g",(double) clone_wand->id);
+    "DrawingWand-%.17g",(double) clone_wand->id);
   clone_wand->exception=AcquireExceptionInfo();
   InheritException(clone_wand->exception,wand->exception);
   clone_wand->mvg=AcquireString(wand->mvg);
   clone_wand->mvg_length=strlen(clone_wand->mvg);
   clone_wand->mvg_alloc=wand->mvg_length+1;
   clone_wand->mvg_width=wand->mvg_width;
-  clone_wand->pattern_id=AcquireString(wand->pattern_id);
+  clone_wand->pattern_id=(char *) NULL;
+  if (wand->pattern_id != (char *) NULL)
+    clone_wand->pattern_id=AcquireString(wand->pattern_id);
   clone_wand->pattern_offset=wand->pattern_offset;
   clone_wand->pattern_bounds=wand->pattern_bounds;
   clone_wand->index=wand->index;
@@ -505,7 +541,7 @@ WandExport DrawingWand *CloneDrawingWand(const DrawingWand *wand)
     wand->index+1UL,sizeof(*wand->graphic_context));
   if (clone_wand->graphic_context == (DrawInfo **) NULL)
     ThrowWandFatalException(ResourceLimitFatalError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   for (i=0; i <= (ssize_t) wand->index; i++)
     clone_wand->graphic_context[i]=CloneDrawInfo((ImageInfo *) NULL,
       wand->graphic_context[i]);
@@ -607,7 +643,7 @@ WandExport void DrawAffine(DrawingWand *wand,const AffineMatrix *affine)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   assert(affine != (const AffineMatrix *) NULL);
   AdjustAffine(wand,affine);
-  (void) MVGPrintf(wand,"affine %.20g %.20g %.20g %.20g %.20g %.20g\n",
+  (void) MVGPrintf(wand,"affine %.17g %.17g %.17g %.17g %.17g %.17g\n",
     affine->sx,affine->ry,affine->rx,affine->sy,affine->tx,affine->ty);
 }
 
@@ -655,7 +691,7 @@ WandExport void DrawAlpha(DrawingWand *wand,const double x,const double y,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"alpha %.20g %.20g '%s'\n",x,y,CommandOptionToMnemonic(
+  (void) MVGPrintf(wand,"alpha %.17g %.17g '%s'\n",x,y,CommandOptionToMnemonic(
     MagickMethodOptions,(ssize_t) paint_method));
 }
 
@@ -702,7 +738,7 @@ WandExport void DrawAnnotation(DrawingWand *wand,const double x,const double y,
   escaped_text=EscapeString((const char *) text,'\'');
   if (escaped_text != (char *) NULL)
     {
-      (void) MVGPrintf(wand,"text %.20g %.20g '%s'\n",x,y,escaped_text);
+      (void) MVGPrintf(wand,"text %.17g %.17g '%s'\n",x,y,escaped_text);
       escaped_text=DestroyString(escaped_text);
     }
 }
@@ -750,7 +786,7 @@ WandExport void DrawArc(DrawingWand *wand,const double sx,const double sy,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"arc %.20g %.20g %.20g %.20g %.20g %.20g\n",sx,sy,ex,
+  (void) MVGPrintf(wand,"arc %.17g %.17g %.17g %.17g %.17g %.17g\n",sx,sy,ex,
     ey,sd,ed);
 }
 
@@ -830,7 +866,7 @@ WandExport void DrawCircle(DrawingWand *wand,const double ox,const double oy,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"circle %.20g %.20g %.20g %.20g\n",ox,oy,px,py);
+  (void) MVGPrintf(wand,"circle %.17g %.17g %.17g %.17g\n",ox,oy,px,py);
 }
 
 /*
@@ -939,7 +975,7 @@ WandExport void DrawColor(DrawingWand *wand, const double x, const double y,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent, GetMagickModule(), "%s", wand->name);
-  (void) MVGPrintf(wand, "color %.20g %.20g '%s'\n",x,y,CommandOptionToMnemonic(
+  (void) MVGPrintf(wand, "color %.17g %.17g '%s'\n",x,y,CommandOptionToMnemonic(
     MagickMethodOptions,(ssize_t) paint_method));
 }
 
@@ -1028,13 +1064,19 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
     return(MagickFalse);
   image_info=AcquireImageInfo();
   (void) CopyMagickString(image_info->magick,"MIFF",MagickPathExtent);
+  media_type=MagickToMime(image_info->magick);
+  if (media_type == (char *) NULL)
+    media_type=AcquireString("image/x-miff");
   blob_length=2048;
   blob=(unsigned char *) ImageToBlob(image_info,clone_image,&blob_length,
     wand->exception);
   image_info=DestroyImageInfo(image_info);
   clone_image=DestroyImageList(clone_image);
   if (blob == (void *) NULL)
-    return(MagickFalse);
+    {
+      media_type=DestroyString(media_type);
+      return(MagickFalse);
+    }
   encoded_length=0;
   base64=Base64Encode(blob,blob_length,&encoded_length);
   blob=(unsigned char *) RelinquishMagickMemory(blob);
@@ -1043,15 +1085,15 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
       char
         buffer[MagickPathExtent];
 
-      (void) FormatLocaleString(buffer,MagickPathExtent,"%.20g bytes",(double)
+      (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g bytes",(double)
         (4L*blob_length/3L+4L));
       ThrowDrawException(ResourceLimitWarning,"MemoryAllocationFailed",
-        wand->name);
+        buffer);
+      media_type=DestroyString(media_type);
       return(MagickFalse);
     }
   mode=CommandOptionToMnemonic(MagickComposeOptions,(ssize_t) compose);
-  media_type=MagickToMime(image->magick);
-  (void) MVGPrintf(wand,"image %s %.20g %.20g %.20g %.20g 'data:%s;base64,\n",
+  (void) MVGPrintf(wand,"image %s %.17g %.17g %.17g %.17g 'data:%s;base64,\n",
     mode,x,y,width,height,media_type);
   p=base64;
   for (i=(ssize_t) encoded_length; i > 0; i-=76)
@@ -1093,6 +1135,10 @@ WandExport MagickBooleanType DrawComposite(DrawingWand *wand,
 */
 WandExport void DrawComment(DrawingWand *wand,const char *comment)
 {
+  assert(wand != (DrawingWand *) NULL);
+  assert(wand->signature == MagickWandSignature);
+  if (comment == (const char *) NULL)
+    return;
   (void) MVGPrintf(wand,"#%s\n",comment);
 }
 
@@ -1138,7 +1184,7 @@ WandExport void DrawEllipse(DrawingWand *wand,const double ox,const double oy,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"ellipse %.20g %.20g %.20g %.20g %.20g %.20g\n",ox,oy,
+  (void) MVGPrintf(wand,"ellipse %.17g %.17g %.17g %.17g %.17g %.17g\n",ox,oy,
     rx,ry,start,end);
 }
 
@@ -2336,14 +2382,14 @@ WandExport char *DrawGetTextEncoding(const DrawingWand *wand)
 %
 %  The format of the DrawSetFontKerning method is:
 %
-%      double DrawGetTextKerning(DrawingWand *wand)
+%      double DrawGetTextKerning(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextKerning(DrawingWand *wand)
+WandExport double DrawGetTextKerning(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -2368,14 +2414,14 @@ WandExport double DrawGetTextKerning(DrawingWand *wand)
 %
 %  The format of the DrawGetTextInterlineSpacing method is:
 %
-%      double DrawGetTextInterlineSpacing(DrawingWand *wand)
+%      double DrawGetTextInterlineSpacing(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextInterlineSpacing(DrawingWand *wand)
+WandExport double DrawGetTextInterlineSpacing(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -2399,14 +2445,14 @@ WandExport double DrawGetTextInterlineSpacing(DrawingWand *wand)
 %
 %  The format of the DrawSetFontKerning method is:
 %
-%      double DrawGetTextInterwordSpacing(DrawingWand *wand)
+%      double DrawGetTextInterwordSpacing(const DrawingWand *wand)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the drawing wand.
 %
 */
-WandExport double DrawGetTextInterwordSpacing(DrawingWand *wand)
+WandExport double DrawGetTextInterwordSpacing(const DrawingWand *wand)
 {
   assert(wand != (DrawingWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -2575,7 +2621,7 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
   child=AddChildToXMLTree(xml_info,"fill-opacity",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         (double) (QuantumScale*CurrentContext->fill.alpha));
       (void) SetXMLTreeContent(child,value);
     }
@@ -2596,7 +2642,7 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
   child=AddChildToXMLTree(xml_info,"font-size",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         CurrentContext->pointsize);
       (void) SetXMLTreeContent(child,value);
     }
@@ -2618,7 +2664,7 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
   child=AddChildToXMLTree(xml_info,"font-weight",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         CurrentContext->weight);
       (void) SetXMLTreeContent(child,value);
     }
@@ -2659,7 +2705,7 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
       {
         if (i != 0)
           (void) ConcatenateString(&dash_pattern,",");
-        (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+        (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
           CurrentContext->dash_pattern[i]);
         (void) ConcatenateString(&dash_pattern,value);
       }
@@ -2669,7 +2715,7 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
   child=AddChildToXMLTree(xml_info,"stroke-dashoffset",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         CurrentContext->dash_offset);
       (void) SetXMLTreeContent(child,value);
     }
@@ -2692,21 +2738,21 @@ WandExport char *DrawGetVectorGraphics(DrawingWand *wand)
   child=AddChildToXMLTree(xml_info,"stroke-miterlimit",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",(double)
         CurrentContext->miterlimit);
       (void) SetXMLTreeContent(child,value);
     }
   child=AddChildToXMLTree(xml_info,"stroke-opacity",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         (double) (QuantumScale*CurrentContext->stroke.alpha));
       (void) SetXMLTreeContent(child,value);
     }
   child=AddChildToXMLTree(xml_info,"stroke-width",0);
   if (child != (XMLTreeInfo *) NULL)
     {
-      (void) FormatLocaleString(value,MagickPathExtent,"%.20g",
+      (void) FormatLocaleString(value,MagickPathExtent,"%.17g",
         CurrentContext->stroke_width);
       (void) SetXMLTreeContent(child,value);
     }
@@ -2818,7 +2864,7 @@ WandExport void DrawLine(DrawingWand *wand,const double sx,const double sy,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"line %.20g %.20g %.20g %.20g\n",sx,sy,ex,ey);
+  (void) MVGPrintf(wand,"line %.17g %.17g %.17g %.17g\n",sx,sy,ex,ey);
 }
 
 /*
@@ -2910,11 +2956,11 @@ static void DrawPathCurveTo(DrawingWand *wand,const PathMode mode,
     {
       wand->path_operation=PathCurveToOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand, "%c%.20g %.20g %.20g %.20g %.20g %.20g",
+      (void) MVGAutoWrapPrintf(wand, "%c%.17g %.17g %.17g %.17g %.17g %.17g",
         mode == AbsolutePathMode ? 'C' : 'c',x1,y1,x2,y2,x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g %.20g %.20g %.20g %.20g",x1,y1,
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g %.17g %.17g %.17g %.17g",x1,y1,
       x2,y2,x,y);
 }
 
@@ -3025,11 +3071,11 @@ static void DrawPathCurveToQuadraticBezier(DrawingWand *wand,
     {
       wand->path_operation=PathCurveToQuadraticBezierOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand, "%c%.20g %.20g %.20g %.20g",
+      (void) MVGAutoWrapPrintf(wand, "%c%.17g %.17g %.17g %.17g",
          mode == AbsolutePathMode ? 'Q' : 'q',x1,y1,x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g %.20g %.20g",x1,y1,x,y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g %.17g %.17g",x1,y1,x,y);
 }
 
 WandExport void DrawPathCurveToQuadraticBezierAbsolute(DrawingWand *wand,
@@ -3137,11 +3183,11 @@ static void DrawPathCurveToQuadraticBezierSmooth(DrawingWand *wand,
     {
       wand->path_operation=PathCurveToQuadraticBezierSmoothOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g %.20g",mode == AbsolutePathMode ?
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g %.17g",mode == AbsolutePathMode ?
         'T' : 't',x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g",x,y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g",x,y);
 }
 
 WandExport void DrawPathCurveToQuadraticBezierSmoothAbsolute(DrawingWand *wand,
@@ -3251,11 +3297,11 @@ static void DrawPathCurveToSmooth(DrawingWand *wand,const PathMode mode,
     {
       wand->path_operation=PathCurveToSmoothOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g %.20g %.20g %.20g",
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g %.17g %.17g %.17g",
         mode == AbsolutePathMode ? 'S' : 's',x2,y2,x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g %.20g %.20g",x2,y2,x,y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g %.17g %.17g",x2,y2,x,y);
 }
 
 WandExport void DrawPathCurveToSmoothAbsolute(DrawingWand *wand,const double x2,
@@ -3381,12 +3427,12 @@ static void DrawPathEllipticArc(DrawingWand *wand, const PathMode mode,
     {
       wand->path_operation=PathEllipticArcOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand, "%c%.20g %.20g %.20g %u %u %.20g %.20g",
+      (void) MVGAutoWrapPrintf(wand, "%c%.17g %.17g %.17g %u %u %.17g %.17g",
         mode == AbsolutePathMode ? 'A' : 'a',rx,ry,x_axis_rotation,
         large_arc_flag,sweep_flag,x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g %.20g %u %u %.20g %.20g",rx,ry,
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g %.17g %u %u %.17g %.17g",rx,ry,
       x_axis_rotation,large_arc_flag,sweep_flag,x,y);
 }
 
@@ -3533,11 +3579,11 @@ static void DrawPathLineTo(DrawingWand *wand,const PathMode mode,
     {
       wand->path_operation=PathLineToOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g %.20g",mode == AbsolutePathMode ?
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g %.17g",mode == AbsolutePathMode ?
         'L' : 'l',x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g",x,y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g",x,y);
 }
 
 WandExport void DrawPathLineToAbsolute(DrawingWand *wand,const double x,
@@ -3628,11 +3674,11 @@ static void DrawPathLineToHorizontal(DrawingWand *wand,const PathMode mode,
     {
       wand->path_operation=PathLineToHorizontalOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g",mode == AbsolutePathMode ?
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g",mode == AbsolutePathMode ?
         'H' : 'h',x);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g",x);
+    (void) MVGAutoWrapPrintf(wand," %.17g",x);
 }
 
 WandExport void DrawPathLineToHorizontalAbsolute(DrawingWand *wand,
@@ -3718,11 +3764,11 @@ static void DrawPathLineToVertical(DrawingWand *wand,const PathMode mode,
     {
       wand->path_operation=PathLineToVerticalOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g",mode == AbsolutePathMode ?
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g",mode == AbsolutePathMode ?
         'V' : 'v',y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g",y);
+    (void) MVGAutoWrapPrintf(wand," %.17g",y);
 }
 
 WandExport void DrawPathLineToVerticalAbsolute(DrawingWand *wand,const double y)
@@ -3811,11 +3857,11 @@ static void DrawPathMoveTo(DrawingWand *wand,const PathMode mode,const double x,
     {
       wand->path_operation=PathMoveToOperation;
       wand->path_mode=mode;
-      (void) MVGAutoWrapPrintf(wand,"%c%.20g %.20g",mode == AbsolutePathMode ?
+      (void) MVGAutoWrapPrintf(wand,"%c%.17g %.17g",mode == AbsolutePathMode ?
         'M' : 'm',x,y);
     }
   else
-    (void) MVGAutoWrapPrintf(wand," %.20g %.20g",x,y);
+    (void) MVGAutoWrapPrintf(wand," %.17g %.17g",x,y);
 }
 
 WandExport void DrawPathMoveToAbsolute(DrawingWand *wand,const double x,
@@ -3936,7 +3982,7 @@ WandExport void DrawPoint(DrawingWand *wand,const double x,const double y)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"point %.20g %.20g\n",x,y);
+  (void) MVGPrintf(wand,"point %.17g %.17g\n",x,y);
 }
 
 /*
@@ -4114,18 +4160,24 @@ WandExport MagickBooleanType DrawPopPattern(DrawingWand *wand)
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if (wand->image == (Image *) NULL)
-    ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+    {
+      ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+      return(MagickFalse);
+    }
   if (wand->pattern_id == (const char *) NULL)
     {
       ThrowDrawException(DrawWarning,"NotCurrentlyPushingPatternDefinition",
         wand->name);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(key,MagickPathExtent,"%s",wand->pattern_id);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
+    "%s",wand->pattern_id);
   (void) SetImageArtifact(wand->image,key,wand->mvg+wand->pattern_offset);
-  (void) FormatLocaleString(geometry,MagickPathExtent,"%.20gx%.20g%+.20g%+.20g",
+  (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g%+.20g%+.20g",
     (double) wand->pattern_bounds.width,(double) wand->pattern_bounds.height,
     (double) wand->pattern_bounds.x,(double) wand->pattern_bounds.y);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
+    "%s-geometry",wand->pattern_id);
   (void) SetImageArtifact(wand->image,key,geometry);
   wand->pattern_id=DestroyString(wand->pattern_id);
   wand->pattern_offset=0;
@@ -4266,7 +4318,7 @@ WandExport MagickBooleanType DrawPushPattern(DrawingWand *wand,
       return(MagickFalse);
     }
   wand->filter_off=MagickTrue;
-  (void) MVGPrintf(wand,"push pattern %s %.20g %.20g %.20g %.20g\n",pattern_id,
+  (void) MVGPrintf(wand,"push pattern %s %.17g %.17g %.17g %.17g\n",pattern_id,
     x,y,width,height);
   wand->indent_depth++;
   wand->pattern_id=AcquireString(pattern_id);
@@ -4316,9 +4368,9 @@ WandExport void DrawRectangle(DrawingWand *wand,const double x1,const double y1,
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if ((fabs(x2-x1) < MagickEpsilon) && (fabs(y2-y1) < MagickEpsilon))
-    (void) MVGPrintf(wand,"point %.20g %.20g\n",x1,y1);
+    (void) MVGPrintf(wand,"point %.17g %.17g\n",x1,y1);
   else
-   (void) MVGPrintf(wand,"rectangle %.20g %.20g %.20g %.20g\n",x1,y1,x2,y2);
+   (void) MVGPrintf(wand,"rectangle %.17g %.17g %.17g %.17g\n",x1,y1,x2,y2);
 }
 
 /*
@@ -4356,7 +4408,10 @@ WandExport MagickBooleanType DrawRender(DrawingWand *wand)
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"MVG:\n'%s'\n",wand->mvg);
   if (wand->image == (Image *) NULL)
-    ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+    {
+      ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+      return(MagickFalse);
+    }
   status=DrawImage(wand->image,CurrentContext,wand->exception);
   CurrentContext->primitive=(char *) NULL;
   return(status);
@@ -4428,7 +4483,7 @@ WandExport void DrawRotate(DrawingWand *wand,const double degrees)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"rotate %.20g\n",degrees);
+  (void) MVGPrintf(wand,"rotate %.17g\n",degrees);
 }
 
 /*
@@ -4475,7 +4530,7 @@ WandExport void DrawRoundRectangle(DrawingWand *wand,double x1,double y1,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"roundrectangle %.20g %.20g %.20g %.20g %.20g %.20g\n",
+  (void) MVGPrintf(wand,"roundrectangle %.17g %.17g %.17g %.17g %.17g %.17g\n",
     x1,y1,x2,y2,rx,ry);
 }
 
@@ -4512,7 +4567,7 @@ WandExport void DrawScale(DrawingWand *wand,const double x,const double y)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"scale %.20g %.20g\n",x,y);
+  (void) MVGPrintf(wand,"scale %.17g %.17g\n",x,y);
 }
 
 /*
@@ -4608,7 +4663,10 @@ WandExport MagickBooleanType DrawSetClipPath(DrawingWand *wand,
       (void) CloneString(&CurrentContext->clip_mask,clip_mask);
 #if DRAW_BINARY_IMPLEMENTATION
       if (wand->image == (Image *) NULL)
-        ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+        {
+          ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+          return(MagickFalse);
+        }
       (void) DrawClipPath(wand->image,CurrentContext,CurrentContext->clip_mask,
         wand->exception);
 #endif
@@ -4841,7 +4899,7 @@ WandExport void DrawSetFillOpacity(DrawingWand *wand,const double fill_opacity)
       (CurrentContext->fill.alpha != alpha))
     {
       CurrentContext->fill.alpha=alpha;
-      (void) MVGPrintf(wand,"fill-opacity %.20g\n",fill_opacity);
+      (void) MVGPrintf(wand,"fill-opacity %.17g\n",fill_opacity);
     }
 }
 
@@ -4882,7 +4940,7 @@ WandExport MagickBooleanType DrawSetFontResolution(DrawingWand *wand,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) FormatLocaleString(density,MagickPathExtent,"%.20gx%.20g",x_resolution,
+  (void) FormatLocaleString(density,MagickPathExtent,"%.17gx%.17g",x_resolution,
     y_resolution);
   (void) CloneString(&CurrentContext->density,density);
   return(MagickTrue);
@@ -4927,7 +4985,7 @@ WandExport void DrawSetOpacity(DrawingWand *wand,const double opacity)
       (CurrentContext->alpha != quantum_alpha))
     {
       CurrentContext->alpha=quantum_alpha;
-      (void) MVGPrintf(wand,"opacity %.20g\n",opacity);
+      (void) MVGPrintf(wand,"opacity %.17g\n",opacity);
     }
 }
 
@@ -4971,7 +5029,10 @@ WandExport MagickBooleanType DrawSetFillPatternURL(DrawingWand *wand,
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",fill_url);
   if (wand->image == (Image *) NULL)
-    ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+    {
+      ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+      return(MagickFalse);
+    }
   assert(fill_url != (const char *) NULL);
   if (*fill_url != '#')
     {
@@ -5154,7 +5215,7 @@ WandExport void DrawSetFontSize(DrawingWand *wand,const double pointsize)
       (fabs(CurrentContext->pointsize-pointsize) >= MagickEpsilon))
     {
       CurrentContext->pointsize=pointsize;
-      (void) MVGPrintf(wand,"font-size %.20g\n",pointsize);
+      (void) MVGPrintf(wand,"font-size %.17g\n",pointsize);
     }
 }
 
@@ -5279,7 +5340,7 @@ WandExport void DrawSetFontWeight(DrawingWand *wand,
       (CurrentContext->weight != font_weight))
     {
       CurrentContext->weight=font_weight;
-      (void) MVGPrintf(wand,"font-weight %.20g\n",(double) font_weight);
+      (void) MVGPrintf(wand,"font-weight %.17g\n",(double) font_weight);
     }
 }
 
@@ -5414,10 +5475,16 @@ WandExport MagickBooleanType DrawSetStrokePatternURL(DrawingWand *wand,
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if (wand->image == (Image *) NULL)
-    ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+    {
+      ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+      return(MagickFalse);
+    }
   assert(stroke_url != NULL);
   if (stroke_url[0] != '#')
-    ThrowDrawException(DrawError,"NotARelativeURL",stroke_url);
+    {
+      ThrowDrawException(DrawError,"NotARelativeURL",stroke_url);
+      return(MagickFalse);
+    }
   (void) FormatLocaleString(pattern,MagickPathExtent,"%s",stroke_url+1);
   if (GetImageArtifact(wand->image,pattern) == (const char *) NULL)
     {
@@ -5542,7 +5609,7 @@ WandExport MagickBooleanType DrawSetStrokeDashArray(DrawingWand *wand,
   update=MagickFalse;
   q=CurrentContext->dash_pattern;
   if (q != (const double *) NULL)
-    while (fabs(*q++) < MagickEpsilon)
+    while (fabs(*q++) >= MagickEpsilon)
       n_old++;
   if ((n_old == 0) && (n_new == 0))
     update=MagickFalse;
@@ -5599,7 +5666,7 @@ WandExport MagickBooleanType DrawSetStrokeDashArray(DrawingWand *wand,
             {
               if (i != 0)
                 (void) MVGPrintf(wand,",");
-              (void) MVGPrintf(wand,"%.20g",dasharray[i]);
+              (void) MVGPrintf(wand,"%.17g",dasharray[i]);
             }
             (void) MVGPrintf(wand,"\n");
           }
@@ -5644,7 +5711,7 @@ WandExport void DrawSetStrokeDashOffset(DrawingWand *wand,
      (fabs(CurrentContext->dash_offset-dash_offset) >= MagickEpsilon))
     {
       CurrentContext->dash_offset=dash_offset;
-      (void) MVGPrintf(wand,"stroke-dashoffset %.20g\n",dash_offset);
+      (void) MVGPrintf(wand,"stroke-dashoffset %.17g\n",dash_offset);
     }
 }
 
@@ -5770,7 +5837,7 @@ WandExport void DrawSetStrokeMiterLimit(DrawingWand *wand,
   if (CurrentContext->miterlimit != miterlimit)
     {
       CurrentContext->miterlimit=miterlimit;
-      (void) MVGPrintf(wand,"stroke-miterlimit %.20g\n",(double) miterlimit);
+      (void) MVGPrintf(wand,"stroke-miterlimit %.17g\n",(double) miterlimit);
     }
 }
 
@@ -5814,7 +5881,7 @@ WandExport void DrawSetStrokeOpacity(DrawingWand *wand,
       (CurrentContext->stroke.alpha != alpha))
     {
       CurrentContext->stroke.alpha=alpha;
-      (void) MVGPrintf(wand,"stroke-opacity %.20g\n",opacity);
+      (void) MVGPrintf(wand,"stroke-opacity %.17g\n",opacity);
     }
 }
 
@@ -5854,7 +5921,7 @@ WandExport void DrawSetStrokeWidth(DrawingWand *wand,const double stroke_width)
       (fabs(CurrentContext->stroke_width-stroke_width) >= MagickEpsilon))
     {
       CurrentContext->stroke_width=stroke_width;
-      (void) MVGPrintf(wand,"stroke-width %.20g\n",stroke_width);
+      (void) MVGPrintf(wand,"stroke-width %.17g\n",stroke_width);
     }
 }
 
@@ -6105,7 +6172,7 @@ WandExport void DrawSetTextKerning(DrawingWand *wand,const double kerning)
 
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  if ((wand->filter_off != MagickFalse) &&
+  if ((wand->filter_off != MagickFalse) ||
       (fabs((CurrentContext->kerning-kerning)) >= MagickEpsilon))
     {
       CurrentContext->kerning=kerning;
@@ -6343,7 +6410,7 @@ WandExport MagickBooleanType DrawSetVectorGraphics(DrawingWand *wand,
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
         CurrentContext->fill.alpha=(double) ClampToQuantum((double)
-          QuantumRange*(1.0-StringToDouble(value,(char **) NULL)));
+          QuantumRange*StringToDouble(value,(char **) NULL));
     }
   child=GetXMLTreeChild(xml_info,"fill-rule");
   if (child != (XMLTreeInfo *) NULL)
@@ -6471,7 +6538,7 @@ WandExport MagickBooleanType DrawSetVectorGraphics(DrawingWand *wand,
                 CurrentContext->dash_pattern[j]=StringToDouble(token,
                   (char **) NULL);
               }
-              if ((x & 0x01) != 0)
+              if (((x & 0x01) != 0) && (j == x))
                 for ( ; j < (2*x); j++)
                   CurrentContext->dash_pattern[j]=
                     CurrentContext->dash_pattern[j-x];
@@ -6515,22 +6582,14 @@ WandExport MagickBooleanType DrawSetVectorGraphics(DrawingWand *wand,
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
         CurrentContext->stroke.alpha=(double) ClampToQuantum((double)
-          QuantumRange*(1.0-StringToDouble(value,(char **) NULL)));
+          QuantumRange*StringToDouble(value,(char **) NULL));
     }
   child=GetXMLTreeChild(xml_info,"stroke-width");
   if (child != (XMLTreeInfo *) NULL)
     {
       value=GetXMLTreeContent(child);
       if (value != (const char *) NULL)
-        {
-          ssize_t
-            weight;
-
-          weight=ParseCommandOption(MagickWeightOptions,MagickFalse,value);
-          if (weight == -1)
-            weight=(ssize_t) StringToUnsignedLong(value);
-          CurrentContext->stroke_width=(double) weight;
-        }
+        CurrentContext->stroke_width=StringToDouble(value,(char **) NULL);
     }
   child=GetXMLTreeChild(xml_info,"text-align");
   if (child != (XMLTreeInfo *) NULL)
@@ -6598,7 +6657,7 @@ WandExport void DrawSkewX(DrawingWand *wand,const double degrees)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"skewX %.20g\n",degrees);
+  (void) MVGPrintf(wand,"skewX %.17g\n",degrees);
 }
 
 /*
@@ -6632,7 +6691,7 @@ WandExport void DrawSkewY(DrawingWand *wand,const double degrees)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"skewY %.20g\n",degrees);
+  (void) MVGPrintf(wand,"skewY %.17g\n",degrees);
 }
 
 /*
@@ -6670,7 +6729,7 @@ WandExport void DrawTranslate(DrawingWand *wand,const double x,const double y)
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"translate %.20g %.20g\n",x,y);
+  (void) MVGPrintf(wand,"translate %.17g %.17g\n",x,y);
 }
 
 /*
@@ -6715,7 +6774,7 @@ WandExport void DrawSetViewbox(DrawingWand *wand,const double x1,
   assert(wand->signature == MagickWandSignature);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
-  (void) MVGPrintf(wand,"viewbox %.20g %.20g %.20g %.20g\n",x1,y1,x2,y2);
+  (void) MVGPrintf(wand,"viewbox %.17g %.17g %.17g %.17g\n",x1,y1,x2,y2);
 }
 
 /*
@@ -6779,10 +6838,10 @@ WandExport DrawingWand *NewDrawingWand(void)
   wand=(DrawingWand *) AcquireMagickMemory(sizeof(*wand));
   if (wand == (DrawingWand *) NULL)
     ThrowWandFatalException(ResourceLimitFatalError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   (void) memset(wand,0,sizeof(*wand));
   wand->id=AcquireWandId();
-  (void) FormatLocaleString(wand->name,MagickPathExtent,"%s-%.20g",
+  (void) FormatLocaleString(wand->name,MagickPathExtent,"%s-%.17g",
     DrawingWandId,(double) wand->id);
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
@@ -6801,7 +6860,7 @@ WandExport DrawingWand *NewDrawingWand(void)
     *wand->graphic_context));
   if (wand->graphic_context == (DrawInfo **) NULL)
     ThrowWandFatalException(ResourceLimitFatalError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   wand->filter_off=MagickTrue;
   wand->indent_depth=0;
   wand->path_operation=PathDefaultOperation;
@@ -6892,7 +6951,10 @@ WandExport MagickBooleanType PopDrawingWand(DrawingWand *wand)
   */
 #if DRAW_BINARY_IMPLEMENTATION
   if (wand->image == (Image *) NULL)
-    ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+    {
+      ThrowDrawException(WandError,"ContainsNoImages",wand->name);
+      return(MagickFalse);
+    }
   if (CurrentContext->clip_mask != (char *) NULL)
     if (LocaleCompare(CurrentContext->clip_mask,
         wand->graphic_context[wand->index-1]->clip_mask) != 0)

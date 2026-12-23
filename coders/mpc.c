@@ -217,7 +217,6 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image=DestroyImage(image);
       return((Image *) NULL);
     }
-  *id='\0';
   (void) memset(keyword,0,sizeof(keyword));
   offset=0;
   do
@@ -226,6 +225,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
       Decode image header;  header terminates one character beyond a ':'.
     */
     SetGeometryInfo(&geometry_info);
+    *id='\0';
     profiles=(LinkedListInfo *) NULL;
     length=MagickPathExtent;
     options=AcquireString((char *) NULL);
@@ -234,7 +234,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
     nonce=DestroyStringInfo(nonce);
     image->depth=8;
     image->compression=NoCompression;
-    while ((isgraph((int) ((unsigned char) c)) != 0) && (c != (int) ':'))
+    while ((c != EOF) && (isgraph((int) ((unsigned char) c)) != 0) &&
+           (c != (int) ':'))
     {
       char
         *p;
@@ -253,7 +254,11 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           {
             c=ReadBlobByte(image);
             if (c == (int) '\\')
-              c=ReadBlobByte(image);
+              {
+                c=ReadBlobByte(image);
+                if (c == EOF)
+                  break;
+              }
             else
               if ((c == EOF) || (c == (int) '}'))
                 break;
@@ -272,6 +277,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           if (comment == (char *) NULL)
             {
               options=DestroyString(options);
+              if (profiles != (LinkedListInfo *) NULL)
+                profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
               ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
             }
           *p='\0';
@@ -297,7 +304,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
             } while (c != EOF);
             *p='\0';
             p=options;
-            while (isspace((int) ((unsigned char) c)) != 0)
+            while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
               c=ReadBlobByte(image);
             if (c == (int) '=')
               {
@@ -310,8 +317,20 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     *p++=(char) c;
                     c=ReadBlobByte(image);
                   }
-                while ((c != (int) '{') && (c != (int) '}') && (c != EOF))
+                while (c != EOF)
                 {
+                  if (c == (int) '\\')
+                    {
+                      /*
+                        Escaped character: take the next byte literally.
+                      */
+                      c=ReadBlobByte(image);
+                      if (c == EOF)
+                        break;
+                    }
+                  else
+                    if ((c == (int) '{') || (c == (int) '}'))
+                      break;
                   if ((size_t) (p-options+1) >= length)
                     {
                       *p='\0';
@@ -324,26 +343,22 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     }
                   *p++=(char) c;
                   c=ReadBlobByte(image);
-                  if (c == '\\')
-                    {
-                      c=ReadBlobByte(image);
-                      if ((c == (int) '{') || (c == (int) '}'))
-                        {
-                          *p++=(char) c;
-                          c=ReadBlobByte(image);
-                        }
-                    }
                   if (*options != '{')
                     if (isspace((int) ((unsigned char) c)) != 0)
                       break;
                 }
                 if (options == (char *) NULL)
-                  ThrowReaderException(ResourceLimitError,
-                    "MemoryAllocationFailed");
+                  {
+                    if (profiles != (LinkedListInfo *) NULL)
+                      profiles=DestroyLinkedList(profiles,
+                        RelinquishMagickMemory);
+                    ThrowReaderException(ResourceLimitError,
+                      "MemoryAllocationFailed");
+                  }
               }
             *p='\0';
             if (*options == '{')
-              (void) CopyMagickString(options,options+1,strlen(options));
+              (void) memmove(options,options+1,strlen(options));
             /*
               Assign a value to the specified keyword.
             */
@@ -401,7 +416,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (LocaleCompare(keyword,"channel-mask") == 0)
                   {
                     image->channel_mask=(ChannelType)
-                      strtol(options,(char **) NULL,16);
+                      strtoull(options,(char **) NULL,16);
                     break;
                   }
                 if (LocaleCompare(keyword,"class") == 0)
@@ -638,8 +653,23 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   {
                     if (profiles == (LinkedListInfo *) NULL)
                       profiles=NewLinkedList(0);
-                    (void) AppendValueToLinkedList(profiles,
-                      AcquireString(options));
+                    if (GetNumberOfElementsInLinkedList(profiles) >= GetMaxProfileCount())
+                      {
+                        options=DestroyString(options);
+                        profiles=DestroyLinkedList(profiles,
+                          RelinquishMagickMemory);
+                        ThrowReaderException(ResourceLimitError,
+                          "TooManyProfiles");
+                      }
+                    {
+                      char
+                        *profile_name;
+
+                      profile_name=AcquireString(options);
+                      if (AppendValueToLinkedList(profiles,profile_name) ==
+                          MagickFalse)
+                        profile_name=DestroyString(profile_name);
+                    }
                     break;
                   }
                 (void) SetImageProperty(image,keyword,options,exception);
@@ -663,8 +693,10 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   {
                     flags=ParseGeometry(options,&geometry_info);
                     image->chromaticity.red_primary.x=geometry_info.rho;
-                    if ((flags & SigmaValue) != 0)
-                      image->chromaticity.red_primary.y=geometry_info.sigma;
+                    image->chromaticity.red_primary.y=geometry_info.sigma;
+                    if ((flags & SigmaValue) == 0)
+                      image->chromaticity.red_primary.y=
+                        image->chromaticity.red_primary.x;
                     break;
                   }
                 if (LocaleCompare(keyword,"rendering-intent") == 0)
@@ -723,6 +755,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     geometry=GetPageGeometry(options);
                     (void) ParseAbsoluteGeometry(geometry,&image->tile_offset);
                     geometry=DestroyString(geometry);
+                    break;
                   }
                 if (LocaleCompare(keyword,"type") == 0)
                   {
@@ -782,10 +815,19 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           }
         else
           c=ReadBlobByte(image);
-      while (isspace((int) ((unsigned char) c)) != 0)
+      while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
         c=ReadBlobByte(image);
     }
     options=DestroyString(options);
+    if (c == EOF)
+      {
+        /*
+          Header ended before the ':' terminator.
+        */
+        if (profiles != (LinkedListInfo *) NULL)
+          profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+        ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+      }
     (void) ReadBlobByte(image);
     /*
       Verify that required image information is defined.
@@ -868,13 +910,24 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
         {
           length=ReadBlobMSBLong(image);
           if ((MagickSizeType) length > GetBlobSize(image))
-            break;
+            {
+              profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+              ThrowReaderException(CorruptImageError,
+                "InsufficientImageDataInFile");
+            }
           profile=AcquireProfileStringInfo(name,length,exception);
           if (profile == (StringInfo *) NULL)
             {
-              count=(ssize_t) SeekBlob(image,(MagickOffsetType) length,SEEK_CUR);
-              if (count != (ssize_t) length)
-                break;
+              /*
+                Skip the profile data (SeekBlob() returns the new offset, or
+                -1 on failure).
+              */
+              if (SeekBlob(image,(MagickOffsetType) length,SEEK_CUR) < 0)
+                {
+                  profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+                  ThrowReaderException(CorruptImageError,
+                    "InsufficientImageDataInFile");
+                }
             }
           else
             {
@@ -882,17 +935,25 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
               if (count != (ssize_t) length)
                 {
                   profile=DestroyStringInfo(profile);
-                  break;
+                  profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+                  ThrowReaderException(CorruptImageError,
+                    "InsufficientImageDataInFile");
                 }
               status=SetImageProfilePrivate(image,profile,exception);
+              if (status == MagickFalse)
+                break;
             }
-          if (status == MagickFalse)
-            break;
           name=(const char *) GetNextValueInLinkedList(profiles);
         }
         profiles=DestroyLinkedList(profiles,RelinquishMagickMemory);
+        if (status == MagickFalse)
+          break;
       }
-    depth=GetImageQuantumDepth(image,MagickFalse);
+    /*
+      WriteMPCImage() stores the colormap at the depth constrained to this
+      build's quantum depth, so read it back the same way.
+    */
+    depth=GetImageQuantumDepth(image,MagickTrue);
     if (image->storage_class == PseudoClass)
       {
         const unsigned char
@@ -908,12 +969,17 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
           Create image colormap.
         */
         packet_size=(size_t) (3UL*depth/8UL);
-        if ((MagickSizeType) (packet_size*image->colors) > GetBlobSize(image))
+        if (image->colors > MaxColormapSize)
+          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+        if ((packet_size == 0) ||
+            ((MagickSizeType) image->colors > (GetBlobSize(image)/packet_size)))
           ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
         image->colormap=(PixelInfo *) AcquireQuantumMemory(image->colors+1,
           sizeof(*image->colormap));
         if (image->colormap == (PixelInfo *) NULL)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        (void) memset(image->colormap,0,(image->colors+1)*
+          sizeof(*image->colormap));
         if (image->colors != 0)
           {
             /*
@@ -1209,18 +1275,18 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
     nonce=DestroyStringInfo(nonce);
     (void) WriteBlobString(image,buffer);
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "class=%s colors=%.20g alpha-trait=%s\n",CommandOptionToMnemonic(
+      "class=%s colors=%.17g alpha-trait=%s\n",CommandOptionToMnemonic(
       MagickClassOptions,image->storage_class),(double) image->colors,
       CommandOptionToMnemonic(MagickPixelTraitOptions,(ssize_t)
       image->alpha_trait));
     (void) WriteBlobString(image,buffer);
-    (void) FormatLocaleString(buffer,MagickPathExtent,"number-channels=%.20g "
-      "number-meta-channels=%.20g channel-mask=0x%016llx\n",
+    (void) FormatLocaleString(buffer,MagickPathExtent,"number-channels=%.17g "
+      "number-meta-channels=%.17g channel-mask=0x%016llx\n",
       (double) image->number_channels,(double) image->number_meta_channels,
-      (MagickOffsetType) image->channel_mask);
+      (unsigned long long) image->channel_mask);
     (void) WriteBlobString(image,buffer);
     (void) FormatLocaleString(buffer,MagickPathExtent,
-      "columns=%.20g rows=%.20g depth=%.20g\n",(double) image->columns,
+      "columns=%.17g rows=%.17g depth=%.17g\n",(double) image->columns,
       (double) image->rows,(double) image->depth);
     (void) WriteBlobString(image,buffer);
     if (image->type != UndefinedType)
@@ -1248,7 +1314,7 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
     if (image->compression != UndefinedCompression)
       {
         (void) FormatLocaleString(buffer,MagickPathExtent,
-          "compression=%s quality=%.20g\n",CommandOptionToMnemonic(
+          "compression=%s quality=%.17g\n",CommandOptionToMnemonic(
           MagickCompressOptions,image->compression),(double) image->quality);
         (void) WriteBlobString(image,buffer);
       }
@@ -1267,7 +1333,7 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
     if ((image->page.width != 0) || (image->page.height != 0))
       {
         (void) FormatLocaleString(buffer,MagickPathExtent,
-          "page=%.20gx%.20g%+.20g%+.20g\n",(double) image->page.width,(double)
+          "page=%.17gx%.17g%+.20g%+.20g\n",(double) image->page.width,(double)
           image->page.height,(double) image->page.x,(double) image->page.y);
         (void) WriteBlobString(image,buffer);
       }
@@ -1290,12 +1356,12 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
       {
         if (image->scene == 0)
           (void) FormatLocaleString(buffer,MagickPathExtent,
-            "iterations=%.20g delay=%.20g  ticks-per-second=%.20g\n",(double)
+            "iterations=%.17g delay=%.17g  ticks-per-second=%.17g\n",(double)
             image->iterations,(double) image->delay,(double)
             image->ticks_per_second);
         else
-          (void) FormatLocaleString(buffer,MagickPathExtent,"scene=%.20g  "
-            "iterations=%.20g delay=%.20g  ticks-per-second=%.20g\n",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"scene=%.17g  "
+            "iterations=%.17g delay=%.17g  ticks-per-second=%.17g\n",
             (double) image->scene,(double) image->iterations,(double)
             image->delay,(double) image->ticks_per_second);
         (void) WriteBlobString(image,buffer);
@@ -1304,26 +1370,26 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
       {
         if (image->scene != 0)
           {
-            (void) FormatLocaleString(buffer,MagickPathExtent,"scene=%.20g\n",
+            (void) FormatLocaleString(buffer,MagickPathExtent,"scene=%.17g\n",
               (double) image->scene);
             (void) WriteBlobString(image,buffer);
           }
         if (image->iterations != 0)
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "iterations=%.20g\n",(double) image->iterations);
+              "iterations=%.17g\n",(double) image->iterations);
             (void) WriteBlobString(image,buffer);
           }
         if (image->delay != 0)
           {
-            (void) FormatLocaleString(buffer,MagickPathExtent,"delay=%.20g\n",
+            (void) FormatLocaleString(buffer,MagickPathExtent,"delay=%.17g\n",
               (double) image->delay);
             (void) WriteBlobString(image,buffer);
           }
         if (image->ticks_per_second != UndefinedTicksPerSecond)
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "ticks-per-second=%.20g\n",(double) image->ticks_per_second);
+              "ticks-per-second=%.17g\n",(double) image->ticks_per_second);
             (void) WriteBlobString(image,buffer);
           }
       }
@@ -1421,20 +1487,28 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
 
           length=strlen(value);
           for (i=0; i < (ssize_t) length; i++)
-            if (isspace((int) ((unsigned char) value[i])) != 0)
+            if ((isspace((int) ((unsigned char) value[i])) != 0) ||
+                (value[i] == (int) '{') || (value[i] == (int) '}') ||
+                (value[i] == (int) '\\'))
               break;
           if ((i == (ssize_t) length) && (i != 0))
             (void) WriteBlob(image,length,(const unsigned char *) value);
           else
             {
+              /*
+                The reader drops a lone backslash, so escape backslashes too
+                (e.g. Windows paths) along with braces.
+              */
               (void) WriteBlobByte(image,'{');
               if ((strchr(value,'{') == (char *) NULL) &&
-                  (strchr(value,'}') == (char *) NULL))
+                  (strchr(value,'}') == (char *) NULL) &&
+                  (strchr(value,'\\') == (char *) NULL))
                 (void) WriteBlob(image,length,(const unsigned char *) value);
               else
                 for (i=0; i < (ssize_t) length; i++)
                 {
-                  if ((value[i] == (int) '{') || (value[i] == (int) '}'))
+                  if ((value[i] == (int) '{') || (value[i] == (int) '}') ||
+                      (value[i] == (int) '\\'))
                     (void) WriteBlobByte(image,'\\');
                   (void) WriteBlobByte(image,(unsigned char) value[i]);
                 }
@@ -1454,7 +1528,7 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
           (void) WriteBlobString(image,image->directory);
         (void) WriteBlobByte(image,'\0');
       }
-    if (image->profiles != 0)
+    if (image->profiles != (void *) NULL)
       {
         const char
           *name;
@@ -1470,16 +1544,20 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
         while (name != (const char *) NULL)
         {
           profile=GetImageProfile(image,name);
-          (void) WriteBlobMSBLong(image,(unsigned int)
-            GetStringInfoLength(profile));
-          (void) WriteBlob(image,GetStringInfoLength(profile),
-            GetStringInfoDatum(profile));
+          if (profile != (const StringInfo *) NULL)
+            {
+              (void) WriteBlobMSBLong(image,(unsigned int)
+                GetStringInfoLength(profile));
+              (void) WriteBlob(image,GetStringInfoLength(profile),
+                GetStringInfoDatum(profile));
+            }
           name=GetNextImageProfile(image);
         }
       }
     if (image->storage_class == PseudoClass)
       {
         size_t
+          count,
           packet_size;
 
         unsigned char
@@ -1490,10 +1568,11 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
           Allocate colormap.
         */
         packet_size=(size_t) (3UL*depth/8UL);
+        count=packet_size*image->colors;
         colormap=(unsigned char *) AcquireQuantumMemory(image->colors,
           packet_size*sizeof(*colormap));
         if (colormap == (unsigned char *) NULL)
-          return(MagickFalse);
+          ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
         /*
           Write colormap to file.
         */
@@ -1555,8 +1634,11 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
             }
           }
         }
-        (void) WriteBlob(image,packet_size*image->colors,colormap);
+        if (WriteBlob(image,count,colormap) != (ssize_t) count)
+          status=MagickFalse;
         colormap=(unsigned char *) RelinquishMagickMemory(colormap);
+        if (status == MagickFalse)
+          break;
       }
     /*
       Initialize persistent pixel cache.

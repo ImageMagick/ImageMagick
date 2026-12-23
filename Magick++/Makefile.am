@@ -171,6 +171,7 @@ MAGICKPP_CHECK_PGRMS_OPT = \
   Magick++/tests/colorHistogram \
   Magick++/tests/exceptions \
   Magick++/tests/geometry \
+  Magick++/tests/guidedFilter \
   Magick++/tests/montageImages \
   Magick++/tests/morphImages \
   Magick++/tests/readWriteBlob \
@@ -248,6 +249,10 @@ Magick___tests_geometry_SOURCES     = Magick++/tests/geometry.cpp
 Magick___tests_geometry_LDADD       = $(MAGICKPP_LDADD)
 Magick___tests_geometry_CPPFLAGS    = $(MAGICKPP_CPPFLAGS)
 
+Magick___tests_guidedFilter_SOURCES   = Magick++/tests/guidedFilter.cpp
+Magick___tests_guidedFilter_LDADD     = $(MAGICKPP_LDADD)
+Magick___tests_guidedFilter_CPPFLAGS  = $(MAGICKPP_CPPFLAGS)
+
 Magick___tests_montageImages_SOURCES  = Magick++/tests/montageImages.cpp
 Magick___tests_montageImages_LDADD    = $(MAGICKPP_LDADD)
 Magick___tests_montageImages_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
@@ -264,4 +269,4 @@ Magick___tests_readWriteImages_SOURCES  = Magick++/tests/readWriteImages.cpp
 Magick___tests_readWriteImages_LDADD    = $(MAGICKPP_LDADD)
 Magick___tests_readWriteImages_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 
-MAGICKPP_LOCAL_TARGETS = www/Magick++/NEWS.html www/Magick++/ChangeLog.html
+MAGICKPP_LOCAL_TARGETS = www/magick++/index.html

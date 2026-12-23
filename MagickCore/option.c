@@ -58,6 +58,7 @@
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
+#include "MagickCore/list.h"
 #include "MagickCore/mime-private.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/monitor.h"
@@ -428,6 +429,7 @@ static const OptionInfo
     { "  gamma", 0, UndefinedOptionFlag, MagickFalse },
     { "  gaussian-blur", 0, UndefinedOptionFlag, MagickFalse },
     { "  grayscale", 0, UndefinedOptionFlag, MagickFalse },
+    { "  guided-filter", 0, UndefinedOptionFlag, MagickFalse },
     { "  implode", 0, UndefinedOptionFlag, MagickFalse },
     { "  integral", 0, UndefinedOptionFlag, MagickFalse },
     { "  kmeans", 0, UndefinedOptionFlag, MagickFalse },
@@ -518,6 +520,7 @@ static const OptionInfo
     { "  print", 0, UndefinedOptionFlag, MagickFalse },
     { "  process", 0, UndefinedOptionFlag, MagickFalse },
     { "  quiet", 0, UndefinedOptionFlag, MagickFalse },
+    { "  shuffle", 0, UndefinedOptionFlag, MagickFalse },
     { "  swap", 0, UndefinedOptionFlag, MagickFalse },
     { "  write", 0, UndefinedOptionFlag, MagickFalse },
     { "Geometry", 0, UndefinedOptionFlag, MagickFalse },
@@ -895,6 +898,8 @@ static const OptionInfo
     { "-grayscale", 1L, SimpleOperatorFlag, MagickFalse },
     { "+green-primary", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-green-primary", 1L, ImageInfoOptionFlag, MagickFalse },
+    { "+guided-filter", 1L, DeprecateOptionFlag, MagickTrue },
+    { "-guided-filter", 1L, SimpleOperatorFlag, MagickFalse },
     { "+hald-clut", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-hald-clut", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+highlight-color", 0L, ImageInfoOptionFlag, MagickFalse },
@@ -1023,6 +1028,7 @@ static const OptionInfo
     { "-path", 1L, NonMagickOptionFlag, MagickFalse },
     { "+pause", 0L, NonMagickOptionFlag, MagickFalse },
     { "-pause", 1L, NonMagickOptionFlag, MagickFalse },
+    { "-perceptible", 1L, SimpleOperatorFlag, MagickFalse },
     { "-ping", 0L, ImageInfoOptionFlag, MagickFalse },
     { "+ping", 0L, ImageInfoOptionFlag, MagickFalse },
     { "+pointsize", 0L, ImageInfoOptionFlag | DrawInfoOptionFlag, MagickFalse },
@@ -1126,6 +1132,8 @@ static const OptionInfo
     { "-shave", 1L, SimpleOperatorFlag, MagickFalse },
     { "+shear", 1L, DeprecateOptionFlag, MagickTrue },
     { "-shear", 1L, SimpleOperatorFlag, MagickFalse },
+    { "+shuffle", 1L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
+    { "-shuffle", 1L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "-sigmoidal-contrast", 1L, SimpleOperatorFlag, MagickFalse },
     { "+sigmoidal-contrast", 1L, SimpleOperatorFlag, MagickFalse },
     { "+silent", 0L, NonMagickOptionFlag, MagickFalse },
@@ -1266,7 +1274,7 @@ static const OptionInfo
     { "SVG", SVGCompliance, UndefinedOptionFlag, MagickFalse },
     { "X11", X11Compliance, UndefinedOptionFlag, MagickFalse },
     { "XPM", XPMCompliance, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedClass, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedCompliance, UndefinedOptionFlag, MagickFalse }
   },
   ComposeOptions[] =
   {
@@ -1297,7 +1305,7 @@ static const OptionInfo
     { "Displace", DisplaceCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "Dissolve", DissolveCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "Distort", DistortCompositeOp, UndefinedOptionFlag, MagickFalse },
-    { "Divide", DivideDstCompositeOp, DeprecateOptionFlag, MagickTrue },
+    { "Divide", DivideCompositeOp, DeprecateOptionFlag, MagickTrue },
     { "DivideDst", DivideDstCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "DivideSrc", DivideSrcCompositeOp, UndefinedOptionFlag, MagickFalse },
     { "DstAtop", DstAtopCompositeOp, UndefinedOptionFlag, MagickFalse },
@@ -1463,7 +1471,7 @@ static const OptionInfo
     { "None", NoDitherMethod, UndefinedOptionFlag, MagickFalse },
     { "FloydSteinberg", FloydSteinbergDitherMethod, UndefinedOptionFlag, MagickFalse },
     { "Riemersma", RiemersmaDitherMethod, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedEndian, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedDitherMethod, UndefinedOptionFlag, MagickFalse }
   },
   EndianOptions[] =
   {
@@ -1575,7 +1583,7 @@ static const OptionInfo
     { "Undefined", UndefinedGradient, UndefinedOptionFlag, MagickTrue },
     { "Linear", LinearGradient, UndefinedOptionFlag, MagickFalse },
     { "Radial", RadialGradient, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedRule, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedGradient, UndefinedOptionFlag, MagickFalse }
   },
   GravityOptions[] =
   {
@@ -1607,7 +1615,7 @@ static const OptionInfo
     { "F2", F2Illuminant, UndefinedOptionFlag, MagickFalse },
     { "F7", F7Illuminant, UndefinedOptionFlag, MagickFalse },
     { "F11", F11Illuminant, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedIntent, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedIlluminant, UndefinedOptionFlag, MagickFalse }
   },
   IntentOptions[] =
   {
@@ -1798,6 +1806,7 @@ static const OptionInfo
     { "Primitive", MagickPrimitiveOptions, UndefinedOptionFlag, MagickFalse },
     { "QuantumFormat", MagickQuantumFormatOptions, UndefinedOptionFlag, MagickFalse },
     { "Resource", MagickResourceOptions, UndefinedOptionFlag, MagickFalse },
+    { "Shuffle", MagickShuffleOptions, UndefinedOptionFlag, MagickFalse },
     { "SparseColor", MagickSparseColorOptions, UndefinedOptionFlag, MagickFalse },
     { "Statistic", MagickStatisticOptions, UndefinedOptionFlag, MagickFalse },
     { "Storage", MagickStorageOptions, UndefinedOptionFlag, MagickFalse },
@@ -2142,7 +2151,7 @@ static const OptionInfo
     { "FloatingPoint", FloatingPointQuantumFormat, UndefinedOptionFlag, MagickFalse },
     { "Signed", SignedQuantumFormat, UndefinedOptionFlag, MagickFalse },
     { "Unsigned", UnsignedQuantumFormat, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, FloatingPointQuantumFormat, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedQuantumFormat, UndefinedOptionFlag, MagickFalse }
   },
   ResolutionOptions[] =
   {
@@ -2170,16 +2179,24 @@ static const OptionInfo
     { "ListLength", ListLengthResource, UndefinedOptionFlag, MagickFalse },
     { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
   },
+  ShuffleOptions[] =
+  {
+    { "Undefined", UndefinedShuffle, UndefinedOptionFlag, MagickTrue },
+    { "Ascending", AscendingShuffle, UndefinedOptionFlag, MagickFalse },
+    { "Descending", DescendingShuffle, UndefinedOptionFlag, MagickFalse },
+    { "Random", RandomShuffle, UndefinedOptionFlag, MagickFalse },
+    { (char *) NULL, UndefinedShuffle, UndefinedOptionFlag, MagickFalse }
+  },
   SparseColorOptions[] =
   {
-    { "Undefined", UndefinedDistortion, UndefinedOptionFlag, MagickTrue },
+    { "Undefined", UndefinedColorInterpolate, UndefinedOptionFlag, MagickTrue },
     { "Barycentric", BarycentricColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Bilinear", BilinearColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Inverse", InverseColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Shepards", ShepardsColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Voronoi", VoronoiColorInterpolate, UndefinedOptionFlag, MagickFalse },
     { "Manhattan", ManhattanColorInterpolate, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedColorInterpolate, UndefinedOptionFlag, MagickFalse }
   },
   StatisticOptions[] =
   {
@@ -2195,7 +2212,7 @@ static const OptionInfo
     { "RootMeanSquare", RootMeanSquareStatistic, UndefinedOptionFlag, MagickFalse },
     { "RMS", RootMeanSquareStatistic, UndefinedOptionFlag, MagickFalse },
     { "StandardDeviation", StandardDeviationStatistic, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedMethod, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedStatistic, UndefinedOptionFlag, MagickFalse }
   },
   StorageOptions[] =
   {
@@ -2207,7 +2224,7 @@ static const OptionInfo
     { "LongLong", LongLongPixel, UndefinedOptionFlag, MagickFalse },
     { "Quantum", QuantumPixel, UndefinedOptionFlag, MagickFalse },
     { "Short", ShortPixel, UndefinedOptionFlag, MagickFalse },
-    { (char *) NULL, UndefinedResource, UndefinedOptionFlag, MagickFalse }
+    { (char *) NULL, UndefinedPixel, UndefinedOptionFlag, MagickFalse }
   },
   StretchOptions[] =
   {
@@ -2435,6 +2452,7 @@ MagickExport MagickBooleanType DefineImageOption(ImageInfo *image_info,
     *p;
 
   assert(image_info != (ImageInfo *) NULL);
+  assert(image_info->signature == MagickCoreSignature);
   assert(option != (const char *) NULL);
   (void) CopyMagickString(key,option,MagickPathExtent);
   for (p=key; *p != '\0'; p++)
@@ -2444,6 +2462,13 @@ MagickExport MagickBooleanType DefineImageOption(ImageInfo *image_info,
   if (*p == '=')
     (void) CopyMagickString(value,p+1,MagickPathExtent);
   *p='\0';
+  if (LocaleCompare(key,"filename:literal") == 0)
+    {
+      ExceptionInfo *exception = AcquireExceptionInfo();
+      (void) SetImageRegistry(StringRegistryType,key,value,
+        exception);
+      exception=DestroyExceptionInfo(exception);
+    }
   return(SetImageOption(image_info,key,value));
 }
 
@@ -2479,6 +2504,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2501,7 +2527,7 @@ MagickExport MagickBooleanType DeleteImageOption(ImageInfo *image_info,
 %  DestroyImageOptions() destroys all global options and associated memory
 %  attached to the given image_info image list.
 %
-%  The format of the DestroyDefines method is:
+%  The format of the DestroyImageOptions method is:
 %
 %      void DestroyImageOptions(ImageInfo *image_info)
 %
@@ -2554,6 +2580,7 @@ MagickExport const char *GetImageOption(const ImageInfo *image_info,
 {
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -2653,6 +2680,7 @@ static const OptionInfo *GetOptionInfo(const CommandOption option)
     case MagickQuantumFormatOptions: return(QuantumFormatOptions);
     case MagickResolutionOptions: return(ResolutionOptions);
     case MagickResourceOptions: return(ResourceOptions);
+    case MagickShuffleOptions: return(ShuffleOptions);
     case MagickSparseColorOptions: return(SparseColorOptions);
     case MagickStatisticOptions: return(StatisticOptions);
     case MagickStorageOptions: return(StorageOptions);
@@ -2781,6 +2809,7 @@ MagickExport const OptionInfo *GetCommandOptionInfo(const char *option)
   ssize_t
     i;
 
+  assert(option != (const char *) NULL);
   for (i=0; CommandOptions[i].mnemonic != (char *) NULL; i++)
     if (LocaleCompare(option,CommandOptions[i].mnemonic) == 0)
       break;
@@ -3012,6 +3041,7 @@ MagickExport MagickBooleanType IsOptionMember(const char *option,
   /*
     Is option a member of the options list?
   */
+  assert(option != (const char *) NULL);
   if (options == (const char *) NULL)
     return(MagickFalse);
   string=ConstantString(options);
@@ -3125,6 +3155,8 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   channel=ParseCommandOption(MagickChannelOptions,MagickTrue,channels);
   if (channel >= 0)
     return(channel);
@@ -3173,7 +3205,7 @@ MagickExport ssize_t ParseChannelOption(const char *channels)
       case 'o':
       case 'O':
       {
-        channel|=AlphaChannel; /* depreciate */
+        channel|=AlphaChannel; /* deprecated */
         break;
       }
       case 'R':
@@ -3353,6 +3385,8 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   ssize_t
     channel;
 
+  if ((channels == (const char *) NULL) || (*channels == '\0'))
+    return(-1);
   (void) GetNextToken(channels,(const char **) NULL,MagickPathExtent,token);
   if ((*token == ';') || (*token == '|'))
     return(RedPixelChannel);
@@ -3360,7 +3394,7 @@ MagickExport ssize_t ParsePixelChannelOption(const char *channels)
   if (channel >= 0)
     return(channel);
   q=(char *) token;
-  channel=(ssize_t) InterpretLocaleValue(token,&q);
+  channel=CastDoubleToSsizeT(InterpretLocaleValue(token,&q));
   if ((q == token) || (channel < 0) || (channel >= MaxPixelChannels))
     return(-1);
   return(channel);
@@ -3400,6 +3434,7 @@ MagickExport char *RemoveImageOption(ImageInfo *image_info,const char *option)
 
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3511,8 +3546,16 @@ MagickExport void ResetImageOptionIterator(const ImageInfo *image_info)
 MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   const char *option,const char *value)
 {
+  char
+    *data,
+    *key;
+
+  MagickBooleanType
+    status;
+
   assert(image_info != (ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
+  assert(option != (const char *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
@@ -3537,6 +3580,13 @@ MagickExport MagickBooleanType SetImageOption(ImageInfo *image_info,
   /*
     Add option to splay-tree.
   */
-  return(AddValueToSplayTree((SplayTreeInfo *) image_info->options,
-    ConstantString(option),ConstantString(value)));
+  key=ConstantString(option);
+  data=ConstantString(value);
+  status=AddValueToSplayTree((SplayTreeInfo *) image_info->options,key,data);
+  if (status == MagickFalse)
+    {
+      key=DestroyString(key);
+      data=DestroyString(data);
+    }
+  return(status);
 }

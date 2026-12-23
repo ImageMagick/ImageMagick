@@ -94,7 +94,8 @@ static MagickBooleanType
 %  The format of the DecodeImage method is:
 %
 %      MagickBooleanType DecodeImage(Image *image,unsigned char *luma,
-%        unsigned char *chroma1,unsigned char *chroma2)
+%        unsigned char *chroma1,unsigned char *chroma2,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -109,29 +110,27 @@ static MagickBooleanType
 %    o chroma2: the address of a character buffer that contains the
 %      chrominance information.
 %
+%    o exception: return any errors or warnings in this structure.
+%
 */
 static MagickBooleanType DecodeImage(Image *image,unsigned char *luma,
   unsigned char *chroma1,unsigned char *chroma2,ExceptionInfo *exception)
 {
-#define IsSync(sum)  ((sum & 0xffffff00UL) == 0xfffffe00UL)
+#define IsSync(sum)  (((sum) & 0xffffff00UL) == 0xfffffe00UL)
 #define PCDGetBits(n) \
 {  \
   ssize_t \
     byte_count = 0x800; \
   \
-  sum=(sum << n) & 0xffffffff; \
-  bits-=n; \
+  sum=(sum << (n)) & 0xffffffff; \
+  bits-=(n); \
   while (bits <= 24) \
   { \
     if (p >= (buffer+0x800)) \
       { \
         byte_count=ReadBlob(image,0x800,buffer); \
         if (byte_count != 0x800) \
-          { \
-            (void) ThrowMagickException(exception,GetMagickModule(), \
-              CorruptImageWarning,"CorruptImage","`%s'",image->filename); \
-            break; \
-          } \
+          break; \
         p=buffer; \
       } \
     sum|=(((unsigned int) (*p)) << (24-bits)); \
@@ -192,6 +191,8 @@ static MagickBooleanType DecodeImage(Image *image,unsigned char *luma,
   assert(luma != (unsigned char *) NULL);
   assert(chroma1 != (unsigned char *) NULL);
   assert(chroma2 != (unsigned char *) NULL);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   buffer=(unsigned char *) AcquireQuantumMemory(0x800,sizeof(*buffer));
@@ -221,6 +222,7 @@ static MagickBooleanType DecodeImage(Image *image,unsigned char *luma,
         ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
           image->filename);
       }
+    (void) memset(pcd_table[i],0,(size_t) pcd_length[i]*sizeof(*pcd_table[i]));
     r=pcd_table[i];
     for (j=0; j < pcd_length[i]; j++)
     {
@@ -231,7 +233,8 @@ static MagickBooleanType DecodeImage(Image *image,unsigned char *luma,
           buffer=(unsigned char *) RelinquishMagickMemory(buffer);
           for (j=0; j <= i; j++)
             pcd_table[j]=(PCDTable *) RelinquishMagickMemory(pcd_table[j]);
-          return(MagickFalse);
+          ThrowBinaryException(CorruptImageError,"CorruptImage",
+            image->filename);
         }
       PCDGetBits(16);
       r->sequence=(unsigned int) (sum & 0xffff) << 16;
@@ -675,6 +678,12 @@ static Image *ReadPCDImage(const ImageInfo *image_info,ExceptionInfo *exception)
         image->columns=width;
         image->rows=height;
         image->depth=8;
+        if (j > 1)
+          {
+            status=SetImageExtent(image,image->columns,image->rows,exception);
+            if (status == MagickFalse)
+              break;
+          }
         yy=luma;
         c1=chroma1;
         c2=chroma2;
@@ -788,6 +797,8 @@ static Image *ReadPCDImage(const ImageInfo *image_info,ExceptionInfo *exception)
           image->rows=2048;
           offset=TellBlob(image)/0x800+12;
           offset=SeekBlob(image,offset*0x800,SEEK_SET);
+          if (offset < 0)
+            ThrowPCDException(CorruptImageError,"UnexpectedEndOfFile");
           status=DecodeImage(image,luma,chroma1,chroma2,exception);
           if ((scene >= 6) && (status != MagickFalse))
             {
@@ -800,6 +811,15 @@ static Image *ReadPCDImage(const ImageInfo *image_info,ExceptionInfo *exception)
               image->rows=4096;
             }
         }
+    }
+  if (status == MagickFalse)
+    {
+      /*
+        The status is overwritten by the progress monitor below, so a failed
+        delta decode must be reported here.
+      */
+      pixel_info=RelinquishVirtualMemory(pixel_info);
+      return(DestroyImageList(image));
     }
   Upsample(image->columns >> 1,image->rows >> 1,image->columns,chroma1);
   Upsample(image->columns >> 1,image->rows >> 1,image->columns,chroma2);
@@ -872,8 +892,12 @@ static Image *ReadPCDImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (LocaleCompare(image_info->magick,"PCDS") == 0)
     (void) SetImageColorspace(image,sRGBColorspace,exception);
   if (image_info->scene != 0)
-    for (i=0; i < (ssize_t) image_info->scene; i++)
-      AppendImageToList(&image,CloneImage(image,0,0,MagickTrue,exception));
+    {
+      if (AcquireMagickResource(ListLengthResource,image_info->scene) == MagickFalse)
+        ThrowPCDException(ResourceLimitError,"ListLengthExceedsLimit");
+      for (i=0; i < (ssize_t) image_info->scene; i++)
+        AppendImageToList(&image,CloneImage(image,0,0,MagickTrue,exception));
+    }
   if (status == MagickFalse)
     return(image=DestroyImageList(image));
   return(GetFirstImageInList(image));
@@ -976,6 +1000,29 @@ ModuleExport void UnregisterPCDImage(void)
 %
 */
 
+static MagickBooleanType WritePCDPadding(Image *image,const size_t length,
+  const unsigned char pad)
+{
+  size_t
+    count,
+    extent;
+
+  unsigned char
+    buffer[256];
+
+  /*
+    Write length copies of the pad byte; returns MagickFalse on a short write.
+  */
+  (void) memset(buffer,pad,sizeof(buffer));
+  for (count=0; count < length; count+=extent)
+  {
+    extent=MagickMin(length-count,sizeof(buffer));
+    if (WriteBlob(image,extent,buffer) != (ssize_t) extent)
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
 static MagickBooleanType WritePCDTile(Image *image,const char *page_geometry,
   const size_t tile_columns,const size_t tile_rows,ExceptionInfo *exception)
 {
@@ -999,12 +1046,18 @@ static MagickBooleanType WritePCDTile(Image *image,const char *page_geometry,
     *p,
     *q;
 
+  size_t
+    length;
+
   ssize_t
-    i,
     x;
 
   ssize_t
     y;
+
+  unsigned char
+    *pixels,
+    *r;
 
   /*
     Scale image to tile size.
@@ -1037,12 +1090,16 @@ static MagickBooleanType WritePCDTile(Image *image,const char *page_geometry,
       /*
         Put a border around the image.
       */
+      (void) memset(&border_info,0,sizeof(border_info));
       border_info.width=(geometry.width-tile_image->columns+1) >> 1;
       border_info.height=(geometry.height-tile_image->rows+1) >> 1;
       bordered_image=BorderImage(tile_image,&border_info,image->compose,
         exception);
       if (bordered_image == (Image *) NULL)
-        return(MagickFalse);
+        {
+          tile_image=DestroyImage(tile_image);
+          return(MagickFalse);
+        }
       tile_image=DestroyImage(tile_image);
       tile_image=bordered_image;
     }
@@ -1053,60 +1110,97 @@ static MagickBooleanType WritePCDTile(Image *image,const char *page_geometry,
 
       resize_image=ResizeImage(tile_image,tile_columns,tile_rows,
         tile_image->filter,exception);
-      if (resize_image != (Image *) NULL)
+      if (resize_image == (Image *) NULL)
         {
           tile_image=DestroyImage(tile_image);
-          tile_image=resize_image;
+          return(MagickFalse);
         }
+      tile_image=DestroyImage(tile_image);
+      tile_image=resize_image;
     }
-  (void) TransformImageColorspace(tile_image,YCCColorspace,exception);
+  status=TransformImageColorspace(tile_image,YCCColorspace,exception);
+  if (status == MagickFalse)
+    {
+      tile_image=DestroyImage(tile_image);
+      return(MagickFalse);
+    }
   downsample_image=ResizeImage(tile_image,tile_image->columns/2,
     tile_image->rows/2,TriangleFilter,exception);
   if (downsample_image == (Image *) NULL)
-    return(MagickFalse);
+    {
+      tile_image=DestroyImage(tile_image);
+      return(MagickFalse);
+    }
+  pixels=(unsigned char *) AcquireQuantumMemory(tile_image->columns,3*
+    sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      downsample_image=DestroyImage(downsample_image);
+      tile_image=DestroyImage(tile_image);
+      return(MagickFalse);
+    }
   /*
     Write tile to PCD file.
   */
+  status=MagickTrue;
   for (y=0; y < (ssize_t) tile_image->rows; y+=2)
   {
     p=GetVirtualPixels(tile_image,0,y,tile_image->columns,2,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
+    r=pixels;
     for (x=0; x < (ssize_t) (tile_image->columns << 1); x++)
     {
-      (void) WriteBlobByte(image,ScaleQuantumToChar(GetPixelRed(tile_image,p)));
+      *r++=ScaleQuantumToChar(GetPixelRed(tile_image,p));
       p+=(ptrdiff_t) GetPixelChannels(tile_image);
     }
     q=GetVirtualPixels(downsample_image,0,y >> 1,downsample_image->columns,1,
       exception);
-    if (q == (Quantum *) NULL)
-      break;
+    if (q == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) downsample_image->columns; x++)
     {
-      (void) WriteBlobByte(image,ScaleQuantumToChar(
-        GetPixelGreen(tile_image,q)));
-      q+=(ptrdiff_t) GetPixelChannels(tile_image);
+      *r++=ScaleQuantumToChar(GetPixelGreen(downsample_image,q));
+      q+=(ptrdiff_t) GetPixelChannels(downsample_image);
     }
     q=GetVirtualPixels(downsample_image,0,y >> 1,downsample_image->columns,1,
       exception);
-    if (q == (Quantum *) NULL)
-      break;
+    if (q == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) downsample_image->columns; x++)
     {
-      (void) WriteBlobByte(image,ScaleQuantumToChar(
-        GetPixelBlue(tile_image,q)));
-      q+=(ptrdiff_t) GetPixelChannels(tile_image);
+      *r++=ScaleQuantumToChar(GetPixelBlue(downsample_image,q));
+      q+=(ptrdiff_t) GetPixelChannels(downsample_image);
     }
+    length=(size_t) (r-pixels);
+    if (WriteBlob(image,length,pixels) != (ssize_t) length)
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       tile_image->rows);
     if (status == MagickFalse)
       break;
   }
-  for (i=0; i < 0x800; i++)
-    (void) WriteBlobByte(image,'\0');
+  if ((status != MagickFalse) &&
+      (WritePCDPadding(image,0x800,0x00) == MagickFalse))
+    status=MagickFalse;
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   downsample_image=DestroyImage(downsample_image);
   tile_image=DestroyImage(tile_image);
-  return(MagickTrue);
+  return(status);
 }
 
 static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
@@ -1115,11 +1209,8 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
   Image
     *pcd_image;
 
-  MagickBooleanType
+  MagickStatusType
     status;
-
-  ssize_t
-    i;
 
   assert(image_info != (const ImageInfo *) NULL);
   assert(image_info->signature == MagickCoreSignature);
@@ -1151,51 +1242,43 @@ static MagickBooleanType WritePCDImage(const ImageInfo *image_info,Image *image,
     {
       if (pcd_image != image)
         pcd_image=DestroyImage(pcd_image);
-      return(status);
+      return(MagickFalse);
     }
   if (IssRGBCompatibleColorspace(pcd_image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(pcd_image,sRGBColorspace,exception);
   /*
     Write PCD image header.
   */
-  for (i=0; i < 32; i++)
-    (void) WriteBlobByte(pcd_image,0xff);
-  for (i=0; i < 4; i++)
-    (void) WriteBlobByte(pcd_image,0x0e);
-  for (i=0; i < 8; i++)
-    (void) WriteBlobByte(pcd_image,'\0');
-  for (i=0; i < 4; i++)
-    (void) WriteBlobByte(pcd_image,0x01);
-  for (i=0; i < 4; i++)
-    (void) WriteBlobByte(pcd_image,0x05);
-  for (i=0; i < 8; i++)
-    (void) WriteBlobByte(pcd_image,'\0');
-  for (i=0; i < 4; i++)
-    (void) WriteBlobByte(pcd_image,0x0A);
-  for (i=0; i < 36; i++)
-    (void) WriteBlobByte(pcd_image,'\0');
-  for (i=0; i < 4; i++)
-    (void) WriteBlobByte(pcd_image,0x01);
-  for (i=0; i < 1944; i++)
-    (void) WriteBlobByte(pcd_image,'\0');
-  (void) WriteBlob(pcd_image,7,(const unsigned char *) "PCD_IPI");
-  (void) WriteBlobByte(pcd_image,0x06);
-  for (i=0; i < 1530; i++)
-    (void) WriteBlobByte(pcd_image,'\0');
-  if (image->columns < image->rows)
-    (void) WriteBlobByte(pcd_image,'\1');
-  else
-    (void) WriteBlobByte(pcd_image,'\0');
-  for (i=0; i < (3*0x800-1539); i++)
-    (void) WriteBlobByte(pcd_image,'\0');
+  status=WritePCDPadding(pcd_image,32,0xff);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x0e);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,8,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x01);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x05);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,8,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x0a);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,36,0x00);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,4,0x01);
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,1944,0x00);
+  if (WriteBlob(pcd_image,7,(const unsigned char *) "PCD_IPI") != 7)
+    status=MagickFalse;
+  if (WriteBlobByte(pcd_image,0x06) != 1)
+    status=MagickFalse;
+  status&=(MagickStatusType) WritePCDPadding(pcd_image,1530,0x00);
+  if (WriteBlobByte(pcd_image,(unsigned char) ((image->columns < image->rows) ? 0x01 : 0x00)) != 1)
+    status=MagickFalse;
+  status&=WritePCDPadding(pcd_image,3*0x800-1539,0x00);
   /*
     Write PCD tiles.
   */
-  status=WritePCDTile(pcd_image,"768x512>",192,128,exception);
-  status=WritePCDTile(pcd_image,"768x512>",384,256,exception);
-  status=WritePCDTile(pcd_image,"768x512>",768,512,exception);
-  (void) CloseBlob(pcd_image);
+  if (status != MagickFalse)
+    status=WritePCDTile(pcd_image,"768x512>",192,128,exception);
+  if (status != MagickFalse)
+    status=WritePCDTile(pcd_image,"768x512>",384,256,exception);
+  if (status != MagickFalse)
+    status=WritePCDTile(pcd_image,"768x512>",768,512,exception);
+  if (CloseBlob(pcd_image) == MagickFalse)
+    status=MagickFalse;
   if (pcd_image != image)
     pcd_image=DestroyImage(pcd_image);
-  return(status);
+  return(status != 0 ? MagickTrue : MagickFalse);
 }

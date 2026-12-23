@@ -18,8 +18,140 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..1"
+echo "1..13"
 
 # gradientTransform should not cause a double-free / SIGABRT (#8582)
 ${MAGICK} ${SRCDIR}/input_svg_gradient_transform.svg null: && echo "ok" || echo "not ok"
+
+# Inline styles override presentation attributes regardless of attribute order.
+msvg_mode=`${MAGICK} -list format | awk '$1 ~ /^MSVG/ { print $2 }'`
+case "$msvg_mode" in
+  *r*)
+    colors=`${MAGICK} MSVG:${SRCDIR}/input_svg_inline_style.svg \
+      -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)] %[fx:int(255*p{15,5}.r+0.5)],%[fx:int(255*p{15,5}.g+0.5)],%[fx:int(255*p{15,5}.b+0.5)]' info:-`
+    [ "X$colors" = "X255,255,255 255,255,255" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# The font shorthand must not write the whole style attribute as font-style.
+case "$msvg_mode" in
+  *r*)
+    color=`${MAGICK} MSVG:${SRCDIR}/input_svg_font_shorthand.svg \
+      -format '%[fx:int(255*p{5,5}.r+0.5)],%[fx:int(255*p{5,5}.g+0.5)],%[fx:int(255*p{5,5}.b+0.5)]' info:-`
+    [ "X$color" = "X255,0,0" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# MVG comments written to the SVG <desc> element must be XML escaped.
+svg=`printf '%s\n' 'viewbox 0 0 4 4' '#x(<script>)' |
+  ${MAGICK} MVG:- SVG:- 2>/dev/null`
+case "$svg" in
+  *'<desc>x(&lt;script&gt;)</desc>'*) echo "ok" ;;
+  *) echo "not ok" ;;
+esac
+
+# Arc flags are single digits and need not be followed by a separator (#9092).
+compact=`${MAGICK} -size 24x24 xc:white -fill none -stroke black \
+  -draw "path 'M6 12h9a4 4 0 010 8H7a1 1 0 01-1-1V5a1 1 0 011-1h7a4 4 0 010 8'" \
+  -format '%#' info:- 2>/dev/null`
+spaced=`${MAGICK} -size 24x24 xc:white -fill none -stroke black \
+  -draw "path 'M6 12 h9 a4 4 0 0 1 0 8 H7 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 h7 a4 4 0 0 1 0 8'" \
+  -format '%#' info:- 2>/dev/null`
+[ "X$compact" != "X" ] && [ "X$compact" = "X$spaced" ] && echo "ok" || echo "not ok"
+
+# Font families are separated by commas and their names may contain spaces.
+family=`${MAGICK} -list font | sed -n 's/^ *family: \([A-Za-z0-9]* [A-Za-z0-9 ]*\)$/\1/p' | head -n 1`
+case "$msvg_mode:$family" in
+  *r*:?*)
+    single=`printf '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text x="5" y="30" font-family="%s" font-size="24">ACME</text></svg>' "$family" |
+      ${MAGICK} MSVG:- -format '%#' info:- 2>/dev/null`
+    list=`printf '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text x="5" y="30" font-family="%s, serif" font-size="24">ACME</text></svg>' "$family" |
+      ${MAGICK} MSVG:- -format '%#' info:- 2>/dev/null`
+    [ "X$single" != "X" ] && [ "X$single" = "X$list" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP MSVG coder or a font family with a space unavailable" ;;
+esac
+
+# <use> must draw a referenced <symbol> like a referenced <g>.
+case "$msvg_mode" in
+  *r*)
+    svg_head='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20">'
+    svg_use='<use xlink:href="#a" x="5" y="5" fill="red"/></svg>'
+    symbol=`printf '%s' "$svg_head" '<defs><symbol id="a"><rect width="10" height="10"/></symbol></defs>' "$svg_use" |
+      ${MAGICK} MSVG:- -format '%[fx:int(255*p{10,10}.r+0.5)],%[fx:int(255*p{10,10}.g+0.5)] %#' info:- 2>/dev/null`
+    group=`printf '%s' "$svg_head" '<defs><g id="a"><rect width="10" height="10"/></g></defs>' "$svg_use" |
+      ${MAGICK} MSVG:- -format '%[fx:int(255*p{10,10}.r+0.5)],%[fx:int(255*p{10,10}.g+0.5)] %#' info:- 2>/dev/null`
+    case "$symbol" in
+      '255,0 '*) [ "X$symbol" = "X$group" ] && echo "ok" || echo "not ok" ;;
+      *) echo "not ok" ;;
+    esac
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# A leading lone moveto must not suppress the fill and stroke of the path.
+lone=`${MAGICK} -size 20x20 xc:white -fill black -stroke blue \
+  -draw "path 'M 0 0 m 5 5 h 10 v 10 h -10 z'" \
+  -format '%[fx:int(255*p{10,10}.r+0.5)] %#' info:- 2>/dev/null`
+plain=`${MAGICK} -size 20x20 xc:white -fill black -stroke blue \
+  -draw "path 'M 5 5 h 10 v 10 h -10 z'" \
+  -format '%[fx:int(255*p{10,10}.r+0.5)] %#' info:- 2>/dev/null`
+case "$lone" in
+  '0 '*) [ "X$lone" = "X$plain" ] && echo "ok" || echo "not ok" ;;
+  *) echo "not ok" ;;
+esac
+
+# The natural size of a document read with librsvg 2.52 or newer, without the
+# deprecated rsvg_handle_get_dimensions() (#7018).
+rsvg_mode=`${MAGICK} -list format | awk '$1 ~ /^RSVG/ { print $2 }'`
+rsvg_version=`${MAGICK} -list format | sed -n 's/^ *RSVG.*(RSVG \([0-9.]*\)).*$/\1/p'`
+case "$rsvg_mode:$rsvg_version" in
+  *r*:2.5[2-9]*|*r*:2.[6-9][0-9]*|*r*:[3-9].*)
+    sizes=''
+    for attributes in 'width="64" height="48"' 'width="1in" height="0.5in"' \
+      'viewBox="0 0 80 50"' 'height="50" viewBox="0 0 100 200"' \
+      'width="120" height="100%" viewBox="0 0 80 50"' '' \
+      'width="10.4" height="10.6"'; do
+      size=`printf '<svg xmlns="http://www.w3.org/2000/svg" %s><rect width="10" height="10"/></svg>' "$attributes" |
+        ${MAGICK} -density 96 RSVG:- -format '%wx%h' info:- 2>/dev/null`
+      sizes="$sizes $size"
+    done
+    [ "X$sizes" = "X 64x48 96x48 80x50 25x50 120x75 10x10 10x11" ] && echo "ok" || echo "not ok"
+    ;;
+  *) echo "ok # SKIP RSVG coder 2.52 or newer unavailable" ;;
+esac
+
+# A document may not read an image file it names unless the caller opts in
+# (GHSA-f7w4-pr57-fq5v); a caller's own -draw image primitive is unaffected.
+reference="cli-svg-reference-$$.miff"
+pixel='%[fx:int(255*p{1,1}.r+0.5)],%[fx:int(255*p{1,1}.g+0.5)],%[fx:int(255*p{1,1}.b+0.5)]'
+document='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><rect width="4" height="4" fill="#ffffff"/><image width="4" height="4" xlink:href="%s"/></svg>'
+${MAGICK} -size 4x4 xc:'#123456' MIFF:${reference}
+case "$msvg_mode" in
+  *r*)
+    color=`printf "$document" "$reference" |
+      ${MAGICK} MSVG:- -format "$pixel" info:- 2>/dev/null`
+    [ "X$color" != "X18,52,86" ] && echo "ok" || echo "not ok"
+    color=`printf "$document" "$reference" |
+      ${MAGICK} -define svg:external-references=true MSVG:- \
+        -format "$pixel" info:- 2>/dev/null`
+    [ "X$color" = "X18,52,86" ] && echo "ok" || echo "not ok"
+    ;;
+  *)
+    echo "ok # SKIP MSVG coder unavailable"
+    echo "ok # SKIP MSVG coder unavailable"
+    ;;
+esac
+color=`printf '%s\n' 'viewbox 0 0 4 4' 'push defs' \
+  'push pattern tile 0,0 4,4' "image Over 0,0 4,4 '${reference}'" \
+  'pop pattern' 'pop defs' "image Over 0,0 4,4 '${reference}'" \
+  "fill 'url(#tile)'" 'rectangle 0,0 4,4' |
+  ${MAGICK} MVG:- -format "$pixel" info:- 2>/dev/null`
+[ "X$color" != "X18,52,86" ] && echo "ok" || echo "not ok"
+color=`${MAGICK} -size 4x4 xc:white \
+  -draw "image Over 0,0 4,4 '${reference}'" -format "$pixel" info:- 2>/dev/null`
+[ "X$color" = "X18,52,86" ] && echo "ok" || echo "not ok"
+rm -f ${reference}
 :

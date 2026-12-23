@@ -23,7 +23,8 @@ extern "C" {
 #endif
 
 extern MagickPrivate MagickBooleanType
-  ConfigureComponentGenesis(void);
+  ConfigureComponentGenesis(void),
+  IsUserConfigureFile(const char *,const char *);
 
 extern MagickPrivate void
   ConfigureComponentTerminus(void);

@@ -64,6 +64,7 @@
 #include "MagickCore/utility.h"
 #include "MagickCore/utility-private.h"
 #include "MagickCore/xml-tree.h"
+#include "MagickCore/xml-tree-private.h"
 #if defined(MAGICKCORE_FONTCONFIG_DELEGATE)
 # include "fontconfig/fontconfig.h"
 #if (FC_VERSION < 20209)
@@ -197,7 +198,7 @@ static SplayTreeInfo *AcquireTypeCache(const char *filename,
     DestroyTypeNode);
   if (cache == (SplayTreeInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     char
       *font_path,
@@ -784,10 +785,7 @@ MagickExport MagickBooleanType LoadFontConfigFonts(SplayTreeInfo *type_cache,
       FcObjectSetDestroy(object_set);
     }
   if (font_set == (FcFontSet *) NULL)
-    {
-      FcConfigDestroy(font_config);
-      return(MagickFalse);
-    }
+    return(MagickFalse);
   for (i=0; i < (ssize_t) font_set->nfont; i++)
   {
     status=FcPatternGetString(font_set->fonts[i],FC_FAMILY,0,&family);
@@ -829,12 +827,14 @@ MagickExport MagickBooleanType LoadFontConfigFonts(SplayTreeInfo *type_cache,
     status=FcPatternGetInteger(font_set->fonts[i],FC_INDEX,0,&index);
     if (status == FcResultMatch)
       type_info->face=(size_t) index;
+    slant=FC_SLANT_ROMAN;
     status=FcPatternGetInteger(font_set->fonts[i],FC_SLANT,0,&slant);
     type_info->style=NormalStyle;
     if (slant == FC_SLANT_ITALIC)
       type_info->style=ItalicStyle;
     if (slant == FC_SLANT_OBLIQUE)
       type_info->style=ObliqueStyle;
+    width=FC_WIDTH_NORMAL;
     status=FcPatternGetInteger(font_set->fonts[i],FC_WIDTH,0,&width);
     type_info->stretch=NormalStretch;
     if (width >= FC_WIDTH_ULTRACONDENSED)
@@ -856,6 +856,7 @@ MagickExport MagickBooleanType LoadFontConfigFonts(SplayTreeInfo *type_cache,
     if (width >= FC_WIDTH_ULTRAEXPANDED)
       type_info->stretch=UltraExpandedStretch;
     type_info->weight=400;
+    weight=FC_WEIGHT_REGULAR;
     status=FcPatternGetInteger(font_set->fonts[i],FC_WEIGHT,0,&weight);
     if (weight >= FC_WEIGHT_THIN)
       type_info->weight=100;
@@ -879,7 +880,6 @@ MagickExport MagickBooleanType LoadFontConfigFonts(SplayTreeInfo *type_cache,
     (void) AddValueToSplayTree(type_cache,type_info->name,type_info);
   }
   FcFontSetDestroy(font_set);
-  FcConfigDestroy(font_config);
   return(MagickTrue);
 }
 #endif
@@ -988,7 +988,7 @@ MagickExport MagickBooleanType ListTypeInfo(FILE *file,ExceptionInfo *exception)
     (void) FormatLocaleFile(file,"    family: %s\n",family);
     (void) FormatLocaleFile(file,"    style: %s\n",style);
     (void) FormatLocaleFile(file,"    stretch: %s\n",stretch);
-    (void) FormatLocaleFile(file,"    weight: %.20g\n",(double)
+    (void) FormatLocaleFile(file,"    weight: %.17g\n",(double)
       type_info[i]->weight);
     (void) FormatLocaleFile(file,"    metrics: %s\n",metrics);
     (void) FormatLocaleFile(file,"    glyphs: %s\n",glyphs);
@@ -1037,6 +1037,8 @@ static inline MagickBooleanType SetTypeNodePath(const char *filename,
   char
    *path;
 
+  if (*target != (char *) NULL)
+    *target=DestroyString(*target);
   path=ConstantString(token);
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
   if (strchr(path,'@') != (char *) NULL)
@@ -1079,7 +1081,7 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
   const char
     *q;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   size_t
@@ -1114,26 +1116,29 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
     /*
       Interpret XML.
     */
+    if (SkipXMLComment(&q) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ConfigureError,"UnterminatedComment","`%s'",filename);
+        status=MagickFalse;
+        break;
+      }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
       break;
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
-        /*
-          Doctype element.
-        */
-        while ((LocaleNCompare(q,"]>",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
-        continue;
-      }
-    if (LocaleNCompare(keyword,"<!--",4) == 0)
-      {
-        /*
-          Comment element.
-        */
-        while ((LocaleNCompare(q,"->",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
+        if (SkipXMLDocType(&q) == MagickFalse)
+          {
+            /*
+              Detect unterminated DOCTYPE.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureError,"UnterminatedDOCTYPE","`%s'",filename);
+            status=MagickFalse;
+            break;
+          }
         continue;
       }
     if (LocaleCompare(keyword,"<include") == 0)
@@ -1150,7 +1155,7 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
           (void) GetNextToken(q,&q,extent,token);
           if (LocaleCompare(keyword,"file") == 0)
             {
-              if (depth > MagickMaxRecursionDepth)
+              if (depth >= MagickMaxRecursionDepth)
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   ConfigureError,"IncludeNodeNestedTooDeeply","`%s'",token);
               else
@@ -1176,13 +1181,17 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
                   sans_exception=DestroyExceptionInfo(sans_exception);
                   if (file_xml != (char *) NULL)
                     {
-                      status&=(MagickStatusType) LoadTypeCache(cache,file_xml,
-                        path,depth+1,exception);
+                      if (LoadTypeCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                        status=MagickFalse;
                       file_xml=(char *) RelinquishMagickMemory(file_xml);
+                      if (status == MagickFalse)
+                        break;
                     }
                 }
             }
         }
+        if (status == MagickFalse)
+          break;
         continue;
       }
     if (LocaleCompare(keyword,"<type") == 0)
@@ -1190,6 +1199,8 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
         /*
           Type element.
         */
+        if (type_info != (TypeInfo *) NULL)
+          type_info=(TypeInfo *) DestroyTypeNode(type_info);
         type_info=(TypeInfo *) AcquireCriticalMemory(sizeof(*type_info));
         (void) memset(type_info,0,sizeof(*type_info));
         type_info->path=ConstantString(filename);
@@ -1199,12 +1210,23 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
     if (type_info == (TypeInfo *) NULL)
       continue;
     if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+        (LocaleCompare(keyword,"</type>") == 0))
       {
+        if (type_info->name == (char *) NULL)
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureWarning,"MissingTypeName","`%s'",filename);
+            type_info=(TypeInfo *) DestroyTypeNode(type_info);
+            continue;
+          }
         status=AddValueToSplayTree(cache,type_info->name,type_info);
         if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",type_info->name);
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ResourceLimitError,"MemoryAllocationFailed","`%s'",
+              type_info->name);
+            type_info=(TypeInfo *) DestroyTypeNode(type_info);
+          }
         type_info=(TypeInfo *) NULL;
         continue;
       }
@@ -1329,8 +1351,10 @@ static MagickBooleanType LoadTypeCache(SplayTreeInfo *cache,const char *xml,
         break;
     }
   }
+  if (type_info != (TypeInfo *) NULL)
+    type_info=(TypeInfo *) DestroyTypeNode(type_info);
   token=(char *) RelinquishMagickMemory(token);
-  return(status != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }
 
 /*

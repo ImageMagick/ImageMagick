@@ -103,7 +103,7 @@ static MagickBooleanType CompareUsage(void)
       "  -resize geometry     resize the image\n"
       "  -rotate degrees      apply Paeth rotation to the image\n"
       "  -sigmoidal-contrast geometry\n"
-      "                       increase the contrast without saturating highlights or\n"
+      "                       increase the contrast without saturating highlights or shadows\n"
       "  -trim                trim image edges\n"
       "  -write filename      write images to this file",
     sequence_operators[] =
@@ -139,7 +139,7 @@ static MagickBooleanType CompareUsage(void)
       "                       de-emphasize pixel differences with this color\n"
       "  -metric type         measure differences between images with this metric\n"
       "  -monitor             monitor progress\n"
-      "  -negate              replace every pixel with its complementary color \n"
+      "  -negate              replace every pixel with its complementary color\n"
       "  -passphrase filename get the passphrase from this file\n"
       "  -precision value     maximum number of significant digits to print\n"
       "  -profile filename    add, delete, or apply an image profile\n"
@@ -153,7 +153,6 @@ static MagickBooleanType CompareUsage(void)
       "                       horizontal and vertical sampling factor\n"
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -set attribute value set an image attribute\n"
-      "  -quality value       JPEG/MIFF/PNG compression level\n"
       "  -repage geometry     size and location of an image canvas\n"
       "  -similarity-threshold value\n"
       "                       minimum distortion for (sub)image match\n"
@@ -168,7 +167,7 @@ static MagickBooleanType CompareUsage(void)
       "  -version             print version information\n"
       "  -virtual-pixel method\n"
       "                       virtual pixel access method\n"
-      "  -write-mask filename  associate a write mask with the image",
+      "  -write-mask filename associate a write mask with the image",
     stack_operators[] =
       "  -delete indexes      delete the image from the image sequence";
 
@@ -221,9 +220,10 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
 }
 #define ThrowCompareException(asperity,tag,option) \
 { \
-  if (exception->severity < (asperity)) \
-    (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
-      "`%s'",option); \
+  char *message = GetExceptionMessage(errno);     \
+  (void) ThrowMagickException(exception,GetMagickModule(),asperity,tag, \
+    "`%s'",option == (char *) NULL ? message : option); \
+  message=DestroyString(message); \
   DestroyCompare(); \
   return(MagickFalse); \
 }
@@ -245,6 +245,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   double
     dissimilarity_threshold = DefaultDissimilarityThreshold,
     distortion = 0.0,
+    normal_scale = 1.0,
     scale = (double) QuantumRange,
     similarity_metric = 0.0,
     similarity_threshold = DefaultSimilarityThreshold;
@@ -298,6 +299,9 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           ListMagickVersion(stdout);
           return(MagickTrue);
         }
+      if ((LocaleCompare("help",option+1) == 0) ||
+          (LocaleCompare("-help",option+1) == 0))
+        return(CompareUsage());
     }
   if (argc < 3)
     {
@@ -325,7 +329,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   status=ExpandFilenames(&argc,&argv);
   if (status == MagickFalse)
     ThrowCompareException(ResourceLimitError,"MemoryAllocationFailed",
-      GetExceptionMessage(errno));
+      (char *) NULL);
   for (i=1; i < ((ssize_t) argc-1); i++)
   {
     option=argv[i];
@@ -518,7 +522,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'd':
       {
@@ -600,16 +604,16 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         if (LocaleCompare("dissimilarity-threshold",option+1) == 0)
           {
             if (*option == '+')
-              break;
+              {
+                dissimilarity_threshold=DefaultDissimilarityThreshold;
+                break;
+              }
             i++;
             if (i == (ssize_t) argc)
               ThrowCompareException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowCompareInvalidArgumentException(option,argv[i]);
-            if (*option == '+')
-              dissimilarity_threshold=DefaultDissimilarityThreshold;
-            else
-              dissimilarity_threshold=StringToDouble(argv[i],(char **) NULL);
+            dissimilarity_threshold=StringToDouble(argv[i],(char **) NULL);
             break;
           }
         if (LocaleCompare("distort",option+1) == 0)
@@ -640,7 +644,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'e':
       {
@@ -664,7 +668,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'f':
       {
@@ -689,7 +693,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'g':
       {
@@ -710,7 +714,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'h':
       {
@@ -729,7 +733,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareException(OptionError,"MissingArgument",option);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'i':
       {
@@ -752,7 +756,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'l':
       {
@@ -831,7 +835,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareException(OptionError,"MissingArgument",option);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'm':
       {
@@ -856,13 +860,13 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           }
         if (LocaleCompare("monitor",option+1) == 0)
           break;
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'n':
       {
         if (LocaleCompare("negate",option+1) == 0)
           break;
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'p':
       {
@@ -893,7 +897,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareException(OptionError,"MissingArgument",option);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'q':
       {
@@ -927,7 +931,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           }
         if (LocaleCompare("quiet",option+1) == 0)
           break;
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'r':
       {
@@ -978,7 +982,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareInvalidArgumentException(option,argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 's':
       {
@@ -1030,16 +1034,16 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         if (LocaleCompare("similarity-threshold",option+1) == 0)
           {
             if (*option == '+')
-              break;
+              {
+                similarity_threshold=DefaultSimilarityThreshold;
+                break;
+              }
             i++;
             if (i == (ssize_t) argc)
               ThrowCompareException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowCompareInvalidArgumentException(option,argv[i]);
-            if (*option == '+')
-              similarity_threshold=DefaultSimilarityThreshold;
-            else
-              similarity_threshold=StringToDouble(argv[i],(char **) NULL);
+            similarity_threshold=StringToDouble(argv[i],(char **) NULL);
             break;
           }
         if (LocaleCompare("size",option+1) == 0)
@@ -1065,7 +1069,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           }
         if (LocaleCompare("synchronize",option+1) == 0)
           break;
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 't':
       {
@@ -1098,7 +1102,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'v':
       {
@@ -1127,7 +1131,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 "UnrecognizedVirtualPixelMethod",argv[i]);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case 'w':
       {
@@ -1147,12 +1151,12 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ThrowCompareException(OptionError,"MissingArgument",option);
             break;
           }
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
       }
       case '?':
         break;
       default:
-        ThrowCompareException(OptionError,"UnrecognizedOption",option)
+        ThrowCompareException(OptionError,"UnrecognizedOption",option);
     }
     fire=(GetCommandOptionFlags(MagickCommandOptions,MagickFalse,option) &
       FireOptionFlag) == 0 ?  MagickFalse : MagickTrue;
@@ -1160,7 +1164,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
       FireImageStack(MagickTrue,MagickTrue,MagickTrue);
   }
   if (k != 0)
-    ThrowCompareException(OptionError,"UnbalancedParenthesis",argv[i]);
+    ThrowCompareException(OptionError,"UnbalancedParenthesis",
+      argv[i < (ssize_t) argc ? i : (ssize_t) argc-1]);
   if (i-- != ((ssize_t) argc-1))
     ThrowCompareException(OptionError,"MissingAnImageFilename",argv[i]);
   if ((image == (Image *) NULL) || (GetImageListLength(image) < 2))
@@ -1177,8 +1182,23 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
       similarity_image=SimilarityImage(image,reconstruct_image,metric,
         similarity_threshold,&offset,&similarity_metric,exception);
       if (similarity_image == (Image *) NULL)
-        return(MagickFalse);
-      if (similarity_metric >= dissimilarity_threshold)
+        {
+          DestroyCompare();
+          return(MagickFalse);
+        }
+      if (metric == PeakSignalToNoiseRatioErrorMetric)
+        {
+          if (similarity_metric < MagickSafeReciprocal(dissimilarity_threshold))
+            (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
+              "ImagesTooDissimilar","`%s'",image->filename);
+        }
+      else
+        if (((metric == NormalizedCrossCorrelationErrorMetric) ||
+            (metric == DotProductCorrelationErrorMetric) ||
+            (metric == PhaseCorrelationErrorMetric) ||
+            (metric == StructuralSimilarityErrorMetric)) ?
+           ((1.0-similarity_metric) >= dissimilarity_threshold) :
+           (similarity_metric >= dissimilarity_threshold))
         (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
           "ImagesTooDissimilar","`%s'",image->filename);
     }
@@ -1225,12 +1245,35 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               Image
                 *sans_image;
 
+              Image
+                *overlap_image = (Image *) NULL;
+
               (void) SetImageArtifact(distort_image,"compare:virtual-pixels",
                 "false");
-              sans_image=CompareImages(distort_image,reconstruct_image,metric,
+              if ((metric == PerceptualHashErrorMetric) &&
+                  ((distort_image->columns < reconstruct_image->columns) ||
+                   (distort_image->rows < reconstruct_image->rows)))
+                {
+                  RectangleInfo
+                    overlap;
+
+                  /*
+                    A perceptual hash is a global signature: compare only the
+                    overlapping region of both images.
+                  */
+                  SetGeometry(distort_image,&overlap);
+                  overlap.x=0;
+                  overlap.y=0;
+                  overlap_image=CropImage(reconstruct_image,&overlap,
+                    exception);
+                }
+              sans_image=CompareImages(distort_image,overlap_image !=
+                (Image *) NULL ? overlap_image : reconstruct_image,metric,
                 &distortion,exception);
               if (sans_image != (Image *) NULL)
                 sans_image=DestroyImage(sans_image);
+              if (overlap_image != (Image *) NULL)
+                overlap_image=DestroyImage(overlap_image);
               distort_image=DestroyImage(distort_image);
             }
         }
@@ -1243,7 +1286,6 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   switch (metric)
   {
     case AbsoluteErrorMetric:
-    case PixelDifferenceCountErrorMetric:
     {
       size_t
         columns,
@@ -1267,7 +1309,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           CompareConstantColorException,"(%s)",CommandOptionToMnemonic(
           MagickMetricOptions,(ssize_t) metric));
       break;
-    } 
+    }
     case PeakAbsoluteErrorMetric:
     {
       if ((subimage_search != MagickFalse) &&
@@ -1280,6 +1322,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     }
     case PerceptualHashErrorMetric:
     {
+      scale=1.0;
       if (subimage_search == MagickFalse)
         {
           double
@@ -1292,12 +1335,6 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
               ImageWarning,CompareConstantColorException,"(%s)",
               CommandOptionToMnemonic(MagickMetricOptions,(ssize_t) metric));
         }
-      if ((subimage_search != MagickFalse) &&
-          (image->columns == reconstruct_image->columns) &&
-          (image->rows == reconstruct_image->rows))
-        (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
-          CompareEqualSizedException,"(%s)",CommandOptionToMnemonic(
-          MagickMetricOptions,(ssize_t) metric));
       break;
     }
     case PeakSignalToNoiseRatioErrorMetric:
@@ -1305,11 +1342,42 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
       scale=MagickSafePSNRRecipicol(10.0);
       break;
     }
+    case PixelDifferenceCountErrorMetric:
+    {
+      size_t
+        columns,
+        rows;
+
+      /*
+        The PDC distortion is normalized (fraction of differing pixels);
+        scale it back to a pixel count for display, as for AE.
+      */
+      SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
+      scale=(double) columns*(double) rows;
+      break;
+    }
     default:
       break;
   }
-  if (fabs(distortion) > CompareEpsilon)
-    similar=MagickFalse;
+  switch (metric)
+  {
+    case PeakSignalToNoiseRatioErrorMetric:
+    {
+      /*
+        GetImageDistortion() already maps DPC, NCC, phase and SSIM to a
+        dissimilarity (0 == identical); only PSNR remains 1 == identical.
+      */
+      if (fabs(distortion) < (1.0-CompareEpsilon))
+        similar=MagickFalse;
+      break;
+    }
+    default:
+    {
+      if (fabs(distortion) > CompareEpsilon)
+        similar=MagickFalse;
+      break;
+    }
+  }
   if (difference_image == (Image *) NULL)
     status=0;
   else
@@ -1323,13 +1391,6 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         {
           switch (metric)
           {
-            case AbsoluteErrorMetric:
-            case PixelDifferenceCountErrorMetric:
-            {
-              (void) FormatLocaleFile(stderr,"%.*g (%.*g)",GetMagickPrecision(),
-                (scale*distortion),GetMagickPrecision(),distortion);
-              break;
-            }
             case MeanErrorPerPixelErrorMetric:
             {
               if (subimage_search == MagickFalse)
@@ -1345,12 +1406,12 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             default:
             {
               (void) FormatLocaleFile(stderr,"%.*g (%.*g)",GetMagickPrecision(),
-                scale*distortion,GetMagickPrecision(),distortion);
+                scale*distortion,GetMagickPrecision(),normal_scale*distortion);
               break;
             }
           }
           if (subimage_search != MagickFalse)
-            (void) FormatLocaleFile(stderr," @ %.20g,%.20g [%.*g]",
+            (void) FormatLocaleFile(stderr," @ %.17g,%.17g [%.*g]",
               (double) offset.x,(double) offset.y,GetMagickPrecision(),
               similarity_metric);
         }
@@ -1361,10 +1422,13 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
 
           channel_distortion=GetImageDistortions(image,reconstruct_image,
             metric,exception);
+          if (channel_distortion == (double *) NULL)
+            ThrowCompareException(ResourceLimitError,"MemoryAllocationFailed",
+              (char *) NULL);
           (void) FormatLocaleFile(stderr,"Image: %s\n",image->filename);
           if ((reconstruct_image->columns != image->columns) ||
               (reconstruct_image->rows != image->rows))
-            (void) FormatLocaleFile(stderr,"Offset: %.20g,%.20g\n",(double)
+            (void) FormatLocaleFile(stderr,"Offset: %.17g,%.17g\n",(double)
               difference_image->page.x,(double) difference_image->page.y);
           (void) FormatLocaleFile(stderr,"  Channel distortion: %s\n",
             CommandOptionToMnemonic(MagickMetricOptions,(ssize_t) metric));
@@ -1384,20 +1448,20 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                   (void) FormatLocaleFile(stderr,"    red: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[RedPixelChannel],GetMagickPrecision(),
-                    channel_distortion[RedPixelChannel]);
+                    normal_scale*channel_distortion[RedPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    green: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[GreenPixelChannel],GetMagickPrecision(),
-                    channel_distortion[GreenPixelChannel]);
+                    normal_scale*channel_distortion[GreenPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    blue: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[BluePixelChannel],GetMagickPrecision(),
-                    channel_distortion[BluePixelChannel]);
+                    normal_scale*channel_distortion[BluePixelChannel]);
                   if (image->alpha_trait != UndefinedPixelTrait)
                     (void) FormatLocaleFile(stderr,"    alpha: %.*g (%.*g)\n",
                       GetMagickPrecision(),scale*
                       channel_distortion[AlphaPixelChannel],
-                      GetMagickPrecision(),
+                      GetMagickPrecision(),normal_scale*
                       channel_distortion[AlphaPixelChannel]);
                   break;
                 }
@@ -1406,26 +1470,26 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                   (void) FormatLocaleFile(stderr,"    cyan: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[CyanPixelChannel],GetMagickPrecision(),
-                    channel_distortion[CyanPixelChannel]);
+                    normal_scale*channel_distortion[CyanPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    magenta: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[MagentaPixelChannel],
                     GetMagickPrecision(),
-                    channel_distortion[MagentaPixelChannel]);
+                    normal_scale*channel_distortion[MagentaPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    yellow: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[YellowPixelChannel],GetMagickPrecision(),
-                    channel_distortion[YellowPixelChannel]);
+                    normal_scale*channel_distortion[YellowPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    black: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[BlackPixelChannel],GetMagickPrecision(),
-                    channel_distortion[BlackPixelChannel]);
+                    normal_scale*channel_distortion[BlackPixelChannel]);
                   if (image->alpha_trait != UndefinedPixelTrait)
                     (void) FormatLocaleFile(stderr,"    alpha: %.*g (%.*g)\n",
                       GetMagickPrecision(),scale*
                       channel_distortion[AlphaPixelChannel],
                       GetMagickPrecision(),
-                      channel_distortion[AlphaPixelChannel]);
+                      normal_scale*channel_distortion[AlphaPixelChannel]);
                   break;
                 }
                 case LinearGRAYColorspace:
@@ -1434,22 +1498,22 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                   (void) FormatLocaleFile(stderr,"    gray: %.*g (%.*g)\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[GrayPixelChannel],GetMagickPrecision(),
-                    channel_distortion[GrayPixelChannel]);
+                    normal_scale*channel_distortion[GrayPixelChannel]);
                   if (image->alpha_trait != UndefinedPixelTrait)
                     (void) FormatLocaleFile(stderr,"    alpha: %.*g (%.*g)\n",
                       GetMagickPrecision(),scale*
                       channel_distortion[AlphaPixelChannel],
                       GetMagickPrecision(),
-                      channel_distortion[AlphaPixelChannel]);
+                      normal_scale*channel_distortion[AlphaPixelChannel]);
                   break;
                 }
               }
               (void) FormatLocaleFile(stderr,"    all: %.*g (%.*g)\n",
                 GetMagickPrecision(),scale*channel_distortion[MaxPixelChannels],
-                GetMagickPrecision(),channel_distortion[MaxPixelChannels]);
+                GetMagickPrecision(),normal_scale*
+                channel_distortion[MaxPixelChannels]);
               break;
             }
-            case AbsoluteErrorMetric:
             case DotProductCorrelationErrorMetric:
             case NormalizedCrossCorrelationErrorMetric:
             case PeakSignalToNoiseRatioErrorMetric:
@@ -1518,6 +1582,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 GetMagickPrecision(),image->error.normalized_maximum_error);
               break;
             }
+            case AbsoluteErrorMetric:
             case PixelDifferenceCountErrorMetric:
             {
               switch (image->colorspace)
@@ -1543,7 +1608,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 case CMYKColorspace:
                 {
                   (void) FormatLocaleFile(stderr,"    cyan: %.*g\n",
-                    GetMagickPrecision(),channel_distortion[CyanPixelChannel]);
+                    GetMagickPrecision(),scale*
+                    channel_distortion[CyanPixelChannel]);
                   (void) FormatLocaleFile(stderr,"    magenta: %.*g\n",
                     GetMagickPrecision(),scale*
                     channel_distortion[MagentaPixelChannel]);
@@ -1584,15 +1650,15 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             channel_distortion);
           if (subimage_search != MagickFalse)
             {
-              (void) FormatLocaleFile(stderr,"   Offset: %.20g,%.20g\n",
+              (void) FormatLocaleFile(stderr,"   Offset: %.17g,%.17g\n",
                 (double) difference_image->page.x,(double)
                 difference_image->page.y);
-              (void) FormatLocaleFile(stderr,"   Similarity metric: %*g\n",
+              (void) FormatLocaleFile(stderr,"   Similarity metric: %.*g\n",
                 GetMagickPrecision(),similarity_metric);
-              (void) FormatLocaleFile(stderr,"   Similarity threshold: %*g\n",
+              (void) FormatLocaleFile(stderr,"   Similarity threshold: %.*g\n",
                 GetMagickPrecision(),similarity_threshold);
               (void) FormatLocaleFile(stderr,
-                "   Dissimilarity threshold: %*g\n",GetMagickPrecision(),
+                "   Dissimilarity threshold: %.*g\n",GetMagickPrecision(),
                 dissimilarity_threshold);
             }
         }
@@ -1610,7 +1676,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             exception);
           if (text == (char *) NULL)
             ThrowCompareException(ResourceLimitError,"MemoryAllocationFailed",
-              GetExceptionMessage(errno));
+              (char *) NULL);
           (void) ConcatenateString(&(*metadata),text);
           text=DestroyString(text);
         }

@@ -63,6 +63,7 @@
 #include "MagickCore/string_.h"
 #include "MagickCore/module.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/xml-tree-private.h"
 
 /*
   Forward declarations.
@@ -161,9 +162,11 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
   char
-    buffer[MagickPathExtent];
+    buffer[MagickPathExtent],
+    *escaped;
 
   const char
+    *hex_digits="0123456789abcdef",
     *value;
 
   MagickBooleanType
@@ -171,6 +174,9 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
 
   const Quantum
     *p;
+
+  size_t
+    row_extent;
 
   ssize_t
     i,
@@ -180,7 +186,9 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
     y;
 
   unsigned char
-    byte;
+    byte,
+    *pixels,
+    *q;
 
   /*
     Open output image file.
@@ -198,29 +206,29 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
     return(status);
   (void) WriteBlobString(image,"<CiscoIPPhoneImage>\n");
   value=GetImageProperty(image,"label",exception);
-  if (value != (const char *) NULL)
-    (void) FormatLocaleString(buffer,MagickPathExtent,"<Title>%s</Title>\n",
-      value);
-  else
+  if (value == (const char *) NULL)
     {
-      char
-        basename[MagickPathExtent];
-
-      GetPathComponent(image->filename,BasePath,basename);
-      (void) FormatLocaleString(buffer,MagickPathExtent,"<Title>%s</Title>\n",
-        basename);
+      GetPathComponent(image->filename,BasePath,buffer);
+      value=buffer;
     }
+  escaped=SubstituteXMLEntities(value,MagickFalse);
+  (void) WriteBlobString(image,"<Title>");
+  if (escaped != (char *) NULL)
+    {
+      (void) WriteBlobString(image,escaped);
+      escaped=DestroyString(escaped);
+    }
+  (void) WriteBlobString(image,"</Title>\n");
+  (void) FormatLocaleString(buffer,MagickPathExtent,
+    "<LocationX>%.17g</LocationX>\n",(double) image->page.x);
   (void) WriteBlobString(image,buffer);
   (void) FormatLocaleString(buffer,MagickPathExtent,
-    "<LocationX>%.20g</LocationX>\n",(double) image->page.x);
+    "<LocationY>%.17g</LocationY>\n",(double) image->page.y);
   (void) WriteBlobString(image,buffer);
-  (void) FormatLocaleString(buffer,MagickPathExtent,
-    "<LocationY>%.20g</LocationY>\n",(double) image->page.y);
-  (void) WriteBlobString(image,buffer);
-  (void) FormatLocaleString(buffer,MagickPathExtent,"<Width>%.20g</Width>\n",
+  (void) FormatLocaleString(buffer,MagickPathExtent,"<Width>%.17g</Width>\n",
     (double) (image->columns+(image->columns % 2)));
   (void) WriteBlobString(image,buffer);
-  (void) FormatLocaleString(buffer,MagickPathExtent,"<Height>%.20g</Height>\n",
+  (void) FormatLocaleString(buffer,MagickPathExtent,"<Height>%.17g</Height>\n",
     (double) image->rows);
   (void) WriteBlobString(image,buffer);
   (void) FormatLocaleString(buffer,MagickPathExtent,"<Depth>2</Depth>\n");
@@ -228,68 +236,53 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
   (void) WriteBlobString(image,"<Data>");
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
+  /*
+    Each output byte packs 4 pixels (2 bits each) and is written as 2 hex
+    digits; a partial trailing group still consumes a full byte.
+  */
+  row_extent=(image->columns+3)/4;
+  if (row_extent > ((size_t) MAGICK_SSIZE_MAX/2))
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  row_extent*=2;
+  pixels=(unsigned char *) AcquireQuantumMemory(row_extent+1,sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
-    for (x=0; x < ((ssize_t) image->columns-3); x+=4)
-    {
-      byte=(unsigned char)
-        ((((size_t) (3*ClampToQuantum(GetPixelLuma(image,p+3*GetPixelChannels(image)))/QuantumRange) & 0x03) << 6) |
-         (((size_t) (3*ClampToQuantum(GetPixelLuma(image,p+2*GetPixelChannels(image)))/QuantumRange) & 0x03) << 4) |
-         (((size_t) (3*ClampToQuantum(GetPixelLuma(image,p+1*GetPixelChannels(image)))/QuantumRange) & 0x03) << 2) |
-         (((size_t) (3*ClampToQuantum(GetPixelLuma(image,p+0*GetPixelChannels(image)))/QuantumRange) & 0x03) << 0));
-      (void) FormatLocaleString(buffer,MagickPathExtent,"%02x",byte);
-      (void) WriteBlobString(image,buffer);
-      p+=(ptrdiff_t) GetPixelChannels(image);
-    }
-    if ((image->columns % 4) != 0)
       {
-        byte=0;
-        for ( ; x < (ssize_t) image->columns; x++)
-        {
-          i=x % 4;
-          switch (i)
-          {
-            case 0:
-            {
-              byte|=(unsigned char) (((size_t) (3*ClampToQuantum(GetPixelLuma(
-                image,p+MagickMin(i,3)*(ssize_t) GetPixelChannels(image)))/
-                QuantumRange) & 0x03) << 6);
-              break;
-            }
-            case 1:
-            {
-              byte|=(unsigned char) (((size_t) (3*ClampToQuantum(GetPixelLuma(
-                image,p+MagickMin(i,2)*(ssize_t) GetPixelChannels(image)))/
-                QuantumRange) & 0x03) << 4);
-              break;
-            }
-            case 2:
-            {
-              byte|=(unsigned char) (((size_t) (3*ClampToQuantum(GetPixelLuma(
-                image,p+MagickMin(i,1)*(ssize_t) GetPixelChannels(image)))/
-                QuantumRange) & 0x03) << 2);
-              break;
-            }
-            case 3:
-            {
-              byte|=(unsigned char) (((size_t) (3*ClampToQuantum(GetPixelLuma(
-                image,p+MagickMin(i,0)*(ssize_t) GetPixelChannels(image)))/
-                QuantumRange) & 0x03) << 0);
-              break;
-            }
-          }
-        }
-        (void) FormatLocaleString(buffer,MagickPathExtent,"%02x",~byte);
-        (void) WriteBlobString(image,buffer);
+        status=MagickFalse;
+        break;
+      }
+    q=pixels;
+    for (x=0; x < (ssize_t) image->columns; x+=4)
+    {
+      /*
+        Pixel n of the group occupies bits 2n..2n+1 (first pixel in the
+        least significant bits), for full and partial groups alike.
+      */
+      byte=0;
+      for (i=0; (i < 4) && ((x+i) < (ssize_t) image->columns); i++)
+      {
+        byte|=(unsigned char) ((((size_t) (3*ClampToQuantum(GetPixelLuma(
+          image,p))/QuantumRange)) & 0x03) << (2*i));
+        p+=(ptrdiff_t) GetPixelChannels(image);
+      }
+      *q++=(unsigned char) hex_digits[(byte >> 4) & 0x0f];
+      *q++=(unsigned char) hex_digits[byte & 0x0f];
+    }
+    if (WriteBlob(image,(size_t) (q-pixels),pixels) != (ssize_t) (q-pixels))
+      {
+        status=MagickFalse;
+        break;
       }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   (void) WriteBlobString(image,"</Data>\n");
   (void) WriteBlobString(image,"</CiscoIPPhoneImage>\n");
   if (CloseBlob(image) == MagickFalse)

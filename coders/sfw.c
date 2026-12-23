@@ -251,7 +251,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
     Read image into a buffer.
   */
   extent=(size_t) GetBlobSize(image)+MagickPathExtent;
-  if (GetBlobSize(image) != extent)
+  if (extent < GetBlobSize(image))
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   if (GetBlobSize(image) < 141)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -272,7 +272,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
   header=SFWScan(buffer,buffer+count-1,(const unsigned char *)
     "\377\310\377\320",4);
   if ((header == (unsigned char *) NULL) ||
-      ((header+140) > (buffer+GetBlobSize(image))))
+      ((header+140) > (buffer+count)))
     {
       buffer=(unsigned char *) RelinquishMagickMemory(buffer);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -290,7 +290,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((offset+4) > (buffer+count-1))
       {
         buffer=(unsigned char *) RelinquishMagickMemory(buffer);
-        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
       }
     TranslateSFWMarker(offset);
     if (offset[1] == 0xda)
@@ -330,7 +330,8 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
   extent=fwrite(HuffmanTable,1,sizeof(HuffmanTable)/sizeof(*HuffmanTable),file);
   extent=fwrite(offset+1,1,(size_t) (data-offset),file);
   status=ferror(file) != 0 ? MagickFalse : MagickTrue;
-  (void) fclose(file);
+  if ((fflush(file) != 0) || (fseek(file,0,SEEK_SET) != 0))
+    status=MagickFalse;
   (void) close_utf8(unique_file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   if (status == MagickFalse)
@@ -338,6 +339,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
       char
         *message;
 
+      (void) fclose(file);
       (void) remove_utf8(read_info->filename);
       read_info=DestroyImageInfo(read_info);
       message=GetExceptionMessage(errno);
@@ -351,7 +353,14 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
     Read JPEG image.
   */
   (void) CopyMagickString(read_info->magick,"JPEG",MagickPathExtent);
+  read_info->file=file;
   jpeg_image=ReadImage(read_info,exception);
+  /*
+    ReadImage() does not close a caller-supplied FILE; close it here so the
+    stream is not leaked and the temporary file can actually be removed.
+  */
+  read_info->file=(FILE *) NULL;
+  (void) fclose(file);
   (void) RelinquishUniqueFileResource(read_info->filename);
   read_info=DestroyImageInfo(read_info);
   if (jpeg_image == (Image *) NULL)

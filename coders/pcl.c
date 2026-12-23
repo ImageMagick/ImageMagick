@@ -50,6 +50,7 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
+#include "MagickCore/constitute-private.h"
 #include "MagickCore/delegate.h"
 #include "MagickCore/draw.h"
 #include "MagickCore/exception.h"
@@ -63,6 +64,7 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/policy.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile.h"
 #include "MagickCore/property.h"
@@ -161,6 +163,9 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   const DelegateInfo
     *delegate_info;
+
+  const char
+    *delegate_name;
 
   Image
     *image,
@@ -314,17 +319,31 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (void) ParseAbsoluteGeometry(PSPageGeometry,&page);
   if (image_info->page != (char *) NULL)
     (void) ParseAbsoluteGeometry(image_info->page,&page);
-  (void) FormatLocaleString(geometry,MagickPathExtent,"%.20gx%.20g",(double)
+  (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g",(double)
     page.width,(double) page.height);
   if (image_info->monochrome != MagickFalse)
-    delegate_info=GetDelegateInfo("pcl:mono",(char *) NULL,exception);
+    delegate_name="pcl:mono";
   else
-     if (cmyk != MagickFalse)
-       delegate_info=GetDelegateInfo("pcl:cmyk",(char *) NULL,exception);
-     else
-       delegate_info=GetDelegateInfo("pcl:color",(char *) NULL,exception);
+    if (cmyk != MagickFalse)
+      delegate_name="pcl:cmyk";
+    else
+      delegate_name="pcl:color";
+  /*
+    The delegate is run directly rather than through InvokeDelegate(), so
+    enforce the delegate policy on its name here.
+  */
+  if (IsRightsAuthorized(DelegatePolicyDomain,ExecutePolicyRights,delegate_name) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
+        delegate_name);
+      (void) RelinquishUniqueFileResource(input_filename);
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
+  delegate_info=GetDelegateInfo(delegate_name,(char *) NULL,exception);
   if (delegate_info == (const DelegateInfo *) NULL)
     {
+      (void) RelinquishUniqueFileResource(input_filename);
       image=DestroyImage(image);
       return((Image *) NULL);
     }
@@ -340,20 +359,27 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (void) FormatLocaleString(density,MagickPathExtent,"2.0x2.0");
   page.width=CastDoubleToSizeT(page.width*image->resolution.x/delta.x+0.5);
   page.height=CastDoubleToSizeT(page.height*image->resolution.y/delta.y+0.5);
-  (void) FormatLocaleString(options,MagickPathExtent,"-g%.20gx%.20g ",(double)
+  (void) FormatLocaleString(options,MagickPathExtent,"-g%.17gx%.17g ",(double)
     page.width,(double) page.height);
   image=DestroyImage(image);
   read_info=CloneImageInfo(image_info);
   *read_info->magick='\0';
   if (read_info->number_scenes != 0)
     {
+      char
+        pages[MagickPathExtent];
+
+      /*
+        Append the page range; do not overwrite the -g page geometry.
+      */
       if (read_info->number_scenes != 1)
-        (void) FormatLocaleString(options,MagickPathExtent,"-dLastPage=%.20g",
+        (void) FormatLocaleString(pages,MagickPathExtent,"-dLastPage=%.17g",
           (double) (read_info->scene+read_info->number_scenes));
       else
-        (void) FormatLocaleString(options,MagickPathExtent,
-          "-dFirstPage=%.20g -dLastPage=%.20g",(double) read_info->scene+1,
+        (void) FormatLocaleString(pages,MagickPathExtent,
+          "-dFirstPage=%.17g -dLastPage=%.17g",(double) read_info->scene+1,
           (double) (read_info->scene+read_info->number_scenes));
+      (void) ConcatenateMagickString(options,pages,MagickPathExtent);
       read_info->number_scenes=0;
       if (read_info->scenes != (char *) NULL)
         *read_info->scenes='\0';
@@ -371,10 +397,12 @@ static Image *ReadPCLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (char *) NULL,exception);
   if (exit_code != 0)
     {
+      (void) RelinquishUniqueFileResource(read_info->filename);
+      (void) RelinquishUniqueFileResource(input_filename);
       read_info=DestroyImageInfo(read_info);
       ThrowReaderException(DelegateError,"PCLDelegateFailed");
     }
-  image=ReadImage(read_info,exception);
+  image=ReadImageWithoutPostProcessing(read_info,exception);
   (void) RelinquishUniqueFileResource(read_info->filename);
   (void) RelinquishUniqueFileResource(input_filename);
   read_info=DestroyImageInfo(read_info);
@@ -748,10 +776,10 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
     (void) WriteBlobString(image,"\033E");  /* printer reset */
     (void) WriteBlobString(image,"\033*r3F");  /* set presentation mode */
-    (void) FormatLocaleString(buffer,MagickPathExtent,"\033*r%.20gs%.20gT",
+    (void) FormatLocaleString(buffer,MagickPathExtent,"\033*r%.17gs%.17gT",
       (double) image->columns,(double) image->rows);
     (void) WriteBlobString(image,buffer);
-    (void) FormatLocaleString(buffer,MagickPathExtent,"\033*t%.20gR",(double)
+    (void) FormatLocaleString(buffer,MagickPathExtent,"\033*t%.17gR",(double)
       density);
     (void) WriteBlobString(image,buffer);
     (void) WriteBlobString(image,"\033&l0E");  /* top margin 0 */
@@ -763,10 +791,10 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
         bits_per_pixel=1;
       }
     else
-      if (image->storage_class == DirectClass)
+      if ((image->storage_class == DirectClass) || (image->colors > 256))
         {
           /*
-            DirectClass image.
+            DirectClass image, or a colormap too large for 8-bit indexes.
           */
           bits_per_pixel=24;
           (void) WriteBlobString(image,"\033*v6W"); /* set color mode */
@@ -793,7 +821,7 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
           for (i=0; i < (ssize_t) image->colors; i++)
           {
             (void) FormatLocaleString(buffer,MagickPathExtent,
-              "\033*v%da%db%dc%.20gI",
+              "\033*v%da%db%dc%.17gI",
               ScaleQuantumToChar((Quantum) image->colormap[i].red),
               ScaleQuantumToChar((Quantum) image->colormap[i].green),
               ScaleQuantumToChar((Quantum) image->colormap[i].blue),(double) i);
@@ -801,7 +829,7 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
           }
           for (one=1; i < (ssize_t) (one << bits_per_pixel); i++)
           {
-            (void) FormatLocaleString(buffer,MagickPathExtent,"\033*v%.20gI",
+            (void) FormatLocaleString(buffer,MagickPathExtent,"\033*v%.17gI",
               (double) i);
             (void) WriteBlobString(image,buffer);
           }
@@ -942,7 +970,7 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
       {
         case NoCompression:
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.20gW",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.17gW",
             (double) length);
           (void) WriteBlobString(image,buffer);
           (void) WriteBlob(image,length,pixels);
@@ -951,7 +979,7 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
         case RLECompression:
         {
           packets=PCLPackbitsCompressImage(length,pixels,compress_pixels);
-          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.20gW",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.17gW",
             (double) packets);
           (void) WriteBlobString(image,buffer);
           (void) WriteBlob(image,packets,compress_pixels);
@@ -964,7 +992,7 @@ static MagickBooleanType WritePCLImage(const ImageInfo *image_info,Image *image,
               previous_pixels[i]=(~pixels[i]);
           packets=PCLDeltaCompressImage(length,previous_pixels,pixels,
             compress_pixels);
-          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.20gW",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"\033*b%.17gW",
             (double) packets);
           (void) WriteBlobString(image,buffer);
           (void) WriteBlob(image,packets,compress_pixels);

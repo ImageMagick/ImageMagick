@@ -155,7 +155,7 @@ static const char
     "      white\n"
     "      transparent\n"
     "      Browser...\n"
-    "    Font Color\n"
+    "    Box Color\n"
     "      black\n"
     "      blue\n"
     "      cyan\n"
@@ -2241,7 +2241,12 @@ static MagickBooleanType XAnnotateEditImage(Display *display,
     windows->image.width/(size_t) MagickMax(font_info->min_bounds.width,1)+2UL,
     sizeof(*annotate_info->text));
   if (annotate_info->text == (char *) NULL)
-    return(MagickFalse);
+    {
+      annotate_info=(XAnnotateInfo *) RelinquishMagickMemory(annotate_info);
+      if (font_info != windows->font_info)
+        (void) XFreeFont(display,font_info);
+      return(MagickFalse);
+    }
   /*
     Create cursor and set graphic context.
   */
@@ -2285,7 +2290,7 @@ static MagickBooleanType XAnnotateEditImage(Display *display,
           windows->pixel_info->background_color.pixel);
         (void) XSetForeground(display,annotate_context,
           windows->pixel_info->foreground_color.pixel);
-        id=XCommandWidget(display,windows,AnnotateMenu,&event);
+        id=XCommandWidget(display,windows,TextMenu,&event);
         (void) XSetBackground(display,annotate_context,
           windows->pixel_info->pen_colors[box_id].pixel);
         (void) XSetForeground(display,annotate_context,
@@ -2357,7 +2362,7 @@ static MagickBooleanType XAnnotateEditImage(Display *display,
             text_info=annotate_info;
             while (text_info != (XAnnotateInfo *) NULL)
             {
-              if (annotate_info->stencil == ForegroundStencil)
+              if (text_info->stencil == ForegroundStencil)
                 (void) XDrawString(display,windows->image.id,annotate_context,
                   text_info->x,text_info->y,text_info->text,
                   (int) strlen(text_info->text));
@@ -3082,7 +3087,7 @@ static MagickBooleanType XChopImage(Display *display,
         if (windows->info.mapped == MagickFalse)
           (void) XMapWindow(display,windows->info.id);
         (void) FormatLocaleString(text,MagickPathExtent,
-          " %.20gx%.20g%+.20g%+.20g",(double) chop_info.width,(double)
+          " %.17gx%.17g%+.20g%+.20g",(double) chop_info.width,(double)
           chop_info.height,(double) chop_info.x,(double) chop_info.y);
         XInfoWidget(display,windows,text);
         XHighlightLine(display,windows->image.id,
@@ -3529,7 +3534,7 @@ static MagickBooleanType XColorEditImage(Display *display,
           default:
           {
             XTextViewHelp(display,resource_info,windows,MagickFalse,
-              "Help Viewer - Image Annotation",ImageColorEditHelp);
+              "Help Viewer - Color Edit",ImageColorEditHelp);
             break;
           }
           case ColorEditDismissCommand:
@@ -3620,7 +3625,7 @@ static MagickBooleanType XColorEditImage(Display *display,
           case XK_Help:
           {
             XTextViewHelp(display,resource_info,windows,MagickFalse,
-              "Help Viewer - Image Annotation",ImageColorEditHelp);
+              "Help Viewer - Color Edit",ImageColorEditHelp);
             break;
           }
           default:
@@ -4395,7 +4400,7 @@ static MagickBooleanType XConfigureImage(Display *display,
   height=(unsigned int) windows->image.window_changes.height;
   if (resource_info->debug != MagickFalse)
     (void) LogMagickEvent(X11Event,GetMagickModule(),
-      "Configure Image: %dx%d=>%.20gx%.20g",windows->image.ximage->width,
+      "Configure Image: %dx%d=>%.17gx%.17g",windows->image.ximage->width,
       windows->image.ximage->height,(double) width,(double) height);
   if ((width*height) == 0)
     return(MagickTrue);
@@ -4853,7 +4858,7 @@ static MagickBooleanType XCropImage(Display *display,
           if (windows->info.mapped == MagickFalse)
             (void) XMapWindow(display,windows->info.id);
           (void) FormatLocaleString(text,MagickPathExtent,
-            " %.20gx%.20g%+.20g%+.20g",(double) crop_info.width,(double)
+            " %.17gx%.17g%+.20g%+.20g",(double) crop_info.width,(double)
             crop_info.height,(double) crop_info.x,(double) crop_info.y);
           XInfoWidget(display,windows,text);
           XHighlightRectangle(display,windows->image.id,
@@ -4946,7 +4951,7 @@ static MagickBooleanType XCropImage(Display *display,
             Display pointer position.
           */
           (void) FormatLocaleString(text,MagickPathExtent,
-            " %.20gx%.20g%+.20g%+.20g",(double) crop_info.width,(double)
+            " %.17gx%.17g%+.20g%+.20g",(double) crop_info.width,(double)
             crop_info.height,(double) crop_info.x,(double) crop_info.y);
           XInfoWidget(display,windows,text);
         }
@@ -5174,13 +5179,13 @@ static MagickBooleanType XCropImage(Display *display,
                 case CropMode:
                 {
                   XTextViewHelp(display,resource_info,windows,MagickFalse,
-                    "Help Viewer - Image Cropg",ImageCropHelp);
+                    "Help Viewer - Image Crop",ImageCropHelp);
                   break;
                 }
                 case CutMode:
                 {
                   XTextViewHelp(display,resource_info,windows,MagickFalse,
-                    "Help Viewer - Image Cutg",ImageCutHelp);
+                    "Help Viewer - Image Cut",ImageCutHelp);
                   break;
                 }
               }
@@ -5236,7 +5241,7 @@ static MagickBooleanType XCropImage(Display *display,
             Set primary selection.
           */
           (void) FormatLocaleString(text,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) crop_info.width,(double)
+            "%.17gx%.17g%+.20g%+.20g",(double) crop_info.width,(double)
             crop_info.height,(double) crop_info.x,(double) crop_info.y);
           request=(&(event.xselectionrequest));
           (void) XChangeProperty(request->display,request->requestor,
@@ -5781,7 +5786,7 @@ static MagickBooleanType XDrawEditImage(Display *display,
             case DrawHelpCommand:
             {
               XTextViewHelp(display,resource_info,windows,MagickFalse,
-                "Help Viewer - Image Rotation",ImageDrawHelp);
+                "Help Viewer - Image Draw",ImageDrawHelp);
               (void) XCheckDefineCursor(display,windows->image.id,cursor);
               break;
             }
@@ -5848,7 +5853,7 @@ static MagickBooleanType XDrawEditImage(Display *display,
             case XK_Help:
             {
               XTextViewHelp(display,resource_info,windows,MagickFalse,
-                "Help Viewer - Image Rotation",ImageDrawHelp);
+                "Help Viewer - Image Draw",ImageDrawHelp);
               break;
             }
             default:
@@ -5953,7 +5958,7 @@ static MagickBooleanType XDrawEditImage(Display *display,
                 Display info and draw drawing rectangle.
               */
               (void) FormatLocaleString(text,MagickPathExtent,
-                " %.20gx%.20g%+.20g%+.20g",(double) rectangle_info.width,
+                " %.17gx%.17g%+.20g%+.20g",(double) rectangle_info.width,
                 (double) rectangle_info.height,(double) rectangle_info.x,
                 (double) rectangle_info.y);
               XInfoWidget(display,windows,text);
@@ -5977,7 +5982,7 @@ static MagickBooleanType XDrawEditImage(Display *display,
                 Display info and draw drawing rectangle.
               */
               (void) FormatLocaleString(text,MagickPathExtent,
-                " %.20gx%.20g%+.20g%+.20g",(double) rectangle_info.width,
+                " %.17gx%.17g%+.20g%+.20g",(double) rectangle_info.width,
                 (double) rectangle_info.height,(double) rectangle_info.x,
                 (double) rectangle_info.y);
               XInfoWidget(display,windows,text);
@@ -6120,8 +6125,8 @@ static MagickBooleanType XDrawEditImage(Display *display,
               rectangle_info.y=(ssize_t) event.xmotion.y;
               break;
             }
-          coordinate_info[number_coordinates].x=event.xbutton.x;
-          coordinate_info[number_coordinates].y=event.xbutton.y;
+          coordinate_info[number_coordinates].x=event.xmotion.x;
+          coordinate_info[number_coordinates].y=event.xmotion.y;
           number_coordinates++;
           if (number_coordinates < (int) max_coordinates)
             break;
@@ -7392,7 +7397,7 @@ static Image *XMagickCommand(Display *display,XResourceInfo *resource_info,
       height=(size_t) windows->image.ximage->height;
       x=0;
       y=0;
-      (void) FormatLocaleString(geometry,MagickPathExtent,"%.20gx%.20g+0+0",
+      (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g+0+0",
         (double) width,(double) height);
       status=XDialogWidget(display,windows,"Resize",
         "Enter resize geometry (e.g. 640x480, 200%):",geometry);
@@ -8353,7 +8358,8 @@ static Image *XMagickCommand(Display *display,XResourceInfo *resource_info,
       XSetCursorState(display,windows,MagickTrue);
       XCheckRefreshWindows(display,windows);
       flags=ParseGeometry(amount,&geometry_info);
-      spread_image=EdgeImage(*image,geometry_info.rho,exception);
+      spread_image=SpreadImage(*image,(*image)->interpolate,geometry_info.rho,
+        exception);
       if (spread_image != (Image *) NULL)
         {
           *image=DestroyImage(*image);
@@ -9084,7 +9090,7 @@ static Image *XMagickCommand(Display *display,XResourceInfo *resource_info,
       XCheckRefreshWindows(display,windows);
       preview=(PreviewType) ParseCommandOption(MagickPreviewOptions,
         MagickFalse,preview_type);
-      (void) FormatImageProperty(*image,"group","%.20g",(double)
+      (void) FormatImageProperty(*image,"group","%.17g",(double)
         windows->image.id);
       (void) DeleteImageProperty(*image,"label");
       (void) SetImageProperty(*image,"label","Preview",exception);
@@ -9115,7 +9121,7 @@ static Image *XMagickCommand(Display *display,XResourceInfo *resource_info,
       XSetCursorState(display,windows,MagickTrue);
       XCheckRefreshWindows(display,windows);
       (void) DeleteImageProperty(*image,"label");
-      (void) FormatImageProperty(*image,"group","%.20g",(double)
+      (void) FormatImageProperty(*image,"group","%.17g",(double)
         windows->image.id);
       (void) SetImageProperty(*image,"label","Histogram",exception);
       (void) AcquireUniqueFilename(filename);
@@ -9154,7 +9160,7 @@ static Image *XMagickCommand(Display *display,XResourceInfo *resource_info,
       */
       XSetCursorState(display,windows,MagickTrue);
       XCheckRefreshWindows(display,windows);
-      (void) FormatImageProperty(*image,"group","%.20g",(double)
+      (void) FormatImageProperty(*image,"group","%.17g",(double)
         windows->image.id);
       (void) DeleteImageProperty(*image,"label");
       (void) SetImageProperty(*image,"label","Matte",exception);
@@ -10906,7 +10912,7 @@ static MagickBooleanType XPasteImage(Display *display,
   paste_info.width=(unsigned int) (scale_factor*paste_info.width+0.5);
   scale_factor=(double) height/windows->image.ximage->height;
   paste_info.y+=y;
-  paste_info.y=(ssize_t) (scale_factor*paste_info.y*scale_factor+0.5);
+  paste_info.y=(ssize_t) (scale_factor*paste_info.y+0.5);
   paste_info.height=(unsigned int) (scale_factor*paste_info.height+0.5);
   /*
     Paste image with X Image window.
@@ -11504,7 +11510,7 @@ static MagickBooleanType XROIImage(Display *display,
           if (windows->info.mapped == MagickFalse)
             (void) XMapWindow(display,windows->info.id);
           (void) FormatLocaleString(text,MagickPathExtent,
-            " %.20gx%.20g%+.20g%+.20g",(double) roi_info.width,(double)
+            " %.17gx%.17g%+.20g%+.20g",(double) roi_info.width,(double)
             roi_info.height,(double) roi_info.x,(double) roi_info.y);
           XInfoWidget(display,windows,text);
           XHighlightRectangle(display,windows->image.id,
@@ -11602,7 +11608,7 @@ static MagickBooleanType XROIImage(Display *display,
             Display pointer position.
           */
           (void) FormatLocaleString(text,MagickPathExtent,
-            " %.20gx%.20g%+.20g%+.20g",(double) roi_info.width,(double)
+            " %.17gx%.17g%+.20g%+.20g",(double) roi_info.width,(double)
             roi_info.height,(double) roi_info.x,(double) roi_info.y);
           XInfoWidget(display,windows,text);
         }
@@ -11949,7 +11955,7 @@ static MagickBooleanType XROIImage(Display *display,
             Set primary selection.
           */
           (void) FormatLocaleString(text,MagickPathExtent,
-            "%.20gx%.20g%+.20g%+.20g",(double) roi_info.width,(double)
+            "%.17gx%.17g%+.20g%+.20g",(double) roi_info.width,(double)
             roi_info.height,(double) roi_info.x,(double) roi_info.y);
           request=(&(event.xselectionrequest));
           (void) XChangeProperty(request->display,request->requestor,
@@ -12606,7 +12612,7 @@ static MagickBooleanType XSaveImage(Display *display,
       /*
         Request JPEG quality from user.
       */
-      (void) FormatLocaleString(quality,MagickPathExtent,"%.20g",(double)
+      (void) FormatLocaleString(quality,MagickPathExtent,"%.17g",(double)
         image->quality);
       status=XDialogWidget(display,windows,"Save","Enter JPEG quality:",
         quality);
@@ -13008,7 +13014,7 @@ static void XSetCropGeometry(Display *display,XWindows *windows,
       /*
         Display info on cropping rectangle.
       */
-      (void) FormatLocaleString(text,MagickPathExtent," %.20gx%.20g%+.20g%+.20g",
+      (void) FormatLocaleString(text,MagickPathExtent," %.17gx%.17g%+.20g%+.20g",
         (double) crop_info->width,(double) crop_info->height,(double)
         crop_info->x,(double) crop_info->y);
       XInfoWidget(display,windows,text);
@@ -13193,7 +13199,7 @@ static Image *XTileImage(Display *display,XResourceInfo *resource_info,
     return((Image *) NULL);
   q=p;
   while ((*q != '\xff') && (*q != '\0') &&
-         ((size_t) (q-p) < sizeof(filename)))
+         ((size_t) (q-p+1) < sizeof(filename)))
     q++;
   (void) CopyMagickString(filename,p,(size_t) (q-p+1));
   /*
@@ -13280,17 +13286,19 @@ static Image *XTileImage(Display *display,XResourceInfo *resource_info,
       */
       tile=0;
       GetPixelInfo(image,&pixel);
-      for (p=image->directory; *p != '\0'; p++)
+      for (p=image->directory; *p != '\0'; )
       {
         CacheView
           *image_view;
 
         q=p;
         while ((*q != '\xff') && (*q != '\0') &&
-               ((size_t) (q-p) < sizeof(filename)))
+               ((size_t) (q-p+1) < sizeof(filename)))
           q++;
         (void) CopyMagickString(filename,p,(size_t) (q-p+1));
         p=q;
+        if (*p == '\xff')
+          p++;
         if (IsPathAccessible(filename) != MagickFalse)
           {
             tile++;
@@ -13980,10 +13988,10 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
   if (resource_info->debug != MagickFalse)
     {
       (void) LogMagickEvent(X11Event,GetMagickModule(),
-        "Image: %s[%.20g] %.20gx%.20g ",image->filename,(double) image->scene,
+        "Image: %s[%.17g] %.17gx%.17g ",image->filename,(double) image->scene,
         (double) image->columns,(double) image->rows);
       if (image->colors != 0)
-        (void) LogMagickEvent(X11Event,GetMagickModule(),"%.20gc ",(double)
+        (void) LogMagickEvent(X11Event,GetMagickModule(),"%.17gc ",(double)
           image->colors);
       (void) LogMagickEvent(X11Event,GetMagickModule(),"%s",image->magick);
     }
@@ -14631,11 +14639,11 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
   if (resource_info->debug != MagickFalse)
     {
       (void) LogMagickEvent(X11Event,GetMagickModule(),
-        "Image: %s[%.20g] %.20gx%.20g ",display_image->filename,
+        "Image: %s[%.17g] %.17gx%.17g ",display_image->filename,
         (double) display_image->scene,(double) display_image->columns,
         (double) display_image->rows);
       if (display_image->colors != 0)
-        (void) LogMagickEvent(X11Event,GetMagickModule(),"%.20gc ",(double)
+        (void) LogMagickEvent(X11Event,GetMagickModule(),"%.17gc ",(double)
           display_image->colors);
       (void) LogMagickEvent(X11Event,GetMagickModule(),"%s",
         display_image->magick);
@@ -14759,7 +14767,7 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
           MagickPackageName,filename);
       else
         (void) FormatLocaleString(window_name,MagickPathExtent,
-          "%s: %s[scene: %.20g frames: %.20g]",MagickPackageName,filename,
+          "%s: %s[scene: %.17g frames: %.17g]",MagickPackageName,filename,
           (double) display_image->scene,(double) GetImageListLength(
           display_image));
       (void) CloneString(&windows->image.name,window_name);
@@ -15331,13 +15339,13 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
               *const MagnifyMenu[] =
               {
                 "2",
+                "3",
                 "4",
                 "5",
                 "6",
                 "7",
                 "8",
                 "9",
-                "3",
                 (char *) NULL,
               };
 
@@ -15348,13 +15356,13 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
               MagnifyCommands[] =
               {
                 XK_2,
+                XK_3,
                 XK_4,
                 XK_5,
                 XK_6,
                 XK_7,
                 XK_8,
-                XK_9,
-                XK_3
+                XK_9
               };
 
             /*

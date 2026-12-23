@@ -78,6 +78,14 @@
 /*
   Typedef declarations.
 */
+typedef enum
+{
+  SystemPolicyOrigin,   /* administrator, e.g. /etc/ImageMagick-7/policy.xml */
+  UserPolicyOrigin,     /* e.g. $HOME/.config/ImageMagick/policy.xml */
+  RuntimePolicyOrigin,  /* SetMagickSecurityPolicy() */
+  NumberPolicyOrigins
+} PolicyOrigin;
+
 struct _PolicyInfo
 {
   char
@@ -98,6 +106,9 @@ struct _PolicyInfo
     exempt,
     stealth,
     debug;
+
+  PolicyOrigin
+    origin;  /* any origin but the system may restrict, not grant */
 
   SemaphoreInfo
     *semaphore;
@@ -141,8 +152,11 @@ static SemaphoreInfo
 */
 static MagickBooleanType
   IsPolicyCacheInstantiated(ExceptionInfo *),
-  LoadPolicyCache(LinkedListInfo *,const char *,const char *,const size_t,
-    ExceptionInfo *);
+  LoadPolicyCache(LinkedListInfo *,const char *,const char *,const size_t,ExceptionInfo *);
+
+static void
+  ClampPolicyValue(LinkedListInfo *,PolicyInfo *),
+  *DestroyPolicyElement(void *);
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -157,6 +171,7 @@ static MagickBooleanType
 %
 %  AcquirePolicyCache() caches one or more policy configurations which provides
 %  a mapping between policy attributes and a policy name.
+%  It returns NULL if a policy configuration fails to load.
 %
 %  The format of the AcquirePolicyCache method is:
 %
@@ -170,8 +185,48 @@ static MagickBooleanType
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static LinkedListInfo *AcquirePolicyCache(const char *filename,
+
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
+static MagickBooleanType LoadUserPolicyCache(LinkedListInfo *cache,const StringInfo *option,
   ExceptionInfo *exception)
+{
+  LinkedListInfo
+    *user_policies;
+
+  MagickBooleanType
+    status;
+
+  PolicyInfo
+    *p;
+
+  /*
+    Load to a separate list so that any policy the file pulls in with an
+    <include/> element is attributed to the user as well.
+  */
+  user_policies=NewLinkedList(0);
+  status=LoadPolicyCache(user_policies,(const char *)GetStringInfoDatum(option),
+    GetStringInfoPath(option),0,exception);
+  while (status != MagickFalse)
+  {
+    p=(PolicyInfo *) RemoveElementFromLinkedList(user_policies,0);
+    if (p == (PolicyInfo *) NULL)
+      break;
+    p->origin=UserPolicyOrigin;
+    ClampPolicyValue(cache,p);
+    status=AppendValueToLinkedList(cache,p);
+    if (status == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->name == (char *) NULL ? "" : p->name);
+        (void) DestroyPolicyElement(p);
+      }
+  }
+  user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
+  return(status);
+}
+#endif
+
+static LinkedListInfo *AcquirePolicyCache(const char *filename,ExceptionInfo *exception)
 {
   LinkedListInfo
     *cache;
@@ -186,13 +241,12 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,
     Load external policy map.
   */
   cache=NewLinkedList(0);
+  if (cache == (LinkedListInfo *) NULL)
+    return((LinkedListInfo *) NULL);
   status=MagickTrue;
-#if MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   magick_unreferenced(filename);
-  status=LoadPolicyCache(cache,ZeroConfigurationPolicy,"[zero-configuration]",0,
-    exception);
-  if (status == MagickFalse)
-    CatchException(exception);
+  status=LoadPolicyCache(cache,ZeroConfigurationPolicy,"[zero-configuration]",0,exception);
 #else
   {
     const StringInfo
@@ -201,19 +255,48 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,
     LinkedListInfo
       *options;
 
+    /*
+      Load the system policies first, then the per-user policies.  The latter
+      are under the control of the user: they may restrict what the system
+      policies permit, but never grant what they deny.
+    */
     options=GetConfigureOptions(filename,exception);
     option=(const StringInfo *) GetNextValueInLinkedList(options);
     while (option != (const StringInfo *) NULL)
     {
-      status=LoadPolicyCache(cache,(const char *) GetStringInfoDatum(option),
-        GetStringInfoPath(option),0,exception);
-      if (status == MagickFalse)
-        CatchException(exception);
+      if (IsUserConfigureFile(GetStringInfoPath(option),filename) == MagickFalse)
+        {
+          status=LoadPolicyCache(cache,(const char *) GetStringInfoDatum(option),
+            GetStringInfoPath(option),0,exception);
+          if (status == MagickFalse)
+            break;
+        }
       option=(const StringInfo *) GetNextValueInLinkedList(options);
     }
+    if (status != MagickFalse)
+      {
+        ResetLinkedListIterator(options);
+        option=(const StringInfo *) GetNextValueInLinkedList(options);
+        while (option != (const StringInfo *) NULL)
+        {
+          if (IsUserConfigureFile(GetStringInfoPath(option),filename) != MagickFalse)
+            {
+              status=LoadUserPolicyCache(cache,option,exception);
+              if (status == MagickFalse)
+                break;
+            }
+          option=(const StringInfo *) GetNextValueInLinkedList(options);
+        }
+      }
     options=DestroyConfigureOptions(options);
   }
 #endif
+  if (status == MagickFalse)
+    {
+      cache=DestroyLinkedList(cache,DestroyPolicyElement);
+      CatchException(exception);
+      return((LinkedListInfo *) NULL);
+    }
   /*
     Load built-in policy map.
   */
@@ -247,9 +330,9 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,
     status=AppendValueToLinkedList(cache,policy_info);
     if (status == MagickFalse)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'",
-          p->name == (char *) NULL ? "" : p->name);
+        policy_info=(PolicyInfo *) RelinquishMagickMemory(policy_info);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->name == (char *) NULL ? "" : p->name);
         CatchException(exception);
       }
   }
@@ -300,58 +383,68 @@ static PolicyInfo *GetPolicyInfo(const char *name,ExceptionInfo *exception)
   if (IsPolicyCacheInstantiated(exception) == MagickFalse)
     return((PolicyInfo *) NULL);
   /*
-    Strip names of whitespace.
+    Strip names of whitespace in O(n) single pass.
   */
   *policyname='\0';
   if (name != (const char *) NULL)
-    (void) CopyMagickString(policyname,name,MagickPathExtent);
-  for (q=policyname; *q != '\0'; q++)
-  {
-    if (isspace((int) ((unsigned char) *q)) == 0)
-      continue;
-    (void) CopyMagickString(q,q+1,MagickPathExtent);
-    q--;
-  }
+    {
+      const char
+        *src;
+
+      char
+        *dst;
+
+      dst=policyname;
+      for (src=name; (*src != '\0') && ((dst-policyname) < (MagickPathExtent-1)); src++)
+      {
+        if (isspace((int) ((unsigned char) *src)) == 0)
+          *dst++=(*src);
+      }
+      *dst='\0';
+    }
   /*
     Strip domain from policy name (e.g. resource:map).
   */
   domain=UndefinedPolicyDomain;
   for (q=policyname; *q != '\0'; q++)
   {
+    ssize_t
+      parsed_domain;
+
     if (*q != ':')
       continue;
     *q='\0';
-    domain=(PolicyDomain) ParseCommandOption(MagickPolicyDomainOptions,
+    parsed_domain=ParseCommandOption(MagickPolicyDomainOptions,
       MagickTrue,policyname);
-    (void) CopyMagickString(policyname,q+1,MagickPathExtent);
+    if (parsed_domain >= 0)
+      domain=(PolicyDomain) parsed_domain;
+    (void) memmove(policyname,q+1,strlen(q+1)+1);
     break;
   }
   /*
-    Search for policy tag.
+    Search for policy tag (last matching policy wins).
   */
   policy=(PolicyInfo *) NULL;
   LockSemaphoreInfo(policy_semaphore);
-  ResetLinkedListIterator(policy_cache);
   p=GetHeadElementInLinkedList(policy_cache);
   if ((name == (const char *) NULL) || (LocaleCompare(name,"*") == 0))
     {
-      UnlockSemaphoreInfo(policy_semaphore);
       if (p != (ElementInfo *) NULL)
         policy=(PolicyInfo *) p->value;
+      UnlockSemaphoreInfo(policy_semaphore);
       return(policy);
     }
   while (p != (ElementInfo *) NULL)
   {
-    policy=(PolicyInfo *) p->value;
-    if ((domain == UndefinedPolicyDomain) || (policy->domain == domain))
-      if (LocaleCompare(policyname,policy->name) == 0)
-        break;
+    PolicyInfo
+      *candidate;
+
+    candidate=(PolicyInfo *) p->value;
+    if ((candidate->name != (char *) NULL) && ((domain == UndefinedPolicyDomain) ||
+        (candidate->domain == domain)) && (LocaleCompare(policyname,candidate->name) == 0))
+      policy=candidate;
     p=p->next;
   }
-  if (p == (ElementInfo *) NULL)
-    policy=(PolicyInfo *) NULL;
-  else
-    (void) SetHeadElementInLinkedList(policy_cache,p);
   UnlockSemaphoreInfo(policy_semaphore);
   return(policy);
 }
@@ -392,6 +485,9 @@ MagickExport const PolicyInfo **GetPolicyInfoList(const char *pattern,
   ElementInfo
     *p;
 
+  size_t
+    capacity;
+
   ssize_t
     i;
 
@@ -402,20 +498,28 @@ MagickExport const PolicyInfo **GetPolicyInfoList(const char *pattern,
   *number_policies=0;
   if (IsPolicyCacheInstantiated(exception) == MagickFalse)
     return((const PolicyInfo **) NULL);
-  policies=(const PolicyInfo **) AcquireQuantumMemory((size_t)
-    GetNumberOfElementsInLinkedList(policy_cache)+1UL,sizeof(*policies));
-  if (policies == (const PolicyInfo **) NULL)
-    return((const PolicyInfo **) NULL);
   LockSemaphoreInfo(policy_semaphore);
+  capacity=(size_t) GetNumberOfElementsInLinkedList(policy_cache)+1UL;
+  policies=(const PolicyInfo **) AcquireQuantumMemory(capacity,
+    sizeof(*policies));
+  if (policies == (const PolicyInfo **) NULL)
+    {
+      UnlockSemaphoreInfo(policy_semaphore);
+      return((const PolicyInfo **) NULL);
+    }
   p=GetHeadElementInLinkedList(policy_cache);
-  for (i=0; p != (ElementInfo *) NULL; )
+  for (i=0; (p != (ElementInfo *) NULL) && ((size_t) i < (capacity-1UL)); )
   {
     const PolicyInfo
       *policy;
 
     policy=(const PolicyInfo *) p->value;
     if ((policy->stealth == MagickFalse) &&
-        (GlobExpression(policy->name,pattern,MagickFalse) != MagickFalse))
+        (((policy->name == (char *) NULL) &&
+          ((pattern == (const char *) NULL) || (*pattern == '\0') ||
+           (LocaleCompare(pattern,"*") == 0))) ||
+         ((policy->name != (char *) NULL) &&
+          (GlobExpression(policy->name,pattern,MagickFalse) != MagickFalse))))
       policies[i++]=policy;
     p=p->next;
   }
@@ -468,7 +572,6 @@ static char *AcquirePolicyString(const char *source,const size_t pad)
   if (source != (char *) NULL)
     length+=strlen(source);
   destination=(char *) NULL;
-  /* AcquireMagickMemory needs to be used here to avoid an omp deadlock */
   if (~length >= pad)
     destination=(char *) AcquireMagickMemory((length+pad)*sizeof(*destination));
   if (destination == (char *) NULL)
@@ -488,6 +591,9 @@ MagickExport char **GetPolicyList(const char *pattern,size_t *number_policies,
   const ElementInfo
     *p;
 
+  size_t
+    capacity;
+
   ssize_t
     i;
 
@@ -498,19 +604,22 @@ MagickExport char **GetPolicyList(const char *pattern,size_t *number_policies,
   *number_policies=0;
   if (IsPolicyCacheInstantiated(exception) == MagickFalse)
     return((char **) NULL);
-  policies=(char **) AcquireQuantumMemory((size_t)
-    GetNumberOfElementsInLinkedList(policy_cache)+1UL,sizeof(*policies));
-  if (policies == (char **) NULL)
-    return((char **) NULL);
   LockSemaphoreInfo(policy_semaphore);
+  capacity=(size_t) GetNumberOfElementsInLinkedList(policy_cache)+1UL;
+  policies=(char **) AcquireQuantumMemory(capacity,sizeof(*policies));
+  if (policies == (char **) NULL)
+    {
+      UnlockSemaphoreInfo(policy_semaphore);
+      return((char **) NULL);
+    }
   p=GetHeadElementInLinkedList(policy_cache);
-  for (i=0; p != (ElementInfo *) NULL; )
+  for (i=0; (p != (ElementInfo *) NULL) && ((size_t) i < (capacity-1UL)); )
   {
     const PolicyInfo
       *policy;
 
     policy=(const PolicyInfo *) p->value;
-    if ((policy->stealth == MagickFalse) &&
+    if ((policy->stealth == MagickFalse) && (policy->name != (char *) NULL) &&
         (GlobExpression(policy->name,pattern,MagickFalse) != MagickFalse))
       policies[i++]=AcquirePolicyString(policy->name,1);
     p=p->next;
@@ -548,8 +657,8 @@ MagickExport char **GetPolicyList(const char *pattern,size_t *number_policies,
 */
 MagickExport char *GetPolicyValue(const char *name)
 {
-  const char
-    *value;
+  char
+    *result;
 
   const PolicyInfo
     *policy_info;
@@ -565,10 +674,158 @@ MagickExport char *GetPolicyValue(const char *name)
   exception=DestroyExceptionInfo(exception);
   if (policy_info == (PolicyInfo *) NULL)
     return((char *) NULL);
-  value=policy_info->value;
-  if ((value == (const char *) NULL) || (*value == '\0'))
-    return((char *) NULL);
-  return(AcquirePolicyString(value,1));
+  result=(char *) NULL;
+  LockSemaphoreInfo(policy_semaphore);
+  if ((policy_info->value != (const char *) NULL) && (*policy_info->value != '\0'))
+    result=AcquirePolicyString(policy_info->value,1);
+  UnlockSemaphoreInfo(policy_semaphore);
+  return(result);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   I s P a t h A u t h o r i z e d                                           %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  IsPathAuthorized() determines if the specified path is authorized based on
+%  the current policy settings.
+%
+%  The format of the IsPathAuthorized method is:
+%
+%      MagickBooleanType IsPathAuthorized(const PolicyRights rights, 
+%        const char *path)
+%
+%  A description of each parameter follows.
+%
+%    o rights: The policy rights to check.
+%
+%    o path: The path to check.
+%
+*/
+
+static inline MagickBooleanType IsPolicyPathSeparator(const char c)
+{
+#if defined(MAGICKCORE_WINDOWS_SUPPORT)
+  if ((c == '/') || (c == '\\'))
+    return(MagickTrue);
+#endif
+  return(c == *DirectorySeparator ? MagickTrue : MagickFalse);
+}
+
+static inline MagickBooleanType IsPathContainsSymlink(const char *path)
+{
+  char
+    partial[MagickPathExtent];
+
+  const char
+    *p;
+
+  ssize_t
+    offset = 0;
+
+  if (path == (const char *) NULL)
+    return(MagickFalse);
+  *partial='\0';
+  p=path;
+  if (IsPolicyPathSeparator(*p) != MagickFalse)
+    {
+      /*
+        Path starts with a directory separator, include it.
+      */
+      if ((offset+1) >= (ssize_t) sizeof(partial))
+        return(MagickTrue);
+      partial[offset++]=(*DirectorySeparator);
+      p++;
+      partial[offset]='\0';
+    }
+  while (*p != '\0')
+  {
+    char
+      component[MagickPathExtent];
+
+    ssize_t
+      i = 0;
+
+    /*
+      Copy next component into a temporary buffer; fail closed if oversized.
+    */
+    while ((*p != '\0') && (IsPolicyPathSeparator(*p) == MagickFalse))
+    {
+      if ((i+1) >= (ssize_t) sizeof(component))
+        return(MagickTrue);
+      component[i++]=(*p++);
+    }
+    component[i]='\0';
+    if (i == 0)
+      {
+        /*
+          Skip repeated separators.
+        */
+        if (IsPolicyPathSeparator(*p) != MagickFalse)
+          p++;
+        continue;
+      }
+    if ((offset > 0) && (partial[offset-1] != *DirectorySeparator))
+      {
+        /*
+          Append separator if needed.
+        */
+        if ((offset+1) >= (ssize_t) sizeof(partial))
+          return(MagickTrue);
+        partial[offset++]=(*DirectorySeparator);
+        partial[offset]='\0';
+      }
+    /*
+      Append component; fail closed on buffer overflow.
+    */
+    if ((offset+i) >= (ssize_t) sizeof(partial))
+      return(MagickTrue);
+    (void) memcpy(partial+offset,component,(size_t) i);
+    offset+=i;
+    partial[offset]='\0';
+    if (*p != '\0')
+      {
+        /*
+          Check whether this prefix is a symlink.
+        */
+        if (is_symlink_utf8(partial) != MagickFalse)
+          return(MagickTrue);
+      }
+    /*
+      Skip separator.
+    */
+    if (IsPolicyPathSeparator(*p) != MagickFalse)
+      p++;
+  }
+  return(MagickFalse);
+}
+
+MagickExport MagickBooleanType IsPathAuthorized(const PolicyRights rights,
+  const char *path)
+{
+  MagickBooleanType
+    status,
+    symlink_follow_allowed;
+
+  if (path == (const char *) NULL)
+    return(MagickFalse);
+  symlink_follow_allowed=IsRightsAuthorizedByName(
+    SystemPolicyDomain,"symlink",rights,"follow");
+  status=IsRightsAuthorized(PathPolicyDomain,rights,path);
+  if ((status != MagickFalse) && (symlink_follow_allowed == MagickFalse))
+    {
+      if ((is_symlink_utf8(path) != MagickFalse) || (IsPathContainsSymlink(path) != MagickFalse))
+        status=MagickFalse;
+    }
+  if (status != MagickFalse)
+    status=IsFileResourceIdentityValid(path);
+  return(status);
 }
 
 /*
@@ -598,7 +855,7 @@ static MagickBooleanType IsPolicyCacheInstantiated(ExceptionInfo *exception)
 {
   if (policy_cache == (LinkedListInfo *) NULL)
     {
-      GetMaxMemoryRequest();  /* avoid OMP deadlock */
+      (void) GetMaxMemoryRequest();  /* avoid OMP deadlock */
       if (policy_semaphore == (SemaphoreInfo *) NULL)
         ActivateSemaphoreInfo(&policy_semaphore);
       LockSemaphoreInfo(policy_semaphore);
@@ -623,10 +880,22 @@ static MagickBooleanType IsPolicyCacheInstantiated(ExceptionInfo *exception)
 %  IsRightsAuthorized() returns MagickTrue if the policy authorizes the
 %  requested rights for the specified domain.
 %
+%  Policy evaluation uses a "last match wins" model.  Be careful when adding
+%  new rules: any later policy can override earlier denies or allows. Place
+%  broad deny rules first, followed by specific exceptions, and review
+%  ordering to avoid accidental authorization.
+%
+%  "Last match wins" applies among policies of the same origin: the system
+%  (administrator) policies, the per-user policies (e.g.
+%  $HOME/.config/ImageMagick/policy.xml), and those added at runtime with
+%  SetMagickSecurityPolicy().  Every origin must authorize the request, so
+%  per-user and runtime policies can restrict rights but never grant a right the
+%  system policies deny.
+%
 %  The format of the IsRightsAuthorized method is:
 %
 %      MagickBooleanType IsRightsAuthorized(const PolicyDomain domain,
-%        const PolicyRights rights,const char *qualified_pattern)
+%        const PolicyRights rights,const char *pattern)
 %
 %  A description of each parameter follows:
 %
@@ -634,136 +903,273 @@ static MagickBooleanType IsPolicyCacheInstantiated(ExceptionInfo *exception)
 %
 %    o rights: the policy rights.
 %
-%    o qualified_pattern: the pattern.
+%    o pattern: the pattern.
 %
 */
 
-static inline MagickBooleanType ParseNamespace(const char *qualified_pattern,
-  char **name,char **pattern)
+static MagickBooleanType IsPathPolicyMatch(const char *path,const char *pattern)
 {
-  const char
-    *p,
-    *separator;
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) && !defined(__CYGWIN__)
+  char
+    *normalized_path,
+    *normalized_pattern,
+    *p;
 
-  size_t
-    length;
+  MagickBooleanType
+    match;
 
-  if ((qualified_pattern == (const char *) NULL) || (name == (char **) NULL) ||
-      (pattern == (char **) NULL))
+  if ((path == (const char *) NULL) || (pattern == (const char *) NULL))
     return(MagickFalse);
-  *name=(char *) NULL;
-  *pattern=(char *) NULL;
-  separator=strstr(qualified_pattern,"::");
-  if (separator == (const char *) NULL)
-    {
-      *pattern=AcquireString(qualified_pattern);
-      return(*pattern != (char *) NULL ? MagickTrue : MagickFalse);
-    }
-  length=(size_t) (separator-qualified_pattern);
-  *name=(char *) AcquireQuantumMemory(length+1,sizeof(char));
-  if (*name == (char *) NULL)
+  normalized_path=AcquireString(path);
+  normalized_pattern=AcquireString(pattern);
+  for (p=normalized_path; *p != '\0'; p++)
+    if (*p == '\\')
+      *p='/';
+  for (p=normalized_pattern; *p != '\0'; p++)
+    if (*p == '\\')
+      *p='/';
+  match=GlobExpression(normalized_path,normalized_pattern,MagickFalse);
+  normalized_path=DestroyString(normalized_path);
+  normalized_pattern=DestroyString(normalized_pattern);
+  return(match);
+#else
+  if ((path == (const char *) NULL) || (pattern == (const char *) NULL))
     return(MagickFalse);
-  (void) CopyMagickString(*name,qualified_pattern,length+1);
-  p=separator+2;
-  *pattern=AcquireString(p);
-  if (*pattern == (char *) NULL)
-    {
-      *name=DestroyString(*name);
-      *name=(char *) NULL;
-      return(MagickFalse);
-    }
+  return(GlobExpression(path,pattern,MagickFalse));
+#endif
+}
+
+static inline MagickBooleanType IsPolicyRightsGranted(const PolicyRights requested,
+  const PolicyRights granted)
+{
+  if (((requested & ReadPolicyRights) != 0) && ((granted & ReadPolicyRights) == 0))
+    return(MagickFalse);
+  if (((requested & WritePolicyRights) != 0) && ((granted & WritePolicyRights) == 0))
+    return(MagickFalse);
+  if (((requested & ExecutePolicyRights) != 0) && ((granted & ExecutePolicyRights) == 0))
+    return(MagickFalse);
   return(MagickTrue);
 }
 
-MagickExport MagickBooleanType IsRightsAuthorized(const PolicyDomain domain,
-  const PolicyRights rights,const char *qualified_pattern)
+MagickExport MagickBooleanType IsRightsAuthorizedByName(
+  const PolicyDomain domain,const char *name,const PolicyRights rights,
+  const char *pattern)
 {
   char
-    *name = (char *) NULL,
-    *pattern = (char *) NULL,
-    *real_pattern = (char *) NULL;
+    *canonical_directory = (char *) NULL,
+    *canonical_path = (char *) NULL,
+    *canonical_candidate = (char *) NULL,
+    directory[MagickPathExtent],
+    filename[MagickPathExtent],
+    given_path[MagickPathExtent],
+    *resolved_path = (char *) NULL;
 
-  const PolicyInfo
-    **policies = (const PolicyInfo **) NULL;
+  ElementInfo
+    *p;
 
   ExceptionInfo
     *exception;
 
   MagickBooleanType
-    matched_any = MagickFalse;
+    matched_any[NumberPolicyOrigins],
+    paths_provisioned = MagickFalse,
+    resolved_matched_any[NumberPolicyOrigins],
+    status;
 
   PolicyRights
-    effective_rights = AllPolicyRights;  /* rights authorized unless denied */
-
-  size_t
-    count = 0;
+    effective_rights[NumberPolicyOrigins],
+    resolved_rights[NumberPolicyOrigins];
 
   ssize_t
     i;
 
-  if ((GetLogEventMask() & PolicyEvent) != 0)
-    (void) LogMagickEvent(PolicyEvent,GetMagickModule(),
-      "Domain: %s; rights=%s; pattern=\"%s\" ...",
-      CommandOptionToMnemonic(MagickPolicyDomainOptions,domain),
-      CommandOptionToMnemonic(MagickPolicyRightsOptions,rights),
-      qualified_pattern);
+  for (i=0; i < (ssize_t) NumberPolicyOrigins; i++)
+  {
+    matched_any[i]=MagickFalse;
+    resolved_matched_any[i]=MagickFalse;
+    effective_rights[i]=AllPolicyRights;
+    resolved_rights[i]=AllPolicyRights;
+  }
   /*
     Load policies.
   */
+  if ((GetLogEventMask() & PolicyEvent) != 0)
+    (void) LogMagickEvent(PolicyEvent,GetMagickModule(),
+      "Domain: %s; name: %s; rights=%s; pattern=\"%s\"; ...",
+      CommandOptionToMnemonic(MagickPolicyDomainOptions,domain),
+      name == (const char *) NULL ? "undefined" : name,
+      CommandOptionToMnemonic(MagickPolicyRightsOptions,rights),
+      pattern == (const char *) NULL ? "undefined" : pattern);
   exception=AcquireExceptionInfo();
-  policies=GetPolicyInfoList("*",&count,exception);
+  status=IsPolicyCacheInstantiated(exception);
   exception=DestroyExceptionInfo(exception);
-  if (policies == (const PolicyInfo **) NULL)
-    return(MagickTrue);
-  if (ParseNamespace(qualified_pattern,&name,&pattern) == MagickFalse)
-    return(MagickFalse);
+  if (status == MagickFalse)
+    {
+      if ((GetLogEventMask() & PolicyEvent) != 0)
+        (void) LogMagickEvent(PolicyEvent,GetMagickModule(),
+          "  authorized: false (security policies could not be loaded)");
+      return(MagickFalse);
+    }
+  if (pattern == (const char *) NULL)
+    {
+      if ((GetLogEventMask() & PolicyEvent) != 0)
+        (void) LogMagickEvent(PolicyEvent,GetMagickModule(),
+          "  authorized: false (pattern is null)");
+      return(MagickFalse);
+    }
   /*
-    Evaluate policies in order; last match wins.
+    Pre-provision canonical paths outside the policy semaphore lock to avoid
+    blocking concurrent policy checks on filesystem I/O (realpath).
   */
-  for (i=0; i < (ssize_t) count; i++)
+  if (domain == PathPolicyDomain)
+    {
+      paths_provisioned=MagickTrue;
+      GetPathComponent(pattern,HeadPath,directory);
+      GetPathComponent(pattern,TailPath,filename);
+      if ((*directory == '\0') && (LocaleCompare(pattern,"-") != 0))
+        {
+          /*
+            No directory component: the file lives in the root directory
+            (e.g. "/new") or in the current directory (e.g. "new").  Name the
+            directory explicitly, otherwise a file that does not exist yet is
+            never judged by where it will actually land.
+          */
+          GetPathComponent(pattern,CanonicalPath,given_path);
+          if (IsPolicyPathSeparator(*given_path) != MagickFalse)
+            (void) CopyMagickString(directory,DirectorySeparator,
+              MagickPathExtent);
+          else
+            (void) CopyMagickString(directory,".",MagickPathExtent);
+        }
+      canonical_directory=realpath_utf8(directory);
+      if ((canonical_directory != (char *) NULL) && (*filename != '\0'))
+        {
+          const char
+            *separator = DirectorySeparator;
+
+          size_t
+            length;
+
+          /*
+            Do not double the separator when the directory is the root.
+          */
+          length=strlen(canonical_directory);
+          if ((length != 0) &&
+              (IsPolicyPathSeparator(canonical_directory[length-1]) != MagickFalse))
+            separator="";
+          length+=strlen(filename)+2;
+          canonical_candidate=(char *) AcquireCriticalMemory(length*sizeof(*canonical_candidate));
+          (void) FormatLocaleString(canonical_candidate,length,"%s%s%s",canonical_directory,
+            separator,filename);
+        }
+      canonical_path=realpath_utf8(pattern);
+      /*
+        A target that does not exist yet (e.g. a file about to be written) has
+        no realpath; resolve it as canonical directory plus basename instead so
+        that lexical tricks such as "allowed/../denied/new" are still judged by
+        where the file will actually land.
+      */
+      resolved_path=canonical_path != (char *) NULL ? canonical_path : canonical_candidate;
+    }
+  /*
+    Evaluate policies in order; the last matching policy wins.  A path is evaluated twice:
+    once by the name it was given (lexical, canonical directory, or canonical directory plus
+    basename) and once by its fully resolved path.  Both evaluations must authorize the request,
+    so a symbolic link inside an allowed directory cannot reach a target the policy denies.
+
+    Per-user policies and policies added at runtime by SetMagickSecurityPolicy() are each evaluated
+    separately (last match wins among themselves) and the results are intersected with the
+    system policy, so they may restrict rights but can never grant a right the system policy denies.
+  */
+  LockSemaphoreInfo(policy_semaphore);
+  p=GetHeadElementInLinkedList(policy_cache);
+  for ( ; p != (ElementInfo *) NULL; p=p->next)
   {
     const PolicyInfo
-      *policy = policies[i];
+      *policy = (PolicyInfo *) p->value;
 
     MagickBooleanType
-      match;
+      match = MagickFalse;
 
-    if (policy->domain != domain)
+    PolicyOrigin
+      origin;
+
+    if ((policy->domain != domain) || (policy->pattern == (char *) NULL))
       continue;
-    if ((name != (char *) NULL) && (LocaleCompare(name,policy->name) != 0))
+    origin=policy->origin;
+    if ((name != (char *) NULL) && ((policy->name == (char *) NULL) ||
+        (LocaleCompare(name,policy->name) != 0)))
       continue;
-    if ((policy->domain == PathPolicyDomain) &&
-        (real_pattern == (const char *) NULL))
-      real_pattern=realpath_utf8(pattern);
-    match=GlobExpression(real_pattern != (char*) NULL ? real_pattern : pattern,
-      policy->pattern,MagickFalse);
+    if (policy->domain == PathPolicyDomain)
+      {
+        /*
+          Match the given name against the directory and basename forms.
+        */
+        match=IsPathPolicyMatch(pattern,policy->pattern);
+        if ((canonical_directory != (char *) NULL) && (match == MagickFalse))
+          match=IsPathPolicyMatch(canonical_directory,policy->pattern);
+        if ((canonical_candidate != (char *) NULL) && (match == MagickFalse))
+          match=IsPathPolicyMatch(canonical_candidate,policy->pattern);
+        /*
+          Match the fully resolved path on its own.
+        */
+        if ((resolved_path != (char *) NULL) &&
+            (IsPathPolicyMatch(resolved_path,policy->pattern) != MagickFalse))
+          {
+            resolved_matched_any[origin]=MagickTrue;
+            resolved_rights[origin]=policy->rights;
+          }
+      }
+    else
+      match=GlobExpression(pattern,policy->pattern,MagickFalse);
     if (match == MagickFalse)
       continue;
-    matched_any=MagickTrue;
-    effective_rights=policy->rights;
+    matched_any[origin]=MagickTrue;
+    effective_rights[origin]=policy->rights;
   }
-  policies=(const PolicyInfo **) RelinquishMagickMemory((void *) policies);
-  if (pattern != (char *) NULL)
-    pattern=DestroyString(pattern);
-  if (name != (char *) NULL)
-    name=DestroyString(name);
-  if (real_pattern != (char *) NULL)
-    real_pattern=DestroyString(real_pattern);
+  UnlockSemaphoreInfo(policy_semaphore);
   /*
     Is rights authorized?
   */
-  if (matched_any == MagickFalse)
-    return(MagickTrue);
-  if ((rights & ReadPolicyRights) &&
-      !(effective_rights & ReadPolicyRights))
-   return(MagickFalse);
-  if ((rights & WritePolicyRights) &&
-      !(effective_rights & WritePolicyRights))
-   return(MagickFalse);
-  if ((rights & ExecutePolicyRights) &&
-      !(effective_rights & ExecutePolicyRights))
-    return(MagickFalse);
-  return(MagickTrue);
+  status=MagickTrue;
+  for (i=0; i < (ssize_t) NumberPolicyOrigins; i++)
+  {
+    if ((matched_any[i] != MagickFalse) &&
+        (IsPolicyRightsGranted(rights,effective_rights[i]) == MagickFalse))
+      status=MagickFalse;
+    if ((resolved_matched_any[i] != MagickFalse) &&
+        (IsPolicyRightsGranted(rights,resolved_rights[i]) == MagickFalse))
+      status=MagickFalse;
+  }
+  /*
+    A symbolic link that does not resolve (dangling or looping) has no target
+    to evaluate; following it on write could create a file anywhere.
+  */
+  if ((paths_provisioned != MagickFalse) && (canonical_path == (char *) NULL) &&
+      (is_symlink_utf8(pattern) != MagickFalse))
+    {
+      struct stat
+        attributes;
+
+      if (GetPathAttributes(pattern,&attributes) == MagickFalse)
+        status=MagickFalse;
+    }
+  if (canonical_directory != (char *) NULL)
+    canonical_directory=DestroyString(canonical_directory);
+  if (canonical_candidate != (char *) NULL)
+    canonical_candidate=DestroyString(canonical_candidate);
+  if (canonical_path != (char *) NULL)
+    canonical_path=DestroyString(canonical_path);
+  if ((GetLogEventMask() & PolicyEvent) != 0)
+    (void) LogMagickEvent(PolicyEvent,GetMagickModule(),"  authorized: %s",
+      status == MagickFalse ? "false" : "true");
+  return(status);
+}
+
+MagickExport MagickBooleanType IsRightsAuthorized(const PolicyDomain domain,
+  const PolicyRights rights,const char *pattern)
+{
+  return(IsRightsAuthorizedByName(domain,(const char *) NULL,rights,pattern));
 }
 
 /*
@@ -790,8 +1196,7 @@ MagickExport MagickBooleanType IsRightsAuthorized(const PolicyDomain domain,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType ListPolicyInfo(FILE *file,ExceptionInfo *exception)
 {
   const char
     *path,
@@ -800,11 +1205,11 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
   const PolicyInfo
     **policy_info;
 
-  ssize_t
-    i;
-
   size_t
     number_policies;
+
+  ssize_t
+    i;
 
   /*
     List name and attributes of each policy in the list.
@@ -819,13 +1224,11 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
   {
     if (policy_info[i]->stealth != MagickFalse)
       continue;
-    if (((path == (const char *) NULL) ||
-         (LocaleCompare(path,policy_info[i]->path) != 0)) &&
+    if (((path == (const char *) NULL) || (LocaleCompare(path,policy_info[i]->path) != 0)) &&
          (policy_info[i]->path != (char *) NULL))
       (void) FormatLocaleFile(file,"\nPath: %s\n",policy_info[i]->path);
     path=policy_info[i]->path;
-    domain=CommandOptionToMnemonic(MagickPolicyDomainOptions,
-      policy_info[i]->domain);
+    domain=CommandOptionToMnemonic(MagickPolicyDomainOptions,policy_info[i]->domain);
     (void) FormatLocaleFile(file,"  Policy: %s\n",domain);
     if ((policy_info[i]->domain == CachePolicyDomain) ||
         (policy_info[i]->domain == ResourcePolicyDomain) ||
@@ -836,7 +1239,10 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
         if (policy_info[i]->value != (char *) NULL)
           (void) FormatLocaleFile(file,"    value: %s\n",policy_info[i]->value);
       }
-    else
+    if (((policy_info[i]->domain != CachePolicyDomain) &&
+         (policy_info[i]->domain != ResourcePolicyDomain) &&
+         (policy_info[i]->domain != SystemPolicyDomain)) ||
+        (policy_info[i]->pattern != (char *) NULL))
       {
         (void) FormatLocaleFile(file,"    rights: ");
         if (policy_info[i]->rights == NoPolicyRights)
@@ -853,8 +1259,7 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
             policy_info[i]->pattern);
       }
   }
-  policy_info=(const PolicyInfo **) RelinquishMagickMemory((void *)
-    policy_info);
+  policy_info=(const PolicyInfo **) RelinquishMagickMemory((void *) policy_info);
   (void) fflush(file);
   return(MagickTrue);
 }
@@ -889,9 +1294,30 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
-  const char *policy,const char *filename,const size_t depth,
-  ExceptionInfo *exception)
+
+static void *DestroyPolicyElement(void *policy_info)
+{
+  PolicyInfo
+    *p;
+
+  p=(PolicyInfo *) policy_info;
+  if (p->exempt == MagickFalse)
+    {
+      if (p->value != (char *) NULL)
+        p->value=DestroyString(p->value);
+      if (p->pattern != (char *) NULL)
+        p->pattern=DestroyString(p->pattern);
+      if (p->name != (char *) NULL)
+        p->name=DestroyString(p->name);
+      if (p->path != (char *) NULL)
+        p->path=DestroyString(p->path);
+    }
+  p=(PolicyInfo *) RelinquishMagickMemory(p);
+  return((void *) NULL);
+}
+
+static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *policy,
+  const char *filename,const size_t depth,ExceptionInfo *exception)
 {
   char
     keyword[MagickPathExtent],
@@ -900,7 +1326,7 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
   const char
     *q;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   PolicyInfo
@@ -912,9 +1338,9 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
   /*
     Load the policy map file.
   */
-  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),
-    "Loading policy file \"%s\" ...",filename);
-  if (policy == (char *) NULL)
+  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),"Loading policy file \"%s\" ...",
+    filename);
+  if ((cache == (LinkedListInfo *) NULL) || (policy == (char *) NULL))
     return(MagickFalse);
   status=MagickTrue;
   policy_info=(PolicyInfo *) NULL;
@@ -925,26 +1351,29 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
     /*
       Interpret XML.
     */
+    if (SkipXMLComment(&q) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+          "UnterminatedComment","`%s'",filename);
+        status=MagickFalse;
+        break;
+      }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
       break;
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
-        /*
-          Docdomain element.
-        */
-        while ((LocaleNCompare(q,"]>",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
-        continue;
-      }
-    if (LocaleNCompare(keyword,"<!--",4) == 0)
-      {
-        /*
-          Comment element.
-        */
-        while ((LocaleNCompare(q,"->",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
+        if (SkipXMLDocType(&q) == MagickFalse)
+          {
+            /*
+              Detect unterminated DOCTYPE.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+              "UnterminatedDOCTYPE","`%s'",filename);
+            status=MagickFalse;
+            break;
+          }
         continue;
       }
     if (LocaleCompare(keyword,"<include") == 0)
@@ -952,7 +1381,7 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
         /*
           Include element.
         */
-        while (((*token != '/') && (*(token+1) != '>')) && (*q != '\0'))
+        while (((*token != '/') || (*(token+1) != '>')) && (*q != '\0'))
         {
           (void) CopyMagickString(keyword,token,MagickPathExtent);
           (void) GetNextToken(q,&q,extent,token);
@@ -961,9 +1390,13 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
           (void) GetNextToken(q,&q,extent,token);
           if (LocaleCompare(keyword,"file") == 0)
             {
-              if (depth > MagickMaxRecursionDepth)
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ConfigureError,"IncludeElementNestedTooDeeply","`%s'",token);
+              if (depth >= MagickMaxRecursionDepth)
+                {
+                  (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                    "IncludeElementNestedTooDeeply","`%s'",token);
+                  status=MagickFalse;
+                  break;
+                }
               else
                 {
                   char
@@ -972,29 +1405,41 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
 
                   GetPathComponent(filename,HeadPath,path);
                   if (*path != '\0')
-                    (void) ConcatenateMagickString(path,DirectorySeparator,
-                      MagickPathExtent);
-                  if (*token == *DirectorySeparator)
+                    (void) ConcatenateMagickString(path,DirectorySeparator,MagickPathExtent);
+                  if (IsPolicyPathSeparator(*token) != MagickFalse)
                     (void) CopyMagickString(path,token,MagickPathExtent);
                   else
                     (void) ConcatenateMagickString(path,token,MagickPathExtent);
                   file_xml=FileToXML(path,~0UL);
-                  if (file_xml != (char *) NULL)
+                  if (file_xml == (char *) NULL)
                     {
-                      status&=(MagickStatusType) LoadPolicyCache(cache,file_xml,
-                        path,depth+1,exception);
-                      file_xml=DestroyString(file_xml);
+                      /*
+                        Fail closed: the file may hold rules that deny rights.
+                      */
+                      (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                        "UnableToOpenConfigureFile","`%s'",path);
+                      status=MagickFalse;
+                      break;
                     }
+                  if (LoadPolicyCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                    status=MagickFalse;
+                  file_xml=DestroyString(file_xml);
+                  if (status == MagickFalse)
+                    break;
                 }
             }
         }
+        if (status == MagickFalse)
+          break;
         continue;
       }
     if (LocaleCompare(keyword,"<policy") == 0)
       {
         /*
-          Policy element.
+          Policy element (replace any unclosed prior element to prevent leak).
         */
+        if (policy_info != (PolicyInfo *) NULL)
+          policy_info=(PolicyInfo *) DestroyPolicyElement(policy_info);
         policy_info=(PolicyInfo *) AcquireCriticalMemory(sizeof(*policy_info));
         (void) memset(policy_info,0,sizeof(*policy_info));
         policy_info->path=AcquirePolicyString(filename,1);
@@ -1004,14 +1449,16 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       }
     if (policy_info == (PolicyInfo *) NULL)
       continue;
-    if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+    if ((LocaleCompare(keyword,"/>") == 0) || (LocaleCompare(keyword,"</policy>") == 0))
       {
         status=AppendValueToLinkedList(cache,policy_info);
         if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",
-            policy_info->name);
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'",
+              policy_info->name == (char *) NULL ? "" : policy_info->name);
+            policy_info=(PolicyInfo *) DestroyPolicyElement(policy_info);
+          }
         policy_info=(PolicyInfo *) NULL;
         continue;
       }
@@ -1027,8 +1474,18 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"domain") == 0)
           {
-            policy_info->domain=(PolicyDomain) ParseCommandOption(
-              MagickPolicyDomainOptions,MagickTrue,token);
+            ssize_t
+              parsed_domain;
+
+            parsed_domain=ParseCommandOption(MagickPolicyDomainOptions,MagickTrue,token);
+            if (parsed_domain < 0)
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                  "UnrecognizedPolicyDomain","`%s'",token);
+                status=MagickFalse;
+              }
+            else
+              policy_info->domain=(PolicyDomain) parsed_domain;
             break;
           }
         break;
@@ -1038,6 +1495,8 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"name") == 0)
           {
+            if (policy_info->name != (char *) NULL)
+              policy_info->name=DestroyString(policy_info->name);
             policy_info->name=AcquirePolicyString(token,1);
             break;
           }
@@ -1048,6 +1507,8 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"pattern") == 0)
           {
+            if (policy_info->pattern != (char *) NULL)
+              policy_info->pattern=DestroyString(policy_info->pattern);
             policy_info->pattern=AcquirePolicyString(token,1);
             break;
           }
@@ -1058,8 +1519,18 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"rights") == 0)
           {
-            policy_info->rights=(PolicyRights) ParseCommandOption(
-              MagickPolicyRightsOptions,MagickTrue,token);
+            ssize_t
+              parsed_rights;
+
+            parsed_rights=ParseCommandOption(MagickPolicyRightsOptions,MagickTrue,token);
+            if (parsed_rights < 0)
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                  "UnrecognizedPolicyRights","`%s'",token);
+                status=MagickFalse;
+              }
+            else
+              policy_info->rights=(PolicyRights) parsed_rights;
             break;
           }
         break;
@@ -1079,6 +1550,8 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"value") == 0)
           {
+            if (policy_info->value != (char *) NULL)
+              policy_info->value=DestroyString(policy_info->value);
             policy_info->value=AcquirePolicyString(token,1);
             break;
           }
@@ -1087,9 +1560,13 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,
       default:
         break;
     }
+    if (status == MagickFalse)
+      break;
   }
+  if (policy_info != (PolicyInfo *) NULL)
+    (void) DestroyPolicyElement(policy_info);
   token=(char *) RelinquishMagickMemory(token);
-  return(status != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }
 
 /*
@@ -1135,28 +1612,6 @@ MagickPrivate MagickBooleanType PolicyComponentGenesis(void)
 %      PolicyComponentTerminus(void)
 %
 */
-
-static void *DestroyPolicyElement(void *policy_info)
-{
-  PolicyInfo
-    *p;
-
-  p=(PolicyInfo *) policy_info;
-  if (p->exempt == MagickFalse)
-    {
-      if (p->value != (char *) NULL)
-        p->value=DestroyString(p->value);
-      if (p->pattern != (char *) NULL)
-        p->pattern=DestroyString(p->pattern);
-      if (p->name != (char *) NULL)
-        p->name=DestroyString(p->name);
-      if (p->path != (char *) NULL)
-        p->path=DestroyString(p->path);
-    }
-  p=(PolicyInfo *) RelinquishMagickMemory(p);
-  return((void *) NULL);
-}
-
 MagickPrivate void PolicyComponentTerminus(void)
 {
   if (policy_semaphore == (SemaphoreInfo *) NULL)
@@ -1180,7 +1635,7 @@ MagickPrivate void PolicyComponentTerminus(void)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  SetMagickSecurityPolicy() sets or restricts the ImageMagick security policy.
-%  It returns MagickFalse if the policy the policy does not parse.
+%  It returns MagickFalse if the policy does not parse.
 %
 %  The format of the SetMagickSecurityPolicy method is:
 %
@@ -1195,18 +1650,20 @@ MagickPrivate void PolicyComponentTerminus(void)
 %
 */
 
-static MagickBooleanType ValidateSecurityPolicy(const char *policy,
-  const char *url,ExceptionInfo *exception)
+static MagickBooleanType ValidateSecurityPolicy(const char *policy,const char *url,
+  ExceptionInfo *exception)
 {
 #if defined(MAGICKCORE_XML_DELEGATE)
   xmlDocPtr
     document;
 
   /*
-    Parse security policy.
+    Parse security policy (disable network and entity expansion for XXE safety).
   */
-  document=xmlReadMemory(policy,(int) strlen(policy),url,NULL,
-    XML_PARSE_NOERROR | XML_PARSE_NOWARNING);
+  document=(xmlDocPtr) NULL;
+  if (strlen(policy) <= (size_t) INT_MAX)
+    document=xmlReadMemory(policy,(int) strlen(policy),url,NULL,XML_PARSE_NOERROR |
+      XML_PARSE_NOWARNING | XML_PARSE_NONET);
   if (document == (xmlDocPtr) NULL)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
@@ -1220,6 +1677,145 @@ static MagickBooleanType ValidateSecurityPolicy(const char *policy,
   (void) exception;
 #endif
   return(MagickTrue);
+}
+
+static MagickSizeType PolicyValueToLimit(const PolicyDomain domain,
+  const char *name,const char *value)
+{
+  if (LocaleCompare(value,"unlimited") == 0)
+    return(MagickResourceInfinity);
+  if ((domain == ResourcePolicyDomain) && (LocaleCompare(name,"time") == 0))
+    return((MagickSizeType) ParseMagickTimeToLive(value));
+  if ((domain == SystemPolicyDomain) && (LocaleCompare(name,"shred") == 0))
+    return((MagickSizeType) MagickMax(StringToInteger(value),0));
+  return(StringToMagickSizeType(value,100.0));
+}
+
+static const char *GetPolicyValueInForce(LinkedListInfo *cache,const PolicyDomain domain,
+  const char *name,const PolicyOrigin origin)
+{
+  const char
+    *value = (const char *) NULL;
+
+  ElementInfo
+    *p;
+
+  /*
+    Return the value in force, considering only policies up to and including
+    the specified origin.  Last match wins.
+  */
+  p=GetHeadElementInLinkedList(cache);
+  for ( ; p != (ElementInfo *) NULL; p=p->next)
+  {
+    const PolicyInfo
+      *policy = (const PolicyInfo *) p->value;
+
+    if ((policy->origin > origin) || (policy->domain != domain) ||
+        (policy->name == (char *) NULL) || (LocaleCompare(name,policy->name) != 0))
+      continue;
+    value=policy->value;
+  }
+  if ((value != (const char *) NULL) && (*value == '\0'))
+    value=(const char *) NULL;
+  return(value);
+}
+
+static void ClampPolicyValue(LinkedListInfo *cache,PolicyInfo *policy_info)
+{
+  const char
+    *current;
+
+  MagickBooleanType
+    is_limit = MagickFalse,
+    larger_is_stricter = MagickFalse;
+
+  PolicyOrigin
+    origin;
+
+  /*
+    A per-user or runtime policy may tighten a limit already in force, never
+    loosen it.  Clamp the stored value too, because GetPolicyValue() returns
+    the last matching policy and later limit updates are clamped against it.
+    The caller must hold the policy semaphore.
+  */
+  if (policy_info->name == (char *) NULL)
+    return;
+  switch (policy_info->domain)
+  {
+    case ResourcePolicyDomain:
+    {
+      if (ParseCommandOption(MagickResourceOptions,MagickFalse,policy_info->name) < 0)
+        break;
+      is_limit=MagickTrue;
+      if (LocaleCompare(policy_info->name,"throttle") == 0)
+        larger_is_stricter=MagickTrue;
+      break;
+    }
+    case SystemPolicyDomain:
+    {
+      if (LocaleCompare(policy_info->name,"shred") == 0)
+        larger_is_stricter=MagickTrue;
+      else
+        if ((LocaleCompare(policy_info->name,"max-memory-request") != 0) &&
+            (LocaleCompare(policy_info->name,"max-profile-count") != 0) &&
+            (LocaleCompare(policy_info->name,"max-profile-size") != 0) &&
+            (LocaleCompare(policy_info->name,"max-text-glyphs") != 0))
+          break;
+      is_limit=MagickTrue;
+      break;
+    }
+    default:
+      break;
+  }
+  if ((is_limit == MagickFalse) &&
+      ((LocaleCompare(policy_info->name,"memory-map") == 0) ||
+       (LocaleCompare(policy_info->name,"pixel-cache-memory") == 0)))
+    {
+      /*
+        Requiring anonymous memory mapping is the one value that can only
+        restrict.  Any other value has no effect except to hide a policy that
+        does require it (pixel-cache-memory is a deprecated alias that takes
+        precedence over cache:memory-map), so withdraw the policy.
+      */
+      if ((policy_info->value == (char *) NULL) ||
+          (LocaleCompare(policy_info->value,"anonymous") != 0))
+        policy_info->name=DestroyString(policy_info->name);
+      return;
+    }
+  /*
+    Compare a per-user policy against the system policies only, so the last
+    match still wins within the user's own file.  A limit set at runtime can
+    only be lowered, so compare it against everything in force.  If not a
+    numeric limit (e.g. font, temporary-path, shared-secret), there is no
+    stricter or looser: a value defined by a more trusted origin is not this
+    policy's to replace.
+  */
+  origin=RuntimePolicyOrigin;
+  if ((is_limit == MagickFalse) || (policy_info->origin == UserPolicyOrigin))
+    origin=(PolicyOrigin) (policy_info->origin-1);
+  current=GetPolicyValueInForce(cache,policy_info->domain,policy_info->name,origin);
+  if (current == (const char *) NULL)
+    return;
+  if ((is_limit != MagickFalse) && (policy_info->value != (char *) NULL) &&
+      (*policy_info->value != '\0'))
+    {
+      MagickSizeType
+        current_limit,
+        limit;
+
+      current_limit=PolicyValueToLimit(policy_info->domain,policy_info->name,current);
+      limit=PolicyValueToLimit(policy_info->domain,policy_info->name,policy_info->value);
+      if (((larger_is_stricter == MagickFalse) && (limit <= current_limit)) ||
+          ((larger_is_stricter != MagickFalse) && (limit >= current_limit)))
+        return;
+    }
+  /*
+    Looser, or a missing or empty value, which GetPolicyValue() would report as
+    no policy at all: keep the value in force.
+  */
+  if (policy_info->value != (char *) NULL)
+    policy_info->value=DestroyString(policy_info->value);
+  policy_info->value=AcquirePolicyString(current,1);
 }
 
 MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
@@ -1242,27 +1838,55 @@ MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
     return(MagickFalse);
   if (ValidateSecurityPolicy(policy,PolicyFilename,exception) == MagickFalse)
     return(MagickFalse);
-  status=LoadPolicyCache(policy_cache,policy,"[user-policy]",0,exception);
-  if (status == MagickFalse)
-    return(status);
+  if (IsPolicyCacheInstantiated(exception) == MagickFalse)
+    return(MagickFalse);
   /*
-    Synchronize user policies.
+    Parse user policies exactly once (an <include/> file is read a single time,
+    so it cannot change between validation and commit).
   */
   user_policies=NewLinkedList(0);
+  if (user_policies == (LinkedListInfo *) NULL)
+    return(MagickFalse);
   status=LoadPolicyCache(user_policies,policy,"[user-policy]",0,exception);
   if (status == MagickFalse)
     {
       user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
       return(MagickFalse);
     }
+  /*
+    Synchronize values before committing, so limits are clamped against the
+    policies already in force (policy.xml) rather than against the user
+    values themselves; a user policy may restrict a limit but not raise it.
+  */
   ResetLinkedListIterator(user_policies);
   p=(PolicyInfo *) GetNextValueInLinkedList(user_policies);
   while (p != (PolicyInfo *) NULL)
   {
+    p->origin=RuntimePolicyOrigin;
+    LockSemaphoreInfo(policy_semaphore);
+    ClampPolicyValue(policy_cache,p);
+    UnlockSemaphoreInfo(policy_semaphore);
     if ((p->name != (char *) NULL) && (p->value != (char *) NULL))
       (void) SetMagickSecurityPolicyValue(p->domain,p->name,p->value,exception);
     p=(PolicyInfo *) GetNextValueInLinkedList(user_policies);
   }
+  /*
+    Commit the parsed policies to the live cache in order, under one lock.
+  */
+  LockSemaphoreInfo(policy_semaphore);
+  p=(PolicyInfo *) RemoveElementFromLinkedList(user_policies,0);
+  while (p != (PolicyInfo *) NULL)
+  {
+    if (AppendValueToLinkedList(policy_cache,p) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->name == (char *) NULL ? "" : p->name);
+        (void) DestroyPolicyElement(p);
+        status=MagickFalse;
+      }
+    p=(PolicyInfo *) RemoveElementFromLinkedList(user_policies,0);
+  }
+  UnlockSemaphoreInfo(policy_semaphore);
   user_policies=DestroyLinkedList(user_policies,DestroyPolicyElement);
   return(status);
 }
@@ -1300,9 +1924,8 @@ MagickExport MagickBooleanType SetMagickSecurityPolicy(const char *policy,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType SetMagickSecurityPolicyValue(
-  const PolicyDomain domain,const char *name,const char *value,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType SetMagickSecurityPolicyValue(const PolicyDomain domain,
+  const char *name,const char *value,ExceptionInfo *exception)
 {
   magick_unreferenced(exception);
   assert(exception != (ExceptionInfo *) NULL);
@@ -1336,7 +1959,7 @@ MagickExport MagickBooleanType SetMagickSecurityPolicyValue(
           limit=MagickResourceInfinity;
           if (LocaleCompare("unlimited",value) != 0)
             limit=StringToMagickSizeType(value,100.0);
-          if ((ResourceType) type == TimeResource)
+          if (((ResourceType) type == TimeResource) && (LocaleCompare("unlimited",value) != 0))
             limit=(MagickSizeType) ParseMagickTimeToLive(value);
           return(SetMagickResourceLimit((ResourceType) type,limit));
         }

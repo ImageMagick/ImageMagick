@@ -1,12 +1,13 @@
 on:
   workflow_dispatch:
-  schedule:
-  - cron: 0 6 * * *
   push:
     branches:
     - main
-    paths:
-    - .github/workflows/codeql-analysis.yml
+    tags:
+    - '!*'
+  pull_request:
+    branches:
+    - main
 
 permissions: {}
 
@@ -15,6 +16,9 @@ jobs:
   c_cpp:
     name: Linux Q${{matrix.quantum}}-x64 hdri=${{matrix.hdri}} (${{matrix.modules}})
     runs-on: ubuntu-24.04
+
+    env:
+      CODEQL_OVERLAY_DATABASE_MODE: none
 
     permissions:
       contents: read
@@ -28,9 +32,8 @@ jobs:
         modules: [ 'with-modules', 'without-modules' ]
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
 
       - name: Install dependencies
@@ -48,16 +51,18 @@ jobs:
           echo "" > config.status
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@c10b8064de6f491fea524254123dbe5e09572f13 #v4.35.1
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c #v4.39.7
         with:
           languages: c-cpp
+          build-mode: manual
+          trap-caching: false
 
       - name: Build ImageMagick
         run: |
           make
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@c10b8064de6f491fea524254123dbe5e09572f13 #v4.35.1
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c #v4.39.7
 
   actions:
     name: CodeQL analysis (GitHub Actions)
@@ -68,14 +73,14 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@c10b8064de6f491fea524254123dbe5e09572f13 #v4.35.1
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c #v4.39.7
         with:
           languages: actions
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@c10b8064de6f491fea524254123dbe5e09572f13 #v4.35.1
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c #v4.39.7

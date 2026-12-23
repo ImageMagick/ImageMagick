@@ -116,6 +116,7 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *quantum_info;
 
   QuantumType
+    alpha_type = AlphaQuantum,
     quantum_type;
 
   ssize_t
@@ -157,8 +158,12 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
           return((Image *) NULL);
         }
       if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-          image->filename);
+        {
+          ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+            image->filename);
+          image=DestroyImageList(image);
+          return((Image *) NULL);
+        }
     }
   /*
     Create virtual canvas to support cropping (i.e. image.rgb[100x100+10+20]).
@@ -195,12 +200,15 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
       */
       image->scene++;
       length=GetQuantumExtent(canvas_image,quantum_info,quantum_type);
+      count=(ssize_t) length;
       for (y=0; y < (ssize_t) image->rows; y++)
       {
         stream=ReadBlobStream(image,length,pixels,&count);
         if (count != (ssize_t) length)
           break;
       }
+      if (count != (ssize_t) length)
+        break;  /* end of data: no more frames to skip */
     }
   count=0;
   length=0;
@@ -564,12 +572,14 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
         }
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,4,6);
+            status=SetImageProgress(image,LoadImageTag,3,6);
             if (status == MagickFalse)
               break;
           }
         if (image->alpha_trait != UndefinedPixelTrait)
           {
+            alpha_type=(LocaleCompare(image_info->magick,"RGBO") == 0) ?
+              OpacityQuantum : AlphaQuantum;
             for (y=0; y < (ssize_t) image->extract_info.height; y++)
             {
               const Quantum
@@ -593,7 +603,7 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
               if (q == (Quantum *) NULL)
                 break;
               length=ImportQuantumPixels(canvas_image,(CacheView *) NULL,
-                quantum_info,AlphaQuantum,(unsigned char *) stream,exception);
+                quantum_info,alpha_type,(unsigned char *) stream,exception);
               if (SyncAuthenticPixels(canvas_image,exception) == MagickFalse)
                 break;
               if (((y-image->extract_info.y) >= 0) &&
@@ -607,7 +617,10 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     break;
                   for (x=0; x < columns; x++)
                   {
-                    SetPixelAlpha(image,GetPixelAlpha(canvas_image,p),q);
+                    if (alpha_type == OpacityQuantum)
+                      SetPixelOpacity(image,GetPixelOpacity(canvas_image,p),q);
+                    else
+                      SetPixelAlpha(image,GetPixelAlpha(canvas_image,p),q);
                     p+=(ptrdiff_t) GetPixelChannels(canvas_image);
                     q+=(ptrdiff_t) GetPixelChannels(image);
                   }
@@ -862,7 +875,9 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
             status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
             if (status == MagickFalse)
               break;
-            length=GetQuantumExtent(canvas_image,quantum_info,AlphaQuantum);
+            alpha_type=(LocaleCompare(image_info->magick,"RGBO") == 0) ?
+              OpacityQuantum : AlphaQuantum;
+            length=GetQuantumExtent(canvas_image,quantum_info,alpha_type);
             for (i=0; i < (ssize_t) scene; i++)
             {
               for (y=0; y < (ssize_t) image->extract_info.height; y++)
@@ -898,7 +913,7 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
               if (q == (Quantum *) NULL)
                 break;
               length=ImportQuantumPixels(canvas_image,(CacheView *) NULL,
-                quantum_info,BlueQuantum,(unsigned char *) stream,exception);
+                quantum_info,alpha_type,(unsigned char *) stream,exception);
               if (SyncAuthenticPixels(canvas_image,exception) == MagickFalse)
                 break;
               if (((y-image->extract_info.y) >= 0) &&
@@ -912,13 +927,16 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     break;
                   for (x=0; x < columns; x++)
                   {
-                    SetPixelAlpha(image,GetPixelAlpha(canvas_image,p),q);
+                    if (alpha_type == OpacityQuantum)
+                      SetPixelOpacity(image,GetPixelOpacity(canvas_image,p),q);
+                    else
+                      SetPixelAlpha(image,GetPixelAlpha(canvas_image,p),q);
                     p+=(ptrdiff_t) GetPixelChannels(canvas_image);
                     q+=(ptrdiff_t) GetPixelChannels(image);
                   }
                   if (SyncAuthenticPixels(image,exception) == MagickFalse)
                     break;
-               }
+                }
               stream=ReadBlobStream(image,length,pixels,&count);
             }
             if (image->previous == (Image *) NULL)
@@ -946,6 +964,8 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if (image_info->number_scenes != 0)
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
+    if (image_info->interlace == PartitionInterlace)
+      break;
     if (count == (ssize_t) length)
       {
         /*
@@ -1060,15 +1080,19 @@ static Image *ReadRGB565Image(const ImageInfo *image_info,
           return((Image *) NULL);
         }
       if (DiscardBlobBytes(image,(MagickSizeType) image->offset) == MagickFalse)
-        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-          image->filename);
+        {
+          ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+            image->filename);
+          image=DestroyImageList(image);
+          return((Image *) NULL);
+        }
     }
   /*
     Create virtual canvas to support cropping (i.e. image.rgb[100x100+10+20]).
   */
   canvas_image=CloneImage(image,image->extract_info.width,1,MagickFalse,
     exception);
-  if(canvas_image == (Image *) NULL)
+  if (canvas_image == (Image *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   (void) SetImageVirtualPixelMethod(canvas_image,BlackVirtualPixelMethod,
     exception);
@@ -1088,12 +1112,15 @@ static Image *ReadRGB565Image(const ImageInfo *image_info,
       */
       image->scene++;
       length=GetQuantumExtent(canvas_image,quantum_info,quantum_type);
+      count=(ssize_t) length;
       for (y=0; y < (ssize_t) image->rows; y++)
       {
         stream=ReadBlobStream(image,length,pixels,&count);
         if (count != (ssize_t) length)
           break;
       }
+      if (count != (ssize_t) length)
+        break;  /* end of data: no more frames to skip */
     }
   count=0;
   length=0;
@@ -1157,13 +1184,22 @@ static Image *ReadRGB565Image(const ImageInfo *image_info,
           for (x=0; x < columns; x++)
           {
             unsigned short
-              pixel;
+              blue,
+              green,
+              pixel,
+              red;
 
             pixel=(unsigned short) ScaleQuantumToShort(GetPixelGray(
               canvas_image,p));
-            SetPixelRed(image,(Quantum) (((pixel >> 11) & 0x1f) << 11),q);
-            SetPixelGreen(image,(Quantum) (((pixel >> 5) & 0x3f) << 10),q);
-            SetPixelBlue(image,(Quantum) ((pixel & 0x1f) << 11),q);
+            red=(unsigned short) ((pixel >> 11) & 0x1f);
+            green=(unsigned short) ((pixel >> 5) & 0x3f);
+            blue=(unsigned short) (pixel & 0x1f);
+            SetPixelRed(image,ScaleShortToQuantum((unsigned short)
+              ((red << 11) | (red << 6) | (red << 1) | (red >> 4))),q);
+            SetPixelGreen(image,ScaleShortToQuantum((unsigned short)
+              ((green << 10) | (green << 4) | (green >> 2))),q);
+            SetPixelBlue(image,ScaleShortToQuantum((unsigned short)
+              ((blue << 11) | (blue << 6) | (blue << 1) | (blue >> 4))),q);
             p+=(ptrdiff_t) GetPixelChannels(canvas_image);
             q+=(ptrdiff_t) GetPixelChannels(image);
           }
@@ -1181,7 +1217,6 @@ static Image *ReadRGB565Image(const ImageInfo *image_info,
     }
     if (status == MagickFalse)
       break;
-    SetQuantumImageType(image,quantum_type);
     /*
       Proceed to next image.
     */
@@ -1295,6 +1330,7 @@ ModuleExport size_t RegisterRGBImage(void)
 */
 ModuleExport void UnregisterRGBImage(void)
 {
+  (void) UnregisterMagickInfo("RGB565");
   (void) UnregisterMagickInfo("RGBO");
   (void) UnregisterMagickInfo("RGBA");
   (void) UnregisterMagickInfo("RGB");
@@ -1331,6 +1367,9 @@ ModuleExport void UnregisterRGBImage(void)
 static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
+  InterlaceType
+    interlace;
+
   MagickBooleanType
     status = MagickTrue;
 
@@ -1341,6 +1380,7 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
     *quantum_info;
 
   QuantumType
+    alpha_type = AlphaQuantum,
     quantum_type;
 
   size_t
@@ -1363,7 +1403,18 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image_info->interlace != PartitionInterlace)
+  interlace=image_info->interlace;
+  if ((interlace == PartitionInterlace) && (image_info->blob != (void *) NULL))
+    {
+      /*
+        An in-memory blob is a single buffer and cannot be partitioned into one
+        file per plane.  Reopening it for each plane reattaches
+        image_info->blob, which is stale once the blob has been resized.  Open
+        the blob once and write the planes contiguously instead.
+      */
+      interlace=PlaneInterlace;
+    }
+  if (interlace != PartitionInterlace)
     {
       /*
         Open output image file.
@@ -1376,7 +1427,10 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
   if (LocaleCompare(image_info->magick,"RGBA") == 0)
     quantum_type=RGBAQuantum;
   if (LocaleCompare(image_info->magick,"RGBO") == 0)
-    quantum_type=RGBOQuantum;
+    {
+      quantum_type=RGBOQuantum;
+      alpha_type=OpacityQuantum;
+    }
   scene=0;
   number_scenes=GetImageListLength(image);
   do
@@ -1386,14 +1440,14 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
     */
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
-    if ((LocaleCompare(image_info->magick,"RGBA") == 0) &&
-        ((image->alpha_trait & BlendPixelTrait) == 0))
+    if (((quantum_type == RGBAQuantum) || (quantum_type == RGBOQuantum)) &&
+        (image->alpha_trait == UndefinedPixelTrait))
       (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-    switch (image_info->interlace)
+    switch (interlace)
     {
       case NoInterlace:
       default:
@@ -1413,7 +1467,10 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             quantum_type,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           if (image->previous == (Image *) NULL)
             {
               status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
@@ -1441,32 +1498,36 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             RedQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             GreenQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
             BlueQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
-          if (quantum_type == RGBAQuantum)
             {
-              length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                AlphaQuantum,pixels,exception);
-              count=WriteBlob(image,length,pixels);
-              if (count != (ssize_t) length)
-                break;
+              status=MagickFalse;
+              break;
             }
-          if (quantum_type == RGBOQuantum)
+          if ((quantum_type == RGBAQuantum) || (quantum_type == RGBOQuantum))
             {
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                OpacityQuantum,pixels,exception);
+                alpha_type,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
           if (image->previous == (Image *) NULL)
             {
@@ -1495,8 +1556,13 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             RedQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,1,6);
@@ -1515,8 +1581,13 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             GreenQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,2,6);
@@ -1535,15 +1606,20 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             BlueQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
+        if (status == MagickFalse)
+          break;
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,3,6);
             if (status == MagickFalse)
               break;
           }
-        if (quantum_type == RGBAQuantum)
+        if ((quantum_type == RGBAQuantum) || (quantum_type == RGBOQuantum))
           {
             for (y=0; y < (ssize_t) image->rows; y++)
             {
@@ -1554,10 +1630,13 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
               if (p == (const Quantum *) NULL)
                 break;
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                AlphaQuantum,pixels,exception);
+                alpha_type,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-              break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
             if (image->previous == (Image *) NULL)
               {
@@ -1566,9 +1645,6 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
                   break;
               }
           }
-        if (image_info->interlace == PartitionInterlace)
-          (void) CopyMagickString(image->filename,image_info->filename,
-            MagickPathExtent);
         if (image->previous == (Image *) NULL)
           {
             status=SetImageProgress(image,SaveImageTag,6,6);
@@ -1602,7 +1678,10 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             RedQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
         if (image->previous == (Image *) NULL)
           {
@@ -1632,7 +1711,10 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             GreenQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
         if (image->previous == (Image *) NULL)
           {
@@ -1662,7 +1744,10 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             BlueQuantum,pixels,exception);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
         }
         if (image->previous == (Image *) NULL)
           {
@@ -1670,7 +1755,7 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
             if (status == MagickFalse)
               break;
           }
-        if (quantum_type == RGBAQuantum)
+        if ((quantum_type == RGBAQuantum) || (quantum_type == RGBOQuantum))
           {
             if (CloseBlob(image) == MagickFalse)
               break;
@@ -1691,10 +1776,13 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
               if (p == (const Quantum *) NULL)
                 break;
               length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-                AlphaQuantum,pixels,exception);
+                alpha_type,pixels,exception);
               count=WriteBlob(image,length,pixels);
               if (count != (ssize_t) length)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
             }
             if (image->previous == (Image *) NULL)
               {
@@ -1716,6 +1804,8 @@ static MagickBooleanType WriteRGBImage(const ImageInfo *image_info,
       }
     }
     quantum_info=DestroyQuantumInfo(quantum_info);
+    if (status == MagickFalse)
+      break;
     if (GetNextImageInList(image) == (Image *) NULL)
       break;
     image=SyncNextImageInList(image);

@@ -125,8 +125,6 @@
 %
 %    o image: the image.
 %
-%    o channel: the channel type.
-%
 %    o noise_type:  The type of noise: Uniform, Gaussian, Multiplicative,
 %      Impulse, Laplacian, or Poisson.
 %
@@ -192,7 +190,8 @@ MagickExport Image *AddNoiseImage(const Image *image,const NoiseType noise_type,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,noise_image,image->rows,key == ~0UL ? 0 : 2)
+    magick_number_threads_capped(image,noise_image,image->rows, \
+      key == ~0UL ? 0 : 2,GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -575,8 +574,8 @@ MagickExport Image *ColorizeImage(const Image *image,const char *blend,
       colorize_image=DestroyImage(colorize_image);
       return((Image *) NULL);
     }
-  if ((IsGrayColorspace(colorize_image->colorspace) != MagickFalse) ||
-      (IsPixelInfoGray(colorize) != MagickFalse))
+  if ((IsGrayColorspace(colorize_image->colorspace) != MagickFalse) &&
+      (IsPixelInfoGray(colorize) == MagickFalse))
     (void) SetImageColorspace(colorize_image,sRGBColorspace,exception);
   if ((colorize_image->alpha_trait == UndefinedPixelTrait) &&
       (colorize->alpha_trait != UndefinedPixelTrait))
@@ -787,7 +786,7 @@ MagickExport Image *ColorMatrixImage(const Image *image,
       for (v=0; v < 6; v++)
       {
         *message='\0';
-        (void) FormatLocaleString(format,MagickPathExtent,"%.20g: ",(double) v);
+        (void) FormatLocaleString(format,MagickPathExtent,"%.17g: ",(double) v);
         (void) ConcatenateString(&message,format);
         for (u=0; u < 6; u++)
         {
@@ -1087,8 +1086,26 @@ MagickExport Image *ImplodeImage(const Image *image,const double amount,
               MagickSafeReciprocal(radius)/2.0),-amount);
           offset.x=factor*delta.x*MagickSafeReciprocal(scale.x)+center.x;
           offset.y=factor*delta.y*MagickSafeReciprocal(scale.y)+center.y;
-          if ((IsValidPixelOffset((ssize_t) offset.x,image->columns) != MagickFalse) &&
-              (IsValidPixelOffset((ssize_t) offset.y,image->rows) != MagickFalse))
+          if (!(fabs(offset.x) <= 1.0e9) || !(fabs(offset.y) <= 1.0e9))
+            {
+              /*
+                Offset is not usable; copy the source pixel rather than
+                leaving the queued pixel uninitialized.
+              */
+              for (i=0; i < (ssize_t) GetPixelChannels(canvas_image); i++)
+              {
+                PixelChannel channel = GetPixelChannelChannel(canvas_image,i);
+                PixelTrait traits = GetPixelChannelTraits(canvas_image,
+                  channel);
+                PixelTrait implode_traits = GetPixelChannelTraits(
+                  implode_image,channel);
+                if ((traits == UndefinedPixelTrait) ||
+                    (implode_traits == UndefinedPixelTrait))
+                  continue;
+                SetPixelChannel(implode_image,channel,p[i],q);
+              }
+            }
+          else
             status=InterpolatePixelChannels(canvas_image,interpolate_view,
               implode_image,method,offset.x,offset.y,q,exception);
           if (status == MagickFalse)
@@ -1158,6 +1175,9 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
 {
 #define MorphImageTag  "Morph/Image"
 
+  const Image
+    *next;
+
   double
     alpha,
     beta;
@@ -1172,13 +1192,8 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
   MagickOffsetType
     scene;
 
-  const Image
-    *next;
-
   ssize_t
-    n;
-
-  ssize_t
+    n,
     y;
 
   /*
@@ -1190,6 +1205,7 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  status=MagickTrue;
   morph_images=CloneImage(image,0,0,MagickTrue,exception);
   if (morph_images == (Image *) NULL)
     return((Image *) NULL);
@@ -1218,6 +1234,11 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
               status=MagickFalse;
           }
       }
+      if (status == MagickFalse)
+        {
+          morph_images=DestroyImageList(morph_images);
+          return((Image *) NULL);
+        }
       return(GetFirstImageInList(morph_images));
     }
   /*
@@ -1248,6 +1269,7 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
       if (status == MagickFalse)
         {
           morph_image=DestroyImage(morph_image);
+          morph_images=DestroyImageList(morph_images);
           return((Image *) NULL);
         }
       AppendImageToList(&morph_images,morph_image);
@@ -1295,9 +1317,9 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
           ssize_t
             i;
 
-          for (i=0; i < (ssize_t) GetPixelChannels(morph_image); i++)
+          for (i=0; i < (ssize_t) GetPixelChannels(morph_images); i++)
           {
-            PixelChannel channel = GetPixelChannelChannel(morph_image,i);
+            PixelChannel channel = GetPixelChannelChannel(morph_images,i);
             PixelTrait traits = GetPixelChannelTraits(morph_image,channel);
             PixelTrait morph_traits=GetPixelChannelTraits(morph_images,channel);
             if ((traits == UndefinedPixelTrait) ||
@@ -1305,11 +1327,13 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
               continue;
             if ((morph_traits & CopyPixelTrait) != 0)
               {
-                SetPixelChannel(morph_image,channel,p[i],q);
+                SetPixelChannel(morph_images,channel,GetPixelChannel(
+                  morph_image,channel,p),q);
                 continue;
               }
-            SetPixelChannel(morph_image,channel,ClampToQuantum(alpha*(double)
-              GetPixelChannel(morph_images,channel,q)+beta*(double) p[i]),q);
+            SetPixelChannel(morph_images,channel,ClampToQuantum(alpha*(double)
+              GetPixelChannel(morph_images,channel,q)+beta*(double)
+              GetPixelChannel(morph_image,channel,p)),q);
           }
           p+=(ptrdiff_t) GetPixelChannels(morph_image);
           q+=(ptrdiff_t) GetPixelChannels(morph_images);
@@ -1347,7 +1371,8 @@ MagickExport Image *MorphImages(const Image *image,const size_t number_frames,
       }
     scene++;
   }
-  if (GetNextImageInList(next) != (Image *) NULL)
+  if ((GetNextImageInList(next) != (Image *) NULL) ||
+      (status == MagickFalse))
     {
       morph_images=DestroyImageList(morph_images);
       return((Image *) NULL);
@@ -1512,7 +1537,7 @@ static MagickBooleanType PlasmaImageProxy(Image *image,CacheView *image_view,
           q=QueueCacheViewAuthenticPixels(image_view,x,y_mid,1,1,exception);
           if ((u == (const Quantum *) NULL) || (v == (const Quantum *) NULL) ||
               (q == (Quantum *) NULL))
-            return(MagickFalse);
+            return(MagickTrue);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
@@ -1746,8 +1771,9 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
           (void) CloneString(&annotate_info->text,text);
           count=FormatMagickCaption(caption_image,annotate_info,MagickTrue,
             &metrics,&text,exception);
-          status=SetImageExtent(caption_image,image->columns,(size_t)
-            ((count+1)*(metrics.ascent-metrics.descent)+0.5),exception);
+          status=SetImageExtent(caption_image,image->columns,
+            CastDoubleToSizeT((count+1)*(metrics.ascent-metrics.descent)+0.5),
+            exception);
           if (status == MagickFalse)
             caption_image=DestroyImage(caption_image);
           else
@@ -1755,11 +1781,10 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
               caption_image->background_color=image->border_color;
               (void) SetImageBackgroundColor(caption_image,exception);
               (void) CloneString(&annotate_info->text,text);
-              (void) FormatLocaleString(geometry,MagickPathExtent,"+0+%.20g",
+              (void) FormatLocaleString(geometry,MagickPathExtent,"+0+%.17g",
                 metrics.ascent);
               if (annotate_info->gravity == UndefinedGravity)
-                (void) CloneString(&annotate_info->geometry,AcquireString(
-                  geometry));
+                (void) CloneString(&annotate_info->geometry,geometry);
               (void) AnnotateImage(caption_image,annotate_info,exception);
               height+=caption_image->rows;
             }
@@ -1954,9 +1979,9 @@ MagickExport Image *SepiaToneImage(const Image *image,const double threshold,
       tone=intensity < (threshold/6.0) ? 0 : intensity-threshold/6.0;
       SetPixelBlue(sepia_image,ClampToQuantum(tone),q);
       tone=threshold/7.0;
-      if ((double) GetPixelGreen(image,q) < tone)
+      if ((double) GetPixelGreen(sepia_image,q) < tone)
         SetPixelGreen(sepia_image,ClampToQuantum(tone),q);
-      if ((double) GetPixelBlue(image,q) < tone)
+      if ((double) GetPixelBlue(sepia_image,q) < tone)
         SetPixelBlue(sepia_image,ClampToQuantum(tone),q);
       SetPixelAlpha(sepia_image,GetPixelAlpha(image,p),q);
       p+=(ptrdiff_t) GetPixelChannels(image);
@@ -1980,10 +2005,13 @@ MagickExport Image *SepiaToneImage(const Image *image,const double threshold,
   }
   sepia_view=DestroyCacheView(sepia_view);
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    {
+      sepia_image=DestroyImage(sepia_image);
+      return((Image *) NULL);
+    }
   (void) NormalizeImage(sepia_image,exception);
   (void) ContrastImage(sepia_image,MagickTrue,exception);
-  if (status == MagickFalse)
-    sepia_image=DestroyImage(sepia_image);
   return(sepia_image);
 }
 
@@ -2093,7 +2121,7 @@ MagickExport Image *ShadowImage(const Image *image,const double alpha,
 
     if (status == MagickFalse)
       continue;
-    q=QueueCacheViewAuthenticPixels(image_view,0,y,border_image->columns,1,
+    q=GetCacheViewAuthenticPixels(image_view,0,y,border_image->columns,1,
       exception);
     if (q == (Quantum *) NULL)
       {
@@ -2202,6 +2230,12 @@ MagickExport Image *SketchImage(const Image *image,const double radius,
   /*
     Sketch image.
   */
+  assert(image != (Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(exception != (ExceptionInfo *) NULL);
+  assert(exception->signature == MagickCoreSignature);
+  if (IsEventLogging() != MagickFalse)
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   random_image=CloneImage(image,image->columns << 1,image->rows << 1,
     MagickTrue,exception);
   if (random_image == (Image *) NULL)
@@ -2212,7 +2246,9 @@ MagickExport Image *SketchImage(const Image *image,const double radius,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   key=GetRandomSecretKey(random_info[0]);
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(random_image,random_image,random_image->rows,key == ~0UL ? 0 : 2)
+    magick_number_threads_capped(random_image,random_image, \
+      random_image->rows,key == ~0UL ? 0 : 2, \
+      GetRandomInfoTLSCount(random_info))
 #endif
   for (y=0; y < (ssize_t) random_image->rows; y++)
   {
@@ -2278,6 +2314,11 @@ MagickExport Image *SketchImage(const Image *image,const double radius,
     status=NegateImage(dodge_image,MagickFalse,exception);
   if (status != MagickFalse)
     status=TransformImage(&dodge_image,(char *) NULL,"50%",exception);
+  if (status == MagickFalse)
+    {
+      dodge_image=DestroyImage(dodge_image);
+      return((Image *) NULL);
+    }
   sketch_image=CloneImage(image,0,0,MagickTrue,exception);
   if (sketch_image == (Image *) NULL)
     {
@@ -2719,7 +2760,10 @@ MagickExport Image *StereoAnaglyphImage(const Image *left_image,
     r=QueueAuthenticPixels(stereo_image,0,y,stereo_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL) ||
         (r == (Quantum *) NULL))
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) stereo_image->columns; x++)
     {
       SetPixelRed(stereo_image,GetPixelRed(left_image,p),r);
@@ -2733,7 +2777,10 @@ MagickExport Image *StereoAnaglyphImage(const Image *left_image,
       r+=(ptrdiff_t) GetPixelChannels(stereo_image);
     }
     if (SyncAuthenticPixels(stereo_image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
         MagickBooleanType
@@ -2823,6 +2870,9 @@ MagickExport Image *SwirlImage(const Image *image,double degrees,
   canvas_image=CloneImage(image,0,0,MagickTrue,exception);
   if (canvas_image == (Image *) NULL)
     return((Image *) NULL);
+  if ((canvas_image->alpha_trait == UndefinedPixelTrait) &&
+      (canvas_image->background_color.alpha != (double) OpaqueAlpha))
+    (void) SetImageAlphaChannel(canvas_image,OpaqueAlphaChannel,exception);
   swirl_image=CloneImage(canvas_image,0,0,MagickTrue,exception);
   if (swirl_image == (Image *) NULL)
     {
@@ -2835,8 +2885,6 @@ MagickExport Image *SwirlImage(const Image *image,double degrees,
       swirl_image=DestroyImage(swirl_image);
       return((Image *) NULL);
     }
-  if (swirl_image->background_color.alpha_trait != UndefinedPixelTrait)
-    (void) SetImageAlphaChannel(swirl_image,OnAlphaChannel,exception);
   /*
     Compute scaling factor.
   */
@@ -2857,7 +2905,7 @@ MagickExport Image *SwirlImage(const Image *image,double degrees,
   status=MagickTrue;
   progress=0;
   canvas_view=AcquireVirtualCacheView(canvas_image,exception);
-  interpolate_view=AcquireVirtualCacheView(image,exception);
+  interpolate_view=AcquireVirtualCacheView(canvas_image,exception);
   swirl_view=AcquireAuthenticCacheView(swirl_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
@@ -3339,8 +3387,8 @@ MagickExport Image *WaveImage(const Image *image,const double amplitude,
   if ((canvas_image->alpha_trait == UndefinedPixelTrait) &&
       (canvas_image->background_color.alpha != (double) OpaqueAlpha))
     (void) SetImageAlpha(canvas_image,OpaqueAlpha,exception);
-  wave_image=CloneImage(canvas_image,canvas_image->columns,(size_t)
-    (canvas_image->rows+2.0*fabs(amplitude)),MagickTrue,exception);
+  wave_image=CloneImage(canvas_image,canvas_image->columns,CastDoubleToSizeT(
+    (double) canvas_image->rows+2.0*fabs(amplitude)),MagickTrue,exception);
   if (wave_image == (Image *) NULL)
     {
       canvas_image=DestroyImage(canvas_image);
@@ -3511,6 +3559,8 @@ static inline void HatTransform(const float *magick_restrict pixels,
 MagickExport Image *WaveletDenoiseImage(const Image *image,
   const double threshold,const double softness,ExceptionInfo *exception)
 {
+#define WaveletDenoiseImageTag  "WaveletDenoise/Image"
+
   CacheView
     *image_view,
     *noise_view;
@@ -3570,8 +3620,13 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
       noise_image=DestroyImage(noise_image);
       return((Image *) NULL);
     }
+  if (number_levels == 0)
+    return(noise_image);  /* image too small to decompose; avoid doubling it */
   if (AcquireMagickResource(WidthResource,4*image->columns) == MagickFalse)
-    ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    {
+      noise_image=DestroyImage(noise_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   pixels_info=AcquireVirtualMemory(4*image->columns,image->rows*
     sizeof(*pixels));
   kernel=(float *) AcquireQuantumMemory(MagickMax(image->rows,image->columns)+1,
@@ -3582,11 +3637,12 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
         kernel=(float *) RelinquishMagickMemory(kernel);
       if (pixels_info != (MemoryInfo *) NULL)
         pixels_info=RelinquishVirtualMemory(pixels_info);
+      noise_image=DestroyImage(noise_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
   pixels=(float *) GetVirtualMemoryBlob(pixels_info);
   status=MagickTrue;
-  image_view=AcquireAuthenticCacheView(image,exception);
+  image_view=AcquireVirtualCacheView(image,exception);
   noise_view=AcquireAuthenticCacheView(noise_image,exception);
   for (channel=0; channel < (ssize_t) GetPixelChannels(image); channel++)
   {
@@ -3627,7 +3683,7 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
       ssize_t
         x;
 
-      p=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
+      p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
         {
           status=MagickFalse;
@@ -3769,7 +3825,7 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
         MagickBooleanType
           proceed;
 
-        proceed=SetImageProgress(image,AddNoiseImageTag,(MagickOffsetType)
+        proceed=SetImageProgress(image,WaveletDenoiseImageTag,(MagickOffsetType)
           channel,GetPixelChannels(image));
         if (proceed == MagickFalse)
           status=MagickFalse;

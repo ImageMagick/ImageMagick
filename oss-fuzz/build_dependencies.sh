@@ -2,7 +2,7 @@
 
 # build zlib
 pushd "$SRC/zlib"
-cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DLIBDEFLATE_BUILD_SHARED_LIB=false
+cmake . -DCMAKE_INSTALL_PREFIX=$WORK
 make -j$(nproc) CFLAGS="$CFLAGS -fPIC"
 make install
 popd
@@ -31,7 +31,7 @@ popd
 
 # Build libjpeg-turbo
 pushd "$SRC/libjpeg-turbo"
-CFLAGS="$CFLAGS -fPIC" cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DENABLE_STATIC=true -DENABLE_SHARED=false
+CFLAGS="$CFLAGS -fPIC -I$WORK/include" cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DENABLE_STATIC=true -DENABLE_SHARED=false -DWITH_SYSTEM_ZLIB=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF
 make -j$(nproc)
 make install
 popd
@@ -39,7 +39,7 @@ popd
 # Build libtiff
 pushd "$SRC/libtiff"
 autoreconf -fiv
-./configure --disable-shared --prefix="$WORK" CFLAGS="$CFLAGS -I$WORK/include" LIBS="-L$WORK/lib"
+./configure --disable-shared --disable-tools --prefix="$WORK" CFLAGS="$CFLAGS -I$WORK/include" LIBS="-L$WORK/lib"
 make -j$(nproc)
 make install
 popd
@@ -105,3 +105,14 @@ cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DBUILD_SHARED_LIBS=false -DBUILD_TESTING=f
 make -j$(nproc)
 make install
 popd
+
+# Build libxml2 (when the OSS-Fuzz Dockerfile has cloned it)
+if [ -d "$SRC/libxml2" ]; then
+    pushd "$SRC/libxml2"
+    cmake . -DCMAKE_INSTALL_PREFIX=$WORK -DBUILD_SHARED_LIBS=false -DLIBXML2_WITH_ICU=false -DLIBXML2_WITH_MODULES=false -DLIBXML2_WITH_PROGRAMS=false -DLIBXML2_WITH_PYTHON=false -DLIBXML2_WITH_TESTS=false -DLIBXML2_WITH_ZLIB=false
+    make -j$(nproc)
+    make install
+    popd
+    MAGICK_LIBS_NO_FUZZ="$MAGICK_LIBS_NO_FUZZ $WORK/lib/libxml2.a"
+    MAGICK_LIBS="$MAGICK_LIBS $WORK/lib/libxml2.a"
+fi

@@ -50,6 +50,7 @@
 #include "MagickCore/linked-list-private.h"
 #include "MagickCore/log.h"
 #include "MagickCore/memory_.h"
+#include "MagickCore/resource_.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -91,7 +92,10 @@ static SemaphoreInfo
 static MagickBooleanType
   IsConfigureCacheInstantiated(ExceptionInfo *);
 
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+static void
+  *DestroyConfigureElement(void *);
+
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 static MagickBooleanType
   LoadConfigureCache(LinkedListInfo *,const char *,const char *,const size_t,
     ExceptionInfo *);
@@ -118,7 +122,7 @@ static MagickBooleanType
 %
 %  A description of each parameter follows:
 %
-%    o filename: the font file name.
+%    o filename: the configure file name.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -147,7 +151,9 @@ static inline void AddConfigureKey(LinkedListInfo *cache,const char *path,
     }
   configure_info->exempt=exempt;
   configure_info->signature=MagickCoreSignature;
-  (void) AppendValueToLinkedList(cache,configure_info);
+  if ((configure_info->name == (char *) NULL) ||
+      (AppendValueToLinkedList(cache,configure_info) == MagickFalse))
+    (void) DestroyConfigureElement(configure_info);
 }
 
 static LinkedListInfo *AcquireConfigureCache(const char *filename,
@@ -164,7 +170,9 @@ static LinkedListInfo *AcquireConfigureCache(const char *filename,
     Load external configure map.
   */
   cache=NewLinkedList(0);
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+  if (cache == (LinkedListInfo *) NULL)
+    return((LinkedListInfo *) NULL);
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
   {
     const StringInfo
       *option;
@@ -176,16 +184,19 @@ static LinkedListInfo *AcquireConfigureCache(const char *filename,
       status;
 
     options=GetConfigureOptions(filename,exception);
-    option=(const StringInfo *) GetNextValueInLinkedList(options);
-    while (option != (const StringInfo *) NULL)
-    {
-      status=LoadConfigureCache(cache,(const char *)
-        GetStringInfoDatum(option),GetStringInfoPath(option),0,exception);
-      if (status == MagickTrue)
-        break;
-      option=(const StringInfo *) GetNextValueInLinkedList(options);
-    }
-    options=DestroyConfigureOptions(options);
+    if (options != (LinkedListInfo *) NULL)
+      {
+        option=(const StringInfo *) GetNextValueInLinkedList(options);
+        while (option != (const StringInfo *) NULL)
+        {
+          status=LoadConfigureCache(cache,(const char *)
+            GetStringInfoDatum(option),GetStringInfoPath(option),0,exception);
+          if (status == MagickTrue)
+            break;
+          option=(const StringInfo *) GetNextValueInLinkedList(options);
+        }
+        options=DestroyConfigureOptions(options);
+      }
   }
 #else
   magick_unreferenced(filename);
@@ -204,10 +215,18 @@ static LinkedListInfo *AcquireConfigureCache(const char *filename,
     MagickTrue);
   AddConfigureKey(cache,"[built-in]","DELEGATES",GetMagickDelegates(),
     MagickTrue);
-  (void) AcquireUniqueFilename(path);
-  GetPathComponent(path,HeadPath,head_path);
-  AddConfigureKey(cache,"[built-in]","MAGICK_TEMPORARY_PATH",head_path,
-    MagickFalse);
+  *path='\0';
+  if (AcquireUniqueFilename(path) != MagickFalse)
+    {
+      /*
+        AcquireUniqueFilename() leaves an empty file behind and we only want
+        the directory component, so remove it again.
+      */
+      (void) RelinquishUniqueFileResource(path);
+      GetPathComponent(path,HeadPath,head_path);
+      AddConfigureKey(cache,"[built-in]","MAGICK_TEMPORARY_PATH",head_path,
+        MagickFalse);
+    }
   return(cache);
 }
 
@@ -297,16 +316,16 @@ MagickPrivate void ConfigureComponentTerminus(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  DestroyConfigureOptions() releases memory associated with an configure
-%  options.
+%  DestroyConfigureOptions() releases memory associated with a configure
+%  options list.
 %
-%  The format of the DestroyProfiles method is:
+%  The format of the DestroyConfigureOptions method is:
 %
-%      LinkedListInfo *DestroyConfigureOptions(Image *image)
+%      LinkedListInfo *DestroyConfigureOptions(LinkedListInfo *options)
 %
 %  A description of each parameter follows:
 %
-%    o image: the image.
+%    o options: the configure options list.
 %
 */
 
@@ -370,15 +389,16 @@ MagickExport const ConfigureInfo *GetConfigureInfo(const char *name,
   p=GetHeadElementInLinkedList(configure_cache);
   if ((name == (const char *) NULL) || (LocaleCompare(name,"*") == 0))
     {
-      UnlockSemaphoreInfo(configure_semaphore);
       if (p != (ElementInfo *) NULL)
         option=(const ConfigureInfo *) p->value;
+      UnlockSemaphoreInfo(configure_semaphore);
       return(option);
     }
   while (p != (ElementInfo *) NULL)
   {
     option=(const ConfigureInfo *) p->value;
-    if (LocaleCompare(name,option->name) == 0)
+    if ((option->name != (char *) NULL) &&
+        (LocaleCompare(name,option->name) == 0))
       break;
     p=p->next;
   }
@@ -430,11 +450,25 @@ static int ConfigureInfoCompare(const void *x,const void *y)
     **p,
     **q;
 
-  p=(const ConfigureInfo **) x,
+  const char
+    *name_p,
+    *name_q,
+    *path_p,
+    *path_q;
+
+  int
+    status;
+
+  p=(const ConfigureInfo **) x;
   q=(const ConfigureInfo **) y;
-  if (LocaleCompare((*p)->path,(*q)->path) == 0)
-    return(LocaleCompare((*p)->name,(*q)->name));
-  return(LocaleCompare((*p)->path,(*q)->path));
+  path_p=((*p)->path != (char *) NULL) ? (*p)->path : "";
+  path_q=((*q)->path != (char *) NULL) ? (*q)->path : "";
+  status=LocaleCompare(path_p,path_q);
+  if (status != 0)
+    return(status);
+  name_p=((*p)->name != (char *) NULL) ? (*p)->name : "";
+  name_q=((*q)->name != (char *) NULL) ? (*q)->name : "";
+  return(LocaleCompare(name_p,name_q));
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -473,6 +507,7 @@ MagickExport const ConfigureInfo **GetConfigureInfoList(const char *pattern,
 
     option=(const ConfigureInfo *) p->value;
     if ((option->stealth == MagickFalse) &&
+        (option->name != (char *) NULL) &&
         (GlobExpression(option->name,pattern,MagickFalse) != MagickFalse))
       options[i++]=option;
     p=p->next;
@@ -569,8 +604,13 @@ MagickExport char **GetConfigureList(const char *pattern,
 
     option=(const ConfigureInfo *) p->value;
     if ((option->stealth == MagickFalse) &&
+        (option->name != (char *) NULL) &&
         (GlobExpression(option->name,pattern,MagickFalse) != MagickFalse))
-      options[i++]=ConstantString(option->name);
+      {
+        options[i]=ConstantString(option->name);
+        if (options[i] != (char *) NULL)
+          i++;
+      }
     p=p->next;
   }
   UnlockSemaphoreInfo(configure_semaphore);
@@ -683,6 +723,8 @@ MagickExport LinkedListInfo *GetConfigureOptions(const char *filename,
     Load XML from configuration files to linked-list.
   */
   options=NewLinkedList(0);
+  if (options == (LinkedListInfo *) NULL)
+    return((LinkedListInfo *) NULL);
   paths=GetConfigurePaths(filename,exception);
   if (paths != (LinkedListInfo *) NULL)
     {
@@ -696,7 +738,8 @@ MagickExport LinkedListInfo *GetConfigureOptions(const char *filename,
           "Searching for configure file: \"%s\"",path);
         xml=ConfigureFileToStringInfo(path);
         if (xml != (StringInfo *) NULL)
-          (void) AppendValueToLinkedList(options,xml);
+          if (AppendValueToLinkedList(options,xml) == MagickFalse)
+            xml=DestroyStringInfo(xml);
         element=(const char *) GetNextValueInLinkedList(paths);
       }
       paths=DestroyLinkedList(paths,RelinquishMagickMemory);
@@ -714,7 +757,9 @@ MagickExport LinkedListInfo *GetConfigureOptions(const char *filename,
           SetStringInfoLength(xml,strlen(blob)+1);
           SetStringInfoDatum(xml,(unsigned char *) blob);
           SetStringInfoPath(xml,filename);
-          (void) AppendValueToLinkedList(options,xml);
+          blob=(char *) RelinquishMagickMemory(blob);  /* datum was copied */
+          if (AppendValueToLinkedList(options,xml) == MagickFalse)
+            xml=DestroyStringInfo(xml);
         }
     }
 #endif
@@ -751,6 +796,62 @@ MagickExport LinkedListInfo *GetConfigureOptions(const char *filename,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static MagickBooleanType AppendConfigurePath(LinkedListInfo *paths,
+  const char *path)
+{
+  char
+    *directory;
+
+  directory=ConstantString(path);
+  if (directory == (char *) NULL)
+    return(MagickFalse);
+  if (AppendValueToLinkedList(paths,directory) == MagickFalse)
+    {
+      directory=DestroyString(directory);
+      return(MagickFalse);
+    }
+  return(MagickTrue);
+}
+
+static void AppendUserConfigurePaths(LinkedListInfo *paths)
+{
+  char
+    *home,
+    path[MagickPathExtent];
+
+  home=GetEnvironmentValue("XDG_CONFIG_HOME");
+#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__MINGW32__)
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("LOCALAPPDATA");
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("APPDATA");
+  if (home == (char *) NULL)
+    home=GetEnvironmentValue("USERPROFILE");
+#endif
+  if (home != (char *) NULL)
+    {
+      /*
+        Search $XDG_CONFIG_HOME/ImageMagick.
+      */
+      (void) FormatLocaleString(path,MagickPathExtent,"%s%sImageMagick%s",
+        home,DirectorySeparator,DirectorySeparator);
+      (void) AppendConfigurePath(paths,path);
+      home=DestroyString(home);
+    }
+  home=GetEnvironmentValue("HOME");
+  if (home != (char *) NULL)
+    {
+      /*
+        Search $HOME/.config/ImageMagick.
+      */
+      (void) FormatLocaleString(path,MagickPathExtent,
+        "%s%s.config%sImageMagick%s",home,DirectorySeparator,
+        DirectorySeparator,DirectorySeparator);
+      (void) AppendConfigurePath(paths,path);
+      home=DestroyString(home);
+    }
+}
+
 MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
   ExceptionInfo *exception)
 {
@@ -766,6 +867,8 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",filename);
   (void) CopyMagickString(path,filename,MagickPathExtent);
   paths=NewLinkedList(0);
+  if (paths == (LinkedListInfo *) NULL)
+    return((LinkedListInfo *) NULL);
   {
     char
       *configure_path;
@@ -780,9 +883,9 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
           *p,
           *q;
 
-        for (p=configure_path-1; p != (char *) NULL; )
+        for (p=configure_path; p != (char *) NULL; )
         {
-          (void) CopyMagickString(path,p+1,MagickPathExtent);
+          (void) CopyMagickString(path,p,MagickPathExtent);
           q=strchr(path,DirectoryListSeparator);
           if (q != (char *) NULL)
             *q='\0';
@@ -790,27 +893,26 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
           if ((q >= path) && (*q != *DirectorySeparator))
             (void) ConcatenateMagickString(path,DirectorySeparator,
               MagickPathExtent);
-          (void) AppendValueToLinkedList(paths,ConstantString(path));
-          p=strchr(p+1,DirectoryListSeparator);
+          (void) AppendConfigurePath(paths,path);
+          p=strchr(p,DirectoryListSeparator);
+          if (p != (char *) NULL)
+            p++;
         }
         configure_path=DestroyString(configure_path);
       }
   }
 #if defined(MAGICKCORE_INSTALLED_SUPPORT)
 #if defined(MAGICKCORE_SHARE_PATH)
-  (void) AppendValueToLinkedList(paths,ConstantString(MAGICKCORE_SHARE_PATH));
+  (void) AppendConfigurePath(paths,MAGICKCORE_SHARE_PATH);
 #endif
 #if defined(MAGICKCORE_SHAREARCH_PATH)
-  (void) AppendValueToLinkedList(paths,ConstantString(
-    MAGICKCORE_SHAREARCH_PATH));
+  (void) AppendConfigurePath(paths,MAGICKCORE_SHAREARCH_PATH);
 #endif
 #if defined(MAGICKCORE_CONFIGURE_PATH)
-  (void) AppendValueToLinkedList(paths,ConstantString(
-    MAGICKCORE_CONFIGURE_PATH));
+  (void) AppendConfigurePath(paths,MAGICKCORE_CONFIGURE_PATH);
 #endif
 #if defined(MAGICKCORE_DOCUMENTATION_PATH)
-  (void) AppendValueToLinkedList(paths,ConstantString(
-    MAGICKCORE_DOCUMENTATION_PATH));
+  (void) AppendConfigurePath(paths,MAGICKCORE_DOCUMENTATION_PATH);
 #endif
 #if defined(MAGICKCORE_WINDOWS_SUPPORT) && !(defined(MAGICKCORE_CONFIGURE_PATH) || defined(MAGICKCORE_SHARE_PATH))
   {
@@ -825,7 +927,7 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
       {
         (void) FormatLocaleString(path,MagickPathExtent,"%s%s",(char *)
           key_value,DirectorySeparator);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
         key_value=(unsigned char *) RelinquishMagickMemory(key_value);
       }
   }
@@ -844,17 +946,17 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
 #if !defined(MAGICKCORE_POSIX_SUPPORT) || defined( __VMS )
         (void) FormatLocaleString(path,MagickPathExtent,"%s%s",home,
           DirectorySeparator);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
 #else
         (void) FormatLocaleString(path,MagickPathExtent,"%s/etc/%s/",home,
           MAGICKCORE_CONFIGURE_RELATIVE_PATH);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
         (void) FormatLocaleString(path,MagickPathExtent,"%s/share/%s/",home,
           MAGICKCORE_SHARE_RELATIVE_PATH);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
         (void) FormatLocaleString(path,MagickPathExtent,"%s",
           MAGICKCORE_SHAREARCH_PATH);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
 #endif
         home=DestroyString(home);
       }
@@ -864,7 +966,7 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
 #if !defined(MAGICKCORE_POSIX_SUPPORT) || defined( __VMS )
       (void) FormatLocaleString(path,MagickPathExtent,"%s%s",GetClientPath(),
         DirectorySeparator);
-      (void) AppendValueToLinkedList(paths,ConstantString(path));
+      (void) AppendConfigurePath(paths,path);
 #else
       char
         prefix[MagickPathExtent];
@@ -876,56 +978,24 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
       ChopPathComponents(prefix,1);
       (void) FormatLocaleString(path,MagickPathExtent,"%s/etc/%s/",prefix,
         MAGICKCORE_CONFIGURE_RELATIVE_PATH);
-      (void) AppendValueToLinkedList(paths,ConstantString(path));
+      (void) AppendConfigurePath(paths,path);
       (void) FormatLocaleString(path,MagickPathExtent,"%s/share/%s/",prefix,
         MAGICKCORE_SHARE_RELATIVE_PATH);
-      (void) AppendValueToLinkedList(paths,ConstantString(path));
+      (void) AppendConfigurePath(paths,path);
       (void) FormatLocaleString(path,MagickPathExtent,"%s",
         MAGICKCORE_SHAREARCH_PATH);
-      (void) AppendValueToLinkedList(paths,ConstantString(path));
+      (void) AppendConfigurePath(paths,path);
 #endif
     }
   /*
     Search current directory.
   */
-  (void) AppendValueToLinkedList(paths,ConstantString(""));
+  (void) AppendConfigurePath(paths,"");
 #endif
-  {
-    char
-      *home;
-
-    home=GetEnvironmentValue("XDG_CONFIG_HOME");
-#if defined(MAGICKCORE_WINDOWS_SUPPORT) || defined(__MINGW32__)
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("LOCALAPPDATA");
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("APPDATA");
-    if (home == (char *) NULL)
-      home=GetEnvironmentValue("USERPROFILE");
-#endif
-    if (home != (char *) NULL)
-      {
-        /*
-          Search $XDG_CONFIG_HOME/ImageMagick.
-        */
-        (void) FormatLocaleString(path,MagickPathExtent,"%s%sImageMagick%s",
-          home,DirectorySeparator,DirectorySeparator);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
-        home=DestroyString(home);
-      }
-    home=GetEnvironmentValue("HOME");
-    if (home != (char *) NULL)
-      {
-        /*
-          Search $HOME/.config/ImageMagick.
-        */
-        (void) FormatLocaleString(path,MagickPathExtent,
-          "%s%s.config%sImageMagick%s",home,DirectorySeparator,
-          DirectorySeparator,DirectorySeparator);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
-        home=DestroyString(home);
-      }
-  }
+  /*
+    Search the per-user configuration directories.
+  */
+  AppendUserConfigurePaths(paths);
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
   {
     char
@@ -945,7 +1015,7 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
           DirectorySeparator);
         key_value=NTRegistryKeyLookup("ConfigurePath");
         if (key_value == (unsigned char *) NULL)
-          (void) AppendValueToLinkedList(paths,ConstantString(path));
+          (void) AppendConfigurePath(paths,path);
         else
           key_value=(unsigned char *) RelinquishMagickMemory(key_value);
       }
@@ -957,10 +1027,10 @@ MagickExport LinkedListInfo *GetConfigurePaths(const char *filename,
         */
         (void) FormatLocaleString(path,MagickPathExtent,"%s%s",module_path,
           DirectorySeparator);
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
         (void) FormatLocaleString(path,MagickPathExtent,"%s%s",module_path,
           "\\inc\\lib\\auto\\Image\\Magick\\");
-        (void) AppendValueToLinkedList(paths,ConstantString(path));
+        (void) AppendConfigurePath(paths,path);
       }
   }
 #endif
@@ -1015,7 +1085,7 @@ MagickExport const char *GetConfigureValue(const ConfigureInfo *configure_info)
 %  IsConfigureCacheInstantiated() determines if the configure list is
 %  instantiated.  If not, it instantiates the list and returns it.
 %
-%  The format of the IsConfigureInstantiated method is:
+%  The format of the IsConfigureCacheInstantiated method is:
 %
 %      MagickBooleanType IsConfigureCacheInstantiated(ExceptionInfo *exception)
 %
@@ -1036,6 +1106,70 @@ static MagickBooleanType IsConfigureCacheInstantiated(ExceptionInfo *exception)
       UnlockSemaphoreInfo(configure_semaphore);
     }
   return(configure_cache != (LinkedListInfo *) NULL ? MagickTrue : MagickFalse);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   I s U s e r C o n f i g u r e F i l e                                     %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  IsUserConfigureFile() returns MagickTrue if the path, as returned by
+%  GetConfigureOptions(), names a configuration file in one of the per-user
+%  configuration directories (e.g. $HOME/.config/ImageMagick).  These files are
+%  under the control of the user rather than the administrator.
+%
+%  The format of the IsUserConfigureFile method is:
+%
+%      MagickBooleanType IsUserConfigureFile(const char *path,
+%        const char *filename)
+%
+%  A description of each parameter follows:
+%
+%    o path: the path of the configuration file.
+%
+%    o filename: the configuration file name (e.g. policy.xml).
+%
+*/
+MagickPrivate MagickBooleanType IsUserConfigureFile(const char *path,
+  const char *filename)
+{
+  char
+    user_path[MagickPathExtent];
+
+  const char
+    *element;
+
+  LinkedListInfo
+    *paths;
+
+  MagickBooleanType
+    status;
+
+  if ((path == (const char *) NULL) || (filename == (const char *) NULL))
+    return(MagickFalse);
+  paths=NewLinkedList(0);
+  AppendUserConfigurePaths(paths);
+  status=MagickFalse;
+  ResetLinkedListIterator(paths);
+  element=(const char *) GetNextValueInLinkedList(paths);
+  while (element != (const char *) NULL)
+  {
+    (void) FormatLocaleString(user_path,MagickPathExtent,"%s%s",element,filename);
+    if (strcmp(path,user_path) == 0)
+      {
+        status=MagickTrue;
+        break;
+      }
+    element=(const char *) GetNextValueInLinkedList(paths);
+  }
+  paths=DestroyLinkedList(paths,RelinquishMagickMemory);
+  return(status);
 }
 
 /*
@@ -1093,6 +1227,7 @@ MagickExport MagickBooleanType ListConfigureInfo(FILE *file,
     if (configure_info[i]->stealth != MagickFalse)
       continue;
     if ((path == (const char *) NULL) ||
+        (configure_info[i]->path == (char *) NULL) ||
         (LocaleCompare(path,configure_info[i]->path) != 0))
       {
         if (configure_info[i]->path != (char *) NULL)
@@ -1123,7 +1258,7 @@ MagickExport MagickBooleanType ListConfigureInfo(FILE *file,
   return(MagickTrue);
 }
 
-#if !MAGICKCORE_ZERO_CONFIGURATION_SUPPORT
+#if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -1169,7 +1304,7 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
   const char
     *q;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   size_t
@@ -1189,26 +1324,29 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
     /*
       Interpret XML.
     */
+    if (SkipXMLComment(&q) == MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ConfigureError,"UnterminatedComment","`%s'",filename);
+        status=MagickFalse;
+        break;
+      }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
       break;
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
-        /*
-          Doctype element.
-        */
-        while ((LocaleNCompare(q,"]>",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
-        continue;
-      }
-    if (LocaleNCompare(keyword,"<!--",4) == 0)
-      {
-        /*
-          Comment element.
-        */
-        while ((LocaleNCompare(q,"->",2) != 0) && (*q != '\0'))
-          (void) GetNextToken(q,&q,extent,token);
+        if (SkipXMLDocType(&q) == MagickFalse)
+          {
+            /*
+              Detect unterminated DOCTYPE.
+            */
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ConfigureError,"UnterminatedDOCTYPE","`%s'",filename);
+            status=MagickFalse;
+            break;
+          }
         continue;
       }
     if (LocaleCompare(keyword,"<include") == 0)
@@ -1225,7 +1363,7 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
           (void) GetNextToken(q,&q,extent,token);
           if (LocaleCompare(keyword,"file") == 0)
             {
-              if (depth > MagickMaxRecursionDepth)
+              if (depth >= MagickMaxRecursionDepth)
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   ConfigureError,"IncludeElementNestedTooDeeply","`%s'",token);
               else
@@ -1245,13 +1383,17 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
                   file_xml=FileToXML(path,~0UL);
                   if (file_xml != (char *) NULL)
                     {
-                      status&=(MagickStatusType) LoadConfigureCache(cache,
-                        file_xml,path,depth+1,exception);
+                      if (LoadConfigureCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                        status=MagickFalse;
                       file_xml=DestroyString(file_xml);
+                      if (status == MagickFalse)
+                        break;
                     }
                 }
             }
         }
+        if (status == MagickFalse)
+          break;
         continue;
       }
     if (LocaleCompare(keyword,"<configure") == 0)
@@ -1259,6 +1401,9 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
         /*
           Configure element.
         */
+        if (configure_info != (ConfigureInfo *) NULL)
+          configure_info=(ConfigureInfo *) DestroyConfigureElement(
+            configure_info);  /* previous element was never terminated */
         configure_info=(ConfigureInfo *) AcquireCriticalMemory(
           sizeof(*configure_info));
         (void) memset(configure_info,0,sizeof(*configure_info));
@@ -1270,13 +1415,27 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
     if (configure_info == (ConfigureInfo *) NULL)
       continue;
     if ((LocaleCompare(keyword,"/>") == 0) ||
-        (LocaleCompare(keyword,"</policy>") == 0))
+        (LocaleCompare(keyword,"</configure>") == 0))
       {
+        if (configure_info->name == (char *) NULL)
+          {
+            /*
+              An unnamed entry can never be looked up; discard it.
+            */
+            configure_info=(ConfigureInfo *) DestroyConfigureElement(
+              configure_info);
+            continue;
+          }
         status=AppendValueToLinkedList(cache,configure_info);
         if (status == MagickFalse)
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'",
-            configure_info->name);
+          {
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              ResourceLimitError,"MemoryAllocationFailed","`%s'",
+              configure_info->name);
+            configure_info=(ConfigureInfo *) DestroyConfigureElement(
+              configure_info);
+            break;
+          }
         configure_info=(ConfigureInfo *) NULL;
         continue;
       }
@@ -1295,6 +1454,8 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"name") == 0)
           {
+            if (configure_info->name != (char *) NULL)
+              configure_info->name=DestroyString(configure_info->name);
             configure_info->name=ConstantString(token);
             break;
           }
@@ -1315,6 +1476,8 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
       {
         if (LocaleCompare((char *) keyword,"value") == 0)
           {
+            if (configure_info->value != (char *) NULL)
+              configure_info->value=DestroyString(configure_info->value);
             configure_info->value=ConstantString(token);
             break;
           }
@@ -1324,7 +1487,9 @@ static MagickBooleanType LoadConfigureCache(LinkedListInfo *cache,
         break;
     }
   }
+  if (configure_info != (ConfigureInfo *) NULL)
+    configure_info=(ConfigureInfo *) DestroyConfigureElement(configure_info);
   token=(char *) RelinquishMagickMemory(token);
-  return(status != 0 ? MagickTrue : MagickFalse);
+  return(status);
 }
 #endif

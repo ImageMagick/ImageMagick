@@ -58,6 +58,7 @@
 #include "MagickCore/string_.h"
 #include "MagickCore/module.h"
 #include "MagickCore/utility.h"
+#include "MagickCore/utility-private.h"
 #include "MagickCore/xwindow.h"
 #include "MagickCore/xwindow-private.h"
 
@@ -92,6 +93,17 @@ static MagickBooleanType
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType IsInlineFileAccessible(const char *filename)
+{
+  if ((filename == (const char *) NULL) || (*filename == '\0'))
+    return(MagickFalse);
+  if ((*filename == '|') || (LocaleCompare(filename,"-") == 0) ||
+      (LocaleNCompare(filename,"fd:",3) == 0))
+    return(MagickFalse);
+  return(IsPathAccessible(filename));
+}
+
 static Image *ReadINLINEImage(const ImageInfo *image_info,
   ExceptionInfo *exception)
 {
@@ -136,6 +148,12 @@ static Image *ReadINLINEImage(const ImageInfo *image_info,
       filename=DestroyString(filename);
       return(data_image);
     }
+  if (IsInlineFileAccessible(image_info->filename) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+        "NotAuthorized","`%s'",image_info->filename);
+      return((Image *) NULL);
+    }
   image=AcquireImage(image_info,exception);
   status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
   if (status == MagickFalse)
@@ -151,6 +169,7 @@ static Image *ReadINLINEImage(const ImageInfo *image_info,
   count=0;
   for (i=0; inline_image != (unsigned char *) NULL; i+=count)
   {
+    errno=0;  /* a stale EINTR must not turn EOF into an endless retry loop */
     count=(ssize_t) ReadBlob(image,quantum,inline_image+i);
     if (count <= 0)
       {
@@ -170,8 +189,11 @@ static Image *ReadINLINEImage(const ImageInfo *image_info,
     {
       (void) ThrowMagickException(exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      (void) CloseBlob(image);
+      image=DestroyImageList(image);
       return((Image *) NULL);
     }
+  (void) CloseBlob(image);
   inline_image[i+count]='\0';
   image=DestroyImageList(image);
   image=ReadInlineImage(image_info,(char *) inline_image,exception);
@@ -211,11 +233,13 @@ ModuleExport size_t RegisterINLINEImage(void)
   entry->decoder=(DecodeImageHandler *) ReadINLINEImage;
   entry->encoder=(EncodeImageHandler *) WriteINLINEImage;
   entry->format_type=ImplicitFormatType;
+  entry->flags|=CoderExplicitAllowedFlag;
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("INLINE","INLINE","Base64-encoded inline images");
   entry->decoder=(DecodeImageHandler *) ReadINLINEImage;
   entry->encoder=(EncodeImageHandler *) WriteINLINEImage;
   entry->format_type=ImplicitFormatType;
+  entry->flags|=CoderExplicitAllowedFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -316,7 +340,7 @@ static MagickBooleanType WriteINLINEImage(const ImageInfo *image_info,
       (GetMagickMimeType(magick_info) == (const char *) NULL))
     {
       write_info=DestroyImageInfo(write_info);
-      ThrowWriterException(CorruptImageError,"ImageTypeNotSupported");
+      ThrowWriterException(ImageError,"ImageTypeNotSupported");
     }
   (void) CopyMagickString(image->filename,write_info->filename,
     MagickPathExtent);
@@ -332,14 +356,17 @@ static MagickBooleanType WriteINLINEImage(const ImageInfo *image_info,
     {
       write_info=DestroyImageInfo(write_info);
       (void) CloseBlob(image);
-      return(MagickTrue);
+      return(MagickFalse);
     }
   blob=(unsigned char *) ImageToBlob(write_info,write_image,&blob_length,
     exception);
   write_image=DestroyImage(write_image);
   write_info=DestroyImageInfo(write_info);
   if (blob == (unsigned char *) NULL)
-    return(MagickFalse);
+    {
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   encode_length=0;
   base64=Base64Encode(blob,blob_length,&encode_length);
   blob=(unsigned char *) RelinquishMagickMemory(blob);
@@ -350,8 +377,10 @@ static MagickBooleanType WriteINLINEImage(const ImageInfo *image_info,
   */
   (void) FormatLocaleString(message,MagickPathExtent,"data:%s;base64,",
     GetMagickMimeType(magick_info));
-  (void) WriteBlobString(image,message);
-  (void) WriteBlobString(image,base64);
+  if (WriteBlobString(image,message) != (ssize_t) strlen(message))
+    status=MagickFalse;
+  if (WriteBlobString(image,base64) != (ssize_t) encode_length)
+    status=MagickFalse;
   base64=DestroyString(base64);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;

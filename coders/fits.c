@@ -191,6 +191,8 @@ static MagickOffsetType GetFITSPixelExtrema(Image *image,
   *maxima=(-MagickMaximumValue);
   for (i=0; i < (MagickOffsetType) number_pixels; i++)
   {
+    if (EOFBlob(image) != MagickFalse)
+      break;
     pixel=GetFITSPixel(image,bits_per_pixel);
     if (pixel < *minima)
       *minima=pixel;
@@ -203,6 +205,31 @@ static MagickOffsetType GetFITSPixelExtrema(Image *image,
 static inline double GetFITSPixelRange(const size_t depth)
 {
   return((double) ((MagickOffsetType) GetQuantumRange(depth)));
+}
+
+static MagickBooleanType IsFITSDataAvailable(Image *image,
+  const MagickSizeType number_pixels,const int bits_per_pixel)
+{
+  MagickOffsetType
+    offset;
+
+  MagickSizeType
+    blob_size,
+    bytes_per_pixel;
+
+  /*
+    Verify the blob holds enough data for the declared geometry.
+  */
+  bytes_per_pixel=(MagickSizeType) (MagickAbsoluteValue(bits_per_pixel)/8);
+  if (bytes_per_pixel == 0)
+    return(MagickFalse);
+  offset=TellBlob(image);
+  blob_size=GetBlobSize(image);
+  if ((offset < 0) || ((MagickSizeType) offset > blob_size))
+    return(MagickFalse);
+  if (number_pixels > ((blob_size-(MagickSizeType) offset)/bytes_per_pixel))
+    return(MagickFalse);
+  return(MagickTrue);
 }
 
 static void SetFITSUnsignedPixels(const size_t length,
@@ -226,7 +253,6 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
   typedef struct _FITSInfo
   {
     MagickBooleanType
-      extend,
       simple;
 
     int
@@ -266,6 +292,7 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
     c;
 
   MagickBooleanType
+    header_error,
     status;
 
   MagickSizeType
@@ -277,6 +304,10 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
 
   Quantum
     *q;
+
+  size_t
+   comment_extent = 0,
+   comment_offset = 0;
 
   ssize_t
     count,
@@ -306,7 +337,6 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
     Initialize image header.
   */
   (void) memset(&fits_info,0,sizeof(fits_info));
-  fits_info.extend=MagickFalse;
   fits_info.simple=MagickFalse;
   fits_info.bits_per_pixel=8;
   fits_info.columns=1;
@@ -320,19 +350,36 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
   fits_info.endian=MSBEndian;
   do
   {
+    MagickOffsetType
+      image_offset;
+
     /*
       Decode image header.
     */
+    image_offset=TellBlob(image);
+    header_error=MagickFalse;
     for (comment=(char *) NULL; EOFBlob(image) == MagickFalse; )
     {
+      MagickOffsetType
+        record_offset;
+
+      record_offset=TellBlob(image);
       for ( ; EOFBlob(image) == MagickFalse; )
       {
         char
           *p;
 
+        /*
+          A short read is fatal: a read error (e.g. corrupt compressed stream)
+          does not set the EOF flag, so we must not rely on EOFBlob() alone
+          to terminate header parsing.
+        */
         count=ReadBlob(image,8,(unsigned char *) keyword);
         if (count != 8)
-          break;
+          {
+            header_error=MagickTrue;
+            break;
+          }
         for (i=0; i < 8; i++)
         {
           if (isspace((int) ((unsigned char) keyword[i])) != 0)
@@ -343,7 +390,10 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         count=ReadBlob(image,72,(unsigned char *) value);
         value[72]='\0';
         if (count != 72)
-          break;
+          {
+            header_error=MagickTrue;
+            break;
+          }
         p=value;
         if (*p == '=')
           {
@@ -353,9 +403,6 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
           }
         if (LocaleCompare(keyword,"end") == 0)
           break;
-        if (LocaleCompare(keyword,"extend") == 0)
-          fits_info.extend=(*p == 'T') || (*p == 't') ? MagickTrue :
-            MagickFalse;
         if (LocaleCompare(keyword,"simple") == 0)
           fits_info.simple=(*p == 'T') || (*p == 't') ? MagickTrue :
             MagickFalse;
@@ -379,10 +426,40 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
           fits_info.scale=StringToDouble(p,(char **) NULL);
         if (LocaleCompare(keyword,"comment") == 0)
           {
+            size_t length = strlen(p);
             if (comment == (char *) NULL)
-              comment=ConstantString(p);
-            else
-              (void) ConcatenateString(&comment,p);
+              {
+                comment_extent=length+MagickPathExtent;
+                comment=(char *) AcquireQuantumMemory(comment_extent,
+                  sizeof(*comment));
+                if (comment != (char *) NULL)
+                  {
+                    (void) CopyMagickString(comment,p,comment_extent);
+                    comment_offset=length;
+                  }
+             }
+           else
+             {
+               if ((comment_offset+length) >= comment_extent)
+                 {
+                   char
+                     *new_comment;
+
+                   comment_extent=2*(comment_offset+length)+MagickPathExtent;
+                   new_comment=(char *) ResizeQuantumMemory(comment,
+                     comment_extent,sizeof(*comment));
+                   if (new_comment == (char *) NULL)
+                     comment=(char *) NULL;  /* old block already released */
+                   else
+                     comment=new_comment;
+                 }
+               if (comment != (char *) NULL)
+                 {
+                   (void) CopyMagickString(comment+comment_offset,p,
+                     comment_extent-comment_offset);
+                   comment_offset+=length;
+                 }
+             }
           }
         if (LocaleCompare(keyword,"xendian") == 0)
           {
@@ -394,11 +471,19 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         (void) FormatLocaleString(property,MagickPathExtent,"fits:%s",keyword);
         (void) SetImageProperty(image,property,p,exception);
       }
+      if (header_error != MagickFalse)
+        break;
+      if (TellBlob(image) <= record_offset)
+        {
+          /*
+            No forward progress through the stream; bail out rather than spin.
+          */
+          header_error=MagickTrue;
+          break;
+        }
       c=0;
       while (((TellBlob(image) % FITSBlocksize) != 0) && (c != EOF))
         c=ReadBlobByte(image);
-      if (fits_info.extend == MagickFalse)
-        break;
       if ((fits_info.bits_per_pixel != 8) &&
           (fits_info.bits_per_pixel != 16) &&
           (fits_info.bits_per_pixel != 32) &&
@@ -430,20 +515,24 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
         (void) SetImageProperty(image,"comment",comment,exception);
         comment=DestroyString(comment);
       }
-    if (EOFBlob(image) != MagickFalse)
-      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-        image->filename);
+    if ((header_error != MagickFalse) || (EOFBlob(image) != MagickFalse))
+      {
+        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+          image->filename);
+        status=MagickFalse;
+        break;
+      }
     number_pixels=((MagickSizeType) fits_info.columns*fits_info.rows);
     if ((fits_info.simple == MagickFalse) || (fits_info.number_axes < 1) ||
         (fits_info.number_axes > 4) || (number_pixels == 0) ||
         (fits_info.number_planes <= 0))
       {
-        number_pixels=number_pixels*
-          MagickAbsoluteValue(fits_info.bits_per_pixel)/8;
-        number_pixels=((number_pixels+FITSBlocksize-1)/FITSBlocksize)*
-          FITSBlocksize;
+        number_pixels=number_pixels*MagickAbsoluteValue(fits_info.bits_per_pixel)/8;
+        number_pixels=((number_pixels+FITSBlocksize-1)/FITSBlocksize)*FITSBlocksize;
         (void) SeekBlob(image,(MagickOffsetType) number_pixels,SEEK_CUR);
       }
+    if (AcquireMagickResource(ListLengthResource,fits_info.number_planes) == MagickFalse)
+      ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
     for (scene=0; scene < (ssize_t) fits_info.number_planes; scene++)
     {
       image->columns=(size_t) fits_info.columns;
@@ -455,6 +544,8 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
       if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
         if (image->scene >= (image_info->scene+image_info->number_scenes-1))
           break;
+      if (IsFITSDataAvailable(image,number_pixels,fits_info.bits_per_pixel) == MagickFalse)
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
       status=SetImageExtent(image,image->columns,image->rows,exception);
       if (status == MagickFalse)
         return(DestroyImageList(image));
@@ -473,7 +564,9 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
               fits_info.bits_per_pixel);
         }
       else
-        fits_info.max_data=GetFITSPixelRange((size_t) fits_info.bits_per_pixel);
+        if (fits_info.bits_per_pixel > 0)
+          fits_info.max_data=GetFITSPixelRange((size_t)
+            fits_info.bits_per_pixel);
       /*
         Convert FITS pixels to pixel packets.
       */
@@ -504,11 +597,14 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
             if (status == MagickFalse)
               break;
           }
+        if (EOFBlob(image) != MagickFalse)
+          break;
       }
       if (EOFBlob(image) != MagickFalse)
         {
           ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
             image->filename);
+          status=MagickFalse;
           break;
         }
       /*
@@ -540,10 +636,12 @@ static Image *ReadFITSImage(const ImageInfo *image_info,
       c=ReadBlobByte(image);
     if (TellBlob(image) >= (MagickOffsetType) GetBlobSize(image))
       break;
-    if (EOFBlob(image) != MagickFalse)
+    if ((EOFBlob(image) != MagickFalse) || (c == EOF) ||
+        (TellBlob(image) <= image_offset))
       {
         ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
           image->filename);
+        status=MagickFalse;
         break;
       }
     /*
@@ -824,7 +922,10 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
               pixels);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
             image->rows);
           if (status == MagickFalse)
@@ -850,12 +951,17 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
               pixels);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
             image->rows);
           if (status == MagickFalse)
             break;
         }
+        if (status == MagickFalse)
+          break;
         length=GetQuantumExtent(image,quantum_info,GreenQuantum);
         for (y=(ssize_t) image->rows-1; y >= 0; y--)
         {
@@ -873,12 +979,17 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
               pixels);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
             image->rows);
           if (status == MagickFalse)
             break;
         }
+        if (status == MagickFalse)
+          break;
         length=GetQuantumExtent(image,quantum_info,BlueQuantum);
         for (y=(ssize_t) image->rows-1; y >= 0; y--)
         {
@@ -896,7 +1007,10 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
               pixels);
           count=WriteBlob(image,length,pixels);
           if (count != (ssize_t) length)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
             image->rows);
           if (status == MagickFalse)
@@ -904,6 +1018,8 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
         }
       }
     quantum_info=DestroyQuantumInfo(quantum_info);
+    if (status == MagickFalse)
+      break;
     length=(size_t) (FITSBlocksize-TellBlob(image) % FITSBlocksize);
     if (length != FITSBlocksize)
       {

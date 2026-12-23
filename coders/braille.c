@@ -98,23 +98,23 @@ ModuleExport size_t RegisterBRAILLEImage(void)
 
   entry=AcquireMagickInfo("BRAILLE","BRF","BRF ASCII Braille format");
   entry->encoder=(EncodeImageHandler *) WriteBRAILLEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=(~CoderAdjoinFlag);
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("BRAILLE","UBRL","Unicode Text format");
   entry->encoder=(EncodeImageHandler *) WriteBRAILLEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=(~CoderAdjoinFlag);
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("BRAILLE","UBRL6","Unicode Text format 6dot");
   entry->encoder=(EncodeImageHandler *) WriteBRAILLEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=(~CoderAdjoinFlag);
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("BRAILLE","ISOBRL","ISO/TR 11548-1 format");
   entry->encoder=(EncodeImageHandler *) WriteBRAILLEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=(~CoderAdjoinFlag);
   (void) RegisterMagickInfo(entry);
   entry=AcquireMagickInfo("BRAILLE","ISOBRL6","ISO/TR 11548-1 format 6dot");
   entry->encoder=(EncodeImageHandler *) WriteBRAILLEImage;
-  entry->flags^=CoderAdjoinFlag;
+  entry->flags&=(~CoderAdjoinFlag);
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -209,11 +209,16 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
     polarity;
 
   size_t
-    cell_height = 4;
+    cell_height = 4,
+    row_extent;
 
   ssize_t
     x,
     y;
+
+  unsigned char
+    *pixels,
+    *q;
 
   /*
     Open output image file.
@@ -248,6 +253,16 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  row_extent=image->columns/2+image->columns % 2;
+  if (row_extent > ((size_t) MAGICK_SSIZE_MAX-1)/(unicode != 0 ? 3 : 1))
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  if (unicode != 0)
+    row_extent*=3;
+  if (iso_11548_1 == 0)
+    row_extent++;
+  pixels=(unsigned char *) AcquireQuantumMemory(row_extent,sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
+    ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   if (iso_11548_1 == 0)
     {
       value=GetImageProperty(image,"label",exception);
@@ -259,25 +274,31 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
         }
       if (image->page.x != 0)
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"X: %.20g\n",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"X: %.17g\n",
             (double) image->page.x);
           (void) WriteBlobString(image,buffer);
         }
       if (image->page.y != 0)
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"Y: %.20g\n",
+          (void) FormatLocaleString(buffer,MagickPathExtent,"Y: %.17g\n",
             (double) image->page.y);
           (void) WriteBlobString(image,buffer);
         }
-      (void) FormatLocaleString(buffer,MagickPathExtent,"Width: %.20g\n",
+      (void) FormatLocaleString(buffer,MagickPathExtent,"Width: %.17g\n",
         (double) (image->columns+(image->columns % 2)));
       (void) WriteBlobString(image,buffer);
-      (void) FormatLocaleString(buffer,MagickPathExtent,"Height: %.20g\n",
+      (void) FormatLocaleString(buffer,MagickPathExtent,"Height: %.17g\n",
         (double) image->rows);
       (void) WriteBlobString(image,buffer);
       (void) WriteBlobString(image,"\n");
     }
-  (void) SetImageType(image,BilevelType,exception);
+  status=SetImageType(image,BilevelType,exception);
+  if (status == MagickFalse)
+    {
+      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+      (void) CloseBlob(image);
+      return(MagickFalse);
+    }
   polarity=0;
   if (image->storage_class == PseudoClass)
     {
@@ -293,7 +314,11 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
       cell_height=(size_t) ((ssize_t) image->rows-y);
     p=GetVirtualPixels(image,0,y,image->columns,cell_height,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
+    q=pixels;
     for (x=0; x < (ssize_t) image->columns; x+=2)
     {
       MagickBooleanType
@@ -326,16 +351,12 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
         }
       if (unicode != 0)
         {
-          unsigned char
-            utf8[3];
-
           /*
             Unicode text.
           */
-          utf8[0]=(unsigned char) (0xe0 | ((0x28 >> 4) & 0x0f));
-          utf8[1]=0x80| ((0x28 << 2) & 0x3f) | (cell >> 6);
-          utf8[2]=0x80| (cell & 0x3f);
-          (void) WriteBlob(image,3,utf8);
+          *q++=(unsigned char) 0xe2;
+          *q++=(unsigned char) (0xa0 | (cell >> 6));
+          *q++=(unsigned char) (0x80 | (cell & 0x3f));
         }
       else
         if (iso_11548_1 != 0)
@@ -343,7 +364,7 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
             /*
               ISO/TR 11548-1 binary.
             */
-            (void) WriteBlobByte(image,cell);
+            *q++=cell;
           }
         else
           {
@@ -363,16 +384,22 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
             /*
               BRF.
             */
-            (void) WriteBlobByte(image,iso_to_brf[cell]);
+            *q++=iso_to_brf[cell & 0x3f];
           }
     }
     if (iso_11548_1 == 0)
-      (void) WriteBlobByte(image,'\n');
+      *q++='\n';
+    if (WriteBlob(image,row_extent,pixels) != (ssize_t) row_extent)
+      {
+        status=MagickFalse;
+        break;
+      }
     status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
       image->rows);
     if (status == MagickFalse)
       break;
   }
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

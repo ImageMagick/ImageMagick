@@ -278,18 +278,34 @@ static inline void JXLSetFormat(Image *image,JxlPixelFormat *pixel_format,
       if ((format == FloatingPointQuantumFormat) &&
           (pixel_format->data_type == JXL_TYPE_UINT16))
         {
-          pixel_format->data_type=JXL_TYPE_FLOAT16;
+          /*
+            Request 32-bit floats: the pixels are imported as FloatPixel, a
+            half-float buffer would be under-sized and misinterpreted.
+          */
+          pixel_format->data_type=JXL_TYPE_FLOAT;
           (void) SetImageProperty(image,"quantum:format","floating-point",
             exception);
         }
     }
 }
 
-static inline void JXLInitImage(Image *image,JxlBasicInfo *basic_info)
+static inline void JXLInitImage(Image *image,JxlBasicInfo *basic_info,
+  ExceptionInfo *exception)
 {
   image->columns=basic_info->xsize;
   image->rows=basic_info->ysize;
   image->depth=basic_info->bits_per_sample;
+  if (basic_info->exponent_bits_per_sample != 0)
+    {
+      /*
+        Floating-point samples, e.g. half floats, can exceed the range of an
+        integer buffer.
+      */
+      (void) SetImageProperty(image,"quantum:format","floating-point",
+        exception);
+    }
+  if (basic_info->num_color_channels == 1)
+    image->colorspace=GRAYColorspace;
   if (basic_info->alpha_bits != 0)
     image->alpha_trait=BlendPixelTrait;
   image->orientation=JXLOrientationToOrientation(basic_info->orientation);
@@ -297,10 +313,68 @@ static inline void JXLInitImage(Image *image,JxlBasicInfo *basic_info)
     {
       if ((basic_info->animation.tps_numerator > 0) &&
           (basic_info->animation.tps_denominator > 0))
-      image->ticks_per_second=basic_info->animation.tps_numerator /
-        basic_info->animation.tps_denominator;
+        image->ticks_per_second=(ssize_t) basic_info->animation.tps_numerator;
       image->iterations=basic_info->animation.num_loops;
     }
+}
+
+static inline size_t JXLGetDelay(const JxlBasicInfo *basic_info,
+  const uint32_t duration)
+{
+  uint64_t
+    delay;
+
+  /*
+    The image ticks per second is tps_numerator, the duration is in units of
+    tps_denominator ticks.
+  */
+  delay=(uint64_t) duration;
+  if ((basic_info->have_animation == JXL_TRUE) &&
+      (basic_info->animation.tps_numerator > 0) &&
+      (basic_info->animation.tps_denominator > 0))
+    delay*=(uint64_t) basic_info->animation.tps_denominator;
+  return((size_t) MagickMin(delay,(uint64_t) MAGICK_SSIZE_MAX));
+}
+
+static inline size_t JXLGetMaxBoxSize(void)
+{
+  return(MagickMin(GetMaxProfileSize(),(size_t) 16*1024*1024));
+}
+
+static inline void JXLReleaseBoxBuffer(JxlDecoder *jxl_info,
+  StringInfo *profile)
+{
+  size_t
+    length,
+    remaining;
+
+  /*
+    Release the box buffer and trim the profile to the bytes written.
+  */
+  remaining=JxlDecoderReleaseBoxBuffer(jxl_info);
+  if (profile != (StringInfo *) NULL)
+    {
+      length=GetStringInfoLength(profile);
+      if (remaining <= length)
+        SetStringInfoLength(profile,length-remaining);
+      (void) memset(GetStringInfoDatum(profile)+GetStringInfoLength(profile),0,
+        MagickPathExtent);
+    }
+}
+
+static inline void JXLCopyColorInfo(Image *image,const Image *source,
+  ExceptionInfo *exception)
+{
+  const StringInfo
+    *profile;
+
+  image->colorspace=source->colorspace;
+  image->gamma=source->gamma;
+  image->chromaticity=source->chromaticity;
+  image->rendering_intent=source->rendering_intent;
+  profile=GetImageProfile(source,"icc");
+  if (profile != (const StringInfo *) NULL)
+    (void) SetImageProfile(image,"icc",profile,exception);
 }
 
 static inline MagickBooleanType JXLPatchExifProfile(StringInfo *exif_profile)
@@ -347,9 +421,17 @@ static inline MagickBooleanType JXLPatchExifProfile(StringInfo *exif_profile)
   return(MagickTrue);
 }
 
-static inline void JXLAddProfilesToImage(Image *image,
+static inline void JXLAddProfilesToImages(Image *images,
   StringInfo **exif_profile,StringInfo **xmp_profile,ExceptionInfo *exception)
 {
+  Image
+    *image,
+    *next;
+
+  if ((*exif_profile == (StringInfo *) NULL) &&
+      (*xmp_profile == (StringInfo *) NULL))
+    return;
+  image=GetFirstImageInList(images);
   if (*exif_profile != (StringInfo *) NULL)
     {
       if (JXLPatchExifProfile(*exif_profile) != MagickFalse)
@@ -365,6 +447,13 @@ static inline void JXLAddProfilesToImage(Image *image,
       (void) SetImageProfilePrivate(image,*xmp_profile,exception);
       *xmp_profile=(StringInfo *) NULL;
     }
+  /*
+    The boxes can precede or follow the codestream, the profiles apply to every
+    frame of an animation.
+  */
+  next=GetNextImageInList(image);
+  for ( ; next != (Image *) NULL; next=GetNextImageInList(next))
+    (void) CloneImageProfiles(next,image);
 }
 
 static Image *ReadJXLImage(const ImageInfo *image_info,
@@ -398,9 +487,11 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
   size_t
     extent = 0,
     image_count = 0,
+    input_length = 0,
     input_size;
 
   StringInfo
+    *box_profile = (StringInfo *) NULL,
     *exif_profile = (StringInfo *) NULL,
     *xmp_profile = (StringInfo *) NULL;
 
@@ -439,6 +530,7 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
     ThrowReaderException(CoderError,"MemoryAllocationFailed");
   (void) JxlDecoderSetKeepOrientation(jxl_info,JXL_TRUE);
   (void) JxlDecoderSetUnpremultiplyAlpha(jxl_info,JXL_TRUE);
+  (void) JxlDecoderSetDecompressBoxes(jxl_info,JXL_TRUE);
   events_wanted=(JxlDecoderStatus) (JXL_DEC_BASIC_INFO | JXL_DEC_BOX |
     JXL_DEC_FRAME);
   if (image_info->ping == MagickFalse)
@@ -495,16 +587,26 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
           count;
 
         remaining=JxlDecoderReleaseInput(jxl_info);
+        if (remaining > input_length)
+          remaining=input_length;
         if (remaining > 0)
-          (void) memmove(pixels,pixels+input_size-remaining,remaining);
+          (void) memmove(pixels,pixels+input_length-remaining,remaining);
         count=ReadBlob(image,input_size-remaining,pixels+remaining);
         if (count <= 0)
           {
+            /*
+              End of file: hand back any unconsumed bytes, then close input.
+            */
+            if (remaining > 0)
+              (void) JxlDecoderSetInput(jxl_info,(const uint8_t *) pixels,
+                remaining);
             JxlDecoderCloseInput(jxl_info);
+            input_length=remaining;
             break;
           }
+        input_length=remaining+(size_t) count;
         jxl_status=JxlDecoderSetInput(jxl_info,(const uint8_t *) pixels,
-          (size_t) count);
+          input_length);
         if (jxl_status == JXL_DEC_SUCCESS)
           jxl_status=JXL_DEC_NEED_MORE_INPUT;
         break;
@@ -523,10 +625,17 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
             (void) ThrowMagickException(exception,GetMagickModule(),
               MissingDelegateError,"NoDecodeDelegateForThisImageFormat","`%s'",
               image->filename);
+            jxl_status=JXL_DEC_ERROR;
             break;
           }
-        JXLInitImage(image,&basic_info);
+        JXLInitImage(image,&basic_info,exception);
         jxl_status=JXL_DEC_BASIC_INFO;
+        status=SetImageExtent(image,image->columns,image->rows,exception);
+        if (status == MagickFalse)
+          {
+            jxl_status=JXL_DEC_ERROR;
+            break;
+          }
         break;
       }
       case JXL_DEC_COLOR_ENCODING:
@@ -542,6 +651,32 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
 
         (void) memset(&color_encoding,0,sizeof(color_encoding));
         JXLSetFormat(image,&pixel_format,exception);
+        if ((basic_info.uses_original_profile == JXL_FALSE) &&
+            (pixel_format.data_type != JXL_TYPE_FLOAT) &&
+            (pixel_format.data_type != JXL_TYPE_FLOAT16))
+          {
+            JxlColorEncoding
+              original;
+
+            /*
+              XYB image whose original profile is an ICC: libjxl would fall
+              back to linear sRGB, request non-linear sRGB for integer samples
+              instead.
+            */
+            (void) memset(&original,0,sizeof(original));
+#if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
+            if (JxlDecoderGetColorAsEncodedProfile(jxl_info,
+                  JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) != JXL_DEC_SUCCESS)
+#else
+            if (JxlDecoderGetColorAsEncodedProfile(jxl_info,&pixel_format,
+                  JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) != JXL_DEC_SUCCESS)
+#endif
+              {
+                JxlColorEncodingSetToSRGB(&original,
+                  basic_info.num_color_channels == 1 ? JXL_TRUE : JXL_FALSE);
+                (void) JxlDecoderSetPreferredColorProfile(jxl_info,&original);
+              }
+          }
 #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
         jxl_status=JxlDecoderGetColorAsEncodedProfile(jxl_info,
           JXL_COLOR_PROFILE_TARGET_DATA,&color_encoding);
@@ -621,12 +756,15 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
         else
           if (jxl_status != JXL_DEC_ERROR)
             break;
+        /*
+          The decoded pixels can use a different profile than the original.
+        */
 #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
         jxl_status=JxlDecoderGetICCProfileSize(jxl_info,
-          JXL_COLOR_PROFILE_TARGET_ORIGINAL,&profile_size);
+          JXL_COLOR_PROFILE_TARGET_DATA,&profile_size);
 #else
         jxl_status=JxlDecoderGetICCProfileSize(jxl_info,&pixel_format,
-          JXL_COLOR_PROFILE_TARGET_ORIGINAL,&profile_size);
+          JXL_COLOR_PROFILE_TARGET_DATA,&profile_size);
 #endif
         if (jxl_status != JXL_DEC_SUCCESS)
           break;
@@ -635,11 +773,11 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
           {
   #if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
             jxl_status=JxlDecoderGetColorAsICCProfile(jxl_info,
-              JXL_COLOR_PROFILE_TARGET_ORIGINAL,GetStringInfoDatum(profile),
+              JXL_COLOR_PROFILE_TARGET_DATA,GetStringInfoDatum(profile),
               profile_size);
 #else
             jxl_status=JxlDecoderGetColorAsICCProfile(jxl_info,&pixel_format,
-              JXL_COLOR_PROFILE_TARGET_ORIGINAL,GetStringInfoDatum(profile),
+              JXL_COLOR_PROFILE_TARGET_DATA,GetStringInfoDatum(profile),
               profile_size);
 #endif
             if (jxl_status == JXL_DEC_SUCCESS)
@@ -658,19 +796,28 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
 
         if (image_count++ != 0)
           {
-            JXLAddProfilesToImage(image,&exif_profile,&xmp_profile,exception);
             /*
               Allocate next image structure.
             */
             AcquireNextImage(image_info,image,exception);
             if (GetNextImageInList(image) == (Image *) NULL)
-              break;
+              {
+                jxl_status=JXL_DEC_ERROR;
+                break;
+              }
             image=SyncNextImageInList(image);
-            JXLInitImage(image,&basic_info);
+            JXLInitImage(image,&basic_info,exception);
+            JXLCopyColorInfo(image,image->previous,exception);
+            status=SetImageExtent(image,image->columns,image->rows,exception);
+            if (status == MagickFalse)
+              {
+                jxl_status=JXL_DEC_ERROR;
+                break;
+              }
           }
         (void) memset(&frame_header,0,sizeof(frame_header));
         if (JxlDecoderGetFrameHeader(jxl_info,&frame_header) == JXL_DEC_SUCCESS)
-          image->delay=(size_t) frame_header.duration;
+          image->delay=JXLGetDelay(&basic_info,frame_header.duration);
         if ((basic_info.have_animation == JXL_TRUE) &&
             (basic_info.alpha_bits != 0))
           image->dispose=BackgroundDispose;
@@ -698,6 +845,7 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
               {
                 (void) ThrowMagickException(exception,GetMagickModule(),
                   CoderError,"MemoryAllocationFailed","`%s'",image->filename);
+                jxl_status=JXL_DEC_ERROR;
                 break;
               }
           }
@@ -719,6 +867,7 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
           {
             (void) ThrowMagickException(exception,GetMagickModule(),
               CorruptImageError,"UnableToReadImageData","`%s'",image->filename);
+            jxl_status=JXL_DEC_ERROR;
             break;
           }
         type=JXLDataTypeToStorageType(image,pixel_format.data_type,exception);
@@ -726,6 +875,7 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
           {
             (void) ThrowMagickException(exception,GetMagickModule(),
               CorruptImageError,"Unsupported data type","`%s'",image->filename);
+            jxl_status=JXL_DEC_ERROR;
             break;
           }
         if ((image->alpha_trait & BlendPixelTrait) != 0)
@@ -750,27 +900,39 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
         uint64_t
           size;
 
-        (void) JxlDecoderReleaseBoxBuffer(jxl_info);
-        jxl_status=JxlDecoderGetBoxType(jxl_info,type,JXL_FALSE);
+        JXLReleaseBoxBuffer(jxl_info,box_profile);
+        box_profile=(StringInfo *) NULL;
+        jxl_status=JxlDecoderGetBoxType(jxl_info,type,JXL_TRUE);
         if (jxl_status != JXL_DEC_SUCCESS)
           break;
         jxl_status=JxlDecoderGetBoxSizeRaw(jxl_info,&size);
-        if ((jxl_status != JXL_DEC_SUCCESS) || (size <= 8))
+        if (jxl_status != JXL_DEC_SUCCESS)
           break;
+        if ((size <= 8) || ((size-8) > (uint64_t) JXLGetMaxBoxSize()))
+          {
+            /*
+              Box without payload, unbounded or too large, keep decoding.
+            */
+            jxl_status=JXL_DEC_BOX;
+            break;
+          }
         size-=8;
         if (LocaleNCompare(type,"Exif",sizeof(type)) == 0)
           {
             /*
               Read Exif profile.
             */
-          if (exif_profile == (StringInfo *) NULL)
-            {
-              exif_profile=AcquireProfileStringInfo("exif",(size_t) size,
-                exception);
-              if (exif_profile != (StringInfo *) NULL)
-                jxl_status=JxlDecoderSetBoxBuffer(jxl_info,
-                  GetStringInfoDatum(exif_profile),(size_t) size);
-            }
+            if (exif_profile == (StringInfo *) NULL)
+              {
+                exif_profile=AcquireProfileStringInfo("exif",(size_t) size,
+                  exception);
+                if (exif_profile != (StringInfo *) NULL)
+                  {
+                    box_profile=exif_profile;
+                    jxl_status=JxlDecoderSetBoxBuffer(jxl_info,
+                      GetStringInfoDatum(exif_profile),(size_t) size);
+                  }
+              }
           }
         if (LocaleNCompare(type,"xml ",sizeof(type)) == 0)
           {
@@ -782,12 +944,55 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
                 xmp_profile=AcquireProfileStringInfo("xmp",(size_t) size,
                   exception);
                 if (xmp_profile != (StringInfo *) NULL)
-                  jxl_status=JxlDecoderSetBoxBuffer(jxl_info,
-                    GetStringInfoDatum(xmp_profile),(size_t) size);
+                  {
+                    box_profile=xmp_profile;
+                    jxl_status=JxlDecoderSetBoxBuffer(jxl_info,
+                      GetStringInfoDatum(xmp_profile),(size_t) size);
+                  }
               }
           }
         if (jxl_status == JXL_DEC_SUCCESS)
           jxl_status=JXL_DEC_BOX;
+        break;
+      }
+      case JXL_DEC_BOX_NEED_MORE_OUTPUT:
+      {
+        size_t
+          length,
+          remaining;
+
+        /*
+          The decompressed box is larger than the raw box, grow the profile.
+        */
+        if (box_profile == (StringInfo *) NULL)
+          {
+            jxl_status=JXL_DEC_ERROR;
+            break;
+          }
+        length=GetStringInfoLength(box_profile);
+        remaining=JxlDecoderReleaseBoxBuffer(jxl_info);
+        if (remaining > length)
+          {
+            jxl_status=JXL_DEC_ERROR;
+            break;
+          }
+        if (length > (JXLGetMaxBoxSize()/2))
+          {
+            /*
+              Too large, skip the remainder of the box.
+            */
+            if (box_profile == exif_profile)
+              exif_profile=DestroyStringInfo(exif_profile);
+            else
+              xmp_profile=DestroyStringInfo(xmp_profile);
+            box_profile=(StringInfo *) NULL;
+            break;
+          }
+        SetStringInfoLength(box_profile,length*2);
+        jxl_status=JxlDecoderSetBoxBuffer(jxl_info,GetStringInfoDatum(
+          box_profile)+(length-remaining),length*2-(length-remaining));
+        if (jxl_status == JXL_DEC_SUCCESS)
+          jxl_status=JXL_DEC_BOX_NEED_MORE_OUTPUT;
         break;
       }
       case JXL_DEC_SUCCESS:
@@ -802,8 +1007,8 @@ static Image *ReadJXLImage(const ImageInfo *image_info,
       }
     }
   }
-  (void) JxlDecoderReleaseBoxBuffer(jxl_info);
-  JXLAddProfilesToImage(image,&exif_profile,&xmp_profile,exception);
+  JXLReleaseBoxBuffer(jxl_info,box_profile);
+  JXLAddProfilesToImages(image,&exif_profile,&xmp_profile,exception);
   output_buffer=(unsigned char *) RelinquishMagickMemory(output_buffer);
   pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (runner != NULL)
@@ -922,39 +1127,136 @@ ModuleExport void UnregisterJXLImage(void)
 %
 */
 
-static JxlEncoderStatus JXLWriteMetadata(const Image *image,
-  JxlEncoder *jxl_info, const StringInfo *icc_profile)
+static inline float JXLGetDistance(float quality)
 {
-  JxlColorEncoding
-    color_encoding;
+#if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
+  return(JxlEncoderDistanceFromQuality(quality));
+#else
+  return(quality >= 100.0f ? 0.0f : quality >= 30.0 ? 0.1f+(100.0f-quality)*
+    0.09f : 53.0f/3000.0f*quality*quality-23.0f/20.0f*quality+25.0f);
+#endif
+}
+
+static inline MagickBooleanType JXLParseOption(const char *option,
+  const double minimum,const double maximum,double *value)
+{
+  char
+    *sentinel;
+
+  double
+    number;
+
+  number=StringToDouble(option,&sentinel);
+  if ((sentinel == option) || (IsNaN(number) != 0) || (number < minimum) ||
+      (number > maximum))
+    return(MagickFalse);
+  *value=number;
+  return(MagickTrue);
+}
+
+static inline MagickBooleanType JXLIsFullFrame(const Image *image,
+  const size_t columns,const size_t rows)
+{
+  /*
+    Does the frame cover the entire canvas?
+  */
+  if ((image->page.x > 0) || (image->page.y > 0))
+    return(MagickFalse);
+  if (((ssize_t) image->columns+image->page.x) < (ssize_t) columns)
+    return(MagickFalse);
+  if (((ssize_t) image->rows+image->page.y) < (ssize_t) rows)
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
+static inline void JXLGetCanvasSize(const Image *images,size_t *columns,
+  size_t *rows)
+{
+  const Image
+    *frame;
+
+  /*
+    Use the page of the first frame, otherwise the extent of all the frames.
+  */
+  *columns=images->page.width;
+  *rows=images->page.height;
+  if ((*columns != 0) && (*rows != 0))
+    return;
+  *columns=images->columns;
+  *rows=images->rows;
+  for (frame=images; frame != (Image *) NULL; frame=GetNextImageInList(frame))
+  {
+    *columns=MagickMax(*columns,frame->page.width);
+    *rows=MagickMax(*rows,frame->page.height);
+    if (((ssize_t) frame->columns+frame->page.x) > (ssize_t) *columns)
+      *columns=(size_t) ((ssize_t) frame->columns+frame->page.x);
+    if (((ssize_t) frame->rows+frame->page.y) > (ssize_t) *rows)
+      *rows=(size_t) ((ssize_t) frame->rows+frame->page.y);
+  }
+}
+
+static inline uint32_t JXLGetDuration(const Image *image,
+  const JxlBasicInfo *basic_info)
+{
+  double
+    duration;
+
+  /*
+    The ticks per second of the codestream are those of the first frame.
+  */
+  duration=(double) image->delay;
+  if ((image->ticks_per_second > 0) && ((uint32_t) image->ticks_per_second !=
+       basic_info->animation.tps_numerator))
+    duration=floor(duration*basic_info->animation.tps_numerator/
+      image->ticks_per_second+0.5);
+  /*
+    A frame without a duration is a layer of the next frame, not a frame of its
+    own: the decoder merges it unless it is the last one.
+  */
+  if ((duration < 1.0) && (GetNextImageInList(image) != (Image *) NULL))
+    duration=1.0;
+  if (duration >= (double) UINT32_MAX)
+    return(UINT32_MAX);
+  return((uint32_t) duration);
+}
+
+static JxlEncoderStatus JXLSetFrameHeader(
+  JxlEncoderFrameSettings *frame_settings,const JxlBasicInfo *basic_info,
+  const Image *image,const uint32_t duration,const JxlBlendMode blend_mode,
+  const uint32_t source,const uint32_t save_as_reference)
+{
+  JxlBlendInfo
+    alpha_blend_info;
 
   JxlEncoderStatus
     jxl_status;
 
-  if (icc_profile != (StringInfo *) NULL)
-    {
-      jxl_status=JxlEncoderSetICCProfile(jxl_info,(const uint8_t *)
-        GetStringInfoDatum(icc_profile),GetStringInfoLength(icc_profile));
-      return(jxl_status);
-    }
-  (void) memset(&color_encoding,0,sizeof(color_encoding));
-  color_encoding.color_space=JXL_COLOR_SPACE_RGB;
-  if (IsRGBColorspace(image->colorspace) == MagickFalse)
-    JxlColorEncodingSetToSRGB(&color_encoding,
-      IsGrayColorspace(image->colorspace) != MagickFalse);
-  else
-    JxlColorEncodingSetToLinearSRGB(&color_encoding,
-      IsGrayColorspace(image->colorspace) != MagickFalse);
-  jxl_status=JxlEncoderSetColorEncoding(jxl_info,&color_encoding);
-  return(jxl_status);
-}
+  JxlFrameHeader
+    frame_header;
 
-static inline float JXLGetDistance(float quality)
-{
-  return quality >= 100.0f ? 0.0f
-         : quality >= 30
-             ? 0.1f + (100 - quality) * 0.09f
-             : 53.0f / 3000.0f * quality * quality - 23.0f / 20.0f * quality + 25.0f;
+  JxlEncoderInitFrameHeader(&frame_header);
+  frame_header.duration=duration;
+  frame_header.layer_info.blend_info.blendmode=blend_mode;
+  frame_header.layer_info.blend_info.source=source;
+  frame_header.layer_info.save_as_reference=save_as_reference;
+  if ((image->columns != (size_t) basic_info->xsize) ||
+      (image->rows != (size_t) basic_info->ysize) ||
+      (image->page.x != 0) || (image->page.y != 0))
+    {
+      frame_header.layer_info.have_crop=JXL_TRUE;
+      frame_header.layer_info.crop_x0=(int32_t) image->page.x;
+      frame_header.layer_info.crop_y0=(int32_t) image->page.y;
+      frame_header.layer_info.xsize=(uint32_t) image->columns;
+      frame_header.layer_info.ysize=(uint32_t) image->rows;
+    }
+  jxl_status=JxlEncoderSetFrameHeader(frame_settings,&frame_header);
+  if ((jxl_status != JXL_ENC_SUCCESS) || (basic_info->num_extra_channels == 0))
+    return(jxl_status);
+  JxlEncoderInitBlendInfo(&alpha_blend_info);
+  alpha_blend_info.blendmode=blend_mode;
+  alpha_blend_info.source=source;
+  return(JxlEncoderSetExtraChannelBlendInfo(frame_settings,0,
+    &alpha_blend_info));
 }
 
 static inline MagickBooleanType JXLSameFrameType(const Image *image,
@@ -969,6 +1271,56 @@ static inline MagickBooleanType JXLSameFrameType(const Image *image,
   return(MagickTrue);
 }
 
+static inline MagickBooleanType JXLMatchICCProfile(const Image *image,
+  const StringInfo *icc_profile)
+{
+  const unsigned char
+    *datum;
+
+  /*
+    The data color space of the profile must match the color channels.
+  */
+  if (GetStringInfoLength(icc_profile) < 128)
+    return(MagickFalse);
+  datum=GetStringInfoDatum(icc_profile);
+  if (memcmp(datum+36,"acsp",4) != 0)
+    return(MagickFalse);
+  if (IsGrayColorspace(image->colorspace) != MagickFalse)
+    return(memcmp(datum+16,"GRAY",4) == 0 ? MagickTrue : MagickFalse);
+  return(memcmp(datum+16,"RGB ",4) == 0 ? MagickTrue : MagickFalse);
+}
+
+static JxlEncoderStatus JXLWriteMetadata(const Image *image,
+  JxlEncoder *jxl_info, const StringInfo *icc_profile,ExceptionInfo *exception)
+{
+  JxlColorEncoding
+    color_encoding;
+
+  JxlEncoderStatus
+    jxl_status;
+
+  if ((icc_profile != (StringInfo *) NULL) &&
+      (JXLMatchICCProfile(image,icc_profile) != MagickFalse))
+    {
+      jxl_status=JxlEncoderSetICCProfile(jxl_info,(const uint8_t *)
+        GetStringInfoDatum(icc_profile),GetStringInfoLength(icc_profile));
+      if (jxl_status == JXL_ENC_SUCCESS)
+        return(jxl_status);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
+        "UnableToCopyProfile","`%s'",image->filename);
+    }
+  (void) memset(&color_encoding,0,sizeof(color_encoding));
+  color_encoding.color_space=JXL_COLOR_SPACE_RGB;
+  if (IsRGBColorspace(image->colorspace) == MagickFalse)
+    JxlColorEncodingSetToSRGB(&color_encoding,
+      IsGrayColorspace(image->colorspace) != MagickFalse);
+  else
+    JxlColorEncodingSetToLinearSRGB(&color_encoding,
+      IsGrayColorspace(image->colorspace) != MagickFalse);
+  jxl_status=JxlEncoderSetColorEncoding(jxl_info,&color_encoding);
+  return(jxl_status);
+}
+
 static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -979,6 +1331,9 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     *icc_profile = (StringInfo *) NULL,
     *exif_profile = (StringInfo *) NULL,
     *xmp_profile = (StringInfo *) NULL;
+
+  double
+    distance = -1.0;
 
   JxlBasicInfo
     basic_info;
@@ -991,9 +1346,6 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
 
   JxlEncoderStatus
     jxl_status;
-
-  JxlFrameHeader
-    frame_header;
 
   JxlMemoryManager
     memory_manager;
@@ -1011,8 +1363,13 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     memory_manager_info;
 
   size_t
+    canvas_columns,
+    canvas_rows,
     channels_size,
     sample_size;
+
+  uint32_t
+    canvas_source = 0;
 
   unsigned char
     *pixels;
@@ -1034,22 +1391,30 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  if ((IssRGBCompatibleColorspace(image->colorspace) == MagickFalse) &&
-      (IsCMYKColorspace(image->colorspace) == MagickFalse))
+  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
+  canvas_columns=image->columns;
+  canvas_rows=image->rows;
   if ((image_info->adjoin != MagickFalse) &&
       (GetNextImageInList(image) != (Image *) NULL))
     {
       Image
         *frame;
 
+      ColorspaceType
+        colorspace;
+
       MagickBooleanType
+        exposed,
         has_alpha;
 
       size_t
         depth;
 
+      JXLGetCanvasSize(image,&canvas_columns,&canvas_rows);
+      colorspace=image->colorspace;
       depth=image->depth;
+      exposed=MagickTrue;
       has_alpha=MagickFalse;
       for (frame=image; frame != (Image *) NULL; frame=GetNextImageInList(frame))
       {
@@ -1057,6 +1422,26 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
           has_alpha=MagickTrue;
         if (frame->depth > depth)
           depth=frame->depth;
+        /*
+          Do not reduce a color frame to the colorspace of a gray first frame.
+        */
+        if (frame->colorspace != colorspace)
+          colorspace=sRGBColorspace;
+        /*
+          The canvas is transparent before the first frame and where a frame is
+          disposed to the background, this requires an alpha channel when the
+          frame does not cover it.
+        */
+        if (JXLIsFullFrame(frame,canvas_columns,canvas_rows) == MagickFalse)
+          {
+            if (exposed != MagickFalse)
+              has_alpha=MagickTrue;
+          }
+        else
+          if (frame->dispose != PreviousDispose)
+            exposed=MagickFalse;
+        if (frame->dispose == BackgroundDispose)
+          exposed=MagickTrue;
       }
       for (frame=image; frame != (Image *) NULL; frame=GetNextImageInList(frame))
       {
@@ -1066,15 +1451,14 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
             if ((frame->alpha_trait & BlendPixelTrait) == 0)
               (void) SetImageAlphaChannel(frame,OpaqueAlphaChannel,exception);
           }
-        if (frame->colorspace != image->colorspace)
-          (void) TransformImageColorspace(frame,image->colorspace,exception);
+        if (frame->colorspace != colorspace)
+          (void) TransformImageColorspace(frame,colorspace,exception);
       }
     }
   /*
     Initialize JXL delegate library.
   */
   (void) memset(&basic_info,0,sizeof(basic_info));
-  (void) memset(&frame_header,0,sizeof(frame_header));
   (void) memset(&pixel_format,0,sizeof(pixel_format));
   JXLSetMemoryManager(&memory_manager,&memory_manager_info,image,exception);
   jxl_info=JxlEncoderCreate(&memory_manager);
@@ -1093,12 +1477,49 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     {
       JxlThreadParallelRunnerDestroy(runner);
       JxlEncoderDestroy(jxl_info);
-      return(MagickFalse);
+      ThrowWriterException(CoderError,"UnableToWriteImageData");
     }
   JXLSetFormat(image,&pixel_format,exception);
+  if (pixel_format.data_type == JXL_TYPE_FLOAT16)
+    {
+      /*
+        The pixels are exported as 32-bit floats, not as half floats.
+      */
+      pixel_format.data_type=JXL_TYPE_FLOAT;
+    }
+  option=GetImageOption(image_info,"jxl:distance");
+  if (option != (const char *) NULL)
+    {
+      if (JXLParseOption(option,0.0,25.0,&distance) == MagickFalse)
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "InvalidSetting","`%s'",option);
+    }
+  else
+    {
+      option=GetImageOption(image_info,"jxl:quality");
+      if (option != (const char *) NULL)
+        {
+          double
+            quality;
+
+          if (JXLParseOption(option,0.0,100.0,&quality) == MagickFalse)
+            (void) ThrowMagickException(exception,GetMagickModule(),
+              OptionWarning,"InvalidSetting","`%s'",option);
+          else
+            distance=(double) JXLGetDistance((float) quality);
+        }
+    }
+  if (distance < 0.0)
+    {
+      if (image_info->quality == 100)
+        distance=0.0;
+      else
+        if (image_info->quality != 0)
+          distance=(double) JXLGetDistance((float) image_info->quality);
+    }
   JxlEncoderInitBasicInfo(&basic_info);
-  basic_info.xsize=(uint32_t) image->columns;
-  basic_info.ysize=(uint32_t) image->rows;
+  basic_info.xsize=(uint32_t) canvas_columns;
+  basic_info.ysize=(uint32_t) canvas_rows;
   basic_info.bits_per_sample=8;
   if (pixel_format.data_type == JXL_TYPE_UINT16)
     basic_info.bits_per_sample=16;
@@ -1108,12 +1529,6 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
         basic_info.bits_per_sample=32;
         basic_info.exponent_bits_per_sample=8;
       }
-    else
-      if (pixel_format.data_type == JXL_TYPE_FLOAT16)
-        {
-          basic_info.bits_per_sample=16;
-          basic_info.exponent_bits_per_sample=8;
-        }
   if (IsGrayColorspace(image->colorspace) != MagickFalse)
     basic_info.num_color_channels=1;
   if ((image->alpha_trait & BlendPixelTrait) != 0)
@@ -1122,19 +1537,17 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
       basic_info.alpha_exponent_bits=basic_info.exponent_bits_per_sample;
       basic_info.num_extra_channels=1;
     }
-  if (image_info->quality == 100)
-    {
-      basic_info.uses_original_profile=JXL_TRUE;
-      icc_profile=GetImageProfile(image,"icc");
-    }
+  if (distance == 0.0)
+    basic_info.uses_original_profile=JXL_TRUE;
+  icc_profile=GetImageProfile(image,"icc");
   if ((image_info->adjoin != MagickFalse) &&
       (GetNextImageInList(image) != (Image *) NULL))
     {
       basic_info.have_animation=JXL_TRUE;
       basic_info.animation.num_loops=(uint32_t) image->iterations;
-      basic_info.animation.tps_numerator=(uint32_t) image->ticks_per_second;
+      basic_info.animation.tps_numerator=(image->ticks_per_second > 0) ?
+        (uint32_t) image->ticks_per_second : 100U;
       basic_info.animation.tps_denominator=1;
-      JxlEncoderInitFrameHeader(&frame_header);
     }
   basic_info.orientation=OrientationToJXLOrientation(image->orientation);
   jxl_status=JxlEncoderSetBasicInfo(jxl_info,&basic_info);
@@ -1152,22 +1565,40 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
       JxlEncoderDestroy(jxl_info);
       ThrowWriterException(CoderError,"MemoryAllocationFailed");
     }
-  if (image_info->quality == 100)
+  if (distance == 0.0)
     {
-      (void) JxlEncoderSetFrameDistance(frame_settings,0.f);
+      (void) JxlEncoderSetFrameDistance(frame_settings,0.0f);
       (void) JxlEncoderSetFrameLossless(frame_settings,JXL_TRUE);
     }
-  else if (image_info->quality != 0)
-    (void) JxlEncoderSetFrameDistance(frame_settings,
-      JXLGetDistance((float) image_info->quality));
+  else
+    if (distance > 0.0)
+      (void) JxlEncoderSetFrameDistance(frame_settings,(float) distance);
   option=GetImageOption(image_info,"jxl:effort");
   if (option != (const char *) NULL)
-    (void) JxlEncoderFrameSettingsSetOption(frame_settings,
-      JXL_ENC_FRAME_SETTING_EFFORT,StringToInteger(option));
+    {
+      double
+        effort;
+
+      if ((JXLParseOption(option,0.0,100.0,&effort) == MagickFalse) ||
+          (JxlEncoderFrameSettingsSetOption(frame_settings,
+           JXL_ENC_FRAME_SETTING_EFFORT,(int64_t) effort) !=
+           JXL_ENC_SUCCESS))
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "InvalidSetting","`%s'",option);
+    }
   option=GetImageOption(image_info,"jxl:decoding-speed");
   if (option != (const char *) NULL)
-    (void) JxlEncoderFrameSettingsSetOption(frame_settings,
-      JXL_ENC_FRAME_SETTING_DECODING_SPEED,StringToInteger(option));
+    {
+      double
+        speed;
+
+      if ((JXLParseOption(option,0.0,100.0,&speed) == MagickFalse) ||
+          (JxlEncoderFrameSettingsSetOption(frame_settings,
+           JXL_ENC_FRAME_SETTING_DECODING_SPEED,(int64_t) speed) !=
+           JXL_ENC_SUCCESS))
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "InvalidSetting","`%s'",option);
+    }
   exif_profile=GetImageProfile(image,"exif");
   xmp_profile=GetImageProfile(image,"xmp");
   if ((exif_profile != (StringInfo *) NULL) ||
@@ -1178,12 +1609,15 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
           (GetStringInfoLength(exif_profile) > 6))
         {
           /*
-            Add Exif profile.  Assumes "Exif\0\0" JPEG APP1 prefix.
+            Add Exif profile.  The box starts with the offset of the TIFF
+            header, 6 when the profile carries the "Exif\0\0" APP1 prefix.
           */
           StringInfo
             *profile;
 
-          profile=BlobToStringInfo("\0\0\0\6",4);
+          profile=BlobToStringInfo(
+            (memcmp(GetStringInfoDatum(exif_profile),"Exif\0\0",6) == 0) ?
+            "\0\0\0\6" : "\0\0\0\0",4);
           if (profile != (StringInfo *) NULL)
             {
               ConcatenateStringInfo(profile,exif_profile);
@@ -1202,7 +1636,7 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
         }
       (void) JxlEncoderCloseBoxes(jxl_info);
     }
-  jxl_status=JXLWriteMetadata(image,jxl_info,icc_profile);
+  jxl_status=JXLWriteMetadata(image,jxl_info,icc_profile,exception);
   if (jxl_status != JXL_ENC_SUCCESS)
     {
       JxlThreadParallelRunnerDestroy(runner);
@@ -1213,8 +1647,7 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     Write image as a JXL stream.
   */
   sample_size=sizeof(char);
-  if ((pixel_format.data_type == JXL_TYPE_FLOAT) ||
-      (pixel_format.data_type == JXL_TYPE_FLOAT16))
+  if (pixel_format.data_type == JXL_TYPE_FLOAT)
     sample_size=sizeof(float);
   else
     if (pixel_format.data_type == JXL_TYPE_UINT16)
@@ -1233,7 +1666,8 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     size_t
       bytes_per_row;
 
-    if (HeapOverflowSanityCheckGetSize(image->columns,channels_size,&bytes_per_row) != MagickFalse)
+    if (HeapOverflowSanityCheckGetSize(image->columns,channels_size,
+          &bytes_per_row) != MagickFalse)
       {
         (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
           "MemoryAllocationFailed","`%s'",image->filename);
@@ -1251,41 +1685,17 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
 
     if (basic_info.have_animation == JXL_TRUE)
       {
-        JxlBlendInfo
-          alpha_blend_info;
-
-        frame_header.duration=(uint32_t) image->delay;
-        if ((image->previous == (Image *) NULL) ||
-            (image->previous->dispose == BackgroundDispose) ||
-            (image->previous->dispose == PreviousDispose))
-          {
-            frame_header.layer_info.blend_info.blendmode=JXL_BLEND_REPLACE;
-            frame_header.layer_info.blend_info.source=0;
-          }
-        else
-          {
-            frame_header.layer_info.blend_info.blendmode=JXL_BLEND_BLEND;
-            frame_header.layer_info.blend_info.source=1;
-          }
-        frame_header.layer_info.save_as_reference=1;
-        if ((image->page.width != 0) && (image->page.height != 0))
-          {
-            frame_header.layer_info.have_crop=JXL_TRUE;
-            frame_header.layer_info.crop_x0=(int32_t) image->page.x;
-            frame_header.layer_info.crop_y0=(int32_t) image->page.y;
-            frame_header.layer_info.xsize=(uint32_t) image->columns;
-            frame_header.layer_info.ysize=(uint32_t) image->rows;
-          }
-        jxl_status=JxlEncoderSetFrameHeader(frame_settings,&frame_header);
+        /*
+          Reference 1 holds the canvas the next frame is drawn on, reference 0
+          is never saved and is an empty canvas.  Keep the canvas as it was
+          when the frame is disposed to the previous one.
+        */
+        jxl_status=JXLSetFrameHeader(frame_settings,&basic_info,image,
+          JXLGetDuration(image,&basic_info),canvas_source == 0 ?
+          JXL_BLEND_REPLACE : JXL_BLEND_BLEND,canvas_source,
+          image->dispose == PreviousDispose ? 2 : 1);
         if (jxl_status != JXL_ENC_SUCCESS)
           break;
-        if (basic_info.num_extra_channels > 0)
-          {
-            JxlEncoderInitBlendInfo(&alpha_blend_info);
-            alpha_blend_info.blendmode=frame_header.layer_info.blend_info.blendmode;
-            alpha_blend_info.source=frame_header.layer_info.blend_info.source;
-            (void) JxlEncoderSetExtraChannelBlendInfo(frame_settings,0,&alpha_blend_info);
-          }
       }
     pixels=(unsigned char *) GetVirtualMemoryBlob(pixel_info);
     if (IsGrayColorspace(image->colorspace) != MagickFalse)
@@ -1305,28 +1715,51 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
         status=MagickFalse;
         break;
       }
-    if (jxl_status != JXL_ENC_SUCCESS)
-      break;
     jxl_status=JxlEncoderAddImageFrame(frame_settings,&pixel_format,pixels,
       bytes_per_row*image->rows);
     if (jxl_status != JXL_ENC_SUCCESS)
+      break;
+    if (image_info->adjoin == MagickFalse)
       break;
     next=GetNextImageInList(image);
     if (next == (Image*) NULL)
       break;
     if (JXLSameFrameType(image,next) == MagickFalse)
       {
-       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
-         "FramesNotSameDimensions","`%s'",image->filename);
-       status=MagickFalse;
-       break;
+        (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
+          "FramesNotSameDimensions","`%s'",image->filename);
+        status=MagickFalse;
+        break;
       }
+    if (image->dispose == BackgroundDispose)
+      {
+        if (JXLIsFullFrame(image,canvas_columns,canvas_rows) != MagickFalse)
+          canvas_source=0;
+        else
+          {
+            /*
+              Clear the area of the frame with a layer that is not displayed.
+            */
+            (void) memset(pixels,0,bytes_per_row*image->rows);
+            jxl_status=JXLSetFrameHeader(frame_settings,&basic_info,image,0,
+              JXL_BLEND_REPLACE,1,1);
+            if (jxl_status == JXL_ENC_SUCCESS)
+              jxl_status=JxlEncoderAddImageFrame(frame_settings,&pixel_format,
+                pixels,bytes_per_row*image->rows);
+            if (jxl_status != JXL_ENC_SUCCESS)
+              break;
+            canvas_source=1;
+          }
+      }
+    else
+      if (image->dispose != PreviousDispose)
+        canvas_source=1;
     pixel_info=RelinquishVirtualMemory(pixel_info);
     image=SyncNextImageInList(image);
   } while (image_info->adjoin != MagickFalse);
   if (pixel_info != (MemoryInfo *) NULL)
     pixel_info=RelinquishVirtualMemory(pixel_info);
-  if (jxl_status == JXL_ENC_SUCCESS)
+  if ((status != MagickFalse) && (jxl_status == JXL_ENC_SUCCESS))
     {
       unsigned char
         *output_buffer;
@@ -1369,7 +1802,7 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     }
   JxlThreadParallelRunnerDestroy(runner);
   JxlEncoderDestroy(jxl_info);
-  if (jxl_status != JXL_ENC_SUCCESS)
+  if ((status != MagickFalse) && (jxl_status != JXL_ENC_SUCCESS))
     ThrowWriterException(CoderError,"UnableToWriteImageData");
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;

@@ -63,6 +63,7 @@
 #include "MagickCore/stream.h"
 #include "MagickCore/stream-private.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/thread-private.h"
 
 /*
   Typedef declarations.
@@ -86,6 +87,9 @@ struct _StreamInfo
 
   StorageType
     storage_type;
+
+  size_t
+    length;
 
   unsigned char
     *pixels;
@@ -196,58 +200,40 @@ MagickExport StreamInfo *AcquireStreamInfo(const ImageInfo *image_info,
 %
 */
 
-static inline void RelinquishStreamPixels(CacheInfo *cache_info)
-{
-  assert(cache_info != (CacheInfo *) NULL);
-  if (cache_info->pixels != (Quantum *) NULL)
-    {
-      if (cache_info->mapped == MagickFalse)
-        cache_info->pixels=(Quantum *) RelinquishAlignedMemory(
-          cache_info->pixels);
-      else
-        {
-          (void) UnmapBlob(cache_info->pixels,(size_t) cache_info->length);
-          cache_info->pixels=(Quantum *) NULL;
-        }
-    }
-  cache_info->mapped=MagickFalse;
-  cache_info->metacontent=(void *) NULL;
-  cache_info->length=0;
-}
-
-static void DestroyPixelStream(Image *image)
+static inline NexusInfo *GetStreamNexus(const Image *image)
 {
   CacheInfo
     *cache_info;
 
-  MagickBooleanType
-    destroy;
+  const int
+    id = GetOpenMPThreadId();
 
+  /*
+    Streamed pixels are staged in the cache nexus of the calling thread.  The
+    pixels, length, and geometry of the cache itself describe storage that the
+    pixel cache owns (see OpenPixelCache()): the stream must not alter them.
+  */
+  cache_info=(CacheInfo *) image->cache;
+  assert(cache_info->signature == MagickCoreSignature);
+  assert(cache_info->nexus_info != (NexusInfo **) NULL);
+  assert(id < (int) cache_info->number_threads);
+  return(cache_info->nexus_info[id]);
+}
+
+static void DestroyPixelStream(Image *image)
+{
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  destroy=MagickFalse;
-  LockSemaphoreInfo(cache_info->semaphore);
-  cache_info->reference_count--;
-  if (cache_info->reference_count == 0)
-    destroy=MagickTrue;
-  UnlockSemaphoreInfo(cache_info->semaphore);
-  if (destroy == MagickFalse)
-    return;
-  RelinquishStreamPixels(cache_info);
-  if (cache_info->nexus_info != (NexusInfo **) NULL)
-    cache_info->nexus_info=DestroyPixelCacheNexus(cache_info->nexus_info,
-      cache_info->number_threads);
-  if (cache_info->file_semaphore != (SemaphoreInfo *) NULL)
-    RelinquishSemaphoreInfo(&cache_info->file_semaphore);
-  if (cache_info->semaphore != (SemaphoreInfo *) NULL)
-    RelinquishSemaphoreInfo(&cache_info->semaphore);
-  cache_info=(CacheInfo *) RelinquishAlignedMemory(cache_info);
+  /*
+    Releases the staged pixels along with any memory, disk, or map resources
+    acquired by the pixel cache.
+  */
+  if (image->cache != (void *) NULL)
+    image->cache=DestroyPixelCache(image->cache);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -320,16 +306,11 @@ MagickExport StreamInfo *DestroyStreamInfo(StreamInfo *stream_info)
 */
 static void *GetAuthenticMetacontentFromStream(const Image *image)
 {
-  CacheInfo
-    *cache_info;
-
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  return(cache_info->metacontent);
+  return(GetStreamNexus(image)->metacontent);
 }
 
 /*
@@ -404,16 +385,11 @@ static Quantum *GetAuthenticPixelsStream(Image *image,const ssize_t x,
 */
 static Quantum *GetAuthenticPixelsFromStream(const Image *image)
 {
-  CacheInfo
-    *cache_info;
-
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  return(cache_info->pixels);
+  return(GetStreamNexus(image)->pixels);
 }
 
 /*
@@ -598,16 +574,11 @@ MagickPrivate const void *GetStreamInfoClientData(StreamInfo *stream_info)
 */
 static const Quantum *GetVirtualPixelsStream(const Image *image)
 {
-  CacheInfo
-    *cache_info;
-
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  return(cache_info->pixels);
+  return(GetStreamNexus(image)->pixels);
 }
 
 /*
@@ -636,16 +607,11 @@ static const Quantum *GetVirtualPixelsStream(const Image *image)
 */
 static const void *GetVirtualMetacontentFromStream(const Image *image)
 {
-  CacheInfo
-    *cache_info;
-
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  return(cache_info->metacontent);
+  return(GetStreamNexus(image)->metacontent);
 }
 
 /*
@@ -684,23 +650,61 @@ static const void *GetVirtualMetacontentFromStream(const Image *image)
 %
 */
 
-static inline MagickBooleanType AcquireStreamPixels(CacheInfo *cache_info,
-  ExceptionInfo *exception)
+static Quantum *AcquireStreamPixels(const Image *image,const size_t columns,
+  const size_t rows,ExceptionInfo *exception)
 {
-  if (cache_info->length != (MagickSizeType) ((size_t) cache_info->length))
-    return(MagickFalse);
-  cache_info->pixels=(Quantum *) MagickAssumeAligned(AcquireAlignedMemory(1,
-    (size_t) cache_info->length));
-  if (cache_info->pixels != (Quantum *) NULL)
-    (void) memset(cache_info->pixels,0,(size_t) cache_info->length);
-  else
+  MagickSizeType
+    number_pixels;
+
+  NexusInfo
+    *nexus_info;
+
+  size_t
+    length,
+    packet_size;
+
+  /*
+    Pixels are stored in a temporary buffer until they are synced to the
+    stream.  Callers stride by the image channels, so size the buffer by them.
+  */
+  packet_size=MagickMax(GetPixelChannels(image),1)*sizeof(Quantum);
+  if ((HeapOverflowCheckAdd(packet_size,image->metacontent_extent) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(columns,rows,&length) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(length,packet_size+image->metacontent_extent,&length) != MagickFalse))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",
-        cache_info->filename);
-      return(MagickFalse);
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return((Quantum *) NULL);
     }
-  return(MagickTrue);
+  nexus_info=GetStreamNexus(image);
+  if ((nexus_info->cache == (Quantum *) NULL) || (nexus_info->length < length))
+    {
+      if (nexus_info->cache != (Quantum *) NULL)
+        nexus_info->cache=(Quantum *) RelinquishAlignedMemory(
+          nexus_info->cache);
+      nexus_info->pixels=(Quantum *) NULL;
+      nexus_info->metacontent=(void *) NULL;
+      nexus_info->length=0;
+      nexus_info->mapped=MagickFalse;
+      (void) memset(&nexus_info->region,0,sizeof(nexus_info->region));
+      nexus_info->cache=(Quantum *) MagickAssumeAligned(AcquireAlignedMemory(1,
+        length));
+      if (nexus_info->cache == (Quantum *) NULL)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+          return((Quantum *) NULL);
+        }
+      (void) memset(nexus_info->cache,0,length);
+      nexus_info->length=(MagickSizeType) length;
+    }
+  nexus_info->pixels=nexus_info->cache;
+  nexus_info->metacontent=(void *) NULL;
+  number_pixels=(MagickSizeType) columns*rows;
+  if (image->metacontent_extent != 0)
+    nexus_info->metacontent=(void *) (nexus_info->pixels+number_pixels*
+      GetPixelChannels(image));
+  return(nexus_info->pixels);
 }
 
 static const Quantum *GetVirtualPixelStream(const Image *image,
@@ -708,18 +712,6 @@ static const Quantum *GetVirtualPixelStream(const Image *image,
   const ssize_t y,const size_t columns,const size_t rows,
   ExceptionInfo *exception)
 {
-  CacheInfo
-    *cache_info;
-
-  MagickBooleanType
-    status;
-
-  MagickSizeType
-    number_pixels;
-
-  size_t
-    length;
-
   magick_unreferenced(virtual_pixel_method);
 
   /*
@@ -729,55 +721,18 @@ static const Quantum *GetVirtualPixelStream(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if ((x < 0) || (y < 0) ||
-      ((x+(ssize_t) columns) > (ssize_t) image->columns) ||
-      ((y+(ssize_t) rows) > (ssize_t) image->rows) ||
-      (columns == 0) || (rows == 0))
+  if ((x < 0) || (y < 0) || (columns == 0) || (rows == 0) ||
+      (columns > image->columns) || (rows > image->rows) ||
+      ((size_t) x > (image->columns-columns)) ||
+      ((size_t) y > (image->rows-rows)))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),StreamError,
         "ImageDoesNotContainTheStreamGeometry","`%s'",image->filename);
       return((Quantum *) NULL);
     }
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
-  /*
-    Pixels are stored in a temporary buffer until they are synced to the cache.
-  */
-  number_pixels=(MagickSizeType) columns*rows;
-  length=(size_t) number_pixels*cache_info->number_channels*sizeof(Quantum);
-  if (cache_info->number_channels == 0)
-    length=(size_t) number_pixels*sizeof(Quantum);
-  if (cache_info->metacontent_extent != 0)
-    length+=(size_t) number_pixels*cache_info->metacontent_extent;
-  if (cache_info->pixels == (Quantum *) NULL)
-    {
-      cache_info->length=length;
-      status=AcquireStreamPixels(cache_info,exception);
-      if (status == MagickFalse)
-        {
-          cache_info->length=0;
-          return((Quantum *) NULL);
-        }
-    }
-  else
-    if (cache_info->length < length)
-      {
-        RelinquishStreamPixels(cache_info);
-        cache_info->length=length;
-        status=AcquireStreamPixels(cache_info,exception);
-        if (status == MagickFalse)
-          {
-            cache_info->length=0;
-            return((Quantum *) NULL);
-          }
-      }
-  cache_info->metacontent=(void *) NULL;
-  if (cache_info->metacontent_extent != 0)
-    cache_info->metacontent=(void *) (cache_info->pixels+number_pixels*
-      cache_info->number_channels);
-  return(cache_info->pixels);
+  return(AcquireStreamPixels(image,columns,rows,exception));
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -851,36 +806,6 @@ MagickExport MagickBooleanType OpenStream(const ImageInfo *image_info,
 %
 */
 
-static inline MagickBooleanType ValidatePixelCacheMorphology(
-  const Image *magick_restrict image)
-{
-  const CacheInfo
-    *magick_restrict cache_info;
-
-  const PixelChannelMap
-    *magick_restrict p,
-    *magick_restrict q;
-
-  /*
-    Does the image match the pixel cache morphology?
-  */
-  cache_info=(CacheInfo *) image->cache;
-  p=image->channel_map;
-  q=cache_info->channel_map;
-  if ((image->storage_class != cache_info->storage_class) ||
-      (image->colorspace != cache_info->colorspace) ||
-      (image->alpha_trait != cache_info->alpha_trait) ||
-      (image->channels != cache_info->channels) ||
-      (image->columns != cache_info->columns) ||
-      (image->rows != cache_info->rows) ||
-      (image->number_channels != cache_info->number_channels) ||
-      (memcmp(p,q,image->number_channels*sizeof(*p)) != 0) ||
-      (image->metacontent_extent != cache_info->metacontent_extent) ||
-      (cache_info->nexus_info == (NexusInfo **) NULL))
-    return(MagickFalse);
-  return(MagickTrue);
-}
-
 static Quantum *QueueAuthenticPixelsStream(Image *image,const ssize_t x,
   const ssize_t y,const size_t columns,const size_t rows,
   ExceptionInfo *exception)
@@ -888,14 +813,11 @@ static Quantum *QueueAuthenticPixelsStream(Image *image,const ssize_t x,
   CacheInfo
     *cache_info;
 
-  MagickBooleanType
-    status;
+  NexusInfo
+    *nexus_info;
 
-  MagickSizeType
-    number_pixels;
-
-  size_t
-    length;
+  Quantum
+    *pixels;
 
   StreamHandler
     stream_handler;
@@ -906,7 +828,7 @@ static Quantum *QueueAuthenticPixelsStream(Image *image,const ssize_t x,
   assert(image != (Image *) NULL);
   if ((image->columns == 0) || (image->rows == 0) || (x < 0) ||
       (y < 0) || (x >= (ssize_t) image->columns) ||
-      (y >= (ssize_t) image->rows))
+      (y >= (ssize_t) image->rows) || (columns == 0) || (rows == 0))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),StreamError,
         "ImageDoesNotContainTheStreamGeometry","`%s'",image->filename);
@@ -921,64 +843,41 @@ static Quantum *QueueAuthenticPixelsStream(Image *image,const ssize_t x,
     }
   cache_info=(CacheInfo *) image->cache;
   assert(cache_info->signature == MagickCoreSignature);
-  if (ValidatePixelCacheMorphology(image) == MagickFalse)
+  if (cache_info->storage_class == UndefinedClass)
     {
-      if (cache_info->storage_class == UndefinedClass)
-        (void) stream_handler(image,(const void *) NULL,(size_t)
-          cache_info->columns);
+      (void) stream_handler(image,(const void *) NULL,(size_t)
+        cache_info->columns);
+      cache_info->storage_class=image->storage_class;
+    }
+  if (ResetPixelChannelMap(image,exception) == MagickFalse)
+    return((Quantum *) NULL);
+  if ((cache_info->type == UndefinedCache) || (cache_info->type == PingCache))
+    {
+      /*
+        There is no pixel storage: let the cache describe the image.
+      */
       cache_info->storage_class=image->storage_class;
       cache_info->colorspace=image->colorspace;
       cache_info->alpha_trait=image->alpha_trait;
       cache_info->channels=image->channels;
       cache_info->columns=image->columns;
       cache_info->rows=image->rows;
-      cache_info->number_channels=image->number_channels;
-      status=ResetPixelChannelMap(image,exception);
-      if (status == MagickFalse)
-        return((Quantum *) NULL);
+      cache_info->metacontent_extent=image->metacontent_extent;
+      (void) memcpy(cache_info->channel_map,image->channel_map,
+        MaxPixelChannels*sizeof(*image->channel_map));
       ResetPixelCacheChannels(image);
-      image->cache=cache_info;
     }
-  /*
-    Pixels are stored in a temporary buffer until they are synced to the cache.
-  */
-  cache_info->columns=columns;
-  cache_info->rows=rows;
-  number_pixels=(MagickSizeType) columns*rows;
-  length=(size_t) number_pixels*cache_info->number_channels*sizeof(Quantum);
-  if (cache_info->number_channels == 0)
-    length=(size_t) number_pixels*sizeof(Quantum);
-  if (cache_info->metacontent_extent != 0)
-    length+=(size_t) number_pixels*cache_info->metacontent_extent;
-  if (cache_info->pixels == (Quantum *) NULL)
-    {
-      cache_info->length=length;
-      status=AcquireStreamPixels(cache_info,exception);
-      if (status == MagickFalse)
-        {
-          cache_info->length=0;
-          return((Quantum *) NULL);
-        }
-    }
-  else
-    if (cache_info->length < length)
-      {
-        RelinquishStreamPixels(cache_info);
-        cache_info->length=length;
-        status=AcquireStreamPixels(cache_info,exception);
-        if (status == MagickFalse)
-          {
-            cache_info->length=0;
-            return((Quantum *) NULL);
-          }
-      }
-  cache_info->metacontent=(void *) NULL;
-  if (cache_info->metacontent_extent != 0)
-    cache_info->metacontent=(void *) (cache_info->pixels+number_pixels*
-      cache_info->number_channels);
-  return(cache_info->pixels);
+  pixels=AcquireStreamPixels(image,columns,rows,exception);
+  if (pixels == (Quantum *) NULL)
+    return((Quantum *) NULL);
+  nexus_info=GetStreamNexus(image);
+  nexus_info->region.width=columns;
+  nexus_info->region.height=rows;
+  nexus_info->region.x=x;
+  nexus_info->region.y=y;
+  return(pixels);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -1055,7 +954,9 @@ MagickExport Image *ReadStream(const ImageInfo *image_info,StreamHandler stream,
       MagickBooleanType status = ResetPixelChannelMap(image,exception);
       if (status == MagickFalse)
         return(DestroyImage(image));
-      ResetPixelCacheChannels(image);
+      if ((GetImagePixelCacheType(image) == UndefinedCache) ||
+          (GetImagePixelCacheType(image) == PingCache))
+        ResetPixelCacheChannels(image);
     }
   return(image);
 }
@@ -1215,23 +1116,23 @@ extern "C" {
 static size_t WriteStreamImage(const Image *image,const void *pixels,
   const size_t columns)
 {
-  CacheInfo
-    *cache_info;
-
   RectangleInfo
-    extract_info;
+    extract_info,
+    region;
 
   size_t
     length,
-    packet_size;
+    packet_size,
+    width;
 
   ssize_t
-    count;
+    count,
+    row,
+    x;
 
   StreamInfo
     *stream_info;
 
-  (void) pixels;
   stream_info=(StreamInfo *) image->client_data;
   switch (stream_info->storage_type)
   {
@@ -1244,10 +1145,20 @@ static size_t WriteStreamImage(const Image *image,const void *pixels,
     case QuantumPixel: packet_size=sizeof(Quantum); break;
     case ShortPixel: packet_size=sizeof(unsigned short); break;
   }
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
+  region=GetStreamNexus(image)->region;
+  if ((pixels == (const void *) NULL) || (region.width == 0) ||
+      (region.height == 0))
+    return(columns);  /* start of image, there are no pixels to write yet */
   packet_size*=strlen(stream_info->map);
-  length=packet_size*cache_info->columns*cache_info->rows;
+  if (packet_size == 0)
+    return(0);
+  if ((HeapOverflowSanityCheckGetSize(region.width,region.height,&length) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(length,packet_size,&length) != MagickFalse))
+    {
+      (void) ThrowMagickException(stream_info->exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return(0);
+    }
   if (image != stream_info->image)
     {
       ImageInfo
@@ -1256,11 +1167,6 @@ static size_t WriteStreamImage(const Image *image,const void *pixels,
       /*
         Prepare stream for writing.
       */
-      (void) RelinquishAlignedMemory(stream_info->pixels);
-      stream_info->pixels=(unsigned char *) AcquireAlignedMemory(1,length);
-      if (stream_info->pixels == (unsigned char *) NULL)
-        return(0);
-      (void) memset(stream_info->pixels,0,length);
       stream_info->image=image;
       write_info=CloneImageInfo(stream_info->image_info);
       (void) SetImageInfo(write_info,1,stream_info->exception);
@@ -1270,32 +1176,85 @@ static size_t WriteStreamImage(const Image *image,const void *pixels,
       stream_info->y=0;
       write_info=DestroyImageInfo(write_info);
     }
+  if ((stream_info->pixels == (unsigned char *) NULL) ||
+      (length > stream_info->length))
+    {
+      /*
+        Extend the pixel buffer; the position within the image is unaffected.
+      */
+      stream_info->length=0;
+      if (stream_info->pixels != (unsigned char *) NULL)
+        stream_info->pixels=(unsigned char *) RelinquishAlignedMemory(
+          stream_info->pixels);
+      stream_info->pixels=(unsigned char *) AcquireAlignedMemory(1,length);
+      if (stream_info->pixels == (unsigned char *) NULL)
+        {
+          (void) ThrowMagickException(stream_info->exception,GetMagickModule(),
+            ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+          return(0);
+        }
+      (void) memset(stream_info->pixels,0,length);
+      stream_info->length=length;
+    }
   extract_info=stream_info->extract_info;
   if ((extract_info.width == 0) || (extract_info.height == 0))
     {
       /*
         Write all pixels to stream.
       */
-      (void) StreamImagePixels(stream_info,image,stream_info->exception);
+      if (StreamImagePixels(stream_info,image,stream_info->exception) == MagickFalse)
+        return(0);
       count=WriteBlob(stream_info->stream,length,stream_info->pixels);
-      stream_info->y++;
-      return(count == 0 ? 0 : columns);
+      stream_info->y+=(ssize_t) region.height;
+      return(count != (ssize_t) length ? 0 : columns);
     }
-  if ((stream_info->y < extract_info.y) ||
-      (stream_info->y >= (extract_info.y+(ssize_t) extract_info.height)))
+  if (region.width != image->columns)
     {
-      stream_info->y++;
+      /*
+        The decoder delivers blocks rather than whole rows: the stream does not
+        know where they belong, so a region cannot be extracted from them.
+      */
+      (void) ThrowMagickException(stream_info->exception,GetMagickModule(),
+        StreamError,"ImageDoesNotContainTheStreamGeometry","`%s'",
+        image->filename);
+      return(0);
+    }
+  if (((stream_info->y+(ssize_t) region.height) <= extract_info.y) ||
+      (stream_info->y >= (extract_info.y+(ssize_t) extract_info.height)) ||
+      (extract_info.x >= (ssize_t) image->columns) ||
+      ((extract_info.x+(ssize_t) extract_info.width) <= 0))
+    {
+      stream_info->y+=(ssize_t) region.height;
       return(columns);
     }
   /*
-    Write a portion of the pixel row to the stream.
+    Write a portion of each pixel row to the stream.
   */
-  (void) StreamImagePixels(stream_info,image,stream_info->exception);
-  length=packet_size*extract_info.width;
-  count=WriteBlob(stream_info->stream,length,stream_info->pixels+(ssize_t)
-    packet_size*extract_info.x);
-  stream_info->y++;
-  return(count == 0 ? 0 : columns);
+  if (StreamImagePixels(stream_info,image,stream_info->exception) == MagickFalse)
+    return(0);
+  x=extract_info.x;
+  width=extract_info.width;
+  if (x < 0)
+    {
+      width=(size_t) ((ssize_t) width+x);
+      x=0;
+    }
+  if (width > (image->columns-(size_t) x))
+    width=image->columns-(size_t) x;
+  length=packet_size*width;
+  for (row=0; row < (ssize_t) region.height; row++)
+  {
+    if ((stream_info->y >= extract_info.y) &&
+        (stream_info->y < (extract_info.y+(ssize_t) extract_info.height)))
+      {
+        count=WriteBlob(stream_info->stream,length,stream_info->pixels+
+          packet_size*((size_t) row*image->columns+(size_t) x));
+        if (count != (ssize_t) length)
+          return(0);
+      }
+    stream_info->y++;
+  }
+  return(columns);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -1321,6 +1280,7 @@ MagickExport Image *StreamImage(const ImageInfo *image_info,
       image_info->filename);
   read_info=CloneImageInfo(image_info);
   stream_info->image_info=image_info;
+  stream_info->image=(const Image *) NULL;  /* may match a recycled address */
   if (stream_info->quantum_info == (QuantumInfo *) NULL)
     stream_info->quantum_info=AcquireQuantumInfo(image_info,(Image *) NULL);
   if (stream_info->quantum_info == (QuantumInfo *) NULL)
@@ -1334,8 +1294,10 @@ MagickExport Image *StreamImage(const ImageInfo *image_info,
   read_info=DestroyImageInfo(read_info);
   stream_info->quantum_info=DestroyQuantumInfo(stream_info->quantum_info);
   stream_info->quantum_info=AcquireQuantumInfo(image_info,image);
-  if (stream_info->quantum_info == (QuantumInfo *) NULL)
+  if ((stream_info->quantum_info == (QuantumInfo *) NULL) &&
+      (image != (Image *) NULL))
     image=DestroyImage(image);
+  stream_info->image=(const Image *) NULL;
   return(image);
 }
 
@@ -2717,7 +2679,7 @@ static MagickBooleanType StreamImagePixels(const StreamInfo *stream_info,
       quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
         "UnrecognizedPixelMap","`%s'",stream_info->map);
-      break;
+      return(MagickFalse);
     }
   }
   quantum_map=(QuantumType *) RelinquishMagickMemory(quantum_map);
@@ -2753,8 +2715,8 @@ static MagickBooleanType StreamImagePixels(const StreamInfo *stream_info,
 static MagickBooleanType SyncAuthenticPixelsStream(Image *image,
   ExceptionInfo *exception)
 {
-  CacheInfo
-    *cache_info;
+  NexusInfo
+    *nexus_info;
 
   size_t
     length;
@@ -2766,8 +2728,7 @@ static MagickBooleanType SyncAuthenticPixelsStream(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  cache_info=(CacheInfo *) image->cache;
-  assert(cache_info->signature == MagickCoreSignature);
+  nexus_info=GetStreamNexus(image);
   stream_handler=GetBlobStreamHandler(image);
   if (stream_handler == (StreamHandler) NULL)
     {
@@ -2775,8 +2736,8 @@ static MagickBooleanType SyncAuthenticPixelsStream(Image *image,
         "NoStreamHandlerIsDefined","`%s'",image->filename);
       return(MagickFalse);
     }
-  length=stream_handler(image,cache_info->pixels,(size_t) cache_info->columns);
-  return(length == cache_info->columns ? MagickTrue : MagickFalse);
+  length=stream_handler(image,nexus_info->pixels,nexus_info->region.width);
+  return(length == nexus_info->region.width ? MagickTrue : MagickFalse);
 }
 
 /*

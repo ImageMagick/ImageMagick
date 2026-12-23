@@ -85,30 +85,6 @@ typedef struct _StatisticsInfo
     skewness;
 } StatisticsInfo;
 
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-static inline int GetMagickNumberThreads(const Image *source,
-  const Image *destination,const size_t chunk,int multithreaded)
-{
-#define MagickMax(x,y)  (((x) > (y)) ? (x) : (y))
-#define MagickMin(x,y)  (((x) < (y)) ? (x) : (y))
-
-  /*
-    Number of threads bounded by the amount of work and any thread resource
-    limit.  The limit is 2 if the pixel cache type is not memory or
-    memory-mapped.
-  */
-  if (multithreaded == 0)
-    return(1);
-  if (((GetImagePixelCacheType(source) != MemoryCache) &&
-       (GetImagePixelCacheType(source) != MapCache)) ||
-      ((GetImagePixelCacheType(destination) != MemoryCache) &&
-       (GetImagePixelCacheType(destination) != MapCache)))
-    return(MagickMax(MagickMin((int) GetMagickResourceLimit(ThreadResource),2),1));
-  return(MagickMax(MagickMin((int) GetMagickResourceLimit(ThreadResource),
-    (int) (chunk)/64),1));
-}
-#endif
-
 ModuleExport size_t analyzeImage(Image **images,const int argc,
   const char **argv,ExceptionInfo *exception)
 {
@@ -157,8 +133,7 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
     image_view=AcquireVirtualCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) \
-    shared(progress,status,brightness,saturation) \
-    num_threads(GetMagickNumberThreads(image,image,image->rows,1))
+    shared(progress,status,brightness,saturation)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {
@@ -213,12 +188,12 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
     area=(double) image->columns*image->rows;
     brightness.mean=brightness.sum[1]/area;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.mean);
-    (void) SetImageProperty(image,"filter:brightness:mean",text,exception);
+    (void) SetImageProperty(image,"filter:brightness.mean",text,exception);
     brightness.standard_deviation=sqrt(brightness.sum[2]/area-
       (brightness.sum[1]/area*brightness.sum[1]/area));
     (void) FormatLocaleString(text,MagickPathExtent,"%g",
       brightness.standard_deviation);
-    (void) SetImageProperty(image,"filter:brightness:standard-deviation",text,
+    (void) SetImageProperty(image,"filter:brightness.standard-deviation",text,
       exception);
     if (fabs(brightness.standard_deviation) >= MagickEpsilon)
       brightness.kurtosis=(brightness.sum[4]/area-4.0*brightness.mean*
@@ -228,22 +203,22 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
         brightness.standard_deviation*brightness.standard_deviation*
         brightness.standard_deviation)-3.0;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.kurtosis);
-    (void) SetImageProperty(image,"filter:brightness:kurtosis",text,exception);
+    (void) SetImageProperty(image,"filter:brightness.kurtosis",text,exception);
     if (brightness.standard_deviation != 0)
       brightness.skewness=(brightness.sum[3]/area-3.0*brightness.mean*
         brightness.sum[2]/area+2.0*brightness.mean*brightness.mean*
         brightness.mean)/(brightness.standard_deviation*
         brightness.standard_deviation*brightness.standard_deviation);
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.skewness);
-    (void) SetImageProperty(image,"filter:brightness:skewness",text,exception);
+    (void) SetImageProperty(image,"filter:brightness.skewness",text,exception);
     saturation.mean=saturation.sum[1]/area;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.mean);
-    (void) SetImageProperty(image,"filter:saturation:mean",text,exception);
+    (void) SetImageProperty(image,"filter:saturation.mean",text,exception);
     saturation.standard_deviation=sqrt(saturation.sum[2]/area-
       (saturation.sum[1]/area*saturation.sum[1]/area));
     (void) FormatLocaleString(text,MagickPathExtent,"%g",
       saturation.standard_deviation);
-    (void) SetImageProperty(image,"filter:saturation:standard-deviation",text,
+    (void) SetImageProperty(image,"filter:saturation.standard-deviation",text,
       exception);
     if (fabs(saturation.standard_deviation) >= MagickEpsilon)
       saturation.kurtosis=(saturation.sum[4]/area-4.0*saturation.mean*
@@ -253,14 +228,14 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
         saturation.standard_deviation*saturation.standard_deviation*
         saturation.standard_deviation)-3.0;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.kurtosis);
-    (void) SetImageProperty(image,"filter:saturation:kurtosis",text,exception);
+    (void) SetImageProperty(image,"filter:saturation.kurtosis",text,exception);
     if (fabs(saturation.standard_deviation) >= MagickEpsilon)
       saturation.skewness=(saturation.sum[3]/area-3.0*saturation.mean*
         saturation.sum[2]/area+2.0*saturation.mean*saturation.mean*
         saturation.mean)/(saturation.standard_deviation*
         saturation.standard_deviation*saturation.standard_deviation);
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.skewness);
-    (void) SetImageProperty(image,"filter:saturation:skewness",text,exception);
+    (void) SetImageProperty(image,"filter:saturation.skewness",text,exception);
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
         MagickBooleanType

@@ -386,8 +386,7 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(DelegateError,"UnableToDecodeImageFile");
     }
   jp2_codestream_info=opj_get_cstr_info(jp2_codec);
-  if (AcquireMagickResource(ListLengthResource,(MagickSizeType)
-       jp2_codestream_info->m_default_tile_info.numlayers) == MagickFalse)
+  if (AcquireMagickResource(ListLengthResource,(MagickSizeType) jp2_codestream_info->m_default_tile_info.numlayers) == MagickFalse)
     {
       opj_destroy_cstr_info(&jp2_codestream_info);
       opj_stream_destroy(jp2_stream);
@@ -1038,14 +1037,17 @@ static MagickBooleanType WriteJP2Image(const ImageInfo *image_info,Image *image,
       const char
         *p;
 
+      size_t
+        extent = sizeof(parameters->tcp_distoratio)/
+          sizeof(*parameters->tcp_distoratio);
+
       /*
         Set quality PSNR.
       */
       p=option;
-      for (i=0; MagickSscanf(p,"%f",&parameters->tcp_distoratio[i]) == 1; i++)
+      for (i=0; (i < (ssize_t) (extent-1)) &&
+                (MagickSscanf(p,"%f",&parameters->tcp_distoratio[i]) == 1); i++)
       {
-        if (i > 100)
-          break;
         while ((*p != '\0') && (*p != ','))
           p++;
         if (*p == '\0')
@@ -1076,14 +1078,16 @@ static MagickBooleanType WriteJP2Image(const ImageInfo *image_info,Image *image,
       const char
         *p;
 
+      size_t
+        extent = sizeof(parameters->tcp_rates)/sizeof(*parameters->tcp_rates);
+
       /*
         Set compression rate.
       */
       p=option;
-      for (i=0; MagickSscanf(p,"%f",&parameters->tcp_rates[i]) == 1; i++)
+      for (i=0; (i < (ssize_t) (extent-1)) &&
+                (MagickSscanf(p,"%f",&parameters->tcp_rates[i]) == 1); i++)
       {
-        if (i >= 100)
-          break;
         while ((*p != '\0') && (*p != ','))
           p++;
         if (*p == '\0')
@@ -1156,7 +1160,7 @@ static MagickBooleanType WriteJP2Image(const ImageInfo *image_info,Image *image,
   jp2_image->x1=(unsigned int) (2*parameters->image_offset_x0+
     ((ssize_t) image->columns-1)*parameters->subsampling_dx+1);
   jp2_image->y1=(unsigned int) (2*parameters->image_offset_y0+
-    ((ssize_t) image->rows-1)*parameters->subsampling_dx+1);
+    ((ssize_t) image->rows-1)*parameters->subsampling_dy+1);
   if ((image->depth == 12) &&
       ((image->columns == 2048) || (image->rows == 1080) ||
        (image->columns == 4096) || (image->rows == 2160)))

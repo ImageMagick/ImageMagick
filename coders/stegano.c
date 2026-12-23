@@ -108,6 +108,9 @@ static Image *ReadSTEGANOImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
+  MagickSizeType
+    area;
+
   PixelInfo
     pixel;
 
@@ -147,61 +150,85 @@ static Image *ReadSTEGANOImage(const ImageInfo *image_info,
   watermark=ReadImage(read_info,exception);
   read_info=DestroyImageInfo(read_info);
   if (watermark == (Image *) NULL)
-    return(DestroyImage(image));
-  watermark->depth=MAGICKCORE_QUANTUM_DEPTH;
-  if (AcquireImageColormap(image,MaxColormapSize,exception) == MagickFalse)
-    {
-      watermark=DestroyImage(watermark);
-      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-    }
+    return(DestroyImageList(image));
   if (image_info->ping != MagickFalse)
     {
-      watermark=DestroyImage(watermark);
+      watermark=DestroyImageList(watermark);
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
+    }
+  watermark->depth=MAGICKCORE_QUANTUM_DEPTH;
+  area=(MagickSizeType) watermark->columns*watermark->rows;
+  if (area == 0)
+    {
+      watermark=DestroyImageList(watermark);
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    }
+  if ((image->offset < 0) || ((MagickSizeType) image->offset >= area))
+    {
+      watermark=DestroyImageList(watermark);
+      ThrowReaderException(OptionError,"InvalidArgument");
+    }
+  if (AcquireImageColormap(image,MaxColormapSize,exception) == MagickFalse)
+    {
+      watermark=DestroyImageList(watermark);
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     {
-      watermark=DestroyImage(watermark);
+      watermark=DestroyImageList(watermark);
       return(DestroyImageList(image));
     }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       SetPixelIndex(image,0,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
   }
+  if (status == MagickFalse)
+    {
+      watermark=DestroyImageList(watermark);
+      return(DestroyImageList(image));
+    }
   /*
     Get hidden watermark from low-order bits of image.
   */
   c=0;
-  i=0;
   j=0;
   i=(ssize_t) (watermark->depth-1);
   depth=watermark->depth;
-  for (k=image->offset; (i >= 0) && (j < (ssize_t) depth); i--)
+  for (k=image->offset; (status != MagickFalse) && (i >= 0) &&
+       (j < (ssize_t) depth); i--)
   {
-    for (y=0; (y < (ssize_t) image->rows) && (j < (ssize_t) depth); y++)
+    for (y=0; (status != MagickFalse) && (y < (ssize_t) image->rows) &&
+         (j < (ssize_t) depth); y++)
     {
       x=0;
       for ( ; (x < (ssize_t) image->columns) && (j < (ssize_t) depth); x++)
       {
-        if ((k/(ssize_t) watermark->columns) >= (ssize_t) watermark->rows)
-          break;
         (void) GetOneVirtualPixelInfo(watermark,UndefinedVirtualPixelMethod,
           k % (ssize_t) watermark->columns,k/(ssize_t) watermark->columns,
           &pixel,exception);
         q=GetAuthenticPixels(image,x,y,1,1,exception);
         if (q == (Quantum *) NULL)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         switch (c)
         {
           case 0:
@@ -221,22 +248,29 @@ static Image *ReadSTEGANOImage(const ImageInfo *image_info,
           }
         }
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         c++;
         if (c == 3)
           c=0;
         k++;
-        if (k == (ssize_t) (watermark->columns*watermark->rows))
+        if ((MagickSizeType) k == area)
           k=0;
         if (k == image->offset)
           j++;
       }
     }
-    status=SetImageProgress(image,LoadImagesTag,(MagickOffsetType) i,depth);
     if (status == MagickFalse)
       break;
+    if (SetImageProgress(image,LoadImagesTag,(MagickOffsetType)
+        ((ssize_t) depth-1-i),depth) == MagickFalse)
+      break;
   }
-  watermark=DestroyImage(watermark);
+  watermark=DestroyImageList(watermark);
+  if (status == MagickFalse)
+    return(DestroyImageList(image));
   (void) SyncImage(image,exception);
   return(GetFirstImageInList(image));
 }
