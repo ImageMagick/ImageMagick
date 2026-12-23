@@ -230,6 +230,9 @@
         <message name="PolicyValidationException">
           security policy failed to validate
         </message>
+        <message name="UnableToOpenConfigureFile">
+          impossible d'accéder au fichier de configuration
+        </message>
       </error>
       <warning>
         <message name="UnableToOpenConfigureFile">
