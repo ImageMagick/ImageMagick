@@ -399,7 +399,7 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
         p++;
       }
       q=p;
-      parsed_offset=CastDoubleToSsizeT(StringToDouble(p,&p));
+      parsed_offset=CastDoubleToSsizeT(ceil(StringToDouble(p,&p)-0.5));
       if (p != q)
         {
           flags|=XValue;
@@ -421,7 +421,7 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
         p++;
       }
       q=p;
-      parsed_offset=CastDoubleToSsizeT(StringToDouble(p,&p));
+      parsed_offset=CastDoubleToSsizeT(ceil(StringToDouble(p,&p)-0.5));
       if (p != q)
         {
           flags|=YValue;
