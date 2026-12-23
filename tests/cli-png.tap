@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..6"
+echo "1..7"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -64,6 +64,17 @@ ${MAGICK} -size 1x1 xc:white -density 72.6 png_density_out.png &&
     echo "# expected '$expected', got '$actual'"
   }
 
+# Text outside ASCII of 128 bytes or more is written as a compressed iTXt chunk.
+expected=$(printf '\303\234%0200d' 0)
+actual=
+${MAGICK} -size 1x1 xc:white -set comment "$expected" png_itxt_out.png &&
+  ${MAGICK} png_itxt_out.png png_itxt_copy.png &&
+  actual=$(${MAGICK} png_itxt_copy.png -format '%c' info:) &&
+  [ "$actual" = "$expected" ] && echo "ok - compressed iTXt" || {
+    echo "not ok - compressed iTXt"
+    echo "# expected '$expected', got '$actual'"
+  }
+
 # Inspect encoded frame delays, including the last frame, without decoding APNG
 # through ImageMagick's video reader.
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null &&
@@ -98,6 +109,6 @@ else
   echo "ok - APNG equal delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
 fi
 
-rm -f png_palette_out.png png_palette_out.ppm png_density_out.png \
+rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
   png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
 :

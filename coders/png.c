@@ -1756,8 +1756,83 @@ static void read_eXIf_chunk(Image *image,png_struct *ping,png_info *info,
 #endif
 
 #if defined(PNG_UNKNOWN_CHUNKS_SUPPORTED)
-static int PNGParseiTXt(Image *image,png_byte *data,png_size_t size,
-  ExceptionInfo *exception)
+static char *PNGInflateiTXt(png_struct *ping,png_byte *data,png_size_t size,
+  size_t *length)
+{
+  char
+    *text;
+
+  int
+    status;
+
+  size_t
+    extent,
+    limit;
+
+  z_stream
+    stream;
+
+  /*
+    Inflate the text of a compressed iTXt chunk.  Honor the libpng chunk limit,
+    as libpng does for zTXt, so a small chunk cannot exhaust memory.
+  */
+  *length=0;
+  limit=8000000;
+#if defined(PNG_SET_USER_LIMITS_SUPPORTED) && (PNG_LIBPNG_VER >= 10401)
+  limit=(size_t) png_get_chunk_malloc_max(ping);
+  if ((limit == 0) || (limit > (size_t) MAGICK_SSIZE_MAX))
+    limit=(size_t) MAGICK_SSIZE_MAX;  /* 0 means unlimited */
+#endif
+  (void) memset(&stream,0,sizeof(stream));
+  stream.next_in=(Bytef *) data;
+  stream.avail_in=(uInt) size;  /* a PNG chunk is less than 2^31 bytes */
+  if (inflateInit(&stream) != Z_OK)
+    {
+      png_warning(ping,"iTXt: unable to initialize zlib");
+      return((char *) NULL);
+    }
+  extent=MagickMin(limit,MagickPathExtent);
+  text=(char *) AcquireQuantumMemory(extent+1,sizeof(*text));
+  status=Z_OK;
+  while ((text != (char *) NULL) && (status == Z_OK))
+  {
+    uInt
+      available;
+
+    if (*length == extent)
+      {
+        if (extent == limit)
+          break;
+        extent=extent > (limit/2) ? limit : 2*extent;
+        text=(char *) ResizeQuantumMemory(text,extent+1,sizeof(*text));
+        if (text == (char *) NULL)
+          break;
+      }
+    available=(uInt) MagickMin(extent-(*length),0x40000000UL);
+    stream.next_out=(Bytef *) (text+(*length));
+    stream.avail_out=available;
+    status=inflate(&stream,Z_NO_FLUSH);
+    *length+=(size_t) (available-stream.avail_out);
+  }
+  (void) inflateEnd(&stream);
+  if (text == (char *) NULL)
+    {
+      png_warning(ping,"iTXt: insufficient memory");
+      return((char *) NULL);
+    }
+  if (status != Z_STREAM_END)
+    {
+      text=(char *) RelinquishMagickMemory(text);
+      png_warning(ping,status == Z_OK ? "iTXt: decompressed text too long" :
+        "iTXt: damaged compressed text");
+      return((char *) NULL);
+    }
+  text[*length]='\0';
+  return(text);
+}
+
+static int PNGParseiTXt(png_struct *ping,Image *image,png_byte *data,
+  png_size_t size,ExceptionInfo *exception)
 {
   char
     compressed,
@@ -1817,7 +1892,8 @@ static int PNGParseiTXt(Image *image,png_byte *data,png_size_t size,
       return(0);
     }
   compressed=(char) data[offset++];
-  if ((((MagickOffsetType) size-offset) < 1) || (compressed != 0))
+  if ((((MagickOffsetType) size-offset) < 1) || ((compressed != 0) &&
+      (compressed != 1)))
     {
       profile=DestroyStringInfo(profile);
       return(0);
@@ -1843,6 +1919,34 @@ static int PNGParseiTXt(Image *image,png_byte *data,png_size_t size,
     {
       profile=DestroyStringInfo(profile);
       return(0);
+    }
+  if (compressed != 0)
+    {
+      char
+        *text;
+
+      size_t
+        length;
+
+      profile=DestroyStringInfo(profile);
+      text=PNGInflateiTXt(ping,data+offset,size-(size_t) offset,&length);
+      if (text == (char *) NULL)
+        return(0);
+      if (LocaleCompare(key,"XML:com.adobe.xmp") != 0)
+        (void) SetImageProperty(image,key,text,exception);
+      else
+        if (length != 0)
+          {
+            /*
+              XMP profile.
+            */
+            profile=BlobToProfileStringInfo("xmp",(const void *) text,length,
+              exception);
+            if (profile != (StringInfo *) NULL)
+              (void) SetImageProfilePrivate(image,profile,exception);
+          }
+      text=(char *) RelinquishMagickMemory(text);
+      return(1);
     }
   property=BlobToStringInfo((const void *) (GetStringInfoDatum(profile)+offset),
     size-(size_t) offset);
@@ -1970,7 +2074,7 @@ static int read_user_chunk_callback(png_struct *ping, png_unknown_chunkp chunk)
 
       error_info=(PNGErrorInfo *) png_get_error_ptr(ping);
 
-      return(PNGParseiTXt(image,chunk->data,chunk->size,
+      return(PNGParseiTXt(ping,image,chunk->data,chunk->size,
         error_info->exception));
     }
 
