@@ -891,6 +891,9 @@ ModuleExport void UnregisterGRAYImage(void)
 static MagickBooleanType WriteGRAYImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
+  InterlaceType
+    interlace;
+
   MagickBooleanType
     status = MagickTrue;
 
@@ -923,7 +926,18 @@ static MagickBooleanType WriteGRAYImage(const ImageInfo *image_info,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (image_info->interlace != PartitionInterlace)
+  interlace=image_info->interlace;
+  if ((interlace == PartitionInterlace) && (image_info->blob != (void *) NULL))
+    {
+      /*
+        An in-memory blob is a single buffer and cannot be partitioned into one
+        file per plane.  Reopening it for each plane reattaches
+        image_info->blob, which is stale once the blob has been resized.  Open
+        the blob once and write the planes contiguously instead.
+      */
+      interlace=PlaneInterlace;
+    }
+  if (interlace != PartitionInterlace)
     {
       /*
         Open output image file.
@@ -950,7 +964,7 @@ static MagickBooleanType WriteGRAYImage(const ImageInfo *image_info,
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-    switch (image_info->interlace)
+    switch (interlace)
     {
       case NoInterlace:
       default:

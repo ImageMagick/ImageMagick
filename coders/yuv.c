@@ -742,6 +742,16 @@ static MagickBooleanType WriteYUVImage(const ImageInfo *image_info,Image *image,
   pixels=(unsigned char *) NULL;
   quantum=(size_t) (image->depth <= 8 ? 1 : 2);
   interlace=image->interlace;
+  if ((interlace == PartitionInterlace) && (image_info->blob != (void *) NULL))
+    {
+      /*
+        An in-memory blob is a single buffer and cannot be partitioned into one
+        file per plane.  Reopening it for each plane reattaches
+        image_info->blob, which is stale once the blob has been resized.  Open
+        the blob once and write the planes contiguously instead.
+      */
+      interlace=PlaneInterlace;
+    }
   horizontal_factor=2;
   vertical_factor=2;
   if (image_info->sampling_factor != (char *) NULL)
