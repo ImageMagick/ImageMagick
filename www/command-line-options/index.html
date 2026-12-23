@@ -281,7 +281,7 @@
     "description": "Explore the complete ImageMagick command-line option reference, with detailed explanations and practical examples for image conversion, editing, automation, scripting, and advanced processing.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-37",
+    "softwareVersion": "7.1.2-38",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Command-line Options</h1>
@@ -434,8 +434,8 @@
   .cli-reference .option-heading { position: relative; scroll-margin-top: var(--cli-offset); margin: 3.25rem 0 1.15rem; padding: 1.15rem 1.25rem; text-align: left; border: 1px solid var(--bs-border-color-translucent); border-left: 4px solid var(--cli-accent); border-radius: .85rem; background: linear-gradient(135deg, color-mix(in srgb, var(--cli-accent) 9%, var(--bs-body-bg)), var(--bs-body-bg)); box-shadow: 0 8px 24px rgba(15,23,42,.055); }
   .cli-reference .option-heading h2 { margin: 0; font: 600 clamp(1.08rem, 2vw, 1.35rem)/1.45 var(--im-font-mono, monospace); letter-spacing: -.02em; overflow-wrap: anywhere; }
   .cli-reference .option-heading h2 + h2 { margin-top: .45rem; padding-top: .45rem; border-top: 1px dashed var(--bs-border-color); }
-  .cli-reference .option-heading .anchor { position: absolute; inset: 0; }
-  .cli-reference .letter-anchor { position: absolute; inset: 0; }
+  .cli-reference .option-heading .anchor { position: absolute; inset: 0; pointer-events: none; }
+  .cli-reference .letter-anchor { position: absolute; inset: 0; pointer-events: none; }
   .cli-reference p, .cli-reference li, .cli-reference dd { line-height: 1.72; }
   .cli-reference p.lead { margin: 0 0 1rem; font-size: 1.08rem; font-weight: 500; color: var(--bs-emphasis-color); }
   .cli-reference code:not(pre code) { padding: .12rem .35rem; border: 1px solid var(--bs-border-color-translucent); border-radius: .35rem; background: var(--bs-tertiary-bg); color: color-mix(in srgb, var(--cli-accent) 72%, var(--bs-emphasis-color)); }
@@ -4392,6 +4392,18 @@ href="#set" >-set</a>):-</p>
     alternative way of specifying the 'support' range of the filter, that is
     designed to be more suited to windowed filters, especially when used for
     image distorts.</td>
+  </tr>
+
+  <tr>
+    <td>-define filter:sharp-grid=<var>input|output</var></td>
+    <td>For the <code>MagicKernelSharp2013</code> and
+    <code>MagicKernelSharp2021</code> filters only: the pixel grid on which
+    the Sharp step of the filter acts when an image is enlarged.  With
+    '<code>input</code>' (the default) it acts on the original pixels, which
+    gives the sharpest result but wider and stronger halos around edges.  With
+    '<code>output</code>' it acts on the enlarged pixels (Magic Kernel, then
+    Sharp), which nearly removes the halos and gives a softer result that
+    approaches the <code>Quadratic</code> filter as the enlargement grows.                                                  Reductions are the same with either value. </td>
   </tr>
 
   <tr>

@@ -281,7 +281,7 @@
     "description": "Discover the architecture of ImageMagick, including its pixel cache, image properties, profiles, threading, distributed processing, and custom coders/filters. Learn how ImageMagick efficiently manages pixels, metadata, and large images across heterogeneous platforms for powerful image conversion, editing, and composition.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-37",
+    "softwareVersion": "7.1.2-38",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Architecture</h1>
@@ -595,7 +595,7 @@
       </div>
       <div class="p-3 text-light font-mono small">
         <span class="text-success">$</span> identify -version<br>
-        Version: ImageMagick 7.1.2-37 2026-12-06 Q16-HDRI https://imagemagick.org
+        Version: ImageMagick 7.1.2-38 2026-12-13 Q16-HDRI https://imagemagick.org
       </div>
     </div>
 
@@ -1213,7 +1213,7 @@ Performance[12]: 10i 4.525ips 0.799e 18.320u 0:02.210</samp></pre>
     </div>
     <div class="card im-card p-4">
       <p class="text-body-secondary mb-3">
-        An image coder (encoder/decoder) registers a format with ImageMagick, optionally inspects magic header bytes to classify files (<code>IsMGK</code>), reads image metadata and pixels into the pixel cache (<code>ReadMGKImage</code>), writes pixels out to disk or blob (<code>WriteMGKImage</code>), and unregisters the format upon unload. Below is an abbreviated example of the custom <a href="../source/mgk.html" class="text-decoration-none fw-semibold">MGK coder</a> (header <code>id=mgk</code>, dimensions, and raw RGB bytes). Build custom modules using the <a href="https://download.imagemagick.org/archive/kits/" class="text-decoration-none fw-semibold" target="_blank" rel="noopener">Magick Coder Kit</a> (set <code>PKG_CONFIG_PATH</code> if ImageMagick is installed in a non-default prefix):
+        An image coder (encoder/decoder) registers a format with ImageMagick, optionally inspects magic header bytes to classify files (<code>IsMGK</code>), reads image metadata and pixels into the pixel cache (<code>ReadMGKImage</code>), writes pixels out to disk or blob (<code>WriteMGKImage</code>), and unregisters the format upon unload. Below is an abbreviated example of the custom <a href="../source/mgk.c" class="text-decoration-none fw-semibold">MGK coder</a> (header <code>id=mgk</code>, dimensions, and raw RGB bytes). Build custom modules using the <a href="https://download.imagemagick.org/archive/kits/" class="text-decoration-none fw-semibold" target="_blank" rel="noopener">Magick Coder Kit</a> (set <code>PKG_CONFIG_PATH</code> if ImageMagick is installed in a non-default prefix):
       </p>
       <div class="terminal-card mb-3">
         <div class="terminal-header">

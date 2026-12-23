@@ -281,7 +281,7 @@
     "description": "Learn how to configure and enforce ImageMagick’s security policy to balance functionality with protection. Explore open, limited, secure, and websafe options, along with resource limits, coder restrictions, and best practices for securing containers, servers, and web applications.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-37",
+    "softwareVersion": "7.1.2-38",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-37</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Security Policy</h1>
@@ -419,18 +419,19 @@
   <div class="card im-card p-3 mb-4 bg-body-tertiary border-0">
     <p class="text-center mb-0 small fw-medium">
       <a href="#policy" class="text-decoration-none">Security Policy</a> • 
+      <a href="#precedence" class="text-decoration-none">Policy Precedence</a> • 
       <a href="#environment" class="text-decoration-none">Environment Selection</a> • 
       <a href="#example" class="text-decoration-none">Example Policy</a> • 
       <a href="#discussion" class="text-decoration-none">Discussion</a> • 
       <a href="#synchronize" class="text-decoration-none">Pixel Cache Sync</a> • 
       <a href="#zero-configuration" class="text-decoration-none">Zero Config</a> • 
-      <a href="#other" class="text-decoration-none">Best Practices</a>
+      <a href="#other" class="text-decoration-none">Recommended Practices</a>
     </p>
   </div>
   <!-- Intro Alert -->
   <div class="alert alert-warning border-0 shadow-sm mb-4" role="alert" id="policy">
     <h4 class="alert-heading h5 fw-bold mb-2"><i class="bi bi-shield-lock-fill me-2"></i>ImageMagick Security Policy</h4>
-    <p class="mb-0 small">Establish a security policy tailored to your environment before deploying ImageMagick. ImageMagick operates on an <strong>"everything allowed unless denied"</strong> model, where the <em>last matching policy wins</em>. Place broad deny rules first, followed by specific exceptions, and review rule ordering carefully to prevent unintended authorizations.</p>
+    <p class="mb-0 small">Establish a security policy tailored to your environment before deploying ImageMagick. ImageMagick operates on an <strong>"everything allowed unless denied"</strong> model, where the <em>last matching policy wins</em>. Place broad deny rules first, followed by specific exceptions, and review rule ordering carefully to prevent unintended authorizations. A per-user policy can tighten the system policy, but never loosen it; see <a href="#precedence" class="alert-link">Policy Precedence</a>.</p>
   </div>
   <p class="lead text-body">ImageMagick is intentionally open by default, a design choice optimized for controlled, sandboxed environments like Docker containers and isolated application pipelines.</p>
   <p>Security involves balancing protection against potential vulnerabilities with practical operational needs. ImageMagick's security policy acts as the control point between strict lockdown and convenience, letting you dictate which features, coders, and operations are permitted.</p>
@@ -442,9 +443,26 @@
     <li class="d-flex align-items-start gap-2"><i class="bi bi-check-circle-fill text-success mt-1"></i><span><strong>Tailor defenses</strong> to your specific threat model rather than relying on a rigid, one-size-fits-all setup.</span></li>
   </ul>
   <p>Because ImageMagick ships in an open state for easy integration into containers and automated build pipelines, administrators must tighten policies to match production requirements. <strong class="text-warning-emphasis bg-warning-subtle px-1 rounded">The more untrusted input your application handles, the more restrictive your policy must be.</strong></p>
-  <p>Policies are evaluated using a "last matching policy wins" model. For filesystem paths, ImageMagick evaluates canonical (fully resolved) paths and enforces canonical denies to block bypass attempts via symlinks, alternate representations, or path traversal tricks.</p>
-
-  <p>"Last matching policy wins" applies within a single level of trust. A per-user <code>policy.xml</code> (e.g. <code>$HOME/.config/ImageMagick/policy.xml</code>), or a policy set by a program with <code>SetMagickSecurityPolicy()</code>, can only <em>tighten</em> the system policy: it can deny additional rights or lower a limit, but it cannot grant a right the system policy denies, raise a limit the system policy sets, or replace any other value the system policy defines. To relax the system policy, edit the system <code>policy.xml</code>.</p>
+  <hr class="my-4 text-muted opacity-25">
+  <h2 class="h4 fw-bold mt-4 mb-3" id="precedence"><i class="bi bi-layers me-2 text-primary"></i>Policy Precedence: System and Per-User Policies</h2>
+  <p>Within a single level of trust, such as the system <code>policy.xml</code>, policies are evaluated using a "last matching policy wins" model. For filesystem paths, ImageMagick evaluates canonical (fully resolved) paths and enforces canonical denies to block bypass attempts via symlinks, alternate representations, or path traversal tricks.</p>
+  <p>"Last matching policy wins" does not let a less trusted policy override the system policy. A per-user <code>policy.xml</code> (e.g. <code>$HOME/.config/ImageMagick/policy.xml</code>), or a policy set by a program with <code>SetMagickSecurityPolicy()</code>, can only <em>tighten</em> the system policy:</p>
+  <ul>
+    <li><strong>It can</strong> deny additional rights or lower a limit.</li>
+    <li><strong>It cannot</strong> grant a right the system policy denies, raise a limit the system policy sets, or replace any other value the system policy defines.</li>
+  </ul>
+  <p>For example, suppose the system policy disables all delegates and limits memory to 512MiB:</p>
+  <div class="card terminal-card mb-3">
+    <div class="p-3 bg-body font-mono small">
+      &lt;policy domain="delegate" rights="none" pattern="*"/&gt;<br>
+      &lt;policy domain="resource" name="memory" value="512MiB"/&gt;
+    </div>
+  </div>
+  <p>A per-user policy can lower the memory limit to 256MiB. It cannot raise the limit to 1GiB, and delegates stay disabled even if it grants them <code>execute</code> rights.</p>
+  <p>To relax the system policy, edit the system <code>policy.xml</code>. In a shared or hosted environment, ask your administrator or hosting provider to make the change.</p>
+  <div class="alert alert-info border-0 shadow-sm mb-4" role="alert">
+    <p class="mb-0 small"><strong>Upgrading:</strong> Earlier releases did not enforce this rule consistently. If you relied on a per-user policy to loosen the system policy, move those settings to the system <code>policy.xml</code>.</p>
+  </div>
   <hr class="my-4 text-muted opacity-25">
   <h2 class="h4 fw-bold mt-4 mb-3" id="environment"><i class="bi bi-sliders me-2 text-primary"></i>Selecting the Right Security Policy for Your Environment</h2>
   <p>To ensure optimal security in public-facing applications, you can restrict ImageMagick exclusively to web-safe formats like GIF, JPEG, and PNG. Alternatively, you can customize limits for memory allocation, allowed read/write paths, sequence frame counts, workflow runtime, and pixel cache disk space.</p>
@@ -505,7 +523,7 @@
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
     value   CDATA   #IMPLIED
   >
@@ -526,12 +544,23 @@
     * Prevent indirect file reads via @filename expansion.
     * Prevent use of stdin/stdout and file descriptor paths.
     * Disable all delegates and loadable filters.
-    * Disable selected embedded scripting modules that provide scripting, vector
-      graphics processing, or URL access.
+    * Restrict reading and writing to the web image formats GIF, JPEG, PNG
+      and WebP.  Every other coder is denied, including the built-in
+      pseudo-formats (xc:, gradient:, label:, caption:, pattern:, ...).
 
-  This policy does not restrict ImageMagick to a specific image format
-  allowlist. Additional coder or module restrictions may be added for
-  deployments requiring a stricter security posture.
+  The coder allow list is what makes this profile web-safe: a file is
+  identified by its content, not its name, so without it an upload named
+  "photo.jpg" can still select any of the other image, vector, document or
+  font readers.  To accept another format, add its coder name to the allow
+  list in the feature section and review the risk of its decoder first.
+
+  The path rules are a deny list.  When file names can be influenced by a
+  request, also enable the path allow list provided, commented out, in the
+  path section: it has to name your own directories, so it cannot ship
+  enabled.
+
+  Resource limits apply to each process.  Bound the number of concurrent
+  ImageMagick workers so the totals stay within the capacity of the host.
 
   References:
 
@@ -569,10 +598,10 @@
   &lt;!-- Limit the number of images permitted in a sequence. -->
   &lt;policy domain="resource" name="list-length" value="16"/>
 
-  &lt;!-- Reject images wider than approximately 8192 pixels. -->
+  &lt;!-- Reject images wider than 8,000 pixels (KP is 1,000 pixels). -->
   &lt;policy domain="resource" name="width" value="8KP"/>
 
-  &lt;!-- Reject images taller than approximately 8192 pixels. -->
+  &lt;!-- Reject images taller than 8,000 pixels. -->
   &lt;policy domain="resource" name="height" value="8KP"/>
 
   &lt;!-- Prevent excessively large single memory allocation requests. -->
@@ -586,6 +615,27 @@
   &lt;!-- Path Restrictions                                              -->
   &lt;!-- ============================================================= -->
 
+  &lt;!--
+    Recommended: replace the deny list with an explicit path allow list.
+
+    A deny list can only name the sensitive locations known in advance.  When
+    file names can be influenced by untrusted input, deny every path and grant
+    back only the directories ImageMagick needs.  Rules are evaluated in order
+    and the last match wins, so these lines must stay ABOVE the deny rules
+    that follow; those rules then still apply inside the granted directories.
+
+    Grant the directory images are read from, the directory results are
+    written to, the temporary directory (set resource "temporary-path" to a
+    private directory and grant that), and the font directory if text is
+    rendered.  Paths are matched in canonical form, so "../" sequences and
+    symbolic links cannot be used to leave a granted directory.
+  -->
+  &lt;!-- &lt;policy domain="path" rights="none" pattern="*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read" pattern="/srv/images/incoming/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read|write" pattern="/srv/images/derived/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read|write" pattern="/magick/tmp/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read" pattern="/usr/share/fonts/*"/> -->
+
   &lt;!-- Disallow reading from or writing to stdin/stdout via "-". -->
   &lt;policy domain="path" rights="none" pattern="-"/>
 
@@ -593,7 +643,13 @@
   &lt;policy domain="path" rights="none" pattern="@*"/>
 
   &lt;!-- Prevent access to file descriptors (fd:). -->
-  &lt;policy domain="path" rights="none" pattern="[Ff][Dd\\]:*"/>
+  &lt;policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
+  &lt;!-- Prevent the same access through the descriptor device nodes. -->
+  &lt;policy domain="path" rights="none" pattern="/dev/fd/*"/>
+  &lt;!-- Prevent stdin/stdout/stderr access through their device nodes. -->
+  &lt;policy domain="path" rights="none" pattern="/dev/stdin"/>
+  &lt;policy domain="path" rights="none" pattern="/dev/stdout"/>
+  &lt;policy domain="path" rights="none" pattern="/dev/stderr"/>
 
   &lt;!-- Prevent access to operating system configuration files. -->
   &lt;policy domain="path" rights="none" pattern="/etc/*"/>
@@ -603,6 +659,14 @@
 
   &lt;!-- Prevent access to Linux kernel and device information. -->
   &lt;policy domain="path" rights="none" pattern="/sys/*"/>
+
+  &lt;!-- Prevent access to container and orchestrator secret mounts. -->
+  &lt;policy domain="path" rights="none" pattern="/run/secrets/*"/>
+  &lt;policy domain="path" rights="none" pattern="/var/run/secrets/*"/>
+  &lt;!-- Prevent access to per-user credential stores and application secret
+       files, wherever they live (matched against the canonical path too). -->
+  &lt;policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/>
+  &lt;policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/>
 
   &lt;!-- Disable pipe-based I/O. -->
   &lt;policy domain="path" rights="none" pattern="|*"/>
@@ -618,25 +682,52 @@
   &lt;policy domain="filter" rights="none" pattern="*"/>
 
   &lt;!--
-    Restrict embedded scripting coders.
+    Web-safe format allow list.
 
-    Certain modules are denied, whereas, read access is denied while write access remains permitted
-    for others.  This allows ImageMagick to generate these formats without accepting potentially
-    untrusted input through them.
+    Deny every coder, then grant back the web image formats.  Rules are
+    evaluated in order and the last match wins, so the deny rule must come
+    first and no later coder rule may grant rights again.
+
+    Coder rules match the registered coder name, so the aliases of each format
+    are listed explicitly: JPG, JPE and PJPEG for JPEG, and the PNG8 through
+    PNG64 output variants for PNG.  Formats that share those modules but are
+    not listed (MNG, JNG, MPO, JPS) stay denied, as does APNG.
+
+    Because nothing else is granted, this also denies reading and writing the
+    scripting, vector and document formats (MVG, MSL, SVG, PS, EPS, PDF, XPS,
+    PCL, TXT, ...), font files, and the built-in pseudo-formats.
   -->
-  &lt;policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  &lt;policy domain="coder" rights="none" pattern="*"/>
+  &lt;policy domain="coder" rights="read|write" pattern="{GIF,JPE,JPEG,JPG,PJPEG,PNG,PNG00,PNG8,PNG24,PNG32,PNG48,PNG64,WEBP}"/>
+
   &lt;!--
-    Coder rules match the registered coder name, so format aliases are listed
-    explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in
-    addition to the canonical names.  Current releases also evaluate coder
-    rules against the canonical module, but the explicit list keeps older
-    releases protected when this profile is deployed.
+    Optional: built-in pseudo-formats some applications rely on.  They decode
+    no external data, but each is selected by a "name:" prefix on the file
+    name, so grant them only if untrusted input cannot supply that prefix.
+    XC/CANVAS create a solid canvas, GRADIENT a gradient, MPR is the in-memory
+    image registry, and NULL discards output.  ICC/ICM are needed to apply a
+    color profile from a file with the profile option.  INFO and JSON write
+    image properties as text (e.g. "info:").
   -->
-  &lt;policy domain="coder" rights="write" pattern="{AI,EPDF,EPI,EPS,EPSF,EPSI,MSVG,MVG,PDF,PDFA,POCKETMOD,PS,RSVG,SPARSE-COLOR,SVG,SVGZ,TEXT,TXT,XPS}"/>
+  &lt;!-- &lt;policy domain="coder" rights="read" pattern="{CANVAS,GRADIENT,XC}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="read|write" pattern="{MPR,NULL}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="read" pattern="{ICC,ICM}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="write" pattern="{INFO,JSON}"/> -->
 
-  &lt;!-- Treat filenames with percent signs (%) as plain text rather than
-       formatting placeholders. -->
+  &lt;!-- Deny the scripting, URL and video modules outright, at module level. -->
+  &lt;policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+
+  &lt;!-- Never let an SVG or MVG document read image files it names, even when
+       the caller asks with -define svg:external-references=true. -->
+  &lt;policy domain="system" name="svg" rights="none" pattern="external-references"/>
+
+  &lt;!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   &lt;policy domain="system" name="filename:literal" value="true"/>
+
+  &lt;!-- Optional: refuse any path that passes through a symbolic link.  Leave
+       this disabled if the application or its temporary directory is reached
+       through a symbolic link (e.g. a "current" release directory). -->
+  &lt;!-- &lt;policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
 &lt;/policymap>
 </code></pre>
     </div>
@@ -666,6 +757,7 @@
       $ magick identify -list policy
     </div>
   </div>
+  <p>The <code>Path:</code> lines in the output show which policy files were loaded. If a per-user setting appears to have no effect, check whether the system policy is more restrictive.</p>
   <hr class="my-4 text-muted opacity-25">
   <h2 class="h4 fw-bold mt-4 mb-3" id="synchronize"><i class="bi bi-hdd me-2 text-primary"></i>Pixel Cache Synchronize Policy</h2>
   <p>When writing pixels to disk, ImageMagick preallocates and memory-maps files for performance. However, if disk space runs out during population, the OS may trigger a <code>SIGBUS</code> signal. Setting <code>synchronize</code> to <code>true</code> ensures data is flushed and synchronized immediately, preventing crashes and offering early error reporting:</p>
@@ -682,10 +774,11 @@
       "&lt;policymap&gt; &lt;policy domain=\"module\" rights=\"none\" pattern=\"MVG\"/&gt; &lt;/policymap&gt;";
     </div>
   </div>
-  <h2 class="h4 fw-bold mt-4 mb-3" id="other"><i class="bi bi-shield-check me-2 text-primary"></i>Other Security Best Practices</h2>
+  <h2 class="h4 fw-bold mt-4 mb-3" id="other"><i class="bi bi-shield-check me-2 text-primary"></i>Other Security Recommended Practices</h2>
   <ol class="list-group list-group-numbered list-group-flush mb-4">
     <li class="list-group-item bg-transparent"><strong>Use web-safe image formats:</strong> Restrict processing strictly to trusted formats like GIF, JPEG, and PNG.</li>
     <li class="list-group-item bg-transparent"><strong>Customize resource limits:</strong> Control memory, disk space, and runtime bounds to thwart denial-of-service attacks.</li>
+    <li class="list-group-item bg-transparent"><strong>Protect the system policy:</strong> On shared hosts, put mandatory restrictions in the system <code>policy.xml</code> and make sure only administrators can modify it.</li>
     <li class="list-group-item bg-transparent"><strong>Deploy sandboxing:</strong> Run ImageMagick inside isolated containers or restricted user namespaces.</li>
     <li class="list-group-item bg-transparent"><strong>Disable dangerous coders:</strong> Turn off vector graphics (MVG) and remote network fetches (HTTPS) on public instances.</li>
     <li class="list-group-item bg-transparent"><strong>Review delegates:</strong> Audit <code>delegates.xml</code> and use absolute pathnames (e.g., <code>/usr/bin/gs</code>) to prevent path hijacking.</li>
