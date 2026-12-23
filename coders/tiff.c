@@ -740,6 +740,123 @@ static MagickBooleanType TIFFGetProperties(TIFF *tiff,Image *image,
   return(status);
 }
 
+static MagickSizeType TIFFGetDirectoryExtent(TIFF *tiff)
+{
+  int
+    i;
+
+  MagickSizeType
+    extent;
+
+  /*
+    Upper bound on the bytes TIFFPrintDirectory() writes for an EXIF or GPS
+    directory: a short heading and one line for each tag.
+  */
+  extent=MagickPathExtent;
+  for (i=0; i < TIFFGetTagListCount(tiff); i++)
+  {
+    const char
+      *value;
+
+    const TIFFField
+      *field;
+
+    MagickSizeType
+      count;
+
+    uint32
+      tag;
+
+    tag=(uint32) TIFFGetTagListEntry(tiff,i);
+    field=TIFFFieldWithTag(tiff,tag);
+    if (field == (const TIFFField *) NULL)
+      continue;
+    count=1;
+    value=(const char *) NULL;
+    if (TIFFFieldPassCount(field) != 0)
+      {
+        if (TIFFFieldReadCount(field) == TIFF_VARIABLE2)
+          {
+            uint32
+              length;
+
+            length=0;
+            if (TIFFGetField(tiff,tag,&length,&value) != 1)
+              continue;
+            count=(MagickSizeType) length;
+          }
+        else
+          {
+            uint16
+              length;
+
+            length=0;
+            if (TIFFGetField(tiff,tag,&length,&value) != 1)
+              continue;
+            count=(MagickSizeType) length;
+          }
+      }
+    else
+      if (TIFFFieldDataType(field) == TIFF_ASCII)
+        {
+          if (TIFFGetField(tiff,tag,&value) != 1)
+            continue;
+        }
+      else
+        if (TIFFFieldReadCount(field) > 0)
+          count=(MagickSizeType) TIFFFieldReadCount(field);
+    /*
+      Tag name and punctuation, then the widest text for each value.
+    */
+    extent+=strlen(TIFFFieldName(field))+32;
+    switch (TIFFFieldDataType(field))
+    {
+      case TIFF_ASCII:
+      {
+        if (value != (const char *) NULL)
+          extent+=strlen(value);
+        break;
+      }
+      case TIFF_BYTE:
+      case TIFF_SBYTE:
+      case TIFF_UNDEFINED:
+      {
+        extent+=5*count;
+        break;
+      }
+      case TIFF_SHORT:
+      case TIFF_SSHORT:
+      {
+        extent+=7*count;
+        break;
+      }
+      case TIFF_LONG:
+      case TIFF_SLONG:
+      case TIFF_IFD:
+      {
+        extent+=12*count;
+        break;
+      }
+      case TIFF_FLOAT:
+      {
+        extent+=52*count;
+        break;
+      }
+      case TIFF_DOUBLE:
+      {
+        extent+=324*count;
+        break;
+      }
+      default:
+      {
+        extent+=24*count;
+        break;
+      }
+    }
+  }
+  return(extent);
+}
+
 static void TIFFSetImageProperties(TIFF *tiff,Image *image,const char *tag,
   ExceptionInfo *exception)
 {
@@ -757,6 +874,16 @@ static void TIFFSetImageProperties(TIFF *tiff,Image *image,const char *tag,
     extent;
 
   /*
+    Honor the disk resource limit before the directory is written.
+  */
+  extent=TIFFGetDirectoryExtent(tiff);
+  if (AcquireMagickResource(DiskResource,extent) == MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitWarning,"ProfileSizeExceedsLimit","`%s'",image->filename);
+      return;
+    }
+  /*
     Set EXIF or GPS image properties.
   */
   *filename='\0';
@@ -771,21 +898,12 @@ static void TIFFSetImageProperties(TIFF *tiff,Image *image,const char *tag,
           (void) close_utf8(unique_file);
           (void) RelinquishUniqueFileResource(filename);
         }
+      RelinquishMagickResource(DiskResource,extent);
       (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
         "UnableToCreateTemporaryFile","`%s'",filename);
       return;
     }
   TIFFPrintDirectory(tiff,file,0);
-  (void) fseek(file,0,SEEK_END);
-  extent=(MagickSizeType) ftell(file);
-  if (AcquireMagickResource(DiskResource,extent) == MagickFalse)
-    {
-      (void) fclose(file);
-      (void) RelinquishUniqueFileResource(filename);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",filename);
-      return;
-    }
   (void) fseek(file,0,SEEK_SET);
   while (fgets(buffer,(int) sizeof(buffer),file) != NULL)
   {
