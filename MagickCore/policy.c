@@ -1411,14 +1411,21 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
                   else
                     (void) ConcatenateMagickString(path,token,MagickPathExtent);
                   file_xml=FileToXML(path,~0UL);
-                  if (file_xml != (char *) NULL)
+                  if (file_xml == (char *) NULL)
                     {
-                      if (LoadPolicyCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
-                        status=MagickFalse;
-                      file_xml=DestroyString(file_xml);
-                      if (status == MagickFalse)
-                        break;
+                      /*
+                        Fail closed: the file may hold rules that deny rights.
+                      */
+                      (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                        "UnableToOpenConfigureFile","`%s'",path);
+                      status=MagickFalse;
+                      break;
                     }
+                  if (LoadPolicyCache(cache,file_xml,path,depth+1,exception) == MagickFalse)
+                    status=MagickFalse;
+                  file_xml=DestroyString(file_xml);
+                  if (status == MagickFalse)
+                    break;
                 }
             }
         }

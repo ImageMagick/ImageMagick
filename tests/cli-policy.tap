@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..13"
+echo "1..21"
 
 policy_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-cli-policy.XXXXXX"` || exit 1
 trap 'rm -rf "$policy_dir"' EXIT
@@ -158,5 +158,41 @@ expect denied 12 "user policy can deny rights" "@$policy_dir/list.txt" null:
 set_policy "$user_dir" '<policy domain="coder" rights="none" pattern="*"/>
   <policy domain="coder" rights="read | write" pattern="{XC,NULL,PBM,PNM}"/>'
 expect allowed 13 "last match wins within the user policy" \
+  -size 4x4 xc:red null:
+
+# Rules in an <include/> file are enforced, and an include that cannot be
+# loaded fails closed.
+rm -f "$user_dir/policy.xml"
+mkdir -p "$system_dir/policy.d" || exit 1
+echo '<policymap><policy domain="coder" rights="none" pattern="MVG"/></policymap>' \
+  > "$system_dir/policy.d/deny.xml"
+echo '<policymap><include file="deny.xml"/></policymap>' \
+  > "$system_dir/policy.d/nested.xml"
+echo '<policymap><policy domain="coder" rights="read | write" pattern="*"/></policymap>' \
+  > "$user_dir/grant.xml"
+
+set_policy "$system_dir" '<include file="policy.d/deny.xml"/>'
+expect denied 14 "included policy is enforced" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+expect allowed 15 "included policy denies only what it names" \
+  -size 4x4 xc:red null:
+set_policy "$system_dir" "<include file=\"$system_dir/policy.d/deny.xml\"/>"
+expect denied 16 "policy included by absolute path is enforced" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+set_policy "$system_dir" '<include file="policy.d/nested.xml"/>'
+expect denied 17 "nested include is relative to the including file" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+set_policy "$user_dir" '<include file="grant.xml"/>'
+expect denied 18 "user policy cannot grant rights with an include" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+rm -f "$user_dir/policy.xml"
+
+set_policy "$system_dir" '<include file="policy.d/missing.xml"/>'
+expect denied 19 "missing include fails closed" -size 4x4 xc:red null:
+set_policy "$system_dir" '<include file="policy.xml"/>'
+expect denied 20 "recursive include fails closed" -size 4x4 xc:red null:
+set_policy "$system_dir" ''
+set_policy "$user_dir" '<include file="missing.xml"/>'
+expect denied 21 "missing include in the user policy fails closed" \
   -size 4x4 xc:red null:
 :
