@@ -1673,8 +1673,14 @@ static MagickBooleanType GetEXIFProperty(const Image *image,
               if ((tag_value == GPS_LATITUDE) || (tag_value == GPS_LONGITUDE) ||
                   (tag_value == GPS_TIMESTAMP))
                 {
-                  if (number_bytes < 24)
-                    break;  /* reads three rationals */
+                  size_t
+                    needed;
+
+                  /* GPS fractions are three URATIONAL values (deg, min, sec). */
+                  needed=3*(size_t) tag_bytes[EXIF_FMT_URATIONAL];
+                  if ((p < exif) || (length < needed) ||
+                      ((size_t) (p-exif) > length-needed))
+                    break;
                   components=1;
                   EXIFGPSFractions("%.17g/%.17g,%.17g/%.17g,%.17g/%.17g",
                     (double) ReadPropertyUnsignedLong(endian,p),
