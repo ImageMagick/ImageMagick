@@ -257,6 +257,12 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
   unsigned int
     word;
 
+  bits_per_line=image->columns*(size_t) bits_per_pixel;
+  bytes_per_line=bits_per_line/8 + ((bits_per_line%8==0) ? 0 : 1);
+  if ((GetBlobSize(image) != 0) &&
+      (((MagickSizeType) image->rows*bytes_per_line) > GetBlobSize(image)))
+    ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+      image_info->filename);
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(MagickFalse);
@@ -269,8 +275,6 @@ static MagickBooleanType ReadTIM2ImageData(const ImageInfo *image_info,
   /*
    * Image data
    */
-  bits_per_line=image->columns*(size_t) bits_per_pixel;
-  bytes_per_line=bits_per_line/8 + ((bits_per_line%8==0) ? 0 : 1);
   row_data=(unsigned char*) AcquireQuantumMemory(1,bytes_per_line);
   if (row_data == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
