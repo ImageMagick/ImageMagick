@@ -406,6 +406,7 @@ static Image *ReadCINImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *q;
 
   size_t
+    extent,
     length;
 
   ssize_t
@@ -732,7 +733,11 @@ static Image *ReadCINImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   if (HeapOverflowSanityCheck(image->columns,3*image->depth) != MagickFalse)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  if (((MagickSizeType) image->columns*image->rows/8) > GetBlobSize(image))
+  extent=0;
+  if ((((image->columns != 0) && (image->rows != 0) &&
+        (HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) !=
+         MagickFalse))) ||
+      (((MagickSizeType) extent/8) > GetBlobSize(image)))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   for ( ; offset < (MagickOffsetType) cin.file.image_offset; offset++)
   {
