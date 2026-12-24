@@ -7,14 +7,14 @@ ImageMagick builds from source on a wide variety of Unix and Unix-like operating
 ## 1. Download & Unpack
 
 First, download the latest source distribution archive from the official ImageMagick repository:
-* **Download URL:** `https://imagemagick.org/archive/ImageMagick.tar.gz`
+* **Download URL:** `https://download.imagemagick.org/archive/ImageMagick.tar.gz`
 
 You can download it directly via your terminal using `curl` or `wget`:
 
 ```bash
-$ wget https://imagemagick.org/archive/ImageMagick.tar.gz
+$ wget https://download.imagemagick.org/archive/ImageMagick.tar.gz
 # OR
-$ curl -O https://imagemagick.org/archive/ImageMagick.tar.gz
+$ curl -O https://download.imagemagick.org/archive/ImageMagick.tar.gz
 ```
 
 Next, unpack the compressed tarball and navigate into the extracted source directory (note that the version number in the directory name will match the release you downloaded):
