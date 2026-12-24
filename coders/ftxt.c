@@ -56,6 +56,7 @@
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/list.h"
+#include "MagickCore/locale_.h"
 #include "MagickCore/magick.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/module.h"
@@ -231,6 +232,84 @@ static ssize_t ReadInt(Image * image,MagickBooleanType *eofInp,int *chPushed,
   return((ssize_t) val);
 }
 
+static long double HexToFlt(const char *buffer,char **tail)
+{
+  const char
+    *p;
+
+  int
+    exponent,
+    nDigits;
+
+  long double
+    val;
+
+  MagickBooleanType
+    fraction;
+
+  /*
+    Locale-independent parse of an unsigned hex floating-point (0x1.8p+3).
+  */
+  *tail=(char *) buffer;
+  exponent=0;
+  nDigits=0;
+  val=0.0L;
+  fraction=MagickFalse;
+  for (p=buffer+2; *p != '\0'; p++)
+  {
+    int
+      v;
+
+    if ((*p == '.') && (fraction == MagickFalse))
+      {
+        fraction=MagickTrue;
+        continue;
+      }
+    if ((*p >= '0') && (*p <= '9'))
+      v=*p-'0';
+    else if ((*p >= 'a') && (*p <= 'f'))
+      v=*p-'a'+10;
+    else if ((*p >= 'A') && (*p <= 'F'))
+      v=*p-'A'+10;
+    else
+      break;
+    val=val*16.0L+v;
+    if (fraction != MagickFalse)
+      exponent-=4;
+    nDigits++;
+  }
+  if (nDigits == 0)
+    return(0.0L);
+  if ((*p == 'p') || (*p == 'P'))
+    {
+      const char
+        *q;
+
+      int
+        e,
+        sign;
+
+      q=p+1;
+      sign=1;
+      if ((*q == '+') || (*q == '-'))
+        {
+          if (*q == '-')
+            sign=(-1);
+          q++;
+        }
+      if ((*q >= '0') && (*q <= '9'))
+        {
+          for (e=0; (*q >= '0') && (*q <= '9'); q++)
+            if (e < 100000)
+              e=10*e+(*q-'0');
+          exponent+=sign*e;
+          p=q;
+        }
+    }
+  *tail=(char *) p;
+  return(ldexpl(val,exponent));
+}
+
 static long double BufToFlt(char * buffer,char ** tail,ValueTypeT expectType,
   MagickBooleanType *err)
 {
@@ -271,16 +350,21 @@ static long double BufToFlt(char * buffer,char ** tail,ValueTypeT expectType,
   else if ((*buffer == '0') && (*(buffer + 1) == 'x'))
     {
       /* read hex floating-point */
-      val=strtold(buffer,tail);
+      val=HexToFlt(buffer,tail);
+      if (*tail == buffer)
+        *err=MagickTrue;
       if ((expectType != vtAny) && (expectType != vtFltHex))
         *err=MagickTrue;
     }
   else
     {
-      /* Read decimal floating-point (possibly a percent). */
+      /*
+        Read decimal floating-point (possibly a percent), always with '.' as the
+        decimal point.  Underflow to zero is harmless; overflow is an error.
+      */
       errno=0;
-      val=strtold(buffer,tail);
-      if (errno || (*tail == buffer))
+      val=(long double) InterpretLocaleValue(buffer,tail);
+      if (((errno == ERANGE) && (fabsl(val) > 1.0L)) || (*tail == buffer))
         *err=MagickTrue;
       if (**tail=='%')
         {
@@ -320,7 +404,7 @@ static void SkipUntil(Image * image,int UntilChar,MagickBooleanType *eofInp,
 }
 
 static void ReadUntil(Image * image,int UntilChar,MagickBooleanType *eofInp,
-  int *chPushed,char *buf,int bufSize)
+  int *chPushed,char *buf,int bufSize,MagickBooleanType *err)
 {
   int
     chIn,
@@ -340,7 +424,9 @@ static void ReadUntil(Image * image,int UntilChar,MagickBooleanType *eofInp,
         break;
       if (i >= bufSize)
         {
+          /* Field too long for buffer. */
           *eofInp=MagickTrue;
+          *err=MagickTrue;
           break;
         }
       buf[i++]=(char) chIn;
@@ -352,6 +438,96 @@ static void ReadUntil(Image * image,int UntilChar,MagickBooleanType *eofInp,
   buf[i]='\0';
   if ((UntilChar == '\n') && (i > 0) && (buf[i-1] == '\r'))
     buf[i-1]='\0';
+}
+
+static MagickBooleanType IsOptionalTail(const char *fmt)
+{
+  /*
+    True if the remainder of the format is only newlines and skips, so a record
+    is complete even when the input ends here (e.g. no final newline).
+  */
+  while (*fmt != '\0')
+  {
+    if (*fmt == '\n')
+      fmt++;
+    else if ((*fmt == chEsc) && (*(fmt+1) == 'j'))
+      fmt+=2;
+    else
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+static MagickBooleanType ConformColorToImage(const Image *image,
+  const char *name,PixelInfo *pixel,ExceptionInfo *exception)
+{
+  Image
+    *scratch;
+
+  MagickBooleanType
+    status;
+
+  PixelInfo
+    result;
+
+  Quantum
+    *q;
+
+  /*
+    Convert a color, as parsed from its name, to the colorspace of the image.
+    This coder writes hex colors as raw channel values so they are not converted.
+    Likewise rgb() for a linear RGB image, which is parsed as if it were sRGB.
+  */
+  while (isspace((int) ((unsigned char) *name)) != 0)
+    name++;
+  if ((*name == '#') || (image->colorspace == UndefinedColorspace) ||
+      (image->colorspace == pixel->colorspace))
+    return(MagickTrue);
+  if ((image->colorspace == RGBColorspace) &&
+      ((LocaleNCompare(name,"rgb(",4) == 0) ||
+       (LocaleNCompare(name,"rgba(",5) == 0)))
+    return(MagickTrue);
+  scratch=CloneImage(image,1,1,MagickTrue,exception);
+  if (scratch == (Image *) NULL)
+    return(MagickFalse);
+  status=SetImageStorageClass(scratch,DirectClass,exception);
+  if (status != MagickFalse)
+    status=SetImageColorspace(scratch,pixel->colorspace,exception);
+  if (status != MagickFalse)
+    {
+      q=QueueAuthenticPixels(scratch,0,0,1,1,exception);
+      if (q == (Quantum *) NULL)
+        status=MagickFalse;
+      else
+        {
+          (void) memset(q,0,GetPixelChannels(scratch)*sizeof(*q));
+          SetPixelViaPixelInfo(scratch,pixel,q);
+          status=SyncAuthenticPixels(scratch,exception);
+        }
+    }
+  if (status != MagickFalse)
+    status=TransformImageColorspace(scratch,image->colorspace,exception);
+  if (status != MagickFalse)
+    {
+      const Quantum
+        *p;
+
+      p=GetVirtualPixels(scratch,0,0,1,1,exception);
+      if (p == (const Quantum *) NULL)
+        status=MagickFalse;
+      else
+        {
+          GetPixelInfo(scratch,&result);
+          GetPixelInfoPixel(scratch,p,&result);
+          pixel->colorspace=image->colorspace;
+          pixel->red=result.red;
+          pixel->green=result.green;
+          pixel->blue=result.blue;
+          pixel->black=result.black;
+        }
+    }
+  scratch=DestroyImage(scratch);
+  return(status);
 }
 
 static Image *ReadFTXTImage(const ImageInfo *image_info,
@@ -390,8 +566,11 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
     firstY,
     hasAlpha,
     intErr,
+    lenErr,
     nChErr,
+    recordDone,
     status,
+    truncErr,
     typeErr,
     valErr;
 
@@ -543,6 +722,8 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
   firstX=MagickTrue;
   firstY=MagickTrue;
   intErr=MagickFalse;
+  lenErr=MagickFalse;
+  truncErr=MagickFalse;
   typeErr=MagickFalse;
   nChErr=MagickFalse;
   valErr=MagickFalse;
@@ -552,10 +733,15 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
       expectType;
 
     expectType=vtAny;
+    recordDone=MagickFalse;
     offsetStart=TellBlob(image);
     ppf=procFmt;
     while (*ppf && eofInp == MagickFalse)
     {
+      const char
+        *ppfItem;
+
+      ppfItem=ppf;
       if (*ppf == chEsc)
         {
           ppf++;
@@ -627,9 +813,9 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
                 then parse that string into chVals[],
                 then write that into image.
               */
-              untilChar=*(ppf+1);
+              untilChar=(int) ((unsigned char) *(ppf+1));
               ReadUntil(image,untilChar,&eofInp,&chPushed,buffer,
-                MagickPathExtent-1);
+                MagickPathExtent-1,&lenErr);
               if (eofInp != MagickFalse)
                 break;
               pt=buffer;
@@ -706,7 +892,10 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
               /* Literal backslash. */
               chIn=ReadChar(image,&chPushed);
               if (chIn == EOF)
-                ThrowReaderException(CorruptImageError,"EOFduringFormat");
+                {
+                  eofInp=MagickTrue;
+                  break;
+                }
               if (chIn != chEsc)
                 ThrowReaderException(CorruptImageError,"UnexpectedInputChar");
               break;
@@ -714,7 +903,8 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
             case 'j':
             {
               /* Skip chars until we find char after *ppf. */
-              SkipUntil(image,*(ppf+1),&eofInp,&chPushed);
+              SkipUntil(image,(int) ((unsigned char) *(ppf+1)),&eofInp,
+                &chPushed);
               break;
             }
             case 'H':
@@ -726,9 +916,9 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
               PixelInfo
                 pixelinf;
 
-              untilChar=*(ppf+1);
+              untilChar=(int) ((unsigned char) *(ppf+1));
               ReadUntil(image,untilChar,&eofInp,&chPushed,buffer,
-                MagickPathExtent-1);
+                MagickPathExtent-1,&lenErr);
               if (eofInp != MagickFalse)
                 break;
               if (*buffer == 0)
@@ -736,7 +926,17 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
                   "No input for escape 'H' or 's'.");
               if (QueryColorCompliance(buffer,AllCompliance,&pixelinf,
                     exception) == MagickFalse)
-                break;
+                {
+                  typeErr=MagickTrue;
+                  break;
+                }
+              if (ConformColorToImage(image,buffer,&pixelinf,
+                    exception) == MagickFalse)
+                {
+                  status=MagickFalse;
+                  eofInp=MagickTrue;
+                  break;
+                }
               if (x < (ssize_t) image->columns && y < (ssize_t) image->rows)
                 {
                   q=GetAuthenticPixels(image,x,y,1,1,exception);
@@ -765,11 +965,7 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
           /* Not escape */
           chIn=ReadChar(image,&chPushed);
           if (chIn == EOF)
-            {
-              if (ppf != procFmt)
-                ThrowReaderException(CorruptImageError,"EOFduringFormat");
-              eofInp=MagickTrue;
-            }
+            eofInp=MagickTrue;
           else
             {
               if ((chIn == '\r') && (*ppf == '\n'))
@@ -778,15 +974,27 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
                   if (chIn != '\n')
                     ThrowReaderException(CorruptImageError,"BackslashRbad");
                 }
-              if (chIn != *ppf)
+              if (chIn != (int) ((unsigned char) *ppf))
                 ThrowReaderException(CorruptImageError,"UnexpectedInputChar");
             }
+        }
+      if ((eofInp != MagickFalse) && (status != MagickFalse) &&
+          (intErr == MagickFalse) && (lenErr == MagickFalse) &&
+          (ppfItem != procFmt))
+        {
+          /*
+            Input ended part way through a record.
+          */
+          if (IsOptionalTail(ppfItem) != MagickFalse)
+            recordDone=MagickTrue;
+          else
+            truncErr=MagickTrue;
         }
       ppf++;
     }
     if ((eofInp == MagickFalse) && (TellBlob(image) == offsetStart))
       ThrowReaderException(CorruptImageError,"FormatConsumesNoInput");
-    if (eofInp == MagickFalse)
+    if ((eofInp == MagickFalse) || (recordDone != MagickFalse))
       {
         nPix++;
         if (maxX < x)
@@ -806,6 +1014,10 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
   }
   if (intErr != MagickFalse)
     ThrowReaderException(CorruptImageError,"ParseIntegerError");
+  if (lenErr != MagickFalse)
+    ThrowReaderException(CorruptImageError,"FieldTooLong");
+  if (truncErr != MagickFalse)
+    ThrowReaderException(CorruptImageError,"EOFduringFormat");
   if (typeErr != MagickFalse)
     ThrowReaderException(CorruptImageError,"TypeError");
   if (chPushed != 0)
@@ -821,6 +1033,11 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
            (maxY >= (ssize_t) image->rows))
     ThrowMagickException(exception,GetMagickModule(),CorruptImageWarning,
       "ImageBoundsExceeded","`%s'",image_info->filename);
+  else if ((firstX != MagickFalse) && (firstY != MagickFalse) &&
+           (nPix < (ssize_t) (image->columns*image->rows)))
+    /* With coordinates, a sparse list of pixels is legitimate. */
+    ThrowMagickException(exception,GetMagickModule(),CorruptImageWarning,
+      "TooFewPixels","`%s'",image_info->filename);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   if (status == MagickFalse)
@@ -861,6 +1078,7 @@ ModuleExport size_t RegisterFTXTImage(void)
   entry->encoder=(EncodeImageHandler *) WriteFTXTImage;
   entry->magick=(IsImageFormatHandler *) IsFTXT;
   entry->flags^=CoderAdjoinFlag;
+  entry->flags|=CoderDecoderSeekableStreamFlag;
   (void) RegisterMagickInfo(entry);
   return(MagickImageCoderSignature);
 }
@@ -1129,11 +1347,19 @@ static MagickBooleanType WriteFTXTImage(const ImageInfo *image_info,
                       long double
                         hv;
 
+                      unsigned long long
+                        hexVal;
+
+                      /* Clamp: out of range (or NaN) casts are undefined. */
                       hv=((long double) p[i])+0.5L;
-                      if (hv < 0.0L)
-                        hv=0.0L;
+                      if (!(hv > 0.0L))
+                        hexVal=0;
+                      else if (hv >= 18446744073709551615.0L)
+                        hexVal=18446744073709551615ULL;
+                      else
+                        hexVal=(unsigned long long) hv;
                       FormatLocaleString(buffer,MagickPathExtent,"%s#%llx",sSep,
-                        (unsigned long long) hv);
+                        hexVal);
                     }
                   else if (fltHexFmt)
                     FormatLocaleString(buffer,MagickPathExtent,"%s%a",sSep,
