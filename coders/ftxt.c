@@ -433,6 +433,8 @@ static Image *ReadFTXTImage(const ImageInfo *image_info,
   sChSep=GetImageArtifact(image,"ftxt:chsep");
   if (sChSep == (const char *) NULL)
     sChSep=dfltChSep;
+  if (*sChSep == '\0')
+    ThrowReaderException(OptionError,"EmptyChannelSeparator");
   if ((sChSep[0] == chEsc) && ((sChSep[1] == 'n' || sChSep[1] == 'N')))
     chSep='\n';
   else
@@ -989,6 +991,8 @@ static MagickBooleanType WriteFTXTImage(const ImageInfo *image_info,
   sChSep=GetImageArtifact(image,"ftxt:chsep");
   if (sChSep == (const char *) NULL)
     sChSep=dfltChSep;
+  if (*sChSep == '\0')
+    ThrowWriterException(OptionError,"EmptyChannelSeparator");
   if ((sChSep[0]==chEsc) && ((sChSep[1] == 'n') || (sChSep[1] == 'N')))
     chSep='\n';
   else
