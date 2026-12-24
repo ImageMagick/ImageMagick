@@ -377,7 +377,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
   annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   number_lines=1;
   for (p=text; *p != '\0'; p++)
-    if (*p == '\n')
+    if ((*p == '\n') || ((*p == '\r') && (*(p+1) != '\n')))
       number_lines++;
   textlist=(char **) AcquireQuantumMemory(number_lines+1,sizeof(*textlist));
   if (textlist == (char **) NULL)
@@ -397,7 +397,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     for (q=p; *q != '\0'; q++)
       if ((*q == '\r') || (*q == '\n'))
         break;
-    if (*q == '\r')
+    if ((*q == '\r') && (*(q+1) == '\n'))
       {
         *q='\0';
         q++;
@@ -436,8 +436,7 @@ MagickExport MagickBooleanType AnnotateImage(Image *image,
     annotate_info->affine.tx=geometry_info.xi-(double) image->page.x;
     annotate_info->affine.ty=geometry_info.psi-(double) image->page.y;
     (void) CloneString(&annotate->text,textlist[i]);
-    if ((metrics.width == 0) || (annotate->gravity != NorthWestGravity))
-      (void) GetTypeMetrics(image,annotate,&metrics,exception);
+    (void) GetTypeMetrics(image,annotate,&metrics,exception);
     height=CastDoubleToSizeT(metrics.ascent-metrics.descent+0.5);
     if (height == 0)
       height=CastDoubleToSizeT(draw_info->pointsize);
@@ -766,6 +765,9 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
     if (code == '\n')
       {
         q=draw_info->text;
+        s=(char *) NULL;
+        split_word=MagickFalse;
+        width=0;
         continue;
       }
     if ((draw_info->word_break != BreakWordBreakType) &&
@@ -1269,6 +1271,7 @@ static MagickBooleanType RenderType(Image *image,const DrawInfo *draw_info,
             Render with default system font.
           */
           annotate_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
+          annotate_info->font=DestroyString(annotate_info->font);
           annotate_info->font=font;
           status=RenderFreetype(image,annotate_info,annotate_info->encoding,
             offset,metrics,exception);
@@ -2235,19 +2238,22 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
         FT_Done_Glyph(glyph.image);
         glyph.image=(FT_Glyph) NULL;
       }
+    (void) memset(&bounds,0,sizeof(bounds));
     ft_status=FT_Load_Glyph(face,glyph.id,flags);
     if (ft_status != 0)
-      continue;
+      goto advance;
     ft_status=FT_Get_Glyph(face->glyph,&glyph.image);
     if (ft_status != 0)
-      continue;
-    outline=((FT_OutlineGlyph) glyph.image)->outline;
-    if ((glyph.image->format != FT_GLYPH_FORMAT_OUTLINE) &&
-        (IsEmptyOutline(outline) == MagickFalse))
-      continue;
+      goto advance;
+    /*
+      Only an outline glyph has an outline, a bitmap glyph does not.
+    */
+    (void) memset(&outline,0,sizeof(outline));
+    if (glyph.image->format == FT_GLYPH_FORMAT_OUTLINE)
+      outline=((FT_OutlineGlyph) glyph.image)->outline;
     ft_status=FT_Outline_Get_BBox(&outline,&bounds);
     if (ft_status != 0)
-      continue;
+      goto advance;
     if ((bounds.xMin < metrics->bounds.x1) && (bounds.xMin != 0))
       metrics->bounds.x1=(double) bounds.xMin;
     if ((bounds.yMin < metrics->bounds.y1) && (bounds.yMin != 0))
@@ -2274,7 +2280,7 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
     ft_status=FT_Glyph_To_Bitmap(&glyph.image,FT_RENDER_MODE_NORMAL,
       (FT_Vector *) NULL,MagickTrue);
     if (ft_status != 0)
-      continue;
+      goto advance;
     bitmap=(FT_BitmapGlyph) glyph.image;
     point.x=offset->x+bitmap->left;
     if (bitmap->bitmap.pixel_mode == ft_pixel_mode_mono)
@@ -2419,6 +2425,10 @@ static MagickBooleanType RenderFreetype(Image *image,const DrawInfo *draw_info,
             (void) CloneString(&annotate_info->primitive,"path '");
           }
       }
+advance:
+    /*
+      Advance the origin, even if the glyph could not be rendered.
+    */
     if ((fabs(draw_info->interword_spacing) >= MagickEpsilon) &&
         (IsUTFSpace(GetUTFCode(p+grapheme[i].cluster)) != MagickFalse) &&
         (IsUTFSpace((int) code) == MagickFalse))
