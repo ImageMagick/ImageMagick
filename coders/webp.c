@@ -975,6 +975,44 @@ static void *WebPDestroyMemoryInfo(void *memory_info)
   return((void *) RelinquishVirtualMemory((MemoryInfo *) memory_info));
 }
 
+static MagickBooleanType IsOverlayFrame(const Image *previous,
+  const Image *image,ExceptionInfo *exception)
+{
+  const Quantum
+    *p,
+    *q;
+
+  ssize_t
+    x,
+    y;
+
+  if (previous->dispose == PreviousDispose)
+    return(MagickTrue);
+  if ((previous->dispose != NoneDispose) &&
+      ((previous->dispose != UndefinedDispose) ||
+       (LocaleCompare(image->magick,"GIF") != 0) ||
+       (LocaleCompare(image->magick_filename,previous->magick_filename) != 0)))
+    return(MagickFalse);
+  if (image->alpha_trait == UndefinedPixelTrait)
+    return(MagickFalse);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    p=GetVirtualPixels(previous,0,y,previous->columns,1,exception);
+    q=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if ((p == (const Quantum *) NULL) || (q == (const Quantum *) NULL))
+      break;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      if ((GetPixelAlpha(previous,p) >= (Quantum) (QuantumRange/2)) &&
+          (GetPixelAlpha(image,q) <= (Quantum) TransparentAlpha))
+        return(MagickTrue);
+      p+=(ptrdiff_t) GetPixelChannels(previous);
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  return(MagickFalse);
+}
+
 static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
   Image *image,const WebPConfig *configure,WebPData *webp_data,
   ExceptionInfo *exception)
@@ -1335,7 +1373,8 @@ static MagickBooleanType WriteWEBPImage(const ImageInfo *image_info,
           if ((next->rows != image->rows) ||
               (next->columns != image->columns) ||
               (next->page.x != image->page.x) ||
-              (next->page.y != image->page.y))
+              (next->page.y != image->page.y) ||
+              (IsOverlayFrame(next->previous,next,exception) != MagickFalse))
             {
               coalesce_image=CoalesceImages(image,exception);
               if (coalesce_image == (Image *) NULL)
