@@ -694,6 +694,30 @@ MagickExport Image *DeskewImage(const Image *image,const double threshold,
     (void) LogMagickEvent(TransformEvent,GetMagickModule(),"  Deskew geometry: "
       "%.17gx%.17g%+.20g%+.20g",(double) geometry.width,(double)
       geometry.height,(double) geometry.x,(double) geometry.y);
+  if ((geometry.width == 0) || (geometry.height == 0))
+    {
+      /*
+        The image is empty: return a minimal 1x1 transparent placeholder.
+      */
+      crop_image=CloneImage(deskew_image,1,1,MagickTrue,exception);
+      if (crop_image != (Image *) NULL)
+        {
+          crop_image->background_color.alpha_trait=BlendPixelTrait;
+          crop_image->background_color.alpha=(MagickRealType) TransparentAlpha;
+          (void) SetImageBackgroundColor(crop_image,exception);
+          crop_image->page.width=deskew_image->columns;
+          crop_image->page.height=deskew_image->rows;
+          crop_image->page.x=(-1);
+          crop_image->page.y=(-1);
+        }
+      deskew_image=DestroyImage(deskew_image);
+      return(crop_image);
+    }
+  /*
+    The bounding box is relative to the image, the crop is relative to the page.
+  */
+  geometry.x+=deskew_image->page.x;
+  geometry.y+=deskew_image->page.y;
   crop_image=CropImage(deskew_image,&geometry,exception);
   deskew_image=DestroyImage(deskew_image);
   return(crop_image);
