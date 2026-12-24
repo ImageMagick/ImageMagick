@@ -398,9 +398,8 @@ static MagickBooleanType IsDPX(const unsigned char *magick,const size_t extent)
 %
 */
 
-static size_t GetBytesPerRow(const size_t columns,
-  const size_t samples_per_pixel,const size_t bits_per_pixel,
-  const MagickBooleanType pad)
+static size_t GetBytesPerRow(const size_t columns,const size_t samples_per_pixel,
+  const size_t bits_per_pixel,const MagickBooleanType pad)
 {
   size_t
     bytes_per_row;
@@ -409,23 +408,20 @@ static size_t GetBytesPerRow(const size_t columns,
   {
     case 1:
     {
-      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/
-        32);
+      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
       break;
     }
     case 8:
     default:
     {
-      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/
-        32);
+      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
       break;
     }
     case 10:
     {
       if (pad == MagickFalse)
         {
-          bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+
-            31)/32);
+          bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
           break;
         }
       bytes_per_row=4*(((size_t) (32*((samples_per_pixel*columns+2)/3))+31)/32);
@@ -435,8 +431,7 @@ static size_t GetBytesPerRow(const size_t columns,
     {
       if (pad == MagickFalse)
         {
-          bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+
-            31)/32);
+          bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
           break;
         }
       bytes_per_row=2*(((size_t) (16*samples_per_pixel*columns)+15)/16);
@@ -446,32 +441,27 @@ static size_t GetBytesPerRow(const size_t columns,
     {
       if (pad == MagickFalse)
         {
-          bytes_per_row=2*(((size_t) samples_per_pixel*columns*bits_per_pixel+
-            15)/16);
+          bytes_per_row=2*(((size_t) samples_per_pixel*columns*bits_per_pixel+15)/16);
           break;
         }
-      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/
-        32);
+      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
       break;
     }
     case 32:
     {
-      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/
-        32);
+      bytes_per_row=4*(((size_t) samples_per_pixel*columns*bits_per_pixel+31)/32);
       break;
     }
     case 64:
     {
-      bytes_per_row=8*(((size_t) samples_per_pixel*columns*bits_per_pixel+63)/
-        64);
+      bytes_per_row=8*(((size_t) samples_per_pixel*columns*bits_per_pixel+63)/64);
       break;
     }
   }
   return(bytes_per_row);
 }
 
-static const char *GetImageTransferCharacteristic(
-  const DPXTransferCharacteristic characteristic)
+static const char *GetImageTransferCharacteristic(const DPXTransferCharacteristic characteristic)
 {
   const char
     *transfer;
@@ -677,15 +667,13 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   QuantumType
     quantum_type;
 
-  ssize_t
-    i;
-
   size_t
     extent,
     samples_per_pixel;
 
   ssize_t
     count,
+    i,
     n,
     row,
     y;
@@ -725,16 +713,14 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) memset(&dpx,0,sizeof(dpx));
   dpx.file.image_offset=ReadBlobLong(image);
   offset+=4;
-  offset+=ReadBlob(image,sizeof(dpx.file.version),(unsigned char *)
-    dpx.file.version);
+  offset+=ReadBlob(image,sizeof(dpx.file.version),(unsigned char *) dpx.file.version);
   (void) FormatImageProperty(image,"dpx:file.version","%.8s",dpx.file.version);
   dpx.file.file_size=ReadBlobLong(image);
   offset+=4;
   dpx.file.ditto_key=ReadBlobLong(image);
   offset+=4;
   if (dpx.file.ditto_key != ~0U)
-    (void) FormatImageProperty(image,"dpx:file.ditto.key","%u",
-      dpx.file.ditto_key);
+    (void) FormatImageProperty(image,"dpx:file.ditto.key","%u",dpx.file.ditto_key);
   dpx.file.generic_size=ReadBlobLong(image);
   offset+=4;
   dpx.file.industry_size=ReadBlobLong(image);
@@ -746,43 +732,33 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) FormatImageProperty(image,"dpx:file.filename","%.100s",
     dpx.file.filename);
   (void) FormatImageProperty(image,"document","%.100s",dpx.file.filename);
-  offset+=ReadBlob(image,sizeof(dpx.file.timestamp),(unsigned char *)
-    dpx.file.timestamp);
+  offset+=ReadBlob(image,sizeof(dpx.file.timestamp),(unsigned char *) dpx.file.timestamp);
   if (*dpx.file.timestamp != '\0')
     (void) FormatImageProperty(image,"dpx:file.timestamp","%.24s",
       dpx.file.timestamp);
-  offset+=ReadBlob(image,sizeof(dpx.file.creator),(unsigned char *)
-    dpx.file.creator);
+  offset+=ReadBlob(image,sizeof(dpx.file.creator),(unsigned char *) dpx.file.creator);
   if (*dpx.file.creator != '\0')
     {
-      (void) FormatImageProperty(image,"dpx:file.creator","%.100s",
-        dpx.file.creator);
+      (void) FormatImageProperty(image,"dpx:file.creator","%.100s",dpx.file.creator);
       (void) FormatImageProperty(image,"software","%.100s",dpx.file.creator);
     }
-  offset+=ReadBlob(image,sizeof(dpx.file.project),(unsigned char *)
-    dpx.file.project);
+  offset+=ReadBlob(image,sizeof(dpx.file.project),(unsigned char *) dpx.file.project);
   if (*dpx.file.project != '\0')
     {
-      (void) FormatImageProperty(image,"dpx:file.project","%.200s",
-        dpx.file.project);
+      (void) FormatImageProperty(image,"dpx:file.project","%.200s",dpx.file.project);
       (void) FormatImageProperty(image,"comment","%.100s",dpx.file.project);
     }
-  offset+=ReadBlob(image,sizeof(dpx.file.copyright),(unsigned char *)
-    dpx.file.copyright);
+  offset+=ReadBlob(image,sizeof(dpx.file.copyright),(unsigned char *) dpx.file.copyright);
   if (*dpx.file.copyright != '\0')
     {
-      (void) FormatImageProperty(image,"dpx:file.copyright","%.200s",
-        dpx.file.copyright);
-      (void) FormatImageProperty(image,"copyright","%.100s",
-        dpx.file.copyright);
+      (void) FormatImageProperty(image,"dpx:file.copyright","%.200s",dpx.file.copyright);
+      (void) FormatImageProperty(image,"copyright","%.100s",dpx.file.copyright);
     }
   dpx.file.encrypt_key=ReadBlobLong(image);
   offset+=4;
   if (dpx.file.encrypt_key != ~0U)
-    (void) FormatImageProperty(image,"dpx:file.encrypt_key","%u",
-      dpx.file.encrypt_key);
-  offset+=ReadBlob(image,sizeof(dpx.file.reserve),(unsigned char *)
-    dpx.file.reserve);
+    (void) FormatImageProperty(image,"dpx:file.encrypt_key","%u",dpx.file.encrypt_key);
+  offset+=ReadBlob(image,sizeof(dpx.file.reserve),(unsigned char *) dpx.file.reserve);
   /*
     Read DPX image header.
   */
@@ -791,8 +767,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   offset+=2;
   if (dpx.image.orientation != (unsigned short) ~0)
-    (void) FormatImageProperty(image,"dpx:image.orientation","%d",
-      dpx.image.orientation);
+    (void) FormatImageProperty(image,"dpx:image.orientation","%d",dpx.image.orientation);
   switch (dpx.image.orientation)
   {
     default:
@@ -806,8 +781,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     case 7: image->orientation=RightBottomOrientation; break;
   }
   dpx.image.number_elements=ReadBlobShort(image);
-  if ((dpx.image.number_elements < 1) ||
-      (dpx.image.number_elements > MaxNumberImageElements))
+  if ((dpx.image.number_elements < 1) || (dpx.image.number_elements > MaxNumberImageElements))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   offset+=2;
   dpx.image.pixels_per_line=ReadBlobLong(image);
@@ -869,13 +843,11 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       dpx.orientation.x_offset=ReadBlobLong(image);
       offset+=4;
       if (dpx.orientation.x_offset != ~0U)
-        (void) FormatImageProperty(image,"dpx:orientation.x_offset","%u",
-          dpx.orientation.x_offset);
+        (void) FormatImageProperty(image,"dpx:orientation.x_offset","%u",dpx.orientation.x_offset);
       dpx.orientation.y_offset=ReadBlobLong(image);
       offset+=4;
       if (dpx.orientation.y_offset != ~0U)
-        (void) FormatImageProperty(image,"dpx:orientation.y_offset","%u",
-          dpx.orientation.y_offset);
+        (void) FormatImageProperty(image,"dpx:orientation.y_offset","%u",dpx.orientation.y_offset);
       dpx.orientation.x_center=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.orientation.x_center) != MagickFalse)
@@ -889,13 +861,11 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       dpx.orientation.x_size=ReadBlobLong(image);
       offset+=4;
       if (dpx.orientation.x_size != ~0U)
-        (void) FormatImageProperty(image,"dpx:orientation.x_size","%u",
-          dpx.orientation.x_size);
+        (void) FormatImageProperty(image,"dpx:orientation.x_size","%u",dpx.orientation.x_size);
       dpx.orientation.y_size=ReadBlobLong(image);
       offset+=4;
       if (dpx.orientation.y_size != ~0U)
-        (void) FormatImageProperty(image,"dpx:orientation.y_size","%u",
-          dpx.orientation.y_size);
+        (void) FormatImageProperty(image,"dpx:orientation.y_size","%u",dpx.orientation.y_size);
       offset+=ReadBlob(image,sizeof(dpx.orientation.filename),(unsigned char *)
         dpx.orientation.filename);
       if (*dpx.orientation.filename != '\0')
@@ -914,8 +884,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       offset+=ReadBlob(image,sizeof(dpx.orientation.serial),(unsigned char *)
         dpx.orientation.serial);
       if (*dpx.orientation.serial != '\0')
-        (void) FormatImageProperty(image,"dpx:orientation.serial","%.32s",
-          dpx.orientation.serial);
+        (void) FormatImageProperty(image,"dpx:orientation.serial","%.32s",dpx.orientation.serial);
       for (i=0; i < 4; i++)
       {
         dpx.orientation.border[i]=ReadBlobShort(image);
@@ -933,9 +902,8 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
       if ((dpx.orientation.aspect_ratio[0] != ~0U) &&
           (dpx.orientation.aspect_ratio[1] != ~0U))
-        (void) FormatImageProperty(image,"dpx:orientation.aspect_ratio",
-          "%ux%u",dpx.orientation.aspect_ratio[0],
-          dpx.orientation.aspect_ratio[1]);
+        (void) FormatImageProperty(image,"dpx:orientation.aspect_ratio","%ux%u",
+          dpx.orientation.aspect_ratio[0],dpx.orientation.aspect_ratio[1]);
       offset+=ReadBlob(image,sizeof(dpx.orientation.reserve),(unsigned char *)
         dpx.orientation.reserve);
     }
@@ -947,67 +915,51 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       offset+=ReadBlob(image,sizeof(dpx.film.id),(unsigned char *) dpx.film.id);
       if (*dpx.film.id != '\0')
         (void) FormatImageProperty(image,"dpx:film.id","%.2s",dpx.film.id);
-      offset+=ReadBlob(image,sizeof(dpx.film.type),(unsigned char *)
-        dpx.film.type);
+      offset+=ReadBlob(image,sizeof(dpx.film.type),(unsigned char *) dpx.film.type);
       if (*dpx.film.type != '\0')
         (void) FormatImageProperty(image,"dpx:film.type","%.2s",dpx.film.type);
-      offset+=ReadBlob(image,sizeof(dpx.film.offset),(unsigned char *)
-        dpx.film.offset);
+      offset+=ReadBlob(image,sizeof(dpx.film.offset),(unsigned char *) dpx.film.offset);
       if (*dpx.film.offset != '\0')
-        (void) FormatImageProperty(image,"dpx:film.offset","%.2s",
-          dpx.film.offset);
-      offset+=ReadBlob(image,sizeof(dpx.film.prefix),(unsigned char *)
-        dpx.film.prefix);
+        (void) FormatImageProperty(image,"dpx:film.offset","%.2s",dpx.film.offset);
+      offset+=ReadBlob(image,sizeof(dpx.film.prefix),(unsigned char *) dpx.film.prefix);
       if (*dpx.film.prefix != '\0')
-        (void) FormatImageProperty(image,"dpx:film.prefix","%.6s",
-          dpx.film.prefix);
+        (void) FormatImageProperty(image,"dpx:film.prefix","%.6s",dpx.film.prefix);
       offset+=ReadBlob(image,sizeof(dpx.film.count),(unsigned char *)
         dpx.film.count);
       if (*dpx.film.count != '\0')
-        (void) FormatImageProperty(image,"dpx:film.count","%.4s",
-          dpx.film.count);
+        (void) FormatImageProperty(image,"dpx:film.count","%.4s",dpx.film.count);
       offset+=ReadBlob(image,sizeof(dpx.film.format),(unsigned char *)
         dpx.film.format);
       if (*dpx.film.format != '\0')
-        (void) FormatImageProperty(image,"dpx:film.format","%.4s",
-          dpx.film.format);
+        (void) FormatImageProperty(image,"dpx:film.format","%.4s",dpx.film.format);
       dpx.film.frame_position=ReadBlobLong(image);
       offset+=4;
       if (dpx.film.frame_position != ~0U)
-        (void) FormatImageProperty(image,"dpx:film.frame_position","%u",
-          dpx.film.frame_position);
+        (void) FormatImageProperty(image,"dpx:film.frame_position","%u",dpx.film.frame_position);
       dpx.film.sequence_extent=ReadBlobLong(image);
       offset+=4;
       if (dpx.film.sequence_extent != ~0U)
-        (void) FormatImageProperty(image,"dpx:film.sequence_extent","%u",
-          dpx.film.sequence_extent);
+        (void) FormatImageProperty(image,"dpx:film.sequence_extent","%u",dpx.film.sequence_extent);
       dpx.film.held_count=ReadBlobLong(image);
       offset+=4;
       if (dpx.film.held_count != ~0U)
-        (void) FormatImageProperty(image,"dpx:film.held_count","%u",
-          dpx.film.held_count);
+        (void) FormatImageProperty(image,"dpx:film.held_count","%u",dpx.film.held_count);
       dpx.film.frame_rate=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.film.frame_rate) != MagickFalse)
-        (void) FormatImageProperty(image,"dpx:film.frame_rate","%g",
-          (double) dpx.film.frame_rate);
+        (void) FormatImageProperty(image,"dpx:film.frame_rate","%g",(double) dpx.film.frame_rate);
       dpx.film.shutter_angle=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.film.shutter_angle) != MagickFalse)
-        (void) FormatImageProperty(image,"dpx:film.shutter_angle","%g",
-          (double) dpx.film.shutter_angle);
-      offset+=ReadBlob(image,sizeof(dpx.film.frame_id),(unsigned char *)
-        dpx.film.frame_id);
+        (void) FormatImageProperty(image,"dpx:film.shutter_angle","%g",(double)
+          dpx.film.shutter_angle);
+      offset+=ReadBlob(image,sizeof(dpx.film.frame_id),(unsigned char *) dpx.film.frame_id);
       if (*dpx.film.frame_id != '\0')
-        (void) FormatImageProperty(image,"dpx:film.frame_id","%.32s",
-          dpx.film.frame_id);
-      offset+=ReadBlob(image,sizeof(dpx.film.slate),(unsigned char *)
-        dpx.film.slate);
+        (void) FormatImageProperty(image,"dpx:film.frame_id","%.32s",dpx.film.frame_id);
+      offset+=ReadBlob(image,sizeof(dpx.film.slate),(unsigned char *) dpx.film.slate);
       if (*dpx.film.slate != '\0')
-        (void) FormatImageProperty(image,"dpx:film.slate","%.100s",
-          dpx.film.slate);
-      offset+=ReadBlob(image,sizeof(dpx.film.reserve),(unsigned char *)
-        dpx.film.reserve);
+        (void) FormatImageProperty(image,"dpx:film.slate","%.100s",dpx.film.slate);
+      offset+=ReadBlob(image,sizeof(dpx.film.reserve),(unsigned char *) dpx.film.reserve);
     }
   if (dpx.file.image_offset >= 2048U)
     {
@@ -1040,19 +992,17 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       dpx.television.padding=(unsigned char) ReadBlobByte(image);
       offset++;
       if (dpx.television.padding != 0)
-        (void) FormatImageProperty(image,"dpx:television.padding","%d",
-          dpx.television.padding);
+        (void) FormatImageProperty(image,"dpx:television.padding","%d",dpx.television.padding);
       dpx.television.horizontal_sample_rate=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.television.horizontal_sample_rate) != MagickFalse)
-        (void) FormatImageProperty(image,
-          "dpx:television.horizontal_sample_rate","%g",
+        (void) FormatImageProperty(image,"dpx:television.horizontal_sample_rate","%g",
           (double) dpx.television.horizontal_sample_rate);
       dpx.television.vertical_sample_rate=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.television.vertical_sample_rate) != MagickFalse)
-        (void) FormatImageProperty(image,"dpx:television.vertical_sample_rate",
-          "%g",(double) dpx.television.vertical_sample_rate);
+        (void) FormatImageProperty(image,"dpx:television.vertical_sample_rate","%g",
+          (double) dpx.television.vertical_sample_rate);
       dpx.television.frame_rate=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.television.frame_rate) != MagickFalse)
@@ -1091,8 +1041,8 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       dpx.television.integration_times=ReadBlobFloat(image);
       offset+=4;
       if (IsFloatDefined(dpx.television.integration_times) != MagickFalse)
-        (void) FormatImageProperty(image,"dpx:television.integration_times",
-          "%g",(double) dpx.television.integration_times);
+        (void) FormatImageProperty(image,"dpx:television.integration_times","%g",
+          (double) dpx.television.integration_times);
       offset+=ReadBlob(image,sizeof(dpx.television.reserve),(unsigned char *)
         dpx.television.reserve);
     }
@@ -1115,8 +1065,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
           length=dpx.file.user_size-sizeof(dpx.user.id);
           if ((MagickSizeType) length > GetBlobSize(image))
-            ThrowReaderException(CorruptImageError,
-              "InsufficientImageDataInFile");
+            ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
           profile=AcquireProfileStringInfo("dpx:user-data",length,exception);
           if (profile == (StringInfo *) NULL)
             offset=SeekBlob(image,(MagickOffsetType) length,SEEK_CUR);
@@ -1132,8 +1081,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       break;
   if (EOFBlob(image) != MagickFalse)
     {
-      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-        image->filename);
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",image->filename);
       return(DestroyImageList(image));
     }
   if (image_info->ping != MagickFalse)
@@ -1141,12 +1089,6 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  status=SetImageExtent(image,image->columns,image->rows,exception);
-  if (status == MagickFalse)
-    return(DestroyImageList(image));
-  status=ResetImagePixels(image,exception);
-  if (status == MagickFalse)
-    return(DestroyImageList(image));
   for (n=0; n < (ssize_t) dpx.image.number_elements; n++)
   {
     unsigned char
@@ -1235,6 +1177,16 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         break;
       }
     }
+    /*
+      Initialize the pixels of every frame, not just the first: an element with
+      a single component does not set the green and blue channels.
+    */
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
+    status=ResetImagePixels(image,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
     extent=GetBytesPerRow(image->columns,samples_per_pixel,image->depth,
       dpx.image.image_element[n].packing == 0 ? MagickFalse : MagickTrue);
     /*
@@ -1283,8 +1235,8 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       q=QueueAuthenticPixels(image,0,row_offset,image->columns,1,exception);
       if (q == (Quantum *) NULL)
         break;
-      length=ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-        quantum_type,(unsigned char *) stream,exception);
+      length=ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,quantum_type,
+        (unsigned char *) stream,exception);
       (void) length;
       sync=SyncAuthenticPixels(image,exception);
       if (sync == MagickFalse)
@@ -1295,9 +1247,8 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(CorruptImageError,"UnableToReadImageData");
     SetQuantumImageType(image,quantum_type);
     if (EOFBlob(image) != MagickFalse)
-      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-        image->filename);
-    if ((i+1) < (ssize_t) dpx.image.number_elements)
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",image->filename);
+    if ((n+1) < (ssize_t) dpx.image.number_elements)
       {
         /*
           Allocate next image structure.
@@ -1311,8 +1262,7 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         image=SyncNextImageInList(image);
         image->columns=dpx.image.pixels_per_line;
         image->rows=dpx.image.lines_per_element;
-        status=SetImageProgress(image,LoadImagesTag,TellBlob(image),
-          GetBlobSize(image));
+        status=SetImageProgress(image,LoadImagesTag,TellBlob(image),GetBlobSize(image));
         if (status == MagickFalse)
           break;
       }
@@ -1470,6 +1420,9 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   const char
     *value;
 
+  const Quantum
+    *p;
+
   const StringInfo
     *profile;
 
@@ -1494,12 +1447,6 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   QuantumType
     quantum_type;
 
-  const Quantum
-    *p;
-
-  ssize_t
-    i;
-
   size_t
     channels,
     extent,
@@ -1508,6 +1455,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   ssize_t
     count,
     horizontal_factor,
+    i,
     vertical_factor,
     y;
 
@@ -1575,8 +1523,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
     channels=3;
   if (image->alpha_trait != UndefinedPixelTrait)
     channels++;
-  dpx.file.file_size=(unsigned int) (channels*image->columns*image->rows+
-    dpx.file.image_offset);
+  dpx.file.file_size=(unsigned int) (channels*image->columns*image->rows+dpx.file.image_offset);
   offset+=WriteBlobLong(image,dpx.file.file_size);
   dpx.file.ditto_key=1U;  /* new frame */
   offset+=WriteBlobLong(image,dpx.file.ditto_key);
@@ -1594,35 +1541,28 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   value=GetDPXProperty(image,"dpx:file.filename",exception);
   if (value != (const char *) NULL)
     (void) CopyMagickString(dpx.file.filename,value,sizeof(dpx.file.filename));
-  offset+=WriteBlob(image,sizeof(dpx.file.filename),(unsigned char *)
-    dpx.file.filename);
+  offset+=WriteBlob(image,sizeof(dpx.file.filename),(unsigned char *) dpx.file.filename);
   seconds=GetMagickTime();
-  (void) FormatMagickTime(seconds,sizeof(dpx.file.timestamp),
-    dpx.file.timestamp);
-  offset+=WriteBlob(image,sizeof(dpx.file.timestamp),(unsigned char *)
-    dpx.file.timestamp);
+  (void) FormatMagickTime(seconds,sizeof(dpx.file.timestamp),dpx.file.timestamp);
+  offset+=WriteBlob(image,sizeof(dpx.file.timestamp),(unsigned char *) dpx.file.timestamp);
   (void) CopyMagickString(dpx.file.creator,MagickAuthoritativeURL,
     sizeof(dpx.file.creator));
   value=GetDPXProperty(image,"dpx:file.creator",exception);
   if (value != (const char *) NULL)
     (void) CopyMagickString(dpx.file.creator,value,sizeof(dpx.file.creator));
-  offset+=WriteBlob(image,sizeof(dpx.file.creator),(unsigned char *)
-    dpx.file.creator);
+  offset+=WriteBlob(image,sizeof(dpx.file.creator),(unsigned char *) dpx.file.creator);
   value=GetDPXProperty(image,"dpx:file.project",exception);
   if (value != (const char *) NULL)
     (void) CopyMagickString(dpx.file.project,value,sizeof(dpx.file.project));
-  offset+=WriteBlob(image,sizeof(dpx.file.project),(unsigned char *)
-    dpx.file.project);
+  offset+=WriteBlob(image,sizeof(dpx.file.project),(unsigned char *) dpx.file.project);
   value=GetDPXProperty(image,"dpx:file.copyright",exception);
   if (value != (const char *) NULL)
     (void) CopyMagickString(dpx.file.copyright,value,
       sizeof(dpx.file.copyright));
-  offset+=WriteBlob(image,sizeof(dpx.file.copyright),(unsigned char *)
-    dpx.file.copyright);
+  offset+=WriteBlob(image,sizeof(dpx.file.copyright),(unsigned char *) dpx.file.copyright);
   dpx.file.encrypt_key=(~0U);
   offset+=WriteBlobLong(image,dpx.file.encrypt_key);
-  offset+=WriteBlob(image,sizeof(dpx.file.reserve),(unsigned char *)
-    dpx.file.reserve);
+  offset+=WriteBlob(image,sizeof(dpx.file.reserve),(unsigned char *) dpx.file.reserve);
   /*
     Write image header.
   */
@@ -1686,8 +1626,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
     offset+=WriteBlobByte(image,dpx.image.image_element[i].descriptor);
     dpx.image.image_element[i].transfer_characteristic=0;
     if (image->colorspace == LogColorspace)
-      dpx.image.image_element[0].transfer_characteristic=
-        PrintingDensityColorimetric;
+      dpx.image.image_element[0].transfer_characteristic=PrintingDensityColorimetric;
     offset+=WriteBlobByte(image,
       dpx.image.image_element[i].transfer_characteristic);
     dpx.image.image_element[i].colorimetric=0;
@@ -1718,8 +1657,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   /*
     Write orientation header.
   */
-  if ((image->rows != image->magick_rows) ||
-      (image->columns != image->magick_columns))
+  if ((image->rows != image->magick_rows) || (image->columns != image->magick_columns))
     {
       /*
         These properties are not valid if image size changed.
@@ -1771,8 +1709,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
     dpx.orientation.timestamp);
   value=GetDPXProperty(image,"dpx:orientation.device",exception);
   if (value != (const char *) NULL)
-    (void) CopyMagickString(dpx.orientation.device,value,
-      sizeof(dpx.orientation.device));
+    (void) CopyMagickString(dpx.orientation.device,value,sizeof(dpx.orientation.device));
   offset+=WriteBlob(image,sizeof(dpx.orientation.device),(unsigned char *)
     dpx.orientation.device);
   value=GetDPXProperty(image,"dpx:orientation.serial",exception);
@@ -1976,8 +1913,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   if (value != (const char *) NULL)
     (void) CopyMagickString(dpx.user.id,value,sizeof(dpx.user.id));
   offset+=WriteBlob(image,sizeof(dpx.user.id),(unsigned char *) dpx.user.id);
-  if (offset != (MagickOffsetType) (dpx.file.generic_size+
-      dpx.file.industry_size+sizeof(dpx.user.id)))
+  if (offset != (MagickOffsetType) (dpx.file.generic_size+dpx.file.industry_size+sizeof(dpx.user.id)))
     ThrowWriterException(BlobError,"UnableToWriteBlob");
   if (profile != (StringInfo *) NULL)
     {
@@ -2000,8 +1936,7 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   if (quantum_info == (QuantumInfo *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
   SetQuantumQuantum(quantum_info,32);
-  SetQuantumPack(quantum_info,dpx.image.image_element[0].packing == 0 ?
-    MagickTrue : MagickFalse);
+  SetQuantumPack(quantum_info,dpx.image.image_element[0].packing == 0 ?  MagickTrue : MagickFalse);
   samples_per_pixel=1;
   quantum_type=GrayQuantum;
   component_type=dpx.image.image_element[0].descriptor;

@@ -1,0 +1,74 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the DPX coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# Fill allocated memory with a pattern that is visible in a pixel (glibc only).
+MALLOC_PERTURB_=184
+export MALLOC_PERTURB_
+
+zeros()
+{
+  dd if=/dev/zero bs=1 count=$1 2>/dev/null
+}
+
+# Write a 1x1 DPX with $1 8-bit elements that all have the descriptor $2, both
+# as octal escapes.  The rasters are stored one after the other and hold the
+# values 0, 255, 32, 224, 64 and 192.
+write_dpx()
+{
+  printf 'SDPX\000\000\006\200'
+  zeros 762
+  printf "\\000\\$1\\000\\000\\000\\001\\000\\000\\000\\001"
+  for element in 1 2 3 4 5 6 7 8
+  do
+    zeros 20
+    printf "\\$2\\000\\000\\010"
+    zeros 4
+    printf '\000\000\006\200'
+    zeros 40
+  done
+  zeros 308
+  for value in 000 377 040 340 100 300
+  do
+    printf "\\$value\\000\\000\\000"
+  done
+}
+
+# Each element is one frame, and channels an element does not store are zero.
+check_dpx()
+{
+  write_dpx $1 $2 > dpx_elements_out.dpx
+  actual=`${MAGICK} dpx:dpx_elements_out.dpx -colorspace sRGB -depth 8 rgb:- | \
+    od -An -v -tu1 | tr -s ' \n' ' ' | sed -e 's/^ //' -e 's/ $//'`
+  [ "X$actual" = "X$3" ] && echo "ok" || {
+    echo "not ok"
+    echo "# $1 elements, descriptor $2: expected '$3', got '$actual'"
+  }
+}
+
+check_dpx 001 001 "0 0 0"
+check_dpx 002 001 "0 0 0 255 0 0"
+check_dpx 006 001 "0 0 0 255 0 0 32 0 0 224 0 0 64 0 0 192 0 0"
+check_dpx 006 006 \
+  "0 0 0 255 255 255 32 32 32 224 224 224 64 64 64 192 192 192"
+
+rm -f dpx_elements_out.dpx
+:

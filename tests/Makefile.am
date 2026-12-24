@@ -53,6 +53,7 @@ TESTS_TESTS = \
   tests/cli-bmp.tap \
   tests/cli-colorspace.tap \
   tests/cli-distort.tap \
+  tests/cli-dpx.tap \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
   tests/cli-fx.tap \
