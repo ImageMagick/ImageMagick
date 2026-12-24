@@ -2579,12 +2579,10 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     offset;
 
   ssize_t
-    j,
     y;
 
   size_t
     changed,
-    *changes,
     width;
 
   /*
@@ -2643,12 +2641,6 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     }
   }
   changed=0;
-  changes=(size_t *) AcquireQuantumMemory(GetOpenMPMaximumThreads(),
-    sizeof(*changes));
-  if (changes == (size_t *) NULL)
-    ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-  for (j=0; j < (ssize_t) GetOpenMPMaximumThreads(); j++)
-    changes[j]=0;
   if ((method == ConvolveMorphology) && (kernel->width == 1))
     {
       ssize_t
@@ -2661,13 +2653,13 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         vertical kernels (such as a 'BlurKernel')
      */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static) shared(progress,status) \
+      #pragma omp parallel for schedule(static) shared(changed,progress,status) \
         magick_number_threads(image,morphology_image,image->columns,1)
 #endif
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        const int
-          id = GetOpenMPThreadId();
+        size_t
+          changes = 0;
 
         const Quantum
           *magick_restrict p;
@@ -2768,7 +2760,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                 }
               }
             if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
-              changes[id]++;
+              changes++;
             gamma=MagickSafeReciprocal(gamma);
             if (count != 0)
               gamma*=(double) kernel->height/count;
@@ -2778,6 +2770,10 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
           p+=(ptrdiff_t) GetPixelChannels(image);
           q+=(ptrdiff_t) GetPixelChannels(morphology_image);
         }
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        changed+=changes;
         if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
           status=MagickFalse;
         if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -2798,22 +2794,19 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
       morphology_image->type=image->type;
       morphology_view=DestroyCacheView(morphology_view);
       image_view=DestroyCacheView(image_view);
-      for (j=0; j < (ssize_t) GetOpenMPMaximumThreads(); j++)
-        changed+=changes[j];
-      changes=(size_t *) RelinquishMagickMemory(changes);
       return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
     }
   /*
     Normal handling of horizontal or rectangular kernels (row by row).
   */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(progress,status) \
+  #pragma omp parallel for schedule(static) shared(changed,progress,status) \
     magick_number_threads(image,morphology_image,image->rows,1)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    const int
-      id = GetOpenMPThreadId();
+    size_t
+      changes = 0;
 
     const Quantum
       *magick_restrict p;
@@ -3202,18 +3195,22 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
               report 0 changes and iterations=-1 stops after one pass.
             */
             if (quantum_pixels[i] != p[center+i])
-              changes[id]++;
+              changes++;
             SetPixelChannel(morphology_image,channel,quantum_pixels[i],q);
             continue;
           }
         gamma=MagickSafeReciprocal(gamma);
         SetPixelChannel(morphology_image,channel,ClampToQuantum(gamma*pixel),q);
         if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
-          changes[id]++;
+          changes++;
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(morphology_image);
     }
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp atomic
+#endif
+    changed+=changes;
     if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -3232,9 +3229,6 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   }
   morphology_view=DestroyCacheView(morphology_view);
   image_view=DestroyCacheView(image_view);
-  for (j=0; j < (ssize_t) GetOpenMPMaximumThreads(); j++)
-    changed+=changes[j];
-  changes=(size_t *) RelinquishMagickMemory(changes);
   return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
 }
 

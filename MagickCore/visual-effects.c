@@ -3559,6 +3559,9 @@ static inline void HatTransform(const float *magick_restrict pixels,
 MagickExport Image *WaveletDenoiseImage(const Image *image,
   const double threshold,const double softness,ExceptionInfo *exception)
 {
+  size_t
+    number_threads;
+
 #define WaveletDenoiseImageTag  "WaveletDenoise/Image"
 
   CacheView
@@ -3627,10 +3630,11 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
       noise_image=DestroyImage(noise_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
+  number_threads=GetMagickThreadSlotCount(sizeof(*kernel));
   pixels_info=AcquireVirtualMemory(4*image->columns,image->rows*
     sizeof(*pixels));
   kernel=(float *) AcquireQuantumMemory(MagickMax(image->rows,image->columns)+1,
-    GetOpenMPMaximumThreads()*sizeof(*kernel));
+    number_threads*sizeof(*kernel));
   if ((pixels_info == (MemoryInfo *) NULL) || (kernel == (float *) NULL))
     {
       if (kernel != (float *) NULL)
@@ -3711,8 +3715,8 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
 
       low_pass=(size_t) (number_pixels*((level & 0x01)+1));
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static,1) \
-        magick_number_threads(image,image,image->rows,1)
+      #pragma omp parallel for schedule(static) \
+        magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
       for (y=0; y < (ssize_t) image->rows; y++)
       {
@@ -3734,8 +3738,8 @@ MagickExport Image *WaveletDenoiseImage(const Image *image,
           *q++=(*p++);
       }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static,1) \
-        magick_number_threads(image,image,image->columns,1)
+      #pragma omp parallel for schedule(static) \
+        magick_number_threads_capped(image,image,image->columns,1,number_threads)
 #endif
       for (x=0; x < (ssize_t) image->columns; x++)
       {

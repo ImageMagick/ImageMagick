@@ -627,7 +627,8 @@ static PixelInfo GetEdgeBackgroundColor(const Image *image,
   if (artifact == (const char *) NULL)
     artifact=GetImageArtifact(image,"background");
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) \
+    num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
   for (i=0; i < 4; i++)
   {

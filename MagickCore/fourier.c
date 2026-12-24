@@ -976,7 +976,8 @@ MagickExport Image *ForwardFourierTransformImage(const Image *image,
             is_gray=IsImageGray(image);
             AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-            #pragma omp parallel sections
+            #pragma omp parallel sections \
+              num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
             {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -1588,7 +1589,8 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
           is_gray=IsImageGray(phase_image);
         AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp parallel sections
+        #pragma omp parallel sections \
+          num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
         {
 #if defined(MAGICKCORE_OPENMP_SUPPORT)

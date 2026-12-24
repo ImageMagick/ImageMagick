@@ -3042,6 +3042,9 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
 MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   const double strength,ExceptionInfo *exception)
 {
+  size_t
+    number_threads;
+
 #define LocalContrastImageTag  "LocalContrast/Image"
 
   CacheView
@@ -3091,10 +3094,11 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
       contrast_image=DestroyImage(contrast_image);
       return((Image *) NULL);
     }
+  number_threads=GetMagickThreadSlotCount(sizeof(*scanline));
   scanLineSize=(ssize_t) MagickMax(image->columns,image->rows);
   width=CastDoubleToSsizeT((double) scanLineSize*0.002*fabs(radius));
   if ((width >= ((MAGICK_SSIZE_MAX-scanLineSize)/2)) ||
-      (HeapOverflowSanityCheck(GetOpenMPMaximumThreads(),(size_t)
+      (HeapOverflowSanityCheck(number_threads,(size_t)
        (scanLineSize+2*width)) != MagickFalse) ||
       (HeapOverflowSanityCheck(image->rows,image->columns+(size_t) (2*width)) !=
        MagickFalse))
@@ -3105,7 +3109,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   image_view=AcquireVirtualCacheView(image,exception);
   contrast_view=AcquireAuthenticCacheView(contrast_image,exception);
   scanLineSize+=(2*width);
-  scanline_info=AcquireVirtualMemory(GetOpenMPMaximumThreads()*
+  scanline_info=AcquireVirtualMemory(number_threads*
     (size_t) scanLineSize,sizeof(*scanline));
   if (scanline_info == (MemoryInfo *) NULL)
     {
@@ -3140,7 +3144,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
 #pragma omp parallel for schedule(static) \
-    magick_number_threads(image,image,image->columns,1)
+    magick_number_threads_capped(image,image,image->columns,1,number_threads)
 #endif
     for (x=0; x < (ssize_t) image->columns; x++)
     {
@@ -3219,7 +3223,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
 #pragma omp parallel for schedule(static) \
-    magick_number_threads(image,image,image->rows,1)
+    magick_number_threads_capped(image,image,image->rows,1,number_threads)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {

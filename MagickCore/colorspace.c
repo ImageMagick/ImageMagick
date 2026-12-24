@@ -1235,7 +1235,8 @@ static MagickBooleanType sRGBTransformImage(Image *image,
       black=pow(10.0,(reference_black-reference_white)*(gamma/density)*0.002*
         MagickSafeReciprocal(film_gamma));
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
         logmap[i]=ScaleMapToQuantum(((double) MaxMap*(reference_white+
@@ -1401,7 +1402,8 @@ static MagickBooleanType sRGBTransformImage(Image *image,
       primary_info.y=(MagickRealType) ((MaxMap+1)/2);
       primary_info.z=(MagickRealType) ((MaxMap+1)/2);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -1432,7 +1434,8 @@ static MagickBooleanType sRGBTransformImage(Image *image,
       primary_info.y=(MagickRealType) ((MaxMap+1)/2);
       primary_info.z=(MagickRealType) ((MaxMap+1)/2);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -1463,7 +1466,8 @@ static MagickBooleanType sRGBTransformImage(Image *image,
       primary_info.y=(double) ((MaxMap+1)/2);
       primary_info.z=(double) ((MaxMap+1)/2);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -1526,7 +1530,8 @@ static MagickBooleanType sRGBTransformImage(Image *image,
         Linear conversion tables.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -2707,7 +2712,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         through QuantumRange.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -2736,7 +2742,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         through QuantumRange.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -2765,7 +2772,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         through QuantumRange.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -2793,7 +2801,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         YCC is scaled by 1.3584.  C1 zero is 156 and C2 is at 137.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
@@ -2819,7 +2828,8 @@ static MagickBooleanType TransformsRGBImage(Image *image,
         Linear conversion tables.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static)
+      #pragma omp parallel for schedule(static) \
+        num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
       for (i=0; i <= (ssize_t) MaxMap; i++)
       {
