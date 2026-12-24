@@ -1,0 +1,63 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the erode and dilate morphology methods.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..6"
+
+# Rows with one long run, several runs, a don't care element and no run at all.
+kernel='7x4+2+1: 1,1,1,1,1,1,1 1,0,1,1,0,1,1 0,nan,0,0,0,0,0 0,0,0,1,1,1,1'
+
+# Dilate a single white pixel: the result has the shape of the kernel.
+result=`${MAGICK} -size 9x6 xc:black -fill white -draw 'point 3,2' \
+  -alpha off -morphology Dilate "${kernel}" -depth 1 gray:- | od -An -tx1 | \
+  tr -d ' \n'`
+expected=`${MAGICK} -size 9x6 xc:black -fill white \
+  -draw 'line 1,1 7,1 point 1,2 line 3,2 4,2 line 6,2 7,2 line 4,4 7,4' \
+  -alpha off -depth 1 gray:- | od -An -tx1 | tr -d ' \n'`
+[ "X$result" = "X$expected" ] && echo "ok" || echo "not ok"
+
+# Erode a single black pixel: the shape is that of the reflected kernel.
+result=`${MAGICK} -size 9x6 xc:white -fill black -draw 'point 5,3' \
+  -alpha off -morphology Erode "${kernel}" -depth 1 gray:- | od -An -tx1 | \
+  tr -d ' \n'`
+expected=`${MAGICK} -size 9x6 xc:white -fill black \
+  -draw 'line 1,4 7,4 line 1,3 2,3 line 4,3 5,3 point 7,3 line 1,1 4,1' \
+  -alpha off -depth 1 gray:- | od -An -tx1 | tr -d ' \n'`
+[ "X$result" = "X$expected" ] && echo "ok" || echo "not ok"
+
+# A square is a row followed by a column, also across blocks of rows.
+for method in Dilate Erode; do
+  result=`${MAGICK} ${SRCDIR}/rose.pnm -morphology ${method} Square:6 \
+    -format '%#' info:-`
+  expected=`${MAGICK} ${SRCDIR}/rose.pnm -morphology ${method} Rectangle:13x1 \
+    -morphology ${method} Rectangle:1x13 -format '%#' info:-`
+  [ "X$result" = "X$expected" ] && echo "ok" || echo "not ok"
+done
+
+# Only the selected channel changes.
+result=`${MAGICK} -size 5x5 xc:black -fill white -draw 'point 2,2' \
+  -alpha off -channel G -morphology Dilate Square:1 +channel \
+  -format '%[fx:mean.r*25],%[fx:mean.g*25],%[fx:mean.b*25]' info:-`
+[ "X$result" = "X1,9,1" ] && echo "ok" || echo "not ok"
+
+# Iterate until there is no change.
+result=`${MAGICK} -size 40x1 xc:black -fill white -draw 'point 0,0' \
+  -alpha off -morphology Dilate:-1 Diamond:1 -format '%[fx:minima]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+:
