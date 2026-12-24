@@ -459,6 +459,25 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (max_value >= 18446744073709551615.0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    /*
+      Width and height come from an unbounded %lu header parse.  Each
+      pixel needs at least one line of text in the file, so refuse
+      dimensions whose product overflows or that claim far more pixels
+      than the file can hold before allocating the pixel cache (same
+      guard as coders/pnm.c and coders/mtv.c).
+    */
+    {
+      size_t
+        extent;
+
+      extent=0;
+      if ((HeapOverflowSanityCheckGetSize(width,height,&extent) !=
+           MagickFalse) ||
+          ((GetBlobSize(image) != 0) &&
+           (((MagickSizeType) extent/8) > GetBlobSize(image))))
+        ThrowReaderException(CorruptImageError,
+          "InsufficientImageDataInFile");
+    }
     image->columns=width;
     image->rows=height;
     image->number_meta_channels=number_meta_channels;
