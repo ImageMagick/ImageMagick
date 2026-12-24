@@ -2812,7 +2812,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           case AtopCompositeOp:
           case SrcAtopCompositeOp:
           {
-            pixel=(double) QuantumRange*(Sca*Da+Dca*(1.0-Sa));
+            /* the result alpha is Da */
+            pixel=(double) QuantumRange*MagickSafeReciprocal(Da)*(Sca*Da+Dca*
+              (1.0-Sa));
             break;
           }
           case BlendCompositeOp:
@@ -3045,7 +3047,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case DstAtopCompositeOp:
           {
-            pixel=(double) QuantumRange*(Dca*Sa+Sca*(1.0-Da));
+            /* the result alpha is Sa */
+            pixel=(double) QuantumRange*MagickSafeReciprocal(Sa)*(Dca*Sa+Sca*
+              (1.0-Da));
             break;
           }
           case DstInCompositeOp:
@@ -3598,23 +3602,19 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case SoftLightCompositeOp:
           {
-            if (RoundToUnity(Sca) <= 0.5)
-              {
-                pixel=(double) QuantumRange*gamma*(RoundToUnity(Dca)*Sa+Da*
-                 (RoundToUnity(Dca)-(1.0-2.0*RoundToUnity(Sca))*
-                 RoundToUnity(Dca)*(1.0-RoundToUnity(Dca)))+RoundToUnity(Sca)*
-                 (1.0-Da)+RoundToUnity(Dca)*(1.0-Sa));
-                break;
-              }
-            if (RoundToUnity(Dca) > 0.25)
-              blend=sqrt(RoundToUnity(Dca));
+            /*
+              W3C compositing: blend the straight colors, then weight by the
+              source and canvas coverage.
+            */
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            if (S <= 0.5)
+              blend=D-(1.0-2.0*S)*D*(1.0-D);
             else
-              blend=((16.0*RoundToUnity(Dca)-12.0)*RoundToUnity(Dca)+4.0)*
-                RoundToUnity(Dca);
-            pixel=(double) QuantumRange*gamma*(RoundToUnity(Dca)*Sa+Da*
-              (RoundToUnity(Dca)+(2.0*RoundToUnity(Sca)-1.0)*
-              (RoundToUnity(blend)-RoundToUnity(Dca)))+RoundToUnity(Sca)*
-              (1.0-Da)+RoundToUnity(Dca)*(1.0-Sa));
+              blend=D+(2.0*S-1.0)*((D > 0.25 ? sqrt(D) :
+                ((16.0*D-12.0)*D+4.0)*D)-D);
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case StampCompositeOp:

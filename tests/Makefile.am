@@ -52,6 +52,7 @@ TESTS_XFAIL_TESTS =
 TESTS_TESTS = \
   tests/cli-bmp.tap \
   tests/cli-colorspace.tap \
+  tests/cli-compose-formulas.tap \
   tests/cli-distort.tap \
   tests/cli-dpx.tap \
   tests/cli-exif.tap \
