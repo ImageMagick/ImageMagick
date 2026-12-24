@@ -94,6 +94,7 @@
 #include "MagickCore/transform.h"
 #include "MagickCore/threshold.h"
 #include "MagickCore/utility-private.h"
+#include "MagickCore/visual-effects.h"
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -303,7 +304,10 @@ MagickExport Image *AdaptiveBlurImage(const Image *image,const double radius,
       p=GetCacheViewVirtualPixels(image_view,x-((ssize_t) width-j)/2L,y-
         ((ssize_t) width-j)/2L,width-(size_t) j,width-(size_t) j,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       center=(ssize_t) (GetPixelChannels(image)*(width-(size_t) j)*
         ((width-(size_t) j)/2L)+GetPixelChannels(image)*((width-(size_t) j)/2));
       for (i=0; i < (ssize_t) GetPixelChannels(blur_image); i++)
@@ -622,7 +626,10 @@ MagickExport Image *AdaptiveSharpenImage(const Image *image,const double radius,
       p=GetCacheViewVirtualPixels(image_view,x-(((ssize_t) width-j)/2L),y-
         (((ssize_t) width-j)/2L),width-(size_t) j,width-(size_t) j,exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       center=(ssize_t) (GetPixelChannels(image)*(width-(size_t) j)*
        ((width-(size_t) j)/2L)+GetPixelChannels(image)*((width-(size_t) j)/2));
       for (i=0; i < (ssize_t) GetPixelChannels(sharp_image); i++)
@@ -949,7 +956,7 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
       blur_image=DestroyImage(blur_image);
       return((Image *) NULL);
     }
-  number_threads=(size_t) GetMagickResourceLimit(ThreadResource);
+  number_threads=GetMagickThreadSlotCount(sizeof(*weights));
   weights=AcquireBilateralTLS(number_threads,MagickMax(width,1),
     MagickMax(height,1));
   if (weights == (double **) NULL)
@@ -987,7 +994,8 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
   blur_view=AcquireAuthenticCacheView(blur_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,blur_image,blur_image->rows,1)
+    magick_number_threads_capped(image,blur_image,blur_image->rows,1, \
+      number_threads)
 #endif
   for (y=0; y < (ssize_t) blur_image->rows; y++)
   {
@@ -1031,7 +1039,10 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
       p=GetCacheViewVirtualPixels(image_view,x-mid.x,y-mid.y,MagickMax(width,1),
         MagickMax(height,1),exception);
       if (p == (const Quantum *) NULL)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       p+=(ptrdiff_t) (GetPixelChannels(image)*MagickMax(width,1)*(size_t) mid.y+
         GetPixelChannels(image)*(size_t) mid.x);
       n=0;
@@ -1108,15 +1119,13 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
           for (u=0; u < (ssize_t) MagickMax(width,1); u++)
           {
             double
-              alpha,
-              beta;
+              alpha;
 
             r=p-(ssize_t) (GetPixelChannels(image)*MagickMax(width,1)*(size_t)
               (mid.y-v)+GetPixelChannels(image)*(size_t) (mid.x-u));
-            alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,p));
-            beta=(double) (QuantumScale*(double) GetPixelAlpha(image,r));
-            pixel+=weights[id][n]*(double) r[i];
-            gamma+=weights[id][n]*alpha*beta;
+            alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,r));
+            pixel+=weights[id][n]*alpha*(double) r[i];
+            gamma+=weights[id][n]*alpha;
             n++;
           }
         }
@@ -2142,15 +2151,12 @@ static void GuidedGuideStatistics(const Image *image,double **guide,
             b,
             c,
             d,
-            determinant,
             e,
             f,
-            i00,
-            i01,
-            i02,
-            i11,
-            i12,
-            i22;
+            l10,
+            l20,
+            l21,
+            m20;
 
           a=statistics[0][i]-mean_guide[0][i]*mean_guide[0][i]+epsilon;
           b=statistics[1][i]-mean_guide[0][i]*mean_guide[1][i];
@@ -2158,19 +2164,25 @@ static void GuidedGuideStatistics(const Image *image,double **guide,
           d=statistics[3][i]-mean_guide[1][i]*mean_guide[1][i]+epsilon;
           e=statistics[4][i]-mean_guide[1][i]*mean_guide[2][i];
           f=statistics[5][i]-mean_guide[2][i]*mean_guide[2][i]+epsilon;
-          i00=d*f-e*e;
-          i01=c*e-b*f;
-          i02=b*e-c*d;
-          i11=a*f-c*c;
-          i12=b*c-a*e;
-          i22=a*d-b*b;
-          determinant=MagickSafeReciprocal(a*i00+b*i01+c*i02);
-          statistics[0][i]=determinant*i00;
-          statistics[1][i]=determinant*i01;
-          statistics[2][i]=determinant*i02;
-          statistics[3][i]=determinant*i11;
-          statistics[4][i]=determinant*i12;
-          statistics[5][i]=determinant*i22;
+          /*
+            Invert with an LDL' factorization.  The covariance is positive
+            semi-definite, so no pivot of the regularized matrix is less than
+            epsilon; enforce that bound against roundoff.
+          */
+          a=MagickMax(a,epsilon);
+          l10=b/a;
+          l20=c/a;
+          d=MagickMax(d-l10*b,epsilon);
+          e-=l10*c;
+          l21=e/d;
+          f=MagickMax(f-l20*c-l21*e,epsilon);
+          m20=l10*l21-l20;
+          statistics[0][i]=1.0/a+l10*l10/d+m20*m20/f;
+          statistics[1][i]=(-l10/d-l21*m20/f);
+          statistics[2][i]=m20/f;
+          statistics[3][i]=1.0/d+l21*l21/f;
+          statistics[4][i]=(-l21/f);
+          statistics[5][i]=1.0/f;
         }
     }
   }
@@ -2975,11 +2987,13 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
           status=MagickFalse;
           break;
         }
-      status=InterpolatePixelChannels(gaussian_image,image_view,kuwahara_image,
+      if (InterpolatePixelChannels(gaussian_image,image_view,kuwahara_image,
         UndefinedInterpolatePixel,(double) target.x+target.width/2.0,(double)
-        target.y+target.height/2.0,q,exception);
-      if (status == MagickFalse)
-        break;
+        target.y+target.height/2.0,q,exception) == MagickFalse)
+        {
+          status=MagickFalse;
+          break;
+        }
       q+=(ptrdiff_t) GetPixelChannels(kuwahara_image);
     }
     if (SyncCacheViewAuthenticPixels(kuwahara_view,exception) == MagickFalse)
@@ -3197,7 +3211,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
           sum+=weight*((double) *pix++);
           weight+=1.0;
         }
-        for (i=width+1; i < (2*width); i++)
+        for (i=width+1; i <= (2*width+1); i++)
         {
           sum+=weight*((double) *pix++);
           weight-=1.0;
@@ -3258,6 +3272,25 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
         }
       memcpy(pixels,interImage+((size_t) y*(image->columns+(size_t) (2*width))),
         (image->columns+(size_t) (2*width))*sizeof(float));
+      /*
+        The vertical pass mirrors at most columns-1 pixels into the padding;
+        keep reflecting when the padding is wider than that.
+      */
+      for (i=(ssize_t) image->columns; i <= width; i++)
+      {
+        ssize_t
+          offset = 0;
+
+        if (image->columns > 1)
+          {
+            offset=i % (2*((ssize_t) image->columns-1));
+            if (offset >= (ssize_t) image->columns)
+              offset=2*((ssize_t) image->columns-1)-offset;
+          }
+        pixels[width-i]=pixels[width+offset];
+        pixels[width+(ssize_t) image->columns-1+i]=
+          pixels[width+(ssize_t) image->columns-1-offset];
+      }
       for (x=0; x < (ssize_t) image->columns; x++)
       {
         double
@@ -3277,7 +3310,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
           sum+=weight*((double) *pix++);
           weight+=1.0;
         }
-        for (i=width+1; i < (2*width); i++)
+        for (i=width+1; i <= (2*width+1); i++)
         {
           sum+=weight*((double) *pix++);
           weight-=1.0;
@@ -3733,7 +3766,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
         degrees+=5.0;
         preview_image=ShearImage(thumbnail,degrees,degrees,exception);
         (void) FormatLocaleString(label,MagickPathExtent,"shear %gx%g",degrees,
-          2.0*degrees);
+          degrees);
         break;
       }
       case RollPreview:
@@ -3792,7 +3825,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
       {
         preview_image=CloneImage(thumbnail,0,0,MagickTrue,exception);
         if (preview_image != (Image *) NULL)
-          for (x=0; x < i; x++)
+          for (x=0; x <= i; x++)
             (void) ContrastImage(preview_image,MagickTrue,exception);
         (void) FormatLocaleString(label,MagickPathExtent,"contrast (%.17g)",
           (double) i+1);
@@ -3803,7 +3836,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
         preview_image=CloneImage(thumbnail,0,0,MagickTrue,exception);
         if (preview_image == (Image *) NULL)
           break;
-        for (x=0; x < i; x++)
+        for (x=0; x <= i; x++)
           (void) ContrastImage(preview_image,MagickFalse,exception);
         (void) FormatLocaleString(label,MagickPathExtent,"+contrast (%.17g)",
           (double) i+1);
@@ -3836,7 +3869,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
       }
       case DespecklePreview:
       {
-        for (x=0; x < (i-1); x++)
+        for (x=0; x < i; x++)
         {
           preview_image=DespeckleImage(thumbnail,exception);
           if (preview_image == (Image *) NULL)
@@ -3860,46 +3893,55 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
       }
       case AddNoisePreview:
       {
+        NoiseType
+          noise_type;
+
         switch ((int) i)
         {
           case 0:
           {
+            noise_type=UniformNoise;
             (void) CopyMagickString(factor,"uniform",MagickPathExtent);
             break;
           }
           case 1:
           {
+            noise_type=GaussianNoise;
             (void) CopyMagickString(factor,"gaussian",MagickPathExtent);
             break;
           }
           case 2:
           {
+            noise_type=MultiplicativeGaussianNoise;
             (void) CopyMagickString(factor,"multiplicative",MagickPathExtent);
             break;
           }
           case 3:
           {
+            noise_type=ImpulseNoise;
             (void) CopyMagickString(factor,"impulse",MagickPathExtent);
             break;
           }
           case 5:
           {
+            noise_type=LaplacianNoise;
             (void) CopyMagickString(factor,"laplacian",MagickPathExtent);
             break;
           }
           case 6:
           {
+            noise_type=PoissonNoise;
             (void) CopyMagickString(factor,"Poisson",MagickPathExtent);
             break;
           }
           default:
           {
-            (void) CopyMagickString(thumbnail->magick,"NULL",MagickPathExtent);
+            noise_type=RandomNoise;
+            (void) CopyMagickString(factor,"random",MagickPathExtent);
             break;
           }
         }
-        preview_image=StatisticImage(thumbnail,NonpeakStatistic,(size_t) i,
-          (size_t) i,exception);
+        preview_image=AddNoiseImage(thumbnail,noise_type,1.0,exception);
         (void) FormatLocaleString(label,MagickPathExtent,"+noise %s",factor);
         break;
       }
@@ -3922,7 +3964,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
         preview_image=CloneImage(thumbnail,0,0,MagickTrue,exception);
         if (preview_image == (Image *) NULL)
           break;
-        (void) BilevelImage(thumbnail,(double) (percentage*((double)
+        (void) BilevelImage(preview_image,(double) (percentage*((double)
           QuantumRange+1.0))/100.0,exception);
         (void) FormatLocaleString(label,MagickPathExtent,"threshold %g",
           (double) (percentage*((double) QuantumRange+1.0))/100.0);
@@ -3939,7 +3981,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
         preview_image=SpreadImage(thumbnail,image->interpolate,radius,
           exception);
         (void) FormatLocaleString(label,MagickPathExtent,"spread %g",
-          radius+0.5);
+          radius);
         break;
       }
       case SolarizePreview:
@@ -4021,7 +4063,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
       {
         preview_image=OilPaintImage(thumbnail,(double) radius,(double) sigma,
           exception);
-        (void) FormatLocaleString(label,MagickPathExtent,"charcoal %gx%g",
+        (void) FormatLocaleString(label,MagickPathExtent,"paint %gx%g",
           radius,sigma);
         break;
       }
@@ -4051,8 +4093,12 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
         (void) FormatLocaleString(factor,MagickPathExtent,"%.17g",(double)
           preview_info->quality);
         file=AcquireUniqueFileResource(filename);
-        if (file != -1)
-          file=close_utf8(file)-1;
+        if (file == -1)
+          {
+            preview_image=DestroyImage(preview_image);
+            break;
+          }
+        file=close_utf8(file)-1;
         (void) FormatLocaleString(preview_image->filename,MagickPathExtent,
           "jpeg:%s",filename);
         status=WriteImage(preview_info,preview_image,exception);
@@ -4070,7 +4116,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
                 preview_image=quality_image;
               }
           }
-        (void) RelinquishUniqueFileResource(preview_image->filename);
+        (void) RelinquishUniqueFileResource(filename);
         if ((GetBlobSize(preview_image)/1024) >= 1024)
           (void) FormatLocaleString(label,MagickPathExtent,"quality %s\n%gmb ",
             factor,(double) ((MagickOffsetType) GetBlobSize(preview_image))/
@@ -4083,7 +4129,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
           else
             (void) FormatLocaleString(label,MagickPathExtent,
               "quality %s\n%.17gb ",factor,(double) ((MagickOffsetType)
-              GetBlobSize(thumbnail)));
+              GetBlobSize(preview_image)));
         break;
       }
     }
@@ -4121,7 +4167,10 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
   montage_info=DestroyMontageInfo(montage_info);
   images=DestroyImageList(images);
   if (montage_image == (Image *) NULL)
-    ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    {
+      preview_info=DestroyImageInfo(preview_info);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
   if (montage_image->montage != (char *) NULL)
     {
       /*
@@ -4129,7 +4178,7 @@ MagickExport Image *PreviewImage(const Image *image,const PreviewType preview,
       */
       montage_image->montage=(char *) RelinquishMagickMemory(
         montage_image->montage);
-      if (image->directory != (char *) NULL)
+      if (montage_image->directory != (char *) NULL)
         montage_image->directory=(char *) RelinquishMagickMemory(
           montage_image->directory);
     }
@@ -4548,7 +4597,10 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
     }
   blur_image=CloneImage(image,0,0,MagickTrue,exception);
   if (blur_image == (Image *) NULL)
-    return((Image *) NULL);
+    {
+      kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
+      return((Image *) NULL);
+    }
   if (SetImageStorageClass(blur_image,DirectClass,exception) == MagickFalse)
     {
       blur_image=DestroyImage(blur_image);
@@ -5232,11 +5284,13 @@ MagickExport Image *SpreadImage(const Image *image,
 
       point.x=GetPseudoRandomValue(random_info[id]);
       point.y=GetPseudoRandomValue(random_info[id]);
-      status=InterpolatePixelChannels(image,image_view,spread_image,method,
+      if (InterpolatePixelChannels(image,image_view,spread_image,method,
         (double) x+width*(point.x-0.5),(double) y+width*(point.y-0.5),q,
-        exception);
-      if (status == MagickFalse)
-        break;
+        exception) == MagickFalse)
+        {
+          status=MagickFalse;
+          break;
+        }
       q+=(ptrdiff_t) GetPixelChannels(spread_image);
     }
     if (SyncCacheViewAuthenticPixels(spread_view,exception) == MagickFalse)
