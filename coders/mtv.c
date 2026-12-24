@@ -120,6 +120,9 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
   unsigned char
     *pixels;
 
+  size_t
+    extent;
+
   unsigned long
     columns,
     rows;
@@ -166,8 +169,10 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
       Each pixel needs 3 bytes; refuse headers that claim more pixels than the
       file can hold before allocating the pixel cache.
     */
-    if (((MagickSizeType) image->columns*image->rows) >
-        (GetBlobSize(image)/3))
+    extent=0;
+    if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) !=
+         MagickFalse) ||
+        (((MagickSizeType) extent) > (GetBlobSize(image)/3)))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
