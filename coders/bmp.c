@@ -1515,7 +1515,8 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
           Convert bitfield encoded 16-bit PseudoColor scanline.
         */
         if ((bmp_info.compression != BI_RGB) &&
-            (bmp_info.compression != BI_BITFIELDS))
+            (bmp_info.compression != BI_BITFIELDS) &&
+            (bmp_info.compression != BI_ALPHABITFIELDS))
           {
             pixel_info=RelinquishVirtualMemory(pixel_info);
             ThrowReaderException(CorruptImageError,
@@ -1604,7 +1605,8 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
           Convert bitfield encoded DirectColor scanline.
         */
         if ((bmp_info.compression != BI_RGB) &&
-            (bmp_info.compression != BI_BITFIELDS))
+            (bmp_info.compression != BI_BITFIELDS) &&
+            (bmp_info.compression != BI_ALPHABITFIELDS))
           {
             pixel_info=RelinquishVirtualMemory(pixel_info);
             ThrowReaderException(CorruptImageError,

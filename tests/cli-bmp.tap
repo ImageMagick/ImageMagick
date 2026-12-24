@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..6"
 
 # The headers store whole pixels per meter: the density is rounded to the
 # nearest one, not truncated.
@@ -48,4 +48,36 @@ do
 
   rm -f bmp_density_out.${format} bmp_density_copy.${format}
 done
+
+# BI_ALPHABITFIELDS (6) with a V4 header stores 16/32-bit pixels through the
+# same red/green/blue/alpha masks as BI_BITFIELDS: opaque red, then green.
+{ printf '\102\115\202\000\000\000\000\000\000\000\172\000\000\000\154\000\000\000'
+  printf '\002\000\000\000\001\000\000\000\001\000\040\000\006\000\000\000\010\000'
+  printf '\000\000\023\013\000\000\023\013\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\377\000\000\377\000\000\377\000\000\000\000\000\000\377\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\377\377'
+  printf '\000\377\000\377'; } > bmp_alpha32_out.bmp
+actual=$(${MAGICK} bmp:bmp_alpha32_out.bmp \
+  -format '%[pixel:p{0,0}] %[pixel:p{1,0}]' info:) &&
+  [ "$actual" = "srgba(255,0,0,1) srgba(0,255,0,1)" ] && echo "ok" || {
+    echo "not ok"
+    echo "# 32-bit BI_ALPHABITFIELDS: expected 'srgba(255,0,0,1) srgba(0,255,0,1)', got '$actual'"
+  }
+rm -f bmp_alpha32_out.bmp
+{ printf '\102\115\176\000\000\000\000\000\000\000\172\000\000\000\154\000\000\000'
+  printf '\002\000\000\000\001\000\000\000\001\000\020\000\006\000\000\000\004\000'
+  printf '\000\000\023\013\000\000\023\013\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\174\000\000\340\003\000\000\037\000\000\000\000\200\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\374\340\203'; } > bmp_alpha16_out.bmp
+actual=$(${MAGICK} bmp:bmp_alpha16_out.bmp \
+  -format '%[pixel:p{0,0}] %[pixel:p{1,0}]' info:) &&
+  [ "$actual" = "srgba(255,0,0,1) srgba(0,255,0,1)" ] && echo "ok" || {
+    echo "not ok"
+    echo "# 16-bit BI_ALPHABITFIELDS: expected 'srgba(255,0,0,1) srgba(0,255,0,1)', got '$actual'"
+  }
+rm -f bmp_alpha16_out.bmp
 :
