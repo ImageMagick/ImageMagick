@@ -483,12 +483,13 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
     LocaleLower(colorspace);
     i=(ssize_t) strlen(colorspace)-1;
     image->alpha_trait=UndefinedPixelTrait;
-    if ((i > 0) && (colorspace[i] == 'a'))
+    type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,colorspace);
+    if ((type < 0) && (i > 0) && (colorspace[i] == 'a'))
       {
         colorspace[i]='\0';
         image->alpha_trait=BlendPixelTrait;
+        type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,colorspace);
       }
-    type=ParseCommandOption(MagickColorspaceOptions,MagickFalse,colorspace);
     if (type < 0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     status=SetImageExtent(image,image->columns,image->rows,exception);
@@ -553,10 +554,12 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 *end = (char *) NULL;
 
               channels[n]=strtod(token,&end);
-              (void) GetNextToken(p,&p,MagickPathExtent,token);
               if (*end == '%')
                 channels[n]*=0.01*range;
               n++;
+              (void) GetNextToken(p,&p,MagickPathExtent,token);
+              if (*token == ')')
+                break;
             }
         }
         /*
