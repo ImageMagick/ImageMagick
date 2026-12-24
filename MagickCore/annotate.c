@@ -736,11 +736,13 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
   ExceptionInfo *exception)
 {
   char
+    *line,
     *p,
     *q,
     *s;
 
   MagickBooleanType
+    split_word,
     status;
 
   size_t
@@ -750,6 +752,8 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
     i,
     n;
 
+  line=(*caption);
+  split_word=MagickFalse;
   q=draw_info->text;
   s=(char *) NULL;
   width=0;
@@ -771,16 +775,48 @@ MagickExport ssize_t FormatMagickCaption(Image *image,DrawInfo *draw_info,
         if (width > image->columns)
           p=ReplaceSpaceWithNewline(caption,p);
         s=p;
+        split_word=MagickFalse;
       }
+    if (q == draw_info->text)
+      line=p;
     for (i=0; i < (ssize_t) GetUTFOctets(p); i++)
       *q++=(*(p+i));
     *q='\0';
+    /*
+      A line breaks at a space so measure whole words.  Measure each character
+      when a word is wider than the line and must be split, or for scripts whose
+      letters can get narrower when joined to the next one (e.g. Arabic).
+    */
+    code=GetUTFCode(p+GetUTFOctets(p));
+    if ((split_word == MagickFalse) && (draw_info->kerning >= 0.0) &&
+        (draw_info->word_break != BreakWordBreakType) && (code > 0x0020) &&
+        (code < 0x0590) && (IsUTFSpace(code) == MagickFalse))
+      continue;
     status=GetTypeMetrics(image,draw_info,metrics,exception);
     if (status == MagickFalse)
       break;
     width=CastDoubleToSizeT(metrics->width+draw_info->stroke_width+0.5);
     if (width <= image->columns)
       continue;
+    if ((s == (char *) NULL) && (split_word == MagickFalse) &&
+        (draw_info->word_break != BreakWordBreakType))
+      {
+        /*
+          The word does not fit on a line: start over, character by character.
+        */
+        split_word=MagickTrue;
+        p=line;
+        q=draw_info->text;
+        for (i=0; i < (ssize_t) GetUTFOctets(p); i++)
+          *q++=(*(p+i));
+        *q='\0';
+        status=GetTypeMetrics(image,draw_info,metrics,exception);
+        if (status == MagickFalse)
+          break;
+        width=CastDoubleToSizeT(metrics->width+draw_info->stroke_width+0.5);
+        if (width <= image->columns)
+          continue;
+      }
     if (s != (char *) NULL)
       p=ReplaceSpaceWithNewline(caption,s);
     else
