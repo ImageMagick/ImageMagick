@@ -3133,7 +3133,11 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   if (IsStringTrue(option) != MagickFalse)
     {
 #if defined(C_LOSSLESS_SUPPORTED)
-      if (image_info->compression == LosslessJPEGCompression)
+      /*
+        A quality less than 100 falls back to lossy, which is limited to 12 bits.
+      */
+      if ((image_info->compression == LosslessJPEGCompression) &&
+          (image->quality >= 100))
         {
 #if defined(LIBJPEG_TURBO_VERSION_NUMBER) && LIBJPEG_TURBO_VERSION_NUMBER >= 3000090
           if (image_info->quality >= 100)
@@ -3375,6 +3379,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
 
       extent_info=CloneImageInfo(image_info);
       extent_info->blob=NULL;
+      extent_info->stream=(StreamHandler) NULL;  /* keep trials off the stream */
       jpeg_image=CloneImage(image,0,0,MagickTrue,exception);
       if (jpeg_image != (Image *) NULL)
         {
