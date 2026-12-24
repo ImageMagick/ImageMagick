@@ -170,8 +170,7 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
       file can hold before allocating the pixel cache.
     */
     extent=0;
-    if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) !=
-         MagickFalse) ||
+    if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) != MagickFalse) ||
         (((MagickSizeType) extent) > (GetBlobSize(image)/3)))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
