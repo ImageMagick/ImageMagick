@@ -1710,6 +1710,7 @@ iptc_find:
     if (c == 0x1c)
       {
         p--;
+        length++;
         *info=p; /* let the caller know were it is */
         break;
       }
@@ -1789,9 +1790,9 @@ iptc_find:
       break;
     p+=(ptrdiff_t) tag_length;
     length-=tag_length;
+    info_length+=tag_length;
     if (length == 0)
       break;
-    info_length+=tag_length;
   }
   return(info_length);
 }
