@@ -723,12 +723,12 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %
 %        Type 1: Orthogonal Kernel (same as type 11 below)
 %          |   1,     0,   -1     |
-%          | sqrt(2), 0, -sqrt(2) | / 2*sqrt(2)
+%          | sqrt(2), 0, -sqrt(2) | / (2*sqrt(2))
 %          |   1,     0,   -1     |
 %
 %        Type 2: Diagonal form of Kernel...
 %          |   1,     sqrt(2),    0     |
-%          | sqrt(2),   0,     -sqrt(2) | / 2*sqrt(2)
+%          | sqrt(2),   0,     -sqrt(2) | / (2*sqrt(2))
 %          |   0,    -sqrt(2)    -1     |
 %
 %      However this kernel is als at the heart of the FreiChen Edge Detection
@@ -743,19 +743,19 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %        Type 10: All 9 of the following pre-weighted kernels...
 %
 %        Type 11: |   1,     0,   -1     |
-%                 | sqrt(2), 0, -sqrt(2) | / 2*sqrt(2)
+%                 | sqrt(2), 0, -sqrt(2) | / (2*sqrt(2))
 %                 |   1,     0,   -1     |
 %
 %        Type 12: | 1, sqrt(2), 1 |
-%                 | 0,   0,     0 | / 2*sqrt(2)
-%                 | 1, sqrt(2), 1 |
+%                 | 0,   0,     0 | / (2*sqrt(2))
+%                 | -1, -sqrt(2), -1 |
 %
 %        Type 13: | sqrt(2), -1,    0     |
-%                 |  -1,      0,    1     | / 2*sqrt(2)
+%                 |  -1,      0,    1     | / (2*sqrt(2))
 %                 |   0,      1, -sqrt(2) |
 %
 %        Type 14: |    0,     1, -sqrt(2) |
-%                 |   -1,     0,     1    | / 2*sqrt(2)
+%                 |   -1,     0,     1    | / (2*sqrt(2))
 %                 | sqrt(2), -1,     0    |
 %
 %        Type 15: | 0, -1, 0 |
@@ -768,7 +768,7 @@ MagickExport KernelInfo *AcquireKernelInfo(const char *kernel_string,
 %
 %        Type 17: |  1, -2,  1 |
 %                 | -2,  4, -2 | / 6
-%                 | -1, -2,  1 |
+%                 |  1, -2,  1 |
 %
 %        Type 18: | -2, 1, -2 |
 %                 |  1, 4,  1 | / 6
@@ -1458,7 +1458,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             kernel->values[1] = kernel->values[3]= +(MagickRealType) MagickSQ2;
             kernel->values[5] = kernel->values[7]= -(MagickRealType) MagickSQ2;
             CalcKernelMetaData(kernel);     /* recalculate meta-data */
-            ScaleKernelInfo(kernel, (double) (1.0/2.0*MagickSQ2), NoValue);
+            ScaleKernelInfo(kernel, (double) (1.0/(2.0*MagickSQ2)), NoValue);
             break;
           case 10:
           {
@@ -1476,17 +1476,17 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             kernel->values[3] = +(MagickRealType) MagickSQ2;
             kernel->values[5] = -(MagickRealType) MagickSQ2;
             CalcKernelMetaData(kernel);     /* recalculate meta-data */
-            ScaleKernelInfo(kernel, (double) (1.0/2.0*MagickSQ2), NoValue);
+            ScaleKernelInfo(kernel, (double) (1.0/(2.0*MagickSQ2)), NoValue);
             break;
           case 12:
-            kernel=ParseKernelArray("3: 1,2,1  0,0,0  1,2,1");
+            kernel=ParseKernelArray("3: 1,2,1  0,0,0  -1,-2,-1");
             if (kernel == (KernelInfo *) NULL)
               return(kernel);
             kernel->type = type;
             kernel->values[1] = +(MagickRealType) MagickSQ2;
-            kernel->values[7] = +(MagickRealType) MagickSQ2;
+            kernel->values[7] = -(MagickRealType) MagickSQ2;
             CalcKernelMetaData(kernel);
-            ScaleKernelInfo(kernel, (double) (1.0/2.0*MagickSQ2), NoValue);
+            ScaleKernelInfo(kernel, (double) (1.0/(2.0*MagickSQ2)), NoValue);
             break;
           case 13:
             kernel=ParseKernelArray("3: 2,-1,0  -1,0,1  0,1,-2");
@@ -1496,7 +1496,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             kernel->values[0] = +(MagickRealType) MagickSQ2;
             kernel->values[8] = -(MagickRealType) MagickSQ2;
             CalcKernelMetaData(kernel);
-            ScaleKernelInfo(kernel, (double) (1.0/2.0*MagickSQ2), NoValue);
+            ScaleKernelInfo(kernel, (double) (1.0/(2.0*MagickSQ2)), NoValue);
             break;
           case 14:
             kernel=ParseKernelArray("3: 0,1,-2  -1,0,1  2,-1,0");
@@ -1506,7 +1506,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             kernel->values[2] = -(MagickRealType) MagickSQ2;
             kernel->values[6] = +(MagickRealType) MagickSQ2;
             CalcKernelMetaData(kernel);
-            ScaleKernelInfo(kernel, (double) (1.0/2.0*MagickSQ2), NoValue);
+            ScaleKernelInfo(kernel, (double) (1.0/(2.0*MagickSQ2)), NoValue);
             break;
           case 15:
             kernel=ParseKernelArray("3: 0,-1,0  1,0,1  0,-1,0");
@@ -1523,7 +1523,7 @@ MagickExport KernelInfo *AcquireKernelBuiltIn(const KernelInfoType type,
             ScaleKernelInfo(kernel, 1.0/2.0, NoValue);
             break;
           case 17:
-            kernel=ParseKernelArray("3: 1,-2,1  -2,4,-2  -1,-2,1");
+            kernel=ParseKernelArray("3: 1,-2,1  -2,4,-2  1,-2,1");
             if (kernel == (KernelInfo *) NULL)
               return(kernel);
             kernel->type = type;
@@ -2682,6 +2682,50 @@ static inline void MorphologySamples(const MorphologyMethod method,
     MinimizeSamples(q,p,samples);
 }
 
+static inline ssize_t ChangedPixels(const Image *image,const size_t changed)
+{
+  size_t
+    channels;
+
+  /*
+    Convert changed samples to pixels.  Round up: zero means nothing changed and
+    ends the iterations.
+  */
+  channels=MagickMax(GetImageChannels(image),1);
+  return((ssize_t) ((changed+channels-1)/channels));
+}
+
+static MagickBooleanType IsZeroSumKernel(const KernelInfo *kernel)
+{
+  double
+    magnitude = 0.0,
+    sum = 0.0;
+
+  ssize_t
+    i;
+
+  for (i=0; i < (ssize_t) (kernel->width*kernel->height); i++)
+    if (!IsNaN(kernel->values[i]))
+      {
+        sum+=(double) kernel->values[i];
+        magnitude+=fabs((double) kernel->values[i]);
+      }
+  return(fabs(sum) <= (MagickEpsilon*MagickMax(magnitude,1.0)) ? MagickTrue :
+    MagickFalse);
+}
+
+static inline double ConvolveGamma(const double gamma,
+  const MagickBooleanType zero_sum)
+{
+  /*
+    Alpha weighted convolution is normalized by the sum of the weights, which is
+    meaningless if the kernel, or its weighted sum, is zero.
+  */
+  if ((zero_sum != MagickFalse) || (fabs(gamma) < MagickEpsilon))
+    return(1.0);
+  return(MagickSafeReciprocal(gamma));
+}
+
 static ssize_t MorphologyExtremaPrimitive(const Image *image,
   Image *morphology_image,const MorphologyMethod method,
   const KernelInfo *kernel,ExceptionInfo *exception)
@@ -2772,12 +2816,10 @@ static ssize_t MorphologyExtremaPrimitive(const Image *image,
   /*
     The neutral value never replaces a pixel.
   */
-  neutral=(Quantum) 0;
-  if (method == ErodeMorphology)
 #if defined(MAGICKCORE_HDRI_SUPPORT)
-    neutral=(Quantum) HUGE_VAL;
+  neutral=(Quantum) (method == ErodeMorphology ? HUGE_VAL : -HUGE_VAL);
 #else
-    neutral=QuantumRange;
+  neutral=method == ErodeMorphology ? QuantumRange : (Quantum) 0;
 #endif
   offset.x=kernel->x;
   offset.y=kernel->y;
@@ -2930,6 +2972,11 @@ static ssize_t MorphologyExtremaPrimitive(const Image *image,
           pixel=s[k];
           if ((method == ErodeMorphology) && !(pixel < p[k]))
             pixel=p[k];
+          /*
+            Dilate is zero if the kernel does not select any pixel.
+          */
+          if ((method == DilateMorphology) && !(pixel > neutral))
+            pixel=(Quantum) 0;
           SetPixelChannel(morphology_image,channel,ClampToQuantum((double) pixel),
             q);
           if (fabs((double) pixel-(double) p[k]) >= MagickEpsilon)
@@ -2964,7 +3011,7 @@ static ssize_t MorphologyExtremaPrimitive(const Image *image,
   image_view=DestroyCacheView(image_view);
   buffers=(Quantum *) RelinquishMagickMemory(buffers);
   runs=(KernelRun *) RelinquishMagickMemory(runs);
-  return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
+  return(status ? ChangedPixels(image,changed) : -1);
 }
 
 static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
@@ -2976,7 +3023,8 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     *morphology_view;
 
   MagickBooleanType
-    status;
+    status,
+    zero_sum;
 
   MagickOffsetType
     progress;
@@ -3048,6 +3096,9 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     }
   }
   changed=0;
+  zero_sum=MagickFalse;
+  if (method == ConvolveMorphology)
+    zero_sum=IsZeroSumKernel(kernel);
   if ((method == ConvolveMorphology) && (kernel->width == 1))
     {
       ssize_t
@@ -3118,9 +3169,6 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             ssize_t
               v;
 
-            size_t
-              count;
-
             channel=GetPixelChannelChannel(image,i);
             traits=GetPixelChannelTraits(image,channel);
             morphology_traits=GetPixelChannelTraits(morphology_image,channel);
@@ -3136,16 +3184,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             pixels=p;
             pixel=bias;
             gamma=1.0;
-            count=0;
             if (((image->alpha_trait & BlendPixelTrait) == 0) ||
                 ((morphology_traits & BlendPixelTrait) == 0))
               for (v=0; v < (ssize_t) kernel->height; v++)
               {
                 if (!IsNaN(*k))
-                  {
-                    pixel+=(*k)*(double) pixels[i];
-                    count++;
-                  }
+                  pixel+=(*k)*(double) pixels[i];
                 k--;
                 pixels+=(ptrdiff_t) GetPixelChannels(image);
               }
@@ -3160,7 +3204,6 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                         GetPixelAlpha(image,pixels));
                       pixel+=alpha*(*k)*(double) pixels[i];
                       gamma+=alpha*(*k);
-                      count++;
                     }
                   k--;
                   pixels+=(ptrdiff_t) GetPixelChannels(image);
@@ -3168,9 +3211,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
               }
             if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
               changes++;
-            gamma=MagickSafeReciprocal(gamma);
-            if (count != 0)
-              gamma*=(double) kernel->height/count;
+            gamma=ConvolveGamma(gamma,zero_sum);
             SetPixelChannel(morphology_image,channel,ClampToQuantum(gamma*
               pixel),q);
           }
@@ -3201,7 +3242,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
       morphology_image->type=image->type;
       morphology_view=DestroyCacheView(morphology_view);
       image_view=DestroyCacheView(image_view);
-      return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
+      return(status ? ChangedPixels(image,changed) : -1);
     }
   /*
     Normal handling of horizontal or rectangular kernels (row by row).
@@ -3544,7 +3585,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             SetPixelChannel(morphology_image,channel,quantum_pixels[i],q);
             continue;
           }
-        gamma=MagickSafeReciprocal(gamma);
+        gamma=ConvolveGamma(gamma,zero_sum);
         SetPixelChannel(morphology_image,channel,ClampToQuantum(gamma*pixel),q);
         if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
           changes++;
@@ -3574,7 +3615,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   }
   morphology_view=DestroyCacheView(morphology_view);
   image_view=DestroyCacheView(image_view);
-  return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
+  return(status ? ChangedPixels(image,changed) : -1);
 }
 
 /*
@@ -3750,7 +3791,11 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
           case VoronoiMorphology:
           {
             k=(&kernel->values[kernel->width*kernel->height-1]);
-            for (v=0; v < offset.y; v++)
+            /*
+              Include the origin row, otherwise the pixel itself is ignored and
+              isolated seeds are lost.
+            */
+            for (v=0; v <= offset.y; v++)
             {
               for (u=0; u < (ssize_t) kernel->width; u++)
               {
@@ -3976,7 +4021,7 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
   }
   morphology_view=DestroyCacheView(morphology_view);
   image_view=DestroyCacheView(image_view);
-  return(status ? (ssize_t) (changed/GetImageChannels(image)) : -1);
+  return(status ? ChangedPixels(image,changed) : -1);
 }
 
 /*
@@ -4410,8 +4455,13 @@ MagickPrivate Image *MorphologyApply(const Image *image,
 
   /* Yes goto's are bad, but it makes cleanup lot more efficient */
 error_cleanup:
+  /* a previous result may also be the current, work, or saved image */
   if ( curr_image == rslt_image )
     curr_image = (Image *) NULL;
+  if ( work_image == rslt_image )
+    work_image = (Image *) NULL;
+  if ( save_image == rslt_image )
+    save_image = (Image *) NULL;
   if ( rslt_image != (Image *) NULL )
     rslt_image = DestroyImage(rslt_image);
 exit_cleanup:
