@@ -445,7 +445,12 @@ static inline Quantum ScaleLongToQuantum(const unsigned int value)
 static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) (value/MagickULLConstant(72340172838076673)));
+  /*
+    Round to nearest without overflowing 64-bit arithmetic.
+  */
+  return((Quantum) (value/MagickULLConstant(72340172838076673)+
+    ((value % MagickULLConstant(72340172838076673)) >
+    (MagickULLConstant(72340172838076673)/2) ? 1 : 0)));
 #else
   return((Quantum) (value/72340172838076673.0));
 #endif
@@ -550,7 +555,12 @@ static inline Quantum ScaleLongToQuantum(const unsigned int value)
 static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/MagickULLConstant(281479271743489)));
+  /*
+    Round to nearest without overflowing 64-bit arithmetic.
+  */
+  return((Quantum) (value/MagickULLConstant(281479271743489)+
+    ((value % MagickULLConstant(281479271743489)) >
+    (MagickULLConstant(281479271743489)/2) ? 1 : 0)));
 #else
   return((Quantum) ((double) value/281479271743489.0));
 #endif
@@ -643,7 +653,12 @@ static inline Quantum ScaleLongToQuantum(const unsigned int value)
 static inline Quantum ScaleLongLongToQuantum(const MagickSizeType value)
 {
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  return((Quantum) ((value)/MagickULLConstant(4294967297)));
+  /*
+    Round to nearest without overflowing 64-bit arithmetic.
+  */
+  return((Quantum) (value/MagickULLConstant(4294967297)+
+    ((value % MagickULLConstant(4294967297)) >
+    (MagickULLConstant(4294967297)/2) ? 1 : 0)));
 #else
   return((Quantum) (value/4294967297.0));
 #endif

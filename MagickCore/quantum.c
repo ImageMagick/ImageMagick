@@ -317,7 +317,8 @@ MagickExport size_t GetQuantumExtent(const Image *image,
   const QuantumInfo *quantum_info,const QuantumType quantum_type)
 {
   size_t
-    channels;
+    channels,
+    extent;
 
   assert(image != (const Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -354,8 +355,10 @@ MagickExport size_t GetQuantumExtent(const Image *image,
   if (quantum_info->pack == MagickFalse)
     return((size_t) (channels*image->columns*((quantum_info->depth+7)/8))+
       (quantum_info->pad*image->columns));
-  return((size_t) ((channels*image->columns*quantum_info->depth+7)/8)+
-    (quantum_info->pad*image->columns));
+  extent=(channels*image->columns*quantum_info->depth+7)/8;
+  if (quantum_info->quantum == 32)
+    extent=4*((extent+3)/4);  /* samples are packed in whole 32-bit words */
+  return(extent+(quantum_info->pad*image->columns));
 }
 
 /*
@@ -929,6 +932,7 @@ MagickExport void SetQuantumImageType(Image *image,
     case BlackQuantum:
     case CMYKQuantum:
     case CMYKAQuantum:
+    case CMYKOQuantum:
     case MultispectralQuantum:
     {
       image->type=ColorSeparationType;
