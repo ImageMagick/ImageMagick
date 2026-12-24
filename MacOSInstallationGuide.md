@@ -117,7 +117,7 @@ Before running `./configure`, install the third-party image and font delegate li
 Download the latest ImageMagick source distribution from <https://imagemagick.org/archive/>, verify its SHA-256 checksum, and unpack it:
 
 ```bash
-curl -O https://imagemagick.org/archive/ImageMagick.tar.gz
+curl -O https://download.imagemagick.org/archive/ImageMagick.tar.gz
 tar xvzf ImageMagick.tar.gz
 cd ImageMagick-7.*
 ```
