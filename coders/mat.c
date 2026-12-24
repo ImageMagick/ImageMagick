@@ -1671,8 +1671,6 @@ static MagickBooleanType WriteMATImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(MagickFalse);
-  image->depth=8;
-
   current_time=GetMagickTime();
   GetMagickUTCTime(&current_time,&utc_time);
   (void) memset(MATLAB_HDR,' ',MagickMin(sizeof(MATLAB_HDR),124));
@@ -1710,6 +1708,14 @@ static MagickBooleanType WriteMATImage(const ImageInfo *image_info,Image *image,
 
     if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
       (void) TransformImageColorspace(image,sRGBColorspace,exception);
+    /*
+      MAT stores 8-bit (miUINT8) samples and each exported column is written
+      as image->rows bytes, so every frame must be exported at depth 8.  Set
+      this per frame, not once before the loop: a later frame of a multi-image
+      list may have a greater depth (e.g. a multi-page 16/32/64-bit image),
+      which would otherwise export wider samples than the output buffer holds.
+    */
+    image->depth=8;
     is_gray=IdentifyImageCoderGray(image,exception);
     z=(is_gray != MagickFalse) ? 0 : 3;
 
