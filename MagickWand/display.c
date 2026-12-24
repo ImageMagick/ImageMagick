@@ -192,6 +192,7 @@ static MagickBooleanType DisplayUsage(void)
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -set property value  set an image property\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -support factor      resize support: > 1.0 is blurry, < 1.0 is sharp\n"
       "  -texture filename    name of texture to tile onto the image background\n"
       "  -transparent-color color\n"
@@ -1674,6 +1675,8 @@ do \
               ThrowDisplayInvalidArgumentException(option,argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("support",option+1) == 0)

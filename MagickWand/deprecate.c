@@ -503,6 +503,7 @@ static MagickBooleanType ConvertUsage(void)
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -size geometry       width and height of image\n"
       "  -stretch type        render text with this font stretch\n"
+      "  -strict              treat warnings as errors\n"
       "  -stroke color        graphic primitive stroke color\n"
       "  -strokewidth value   graphic primitive stroke width\n"
       "  -style type          render text with this font style\n"
@@ -3111,6 +3112,8 @@ WandExport MagickBooleanType ConvertImageCommand(ImageInfo *image_info,
                 argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("stroke",option+1) == 0)
