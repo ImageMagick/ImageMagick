@@ -471,12 +471,9 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
         extent;
 
       extent=0;
-      if ((HeapOverflowSanityCheckGetSize(width,height,&extent) !=
-           MagickFalse) ||
-          ((GetBlobSize(image) != 0) &&
-           (((MagickSizeType) extent/8) > GetBlobSize(image))))
-        ThrowReaderException(CorruptImageError,
-          "InsufficientImageDataInFile");
+      if ((HeapOverflowSanityCheckGetSize(width,height,&extent) != MagickFalse) ||
+          ((GetBlobSize(image) != 0) && (((MagickSizeType) extent/8) > GetBlobSize(image))))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     }
     image->columns=width;
     image->rows=height;
