@@ -1296,6 +1296,17 @@ static MagickBooleanType RenderType(Image *image,const DrawInfo *draw_info,
         type_info=GetTypeInfo("*",sans_exception);
       sans_exception=DestroyExceptionInfo(sans_exception);
     }
+  if ((type_info != (const TypeInfo *) NULL) &&
+      (type_info->glyphs == (char *) NULL) &&
+      ((draw_info->font == (char *) NULL) ||
+       (LocaleCompare(draw_info->font,type_info->name) != 0)))
+    {
+      /*
+        A substitute type without glyphs (e.g. the built-in fixed type) cannot
+        be rendered, use the default type instead.
+      */
+      type_info=GetTypeInfo("*",exception);
+    }
   if (type_info == (const TypeInfo *) NULL)
     {
       status=RenderFreetype(image,draw_info,draw_info->encoding,offset,metrics,

@@ -125,6 +125,9 @@ static SemaphoreInfo
 
 static SplayTreeInfo
   *type_cache = (SplayTreeInfo *) NULL;
+
+static const TypeInfo
+  *default_type = (const TypeInfo *) NULL;
 
 /*
   Forward declarations.
@@ -261,7 +264,8 @@ static SplayTreeInfo *AcquireTypeCache(const char *filename,
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  GetTypeInfo searches the type list for the specified name and if found
-%  returns attributes for that type.
+%  returns attributes for that type.  If the name is NULL or "*", it returns the
+%  default type: the first type, by name, that has glyphs.
 %
 %  The format of the GetTypeInfo method is:
 %
@@ -281,7 +285,7 @@ MagickExport const TypeInfo *GetTypeInfo(const char *name,
   if (IsTypeTreeInstantiated(exception) == MagickFalse)
     return((const TypeInfo *) NULL);
   if ((name == (const char *) NULL) || (LocaleCompare(name,"*") == 0))
-    return((const TypeInfo *) GetRootValueFromSplayTree(type_cache));
+    return(default_type);
   return((const TypeInfo *) GetValueFromSplayTree(type_cache,name));
 }
 
@@ -884,6 +888,27 @@ MagickExport MagickBooleanType LoadFontConfigFonts(SplayTreeInfo *type_cache,
 }
 #endif
 
+static const TypeInfo *GetDefaultType(SplayTreeInfo *cache)
+{
+  const TypeInfo
+    *p,
+    *type_info;
+
+  /*
+    Return the first type with glyphs, otherwise the first type.  Do not rely on
+    the root of the splay-tree, it changes with every lookup.
+  */
+  ResetSplayTreeIterator(cache);
+  type_info=(const TypeInfo *) GetNextValueInSplayTree(cache);
+  for (p=type_info; p != (const TypeInfo *) NULL; )
+  {
+    if (p->glyphs != (char *) NULL)
+      return(p);
+    p=(const TypeInfo *) GetNextValueInSplayTree(cache);
+  }
+  return(type_info);
+}
+
 static MagickBooleanType IsTypeTreeInstantiated(ExceptionInfo *exception)
 {
   if (type_cache == (SplayTreeInfo *) NULL)
@@ -903,6 +928,7 @@ static MagickBooleanType IsTypeTreeInstantiated(ExceptionInfo *exception)
 #if defined(MAGICKCORE_FONTCONFIG_DELEGATE)
           (void) LoadFontConfigFonts(splay_tree,exception);
 #endif
+          default_type=GetDefaultType(splay_tree);
           type_cache=splay_tree;
         }
       UnlockSemaphoreInfo(type_semaphore);
@@ -1405,6 +1431,7 @@ MagickPrivate void TypeComponentTerminus(void)
   if (type_semaphore == (SemaphoreInfo *) NULL)
     ActivateSemaphoreInfo(&type_semaphore);
   LockSemaphoreInfo(type_semaphore);
+  default_type=(const TypeInfo *) NULL;
   if (type_cache != (SplayTreeInfo *) NULL)
     type_cache=DestroySplayTree(type_cache);
   UnlockSemaphoreInfo(type_semaphore);
