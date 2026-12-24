@@ -2990,7 +2990,7 @@ static void ImportIndexQuantum(const Image *image,QuantumInfo *quantum_info,
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
         p=PushQuantumAnyPixel(quantum_info,p,&pixel);
-        SetPixelIndex(image,PushColormapIndex(image,pixel,&range_exception),q);
+        SetPixelIndex(image,PushColormapIndex(image,(ssize_t) pixel,&range_exception),q);
         SetPixelViaPixelInfo(image,image->colormap+(ssize_t)
           GetPixelIndex(image,q),q);
         p+=(ptrdiff_t) quantum_info->pad;
@@ -3004,10 +3004,9 @@ static void ImportIndexQuantum(const Image *image,QuantumInfo *quantum_info,
       "InvalidColormapIndex","`%s'",image->filename);
 }
 
-static void ImportIndexAlphaQuantum(const Image *image,
-  QuantumInfo *quantum_info,const MagickSizeType number_pixels,
-  const unsigned char *magick_restrict p,Quantum *magick_restrict q,
-  ExceptionInfo *exception)
+static void ImportIndexAlphaQuantum(const Image *image,QuantumInfo *quantum_info,
+  const MagickSizeType number_pixels,const unsigned char *magick_restrict p,
+  Quantum *magick_restrict q,ExceptionInfo *exception)
 {
   MagickBooleanType
     range_exception;
@@ -3237,7 +3236,7 @@ static void ImportIndexAlphaQuantum(const Image *image,
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
         p=PushQuantumAnyPixel(quantum_info,p,&pixel);
-        SetPixelIndex(image,PushColormapIndex(image,pixel,&range_exception),q);
+        SetPixelIndex(image,PushColormapIndex(image,(ssize_t) pixel,&range_exception),q);
         SetPixelViaPixelInfo(image,image->colormap+(ssize_t)
           GetPixelIndex(image,q),q);
         p=PushQuantumAnyPixel(quantum_info,p,&pixel);
