@@ -6361,6 +6361,7 @@ TESTS_TESTS = \
   tests/cli-fx.tap \
   tests/cli-heic.tap \
   tests/cli-icon.tap \
+  tests/cli-jpeg.tap \
   tests/cli-mogrify.tap \
   tests/cli-pcx.tap \
   tests/cli-pipe.tap \

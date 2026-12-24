@@ -737,6 +737,11 @@ static MagickBooleanType ReadProfilePayload(j_decompress_ptr jpeg_info,
   }
   if (i != (ssize_t) length)
     {
+      /*
+        Drop the partial segment; an earlier one may still be pending.
+      */
+      SetStringInfoLength(client_info->profiles[index],offset);
+      GetStringInfoDatum(client_info->profiles[index])[offset]='\0';
       (void) ThrowMagickException(exception,GetMagickModule(),
         CorruptImageError,"InsufficientImageDataInFile","`%s'",image->filename);
       return(MagickFalse);
