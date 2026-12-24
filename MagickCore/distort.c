@@ -340,13 +340,16 @@ MagickExport Image *AffineTransformImage(const Image *image,
 %
 %  The format of the GenerateCoefficients() method is:
 %
-%    Image *GenerateCoefficients(const Image *image,DistortMethod method,
+%    double *GenerateCoefficients(const Image *image,
+%        const PointInfo *offset,DistortMethod *method,
 %        const size_t number_arguments,const double *arguments,
 %        size_t number_values, ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image to be distorted.
+%
+%    o offset: the virtual canvas offset to add to default centers.
 %
 %    o method: the method of image distortion/ sparse gradient
 %
@@ -382,7 +385,7 @@ static inline double MagickRound(double x)
   return(ceil(x));
 }
 
-static double *GenerateCoefficients(const Image *image,
+static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
   DistortMethod *method,const size_t number_arguments,const double *arguments,
   size_t number_values,ExceptionInfo *exception)
 {
@@ -426,6 +429,15 @@ static double *GenerateCoefficients(const Image *image,
        || *method == PerspectiveDistortion
        ) )
     *method = AffineDistortion;
+
+  for (i=0; i < number_arguments; i++)
+    if ((IsNaN(arguments[i]) != 0) || (fabs(arguments[i]) > MagickMaximumValue))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+          "InvalidArgument","%s : 'Argument is not a finite number'",
+          CommandOptionToMnemonic(MagickDistortOptions,*method));
+        return((double *) NULL);
+      }
 
   number_coefficients=0;
   switch (*method) {
@@ -700,6 +712,14 @@ static double *GenerateCoefficients(const Image *image,
             CommandOptionToMnemonic(MagickDistortOptions,*method));
           return((double *) NULL);
         }
+      if ((coeff[0]*coeff[0]+coeff[1]*coeff[1]) < MagickEpsilon)
+        {
+          coeff=(double *) RelinquishMagickMemory(coeff);
+          (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+            "InvalidArgument","%s : 'Unsolvable Matrix'",
+            CommandOptionToMnemonic(MagickDistortOptions,*method));
+          return((double *) NULL);
+        }
       /*
         Convert (S, R, Tx, Ty) to an affine projection.
       */
@@ -782,8 +802,8 @@ static double *GenerateCoefficients(const Image *image,
         x,y,sx,sy,a,nx,ny;
 
       /* set default center, and default scale */
-      x = nx = (double)(image->columns)/2.0 + (double)image->page.x;
-      y = ny = (double)(image->rows)/2.0    + (double)image->page.y;
+      x = nx = (double)(image->columns)/2.0 + offset->x;
+      y = ny = (double)(image->rows)/2.0    + offset->y;
       sx = sy = 1.0;
       switch ( number_arguments ) {
       case 0:
@@ -1273,7 +1293,8 @@ static double *GenerateCoefficients(const Image *image,
       coeff[0] /= Magick2PI;  /* normalize radians */
       coeff[0] -= MagickRound(coeff[0]);
       coeff[0] *= Magick2PI;  /* de-normalize back to radians */
-      coeff[3] = (double)image->rows-1;
+      /* a single row still has a radial thickness of one pixel */
+      coeff[3] = image->rows > 1 ? (double) image->rows-1.0 : 1.0;
       coeff[2] = (double)image->columns/coeff[1] + coeff[3]/2.0;
       if ( number_arguments >= 3 ) {
         if ( number_arguments >= 4 )
@@ -1329,8 +1350,8 @@ static double *GenerateCoefficients(const Image *image,
         coeff[3] = arguments[3];
       }
       else { /* center of actual image */
-        coeff[2] = (double)(image->columns)/2.0+image->page.x;
-        coeff[3] = (double)(image->rows)/2.0+image->page.y;
+        coeff[2] = (double)(image->columns)/2.0+offset->x;
+        coeff[3] = (double)(image->rows)/2.0+offset->y;
       }
       /* Angle from,to - about polar center 0 is downward */
       coeff[4] = -MagickPI;
@@ -1345,24 +1366,24 @@ static double *GenerateCoefficients(const Image *image,
       if ( coeff[0] < MagickEpsilon ) {
         /* Use closest edge  if radius == 0 */
         if ( fabs(coeff[0]) < MagickEpsilon ) {
-          coeff[0]=MagickMin(fabs(coeff[2]-image->page.x),
-                             fabs(coeff[3]-image->page.y));
+          coeff[0]=MagickMin(fabs(coeff[2]-offset->x),
+                             fabs(coeff[3]-offset->y));
           coeff[0]=MagickMin(coeff[0],
-                       fabs(coeff[2]-image->page.x-image->columns));
+                       fabs(coeff[2]-offset->x-image->columns));
           coeff[0]=MagickMin(coeff[0],
-                       fabs(coeff[3]-image->page.y-image->rows));
+                       fabs(coeff[3]-offset->y-image->rows));
         }
         /* furthest diagonal if radius == -1 */
         if ( fabs(-1.0-coeff[0]) < MagickEpsilon ) {
           double rx,ry;
-          rx = coeff[2]-image->page.x;
-          ry = coeff[3]-image->page.y;
+          rx = coeff[2]-offset->x;
+          ry = coeff[3]-offset->y;
           coeff[0] = rx*rx+ry*ry;
-          ry = coeff[3]-image->page.y-image->rows;
+          ry = coeff[3]-offset->y-image->rows;
           coeff[0] = MagickMax(coeff[0],rx*rx+ry*ry);
-          rx = coeff[2]-image->page.x-image->columns;
+          rx = coeff[2]-offset->x-image->columns;
           coeff[0] = MagickMax(coeff[0],rx*rx+ry*ry);
-          ry = coeff[3]-image->page.y;
+          ry = coeff[3]-offset->y;
           coeff[0] = MagickMax(coeff[0],rx*rx+ry*ry);
           coeff[0] = sqrt(coeff[0]);
         }
@@ -1436,8 +1457,8 @@ static double *GenerateCoefficients(const Image *image,
         /* radius is distance away from an image with this angular FOV */
         coeff[1] = (double) image->columns / ( 2 * tan(coeff[0]/2) );
 
-      coeff[2] = (double)(image->columns)/2.0+image->page.x;
-      coeff[3] = (double)(image->rows)/2.0+image->page.y;
+      coeff[2] = (double)(image->columns)/2.0+offset->x;
+      coeff[3] = (double)(image->rows)/2.0+offset->y;
       coeff[4] = coeff[2];
       coeff[5] = coeff[3]; /* assuming image size is the same */
       return(coeff);
@@ -1516,8 +1537,8 @@ static double *GenerateCoefficients(const Image *image,
       }
       else {
         /* center of the image provided (image coordinates) */
-        coeff[8] = (double)image->columns/2.0 + image->page.x;
-        coeff[9] = (double)image->rows/2.0    + image->page.y;
+        coeff[8] = (double)image->columns/2.0 + offset->x;
+        coeff[9] = (double)image->rows/2.0    + offset->y;
       }
       return(coeff);
     }
@@ -1625,7 +1646,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if ((columns == 0) || (rows == 0))
-    return((Image *) NULL);
+    ThrowImageException(ImageError,"NegativeOrZeroImageSize");
   /* Do not short-circuit this resize if final image size is unchanged */
 
   (void) memset(distort_args,0,sizeof(distort_args));
@@ -1639,6 +1660,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
   tmp_image=CloneImage(image,0,0,MagickTrue,exception);
   if (tmp_image == (Image *) NULL)
     return((Image *) NULL);
+  (void) ParseAbsoluteGeometry("0x0+0+0",&tmp_image->page);
   (void) SetImageVirtualPixelMethod(tmp_image,TransparentVirtualPixelMethod,
     exception);
 
@@ -1682,6 +1704,7 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
           resize_alpha=DestroyImage(resize_alpha);
           return((Image *) NULL);
         }
+      (void) ParseAbsoluteGeometry("0x0+0+0",&tmp_image->page);
       (void) SetImageVirtualPixelMethod(tmp_image,
         TransparentVirtualPixelMethod,exception);
       resize_image=DistortImage(tmp_image,AffineDistortion,12,distort_args,
@@ -1832,6 +1855,9 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
   PixelInfo
     invalid;  /* the color to assign when distort result is invalid */
 
+  PointInfo
+    offset;  /* source page offset, or 0 if it does not apply */
+
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
@@ -1862,7 +1888,15 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
     Note that some distortions are mapped to other distortions,
     and as such do not require specific code after this point.
   */
-  coeff = GenerateCoefficients(image, &method, number_arguments,
+  offset.x=0.0;
+  offset.y=0.0;
+  if ((bestfit != MagickFalse) && (method != ArcDistortion) &&
+      (method != BarrelDistortion) && (method != BarrelInverseDistortion))
+    {
+      offset.x=(double) image->page.x;
+      offset.y=(double) image->page.y;
+    }
+  coeff = GenerateCoefficients(image, &offset, &method, number_arguments,
       arguments, 0, exception);
   if ( coeff == (double *) NULL )
     return((Image *) NULL);
@@ -1970,7 +2004,9 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         break;
       }
       case ArcDistortion:
-      { double a, ca, sa;
+      { double a, ca, sa, radius;
+        MagickBooleanType full_turn;
+        ssize_t n;
         /* Forward Map Corners */
         a = coeff[0]-coeff[1]/2; ca = cos(a); sa = sin(a);
         d.x = coeff[2]*ca;
@@ -1986,12 +2022,17 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         d.x = (coeff[2]-coeff[3])*ca;
         d.y = (coeff[2]-coeff[3])*sa;
         ExpandBounds(d);
-        /* Orthogonal points along top of arc */
-        for( a=(double) (ceil((double) ((coeff[0]-coeff[1]/2.0)/MagickPI2))*MagickPI2);
-               a<(coeff[0]+coeff[1]/2.0); a+=MagickPI2 ) {
+        /* Orthogonal points along the outer edge of the arc, which is the
+           bottom of the image if bottom_radius > top_radius */
+        radius = MagickMax(coeff[2],coeff[2]-coeff[3]);
+        full_turn = coeff[1] >= Magick2PI ? MagickTrue : MagickFalse;
+        a = full_turn != MagickFalse ? 0.0 :
+          ceil((coeff[0]-coeff[1]/2.0)/MagickPI2)*MagickPI2;
+        for ( n=0; (n < 4) && ((full_turn != MagickFalse) ||
+               (a < (coeff[0]+coeff[1]/2.0))); n++, a+=MagickPI2 ) {
           ca = cos(a); sa = sin(a);
-          d.x = coeff[2]*ca;
-          d.y = coeff[2]*sa;
+          d.x = radius*ca;
+          d.y = radius*sa;
           ExpandBounds(d);
         }
         /*
@@ -2001,7 +2042,6 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         */
         coeff[1] = (double) (Magick2PI*image->columns/coeff[1]);
         coeff[3] = (double)image->rows*MagickSafeReciprocal(coeff[3]);
-                   /* coeff[3] is 0 for a single-row source image */
         break;
       }
       case PolarDistortion:
@@ -2024,7 +2064,7 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         geometry.x = geometry.y = 0;
         geometry.height = CastDoubleToSizeT(ceil(coeff[0]-coeff[1]));
         geometry.width = CastDoubleToSizeT(ceil((coeff[0]-coeff[1])*
-          (coeff[5]-coeff[4])*0.5));
+          fabs(coeff[5]-coeff[4])*0.5));
         /* correct scaling factors relative to new size */
         coeff[6]=(coeff[5]-coeff[4]) * MagickSafeReciprocal(
           (double) geometry.width); /* changed width */
@@ -2039,7 +2079,7 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
          * distortion */
         geometry.x = geometry.y = 0;
         geometry.width = CastDoubleToSizeT(ceil( 2.0*coeff[1]*tan(coeff[0]/2.0) ));
-        geometry.height = CastDoubleToSizeT(ceil( 2.0*coeff[3]/cos(coeff[0]/2.0) ));
+        geometry.height = CastDoubleToSizeT(ceil( (double) image->rows/cos(coeff[0]/2.0) ));
         /* correct center of distortion relative to new size */
         coeff[4] = (double) geometry.width/2.0;
         coeff[5] = (double) geometry.height/2.0;
@@ -2052,7 +2092,7 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
          * so as to allow reversibility of the image distortion */
         geometry.x = geometry.y = 0;
         geometry.width = CastDoubleToSizeT(ceil(coeff[0]*coeff[1]));  /* FOV * radius */
-        geometry.height = CastDoubleToSizeT(2.0*coeff[3]);              /* input image height */
+        geometry.height = image->rows;              /* input image height */
         /* correct center of distortion relative to new size */
         coeff[4] = (double) geometry.width/2.0;
         coeff[5] = (double) geometry.height/2.0;
@@ -2086,6 +2126,10 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       geometry.height=CastDoubleToSizeT(ceil(max.y-geometry.y+0.5));
     }
 
+    if ( bestfit == MagickFalse ) {
+      offset.x=0.0;  /* method has no bestfit: work in image coordinates */
+      offset.y=0.0;
+    }
   }  /* end bestfit destination image calculations */
 
   /* The user provided a 'viewport' expert option which may
@@ -2423,8 +2467,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
           The internal distortion must do it in image coordinates,
           so that is what the center coeff (8,9) is given in.
         */
-        xc=((double)image->columns-1.0)/2.0+image->page.x;
-        yc=((double)image->rows-1.0)/2.0+image->page.y;
+        xc=((double)image->columns-1.0)/2.0;
+        yc=((double)image->rows-1.0)/2.0;
         (void) FormatLocaleFile(stderr, "Barrel%s Distort, FX Equivalent:\n",
           method == BarrelDistortion ? "" : "Inv");
         (void) FormatLocaleFile(stderr, "%s", image_gen);
@@ -2464,7 +2508,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       geometry.height=CastDoubleToSizeT(output_scaling*geometry.height+0.5);
       geometry.x=CastDoubleToSsizeT(output_scaling*geometry.x+0.5);
       geometry.y=CastDoubleToSsizeT(output_scaling*geometry.y+0.5);
-      if ( output_scaling < 0.1 ) {
+      if ( (IsNaN(output_scaling) != 0) || (output_scaling < 0.1) ||
+           (output_scaling > MagickMaximumValue) ) {
         coeff = (double *) RelinquishMagickMemory(coeff);
         (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
                 "InvalidArgument","%s", "-set option:distort:scale" );
@@ -2594,8 +2639,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       for (i=0; i < (ssize_t) distort_image->columns; i++)
       {
         /* map pixel coordinate to distortion space coordinate */
-        d.x = (double) (geometry.x+i+0.5)*output_scaling;
-        d.y = (double) (geometry.y+j+0.5)*output_scaling;
+        d.x = ((double) geometry.x+(double) i+0.5)*output_scaling;
+        d.y = ((double) geometry.y+(double) j+0.5)*output_scaling;
         s = d;  /* default is a no-op mapping */
         switch (method)
         {
@@ -2623,14 +2668,14 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
             abs_c7 = fabs(coeff[7]);
             if ( abs_c6 > abs_c7 ) {
               if ( abs_r < abs_c6*output_scaling )
-                validity = 0.5 - coeff[8]*r/(coeff[6]*output_scaling);
+                validity = 0.5 + coeff[8]*r/(abs_c6*output_scaling);
             }
             else if ( abs_r < abs_c7*output_scaling )
-              validity = 0.5 - coeff[8]*r/(coeff[7]*output_scaling);
+              validity = 0.5 + coeff[8]*r/(abs_c7*output_scaling);
             /* Perspective Sampling Point (if valid) */
             if ( validity > 0.0 ) {
               /* divide by r affine, for perspective scaling */
-              scale = 1.0/r;
+              scale = MagickSafeReciprocal(r);
               s.x = p*scale;
               s.y = n*scale;
               /* Perspective Partial Derivatives or Scaling Vectors */
@@ -2755,8 +2800,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
                   distort_image->columns*2, 0, 0, coeff[3] );
 
             /* now scale the angle and radius for source image lookup point */
-            s.x = s.x*coeff[1] + coeff[4] + image->page.x +0.5;
-            s.y = (coeff[2] - s.y) * coeff[3] + image->page.y;
+            s.x = s.x*coeff[1] + coeff[4] + 0.5;
+            s.y = (coeff[2] - s.y) * coeff[3];
             break;
           }
           case PolarDistortion:
@@ -2774,14 +2819,14 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
             */
             if ( s.y > MagickEpsilon )
               ScaleFilter( resample_filter[id],
-                (double) (coeff[6]/(Magick2PI*s.y)), 0, 0, coeff[7] );
+                coeff[6]/s.y, 0, 0, coeff[7] );
             else
               ScaleFilter( resample_filter[id],
                   distort_image->columns*2, 0, 0, coeff[7] );
 
             /* now finish mapping radius/angle to source x,y coords */
-            s.x = s.x*coeff[6] + (double)image->columns/2.0 + image->page.x;
-            s.y = (s.y-coeff[1])*coeff[7] + image->page.y;
+            s.x = s.x*coeff[6] + (double)image->columns/2.0 + offset.x;
+            s.y = (s.y-coeff[1])*coeff[7] + offset.y;
             break;
           }
           case DePolarDistortion:
@@ -2837,7 +2882,7 @@ if ( i == 0 && j == 0 ) {
               s.y = d.y*cx;              /* v = y / cos(x/r) */
               /* derivatives...  (see Anthony Thyssen's personal notes) */
               ScaleFilter( resample_filter[id],
-                    cx*cx, 0.0, s.y*cx/coeff[1], cx );
+                    cx*cx, 0.0, s.y*tx/coeff[1], cx );
 #if 0
 /*if ( i == 0 && j == 0 )*/
 if ( d.x == 0.5 && d.y == 0.5 ) {
@@ -2906,25 +2951,41 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
                so only a point sample interpolation can be used.
             */
             double
-              denominator;
+              denominator,
+              nearest;
 
             size_t
               k;
 
+            /*
+              Express the weights relative to the closest control point.  Their
+              ratios are unchanged, but a large power can no longer underflow
+              every weight to zero.
+            */
+            nearest = MagickMaximumValue;
+            for(k=0; k<number_arguments; k+=4) {
+              double distance =
+                  (d.x-arguments[k+2])*(d.x-arguments[k+2])
+                + (d.y-arguments[k+3])*(d.y-arguments[k+3]);
+              nearest = MagickMin(nearest,distance);
+            }
+            nearest = MagickMax(nearest,1.0);
             denominator = s.x = s.y = 0;
             for(k=0; k<number_arguments; k+=4) {
               double weight =
                   ((double)d.x-arguments[k+2])*((double)d.x-arguments[k+2])
                 + ((double)d.y-arguments[k+3])*((double)d.y-arguments[k+3]);
-              weight = pow(weight,coeff[0]); /* shepards power factor */
-              weight = ( weight < 1.0 ) ? 1.0 : 1.0/weight;
+              /* shepards power factor */
+              weight = pow(nearest/MagickMax(weight,1.0),coeff[0]);
 
               s.x += (arguments[ k ]-arguments[k+2])*weight;
               s.y += (arguments[k+1]-arguments[k+3])*weight;
               denominator += weight;
             }
-            s.x /= denominator;
-            s.y /= denominator;
+            if ( denominator > 0.0 ) {
+              s.x /= denominator;
+              s.y /= denominator;
+            }
             s.x += d.x;   /* make it as relative displacement */
             s.y += d.y;
             break;
@@ -2933,12 +2994,8 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
             break; /* use the default no-op given above */
         }
         /* map virtual canvas location back to real image coordinate */
-        if ( bestfit && method != ArcDistortion ) {
-          s.x -= image->page.x;
-          s.y -= image->page.y;
-        }
-        s.x -= 0.5;
-        s.y -= 0.5;
+        s.x -= offset.x+0.5;
+        s.y -= offset.y+0.5;
 
         if ( validity <= 0.0 ) {
           /* result of distortion is an invalid pixel - don't resample */
@@ -2985,7 +3042,8 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
           #pragma omp atomic
 #endif
           progress++;
-          proceed=SetImageProgress(image,DistortImageTag,progress,image->rows);
+          proceed=SetImageProgress(image,DistortImageTag,progress,
+            distort_image->rows);
           if (proceed == MagickFalse)
             status=MagickFalse;
         }
@@ -3134,6 +3192,9 @@ MagickExport Image *SparseColorImage(const Image *image,
 {
 #define SparseColorTag  "Distort/SparseColor"
 
+  const PointInfo
+    offset = { 0.0, 0.0 };  /* not used by the sparse color methods */
+
   double
     *coeff;
 
@@ -3206,8 +3267,8 @@ MagickExport Image *SparseColorImage(const Image *image,
           return((Image *) NULL);
         }
       }
-    coeff=GenerateCoefficients(image,&distort_method,number_arguments,
-      arguments,number_colors,exception);
+    coeff=GenerateCoefficients(image,&offset,&distort_method,
+      number_arguments,arguments,number_colors,exception);
     if ( coeff == (double *) NULL )
       return((Image *) NULL);
     /*
@@ -3395,15 +3456,67 @@ MagickExport Image *SparseColorImage(const Image *image,
                               coeff[x+2]*i*j + coeff[x+3], x+=4;
             break;
           }
+          case PolynomialColorInterpolate:
+          {
+            /*
+              Coefficients: order, number of terms, then one set of terms for
+              each color value.
+            */
+            double
+              value[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
+
+            size_t
+              v;
+
+            ssize_t
+              k,
+              nterms = (ssize_t) coeff[1],
+              x = 0;
+
+            for (k=0; k < nterms; k++)
+            {
+              double term = poly_basis_fn(k,(double) i,(double) j);
+              for (v=0; v < number_colors; v++)
+                value[v]+=term*coeff[2+k+(ssize_t) v*nterms];
+            }
+            if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
+              pixel.red=value[x++];
+            if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
+              pixel.green=value[x++];
+            if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
+              pixel.blue=value[x++];
+            if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
+                (image->colorspace == CMYKColorspace))
+              pixel.black=value[x++];
+            if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
+                (sparse_image->alpha_trait != UndefinedPixelTrait))
+              pixel.alpha=value[x++];
+            break;
+          }
           case InverseColorInterpolate:
           case ShepardsColorInterpolate:
           { /* Inverse (Squared) Distance weights average (IDW) */
             double
-              denominator;
+              denominator,
+              nearest;
 
             size_t
               k;
 
+            /*
+              Express the weights relative to the closest control point.  Their
+              ratios are unchanged, but a large power can no longer underflow
+              every weight to zero.
+            */
+            nearest = MagickMaximumValue;
+            for (k=0; k<number_arguments; k+=2+number_colors)
+            {
+              double distance =
+                  ((double) i-arguments[ k ])*((double) i-arguments[ k ])
+                + ((double) j-arguments[k+1])*((double) j-arguments[k+1]);
+              nearest = MagickMin(nearest,distance);
+            }
+            nearest = MagickMax(nearest,1.0);
             if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
               pixel.red=0.0;
             if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
@@ -3424,8 +3537,8 @@ MagickExport Image *SparseColorImage(const Image *image,
                 + ((double) j-arguments[k+1])*((double) j-arguments[k+1]);
               ssize_t x = (ssize_t) k+2;
 
-              weight = pow(weight,coeff[0]); /* inverse of power factor */
-              weight = ( weight < 1.0 ) ? 1.0 : 1.0/weight;
+              /* inverse of power factor */
+              weight = pow(nearest/MagickMax(weight,1.0),coeff[0]);
               if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
                 pixel.red     += arguments[x++]*weight;
               if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
