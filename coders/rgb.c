@@ -303,7 +303,7 @@ static Image *ReadRGBImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
       case LineInterlace:
       {
-        static QuantumType
+        QuantumType
           quantum_types[4] =
           {
             RedQuantum,
