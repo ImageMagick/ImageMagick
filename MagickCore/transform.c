@@ -43,6 +43,7 @@
 #include "MagickCore/attribute.h"
 #include "MagickCore/artifact.h"
 #include "MagickCore/cache.h"
+#include "MagickCore/cache-private.h"
 #include "MagickCore/cache-view.h"
 #include "MagickCore/color.h"
 #include "MagickCore/color-private.h"
@@ -256,6 +257,8 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     extent.height,MagickTrue,exception);
   if (chop_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(chop_image,image,exception) == MagickFalse)
+    return(DestroyImage(chop_image));
   /*
     Extract chop image.
   */
@@ -393,6 +396,7 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
   }
   chop_view=DestroyCacheView(chop_view);
   image_view=DestroyCacheView(image_view);
+  chop_image->mask_trait=image->mask_trait;
   chop_image->type=image->type;
   if (status == MagickFalse)
     chop_image=DestroyImage(chop_image);
@@ -705,6 +709,8 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
   crop_image=CloneImage(image,page.width,page.height,MagickTrue,exception);
   if (crop_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(crop_image,image,exception) == MagickFalse)
+    return(DestroyImage(crop_image));
   crop_image->page.width=image->page.width;
   crop_image->page.height=image->page.height;
   offset.x=bounding_box.x+(ssize_t) bounding_box.width;
@@ -786,6 +792,7 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
   }
   crop_view=DestroyCacheView(crop_view);
   image_view=DestroyCacheView(image_view);
+  crop_image->mask_trait=image->mask_trait;
   crop_image->type=image->type;
   if (status != MagickFalse)
     {
@@ -1078,6 +1085,8 @@ MagickExport Image *ExcerptImage(const Image *image,
     exception);
   if (excerpt_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(excerpt_image,image,exception) == MagickFalse)
+    return(DestroyImage(excerpt_image));
   /*
     Excerpt each row.
   */
@@ -1147,6 +1156,7 @@ MagickExport Image *ExcerptImage(const Image *image,
   }
   excerpt_view=DestroyCacheView(excerpt_view);
   image_view=DestroyCacheView(image_view);
+  excerpt_image->mask_trait=image->mask_trait;
   excerpt_image->type=image->type;
   if (status == MagickFalse)
     excerpt_image=DestroyImage(excerpt_image);
@@ -1279,6 +1289,8 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
   flip_image=CloneImage(image,0,0,MagickTrue,exception);
   if (flip_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(flip_image,image,exception) == MagickFalse)
+    return(DestroyImage(flip_image));
   /*
     Flip image.
   */
@@ -1348,6 +1360,7 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
   }
   flip_view=DestroyCacheView(flip_view);
   image_view=DestroyCacheView(image_view);
+  flip_image->mask_trait=image->mask_trait;
   flip_image->type=image->type;
   if (page.height != 0)
     page.y=((ssize_t) page.height-(ssize_t) flip_image->rows-page.y);
@@ -1424,6 +1437,8 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
   flop_image=CloneImage(image,0,0,MagickTrue,exception);
   if (flop_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(flop_image,image,exception) == MagickFalse)
+    return(DestroyImage(flop_image));
   /*
     Flop each row.
   */
@@ -1494,6 +1509,7 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
   }
   flop_view=DestroyCacheView(flop_view);
   image_view=DestroyCacheView(image_view);
+  flop_image->mask_trait=image->mask_trait;
   flop_image->type=image->type;
   if (page.width != 0)
     page.x=((ssize_t) page.width-(ssize_t) flop_image->columns-page.x);
@@ -2277,6 +2293,8 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
     exception);
   if (transpose_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(transpose_image,image,exception) == MagickFalse)
+    return(DestroyImage(transpose_image));
   /*
     Transpose image.
   */
@@ -2347,6 +2365,7 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
   }
   transpose_view=DestroyCacheView(transpose_view);
   image_view=DestroyCacheView(image_view);
+  transpose_image->mask_trait=image->mask_trait;
   transpose_image->type=image->type;
   page=transpose_image->page;
   Swap(page.width,page.height);
@@ -2426,6 +2445,8 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     exception);
   if (transverse_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(transverse_image,image,exception) == MagickFalse)
+    return(DestroyImage(transverse_image));
   /*
     Transverse image.
   */
@@ -2500,6 +2521,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
   }
   transverse_view=DestroyCacheView(transverse_view);
   image_view=DestroyCacheView(image_view);
+  transverse_image->mask_trait=image->mask_trait;
   transverse_image->type=image->type;
   page=transverse_image->page;
   Swap(page.width,page.height);

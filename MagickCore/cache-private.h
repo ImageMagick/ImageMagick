@@ -314,6 +314,24 @@ extern MagickPrivate void
   SyncAuthenticOpenCLBuffer(const Image *);
 #endif
 
+static inline MagickBooleanType CloneImageMaskChannels(Image *clone_image,const Image *image,
+  ExceptionInfo *exception)
+{
+  unsigned int
+    mask_channels;
+
+  /*
+    CloneImage() discards the masks of an image when it returns an image with uninitialized pixels.
+  */
+  clone_image->mask_trait=UndefinedPixelTrait;
+  mask_channels=(unsigned int) image->channels & (unsigned int) (ReadMaskChannel |
+    WriteMaskChannel | CompositeMaskChannel);
+  if (((unsigned int) clone_image->channels & mask_channels) == mask_channels)
+    return(MagickTrue);
+  clone_image->channels=(ChannelType) ((unsigned int) clone_image->channels | mask_channels);
+  return(SyncImagePixelCache(clone_image,exception));
+}
+
 #if defined(__cplusplus) || defined(c_plusplus)
 }
 #endif

@@ -44,6 +44,7 @@
 #include "MagickCore/artifact.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/cache.h"
+#include "MagickCore/cache-private.h"
 #include "MagickCore/cache-view.h"
 #include "MagickCore/channel.h"
 #include "MagickCore/color.h"
@@ -4219,8 +4220,13 @@ MagickExport Image *ResizeImage(const Image *image,const size_t columns,
   /*
     Resize image.
   */
-  filter_image->mask_trait=UndefinedPixelTrait;
-  resize_image->mask_trait=UndefinedPixelTrait;
+  if ((CloneImageMaskChannels(filter_image,image,exception) == MagickFalse) ||
+      (CloneImageMaskChannels(resize_image,image,exception) == MagickFalse))
+    {
+      filter_image=DestroyImage(filter_image);
+      resize_filter=DestroyResizeFilter(resize_filter);
+      return(DestroyImage(resize_image));
+    }
   offset=0;
   if (x_factor > (CachePenaltyFactor*y_factor))
     {
@@ -4348,6 +4354,8 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
   sample_image=CloneImage(image,columns,rows,MagickTrue,exception);
   if (sample_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(sample_image,image,exception) == MagickFalse)
+    return(DestroyImage(sample_image));
   /*
     Set the sampling offset, default is in the mid-point of sample regions.
   */
@@ -4417,11 +4425,6 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
         x_offset,
         y_offset;
 
-      if (GetPixelWriteMask(sample_image,q) <= (QuantumRange/2))
-        {
-          q+=(ptrdiff_t) GetPixelChannels(sample_image);
-          continue;
-        }
       x_offset=(ssize_t) ((((double) x+sample_offset.x)*image->columns)/
         sample_image->columns);
       y_offset=(ssize_t) ((((double) y+sample_offset.y)*image->rows)/
@@ -4470,6 +4473,7 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
   }
   image_view=DestroyCacheView(image_view);
   sample_view=DestroyCacheView(sample_view);
+  sample_image->mask_trait=image->mask_trait;
   sample_image->type=image->type;
   if (status == MagickFalse)
     sample_image=DestroyImage(sample_image);
@@ -4560,6 +4564,8 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
   scale_image=CloneImage(image,columns,rows,MagickTrue,exception);
   if (scale_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(scale_image,image,exception) == MagickFalse)
+    return(DestroyImage(scale_image));
   if (SetImageStorageClass(scale_image,DirectClass,exception) == MagickFalse)
     {
       scale_image=DestroyImage(scale_image);
@@ -4640,11 +4646,6 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
           }
         for (x=0; x < (ssize_t) image->columns; x++)
         {
-          if (GetPixelWriteMask(image,p) <= (QuantumRange/2))
-            {
-              p+=(ptrdiff_t) GetPixelChannels(image);
-              continue;
-            }
           if (image->alpha_trait != UndefinedPixelTrait)
             alpha=QuantumScale*(double) GetPixelAlpha(image,p);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
@@ -4683,11 +4684,6 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
                 }
               for (x=0; x < (ssize_t) image->columns; x++)
               {
-                if (GetPixelWriteMask(image,p) <= (QuantumRange/2))
-                  {
-                    p+=(ptrdiff_t) GetPixelChannels(image);
-                    continue;
-                  }
                 if (image->alpha_trait != UndefinedPixelTrait)
                   alpha=QuantumScale*(double) GetPixelAlpha(image,p);
                 for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
@@ -4731,11 +4727,6 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
               }
             for (x=0; x < (ssize_t) image->columns; x++)
             {
-              if (GetPixelWriteMask(image,p) <= (QuantumRange/2))
-                {
-                  p+=(ptrdiff_t) GetPixelChannels(image);
-                  continue;
-                }
               if (image->alpha_trait != UndefinedPixelTrait)
                 alpha=QuantumScale*(double) GetPixelAlpha(image,p);
               for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
@@ -4781,11 +4772,6 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
         */
         for (x=0; x < (ssize_t) scale_image->columns; x++)
         {
-          if (GetPixelWriteMask(scale_image,q) <= (QuantumRange/2))
-            {
-              q+=(ptrdiff_t) GetPixelChannels(scale_image);
-              continue;
-            }
           if (image->alpha_trait != UndefinedPixelTrait)
             {
               alpha=QuantumScale*scanline[x*(ssize_t) GetPixelChannels(image)+
@@ -4878,11 +4864,6 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
       */
       for (x=0; x < (ssize_t) scale_image->columns; x++)
       {
-        if (GetPixelWriteMask(scale_image,q) <= (QuantumRange/2))
-          {
-            q+=(ptrdiff_t) GetPixelChannels(scale_image);
-            continue;
-          }
         if (image->alpha_trait != UndefinedPixelTrait)
           {
             alpha=QuantumScale*scale_scanline[x*(ssize_t)
@@ -4933,6 +4914,7 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
   if (scale_image->rows != image->rows)
     scanline=(double *) RelinquishMagickMemory(scanline);
   x_vector=(double *) RelinquishMagickMemory(x_vector);
+  scale_image->mask_trait=image->mask_trait;
   scale_image->type=image->type;
   if (status == MagickFalse)
     scale_image=DestroyImage(scale_image);

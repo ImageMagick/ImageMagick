@@ -1911,7 +1911,12 @@ static Cache GetImagePixelCache(Image *image,const MagickBooleanType clone,
             clone_info=(CacheInfo *) DestroyPixelCache(clone_info);
           else
             {
-              if (clone != MagickFalse)
+              /*
+                A write or composite mask blends with the prior pixels, so
+                they must be valid even if the caller does not need them.
+              */
+              if ((clone != MagickFalse) ||
+                  (((image->mask_trait & UpdatePixelTrait) != 0) && ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) != 0)))
                 status=ClonePixelCacheRepository(clone_info,cache_info,exception);
               if (status == MagickFalse)
                 clone_info=(CacheInfo *) DestroyPixelCache(clone_info);
@@ -4079,31 +4084,36 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                 Create memory pixel cache.
               */
               cache_info->type=MemoryCache;
+              if ((cache_info->mapped == MagickFalse) &&
+                  ((image->channels & (ReadMaskChannel | WriteMaskChannel | CompositeMaskChannel)) != 0))
+                {
+                  /*
+                    Masks are read before the pixels are set, do not expose
+                    stale heap memory (mapped and disk caches are zeroed).
+                  */
+                  (void) memset(cache_info->pixels,0,(size_t) cache_info->length);
+                }
               cache_info->metacontent=(void *) NULL;
               if (cache_info->metacontent_extent != 0)
-                cache_info->metacontent=(void *) (cache_info->pixels+
-                  cache_info->number_channels*number_pixels);
+                cache_info->metacontent=(void *) (cache_info->pixels+cache_info->number_channels*
+                  number_pixels);
               if ((source_info.storage_class != UndefinedClass) &&
                   (mode != ReadMode))
                 {
-                  status=ClonePixelCacheRepository(cache_info,&source_info,
-                    exception);
+                  status=ClonePixelCacheRepository(cache_info,&source_info,exception);
                   RelinquishPixelCachePixels(&source_info);
                 }
               if (cache_info->debug != MagickFalse)
                 {
-                  (void) FormatMagickSize(cache_info->length,MagickTrue,"B",
-                    MagickPathExtent,format);
-                  type=CommandOptionToMnemonic(MagickCacheOptions,(ssize_t)
-                    cache_info->type);
+                  (void) FormatMagickSize(cache_info->length,MagickTrue,"B",MagickPathExtent,
+                    format);
+                  type=CommandOptionToMnemonic(MagickCacheOptions,(ssize_t)cache_info->type);
                   (void) FormatLocaleString(message,MagickPathExtent,
-                    "open %s (%s %s, %.17gx%.17gx%.17g %s)",
-                    cache_info->filename,cache_info->mapped != MagickFalse ?
-                    "Anonymous" : "Heap",type,(double) cache_info->columns,
-                    (double) cache_info->rows,(double)
-                    cache_info->number_channels,format);
-                  (void) LogMagickEvent(CacheEvent,GetMagickModule(),"%s",
-                    message);
+                    "open %s (%s %s, %.17gx%.17gx%.17g %s)",cache_info->filename,
+                    cache_info->mapped != MagickFalse ? "Anonymous" : "Heap",type,
+                    (double) cache_info->columns,(double) cache_info->rows,
+                    (double) cache_info->number_channels,format);
+                  (void) LogMagickEvent(CacheEvent,GetMagickModule(),"%s",message);
                 }
               cache_info->storage_class=image->storage_class;
               if (status == 0)

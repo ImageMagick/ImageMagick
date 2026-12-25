@@ -822,8 +822,8 @@ MagickExport MagickBooleanType ClipImagePath(Image *image,const char *pathname,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *CloneImage(const Image *image,const size_t columns,
-  const size_t rows,const MagickBooleanType detach,ExceptionInfo *exception)
+MagickExport Image *CloneImage(const Image *image,const size_t columns,const size_t rows,
+  const MagickBooleanType detach,ExceptionInfo *exception)
 {
   double
     scale_x,
@@ -947,6 +947,13 @@ MagickExport Image *CloneImage(const Image *image,const size_t columns,
     (double) image->page.y-0.5));
   clone_image->tile_offset.y=CastDoubleToSsizeT(ceil((double) scale_y*
     (double) image->tile_offset.y-0.5));
+  /*
+    The pixels of the clone are uninitialized, including any mask channels:
+    discard the masks, otherwise new pixels blend with uninitialized memory.
+  */
+  clone_image->mask_trait=UndefinedPixelTrait;
+  clone_image->channels=(ChannelType) ((unsigned int) clone_image->channels &
+    ~((unsigned int) (ReadMaskChannel | WriteMaskChannel | CompositeMaskChannel)));
   clone_image->cache=ClonePixelCache(image->cache);
   if (SetImageExtent(clone_image,columns,rows,exception) == MagickFalse)
     clone_image=DestroyImage(clone_image);
