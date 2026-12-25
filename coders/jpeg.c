@@ -1689,6 +1689,10 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
       uhdr_image=ReadUltraHDRJPEGImage(image_info,uhdr_exception);
       if (uhdr_image != (Image *) NULL)
         {
+          /*
+            The source is a JPEG; UHDR is only the decoder it was routed to.
+          */
+          (void) CopyMagickString(uhdr_image->magick,image->magick,MagickPathExtent);
           (void) SetImageArtifact(uhdr_image,"jpeg:hdrgm","true");
           if (image->quality != UndefinedCompressionQuality)
             uhdr_image->quality=image->quality;
@@ -1697,11 +1701,9 @@ static Image *ReadOneJPEGImage(const ImageInfo *image_info,
           profile=GetImageProfile(image,"iptc");
           if (profile != (const StringInfo *) NULL)
             (void) SetImageProfile(uhdr_image,"iptc",profile,uhdr_exception);
-          sampling_factor=GetImageProperty(image,"jpeg:sampling-factor",
-            exception);
+          sampling_factor=GetImageProperty(image,"jpeg:sampling-factor",exception);
           if (sampling_factor != (const char *) NULL)
-            (void) SetImageProperty(uhdr_image,"jpeg:sampling-factor",
-              sampling_factor,exception);
+            (void) SetImageProperty(uhdr_image,"jpeg:sampling-factor",sampling_factor,exception);
           comment=GetImageProperty(image,"comment",exception);
           if (comment != (const char *) NULL)
             (void) SetImageProperty(uhdr_image,"comment",comment,exception);

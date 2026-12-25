@@ -50,6 +50,9 @@ reduced_phase_sequential=cli-uhdr-crop-replay-reduced-phase-sequential.jpg
 reduced_phase_direct=cli-uhdr-crop-replay-reduced-phase-direct.jpg
 reduced_phase_sequential_linear=cli-uhdr-crop-replay-reduced-phase-sequential-linear.miff
 reduced_phase_direct_linear=cli-uhdr-crop-replay-reduced-phase-direct-linear.miff
+strip_output=cli-uhdr-strip.jpg
+strip_pipe=cli-uhdr-strip-pipe.jpg
+keep_output=cli-uhdr-keep.jpg
 iptc_fixture=${SRCDIR}/cli-uhdr-iptc.jpg
 iptc_source=cli-uhdr-iptc-source.iptc
 iptc_output=cli-uhdr-iptc-output.iptc
@@ -73,7 +76,7 @@ cleanup()
     "$reduced_phase_sequential_linear" "$reduced_phase_direct_linear" \
     "$quality35_output" "$quality85_output" \
     "$quality35_base" "$quality85_base" "$quality35_linear" \
-    "$quality85_linear"
+    "$quality85_linear" "$strip_output" "$strip_pipe" "$keep_output"
 }
 
 check_value()
@@ -113,7 +116,7 @@ if [ "X$jpeg_format" != "XJPEG" ]; then
   exit 0
 fi
 
-echo "1..20"
+echo "1..24"
 if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 \) \
     \( "${SRCDIR}/rose.pnm" -depth 16 \) \
     -define uhdr:hdr-color-transfer=linear "UHDR:$raw_source" \
@@ -408,6 +411,54 @@ else
   echo "not ok - reduced-map crop and rotate replay matches direct geometry"
   echo "# unable to create or decode reduced-map crop and rotate outputs"
 fi
+
+# An automatically routed Ultra HDR JPEG is written as JPEG unless it still has
+# a gain map.
+stripped_format='JPEG||'
+cp "$source" "$strip_output"
+if ${MAGICK} mogrify -strip "$strip_output" >/dev/null 2>&1; then
+  strip_format=`${IDENTIFY} -quiet -format '%m|%[profiles]|%[jpeg:hdrgm]' \
+    "$strip_output" 2>/dev/null`
+else
+  strip_format='mogrify failed'
+fi
+check_value "mogrify -strip writes a plain JPEG" "$strip_format" \
+  "$stripped_format"
+
+cp "$source" "$strip_output"
+if ${MAGICK} mogrify +profile hdrgm +profile icc "$strip_output" \
+    >/dev/null 2>&1; then
+  strip_format=`${IDENTIFY} -quiet -format '%m|%[profiles]|%[jpeg:hdrgm]' \
+    "$strip_output" 2>/dev/null`
+else
+  strip_format='mogrify failed'
+fi
+check_value "mogrify writes a plain JPEG once the gain map is removed" \
+  "$strip_format" "$stripped_format"
+
+if ${MAGICK} - -strip - < "$source" > "$strip_pipe" 2>/dev/null; then
+  strip_format=`${IDENTIFY} -quiet -format '%m|%[profiles]|%[jpeg:hdrgm]' \
+    "$strip_pipe" 2>/dev/null`
+else
+  strip_format='magick failed'
+fi
+check_value "-strip writes a plain JPEG to a pipe" "$strip_format" \
+  "$stripped_format"
+
+cp "$source" "$keep_output"
+if ${MAGICK} mogrify -resize 50% "$keep_output" >/dev/null 2>&1; then
+  keep_format=`${IDENTIFY} -quiet -format '%[jpeg:hdrgm]|%[profiles]' \
+    "$keep_output" 2>/dev/null`
+else
+  keep_format='mogrify failed'
+fi
+case "$keep_format" in
+  true\|*hdrgm*)
+    echo "ok - mogrify retains the gain map when it is not removed" ;;
+  *)
+    echo "not ok - mogrify retains the gain map when it is not removed"
+    echo "# got '$keep_format'" ;;
+esac
 
 comma_locale=
 for candidate in de_DE.UTF-8 fr_FR.UTF-8 nl_NL.UTF-8; do
