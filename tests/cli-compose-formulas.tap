@@ -1,0 +1,21 @@
+#!/bin/sh
+#
+# SoftLight, Atop and DstAtop against the W3C compositing formulas.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+echo "1..3"
+
+# 50% soft-light 50% leaves the backdrop unchanged
+r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # softlight: $r"
+
+# atop: a transparent source leaves a semitransparent backdrop unchanged
+r=`${MAGICK} -size 1x1 'xc:rgba(100%,50%,0%,0.5)' xc:none -compose Atop -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # atop: $r"
+
+# dst-atop: a transparent backdrop gives the source
+r=`${MAGICK} -size 1x1 xc:none 'xc:rgba(100%,50%,0%,0.5)' -compose DstAtop -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # dstatop: $r"
+:
