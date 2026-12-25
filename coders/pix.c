@@ -151,8 +151,7 @@ static Image *ReadPIXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->columns=width;
     image->rows=height;
     if ((GetBlobSize(image) != 0) &&
-        (((MagickSizeType) image->columns*image->rows/255) >
-         GetBlobSize(image)))
+        (((MagickSizeType) image->columns*image->rows/255) > GetBlobSize(image)))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     if (bits_per_pixel == 8)
       if (AcquireImageColormap(image,256,exception) == MagickFalse)
