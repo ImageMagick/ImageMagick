@@ -1784,8 +1784,8 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
         if (opacity >= 0)
           c|=0x01;
         (void) WriteBlobByte(image,(unsigned char) c);
-        delay=(size_t) (100*image->delay/MagickMax((size_t)
-          image->ticks_per_second,1));
+        delay=CastDoubleToSizeT(100.0*image->delay/MagickMax((double)
+          image->ticks_per_second,1.0)+0.5);
         if (delay > 65535UL)
           delay=65535UL;
         (void) WriteBlobLSBShort(image,(unsigned short) delay);
