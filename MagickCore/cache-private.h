@@ -127,6 +127,9 @@ typedef struct _NexusInfo
 
   struct _NexusInfo
     *virtual_nexus;
+
+  unsigned char
+    padding[32];  /* one thread's nexus never shares a cache line */
 } NexusInfo;
 
 typedef struct _CacheInfo
@@ -233,6 +236,9 @@ typedef struct _CacheInfo
   MagickSizeType
     width_limit,
     height_limit;
+
+  size_t
+    number_transfers;
 } CacheInfo;
 
 static inline MagickBooleanType IsValidPixelOffset(const ssize_t x,const size_t extent)

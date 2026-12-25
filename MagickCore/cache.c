@@ -85,6 +85,9 @@
 #if defined(MAGICKCORE_ZLIB_DELEGATE)
 #  include "zlib.h"
 #endif
+#if defined(MAGICKCORE_HAVE_MMAP) && !defined(MAGICKCORE_WINDOWS_SUPPORT)
+#  include <sys/mman.h>
+#endif
 
 /*
   Define declarations.
@@ -268,7 +271,7 @@ MagickPrivate NexusInfo **AcquirePixelCacheNexus(const size_t number_threads)
     number_threads,sizeof(*nexus_info)));
   if (nexus_info == (NexusInfo **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-  *nexus_info=(NexusInfo *) AcquireQuantumMemory(number_threads,2*sizeof(**nexus_info));
+  *nexus_info=(NexusInfo *) AcquireAlignedMemory(number_threads,2*sizeof(**nexus_info));
   if (*nexus_info == (NexusInfo *) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
   (void) memset(*nexus_info,0,2*number_threads*sizeof(**nexus_info));
@@ -715,36 +718,34 @@ static MagickBooleanType ClonePixelCacheOnDisk(CacheInfo *magick_restrict cache_
 }
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-static inline int GetCacheNumberThreads(const CacheInfo *source,const CacheInfo *destination,
-  const size_t chunk,const int factor)
+static inline int GetCacheNumberThreads(const CacheInfo *source,const CacheInfo *destination)
 {
   size_t
     max_threads = (size_t) GetMagickResourceLimit(ThreadResource),
-    number_threads = 1UL,
-    workload_factor = 64UL << factor;
-  
+    number_threads;
+
   /*
-    Determine number of threads based on workload.
+    Determine number of threads based on workload: one per 256K pixels.
   */
-  number_threads=(chunk <= workload_factor) ? 1UL : (chunk >= (workload_factor << 6)) ?
-    max_threads : 1UL+(chunk-workload_factor)*(max_threads-1L)/(((workload_factor << 6))-1L);
+  number_threads=(size_t) MagickMin((MagickSizeType) source->columns*source->rows/262144UL+1UL,
+    (MagickSizeType) INT_MAX);
+  number_threads=MagickMin(number_threads,MagickMax(max_threads,1UL));
   /*
     Limit threads for non-memory or non-map cache sources/destinations.
   */
   if (((source->type != MemoryCache) && (source->type != MapCache)) ||
       ((destination->type != MemoryCache) && (destination->type != MapCache)))
     number_threads=MagickMin(number_threads,4);
-  if (number_threads == 0)
-    number_threads=1;
   return((int) number_threads);
 }
+
 #endif
 
 static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict clone_info,
   CacheInfo *magick_restrict cache_info,ExceptionInfo *exception)
 {
-#define cache_number_threads(source,destination,chunk,factor) \
-  num_threads(GetCacheNumberThreads((source),(destination),(chunk),(factor)))
+#define cache_number_threads(source,destination) \
+  num_threads(GetCacheNumberThreads((source),(destination)))
 
   MagickBooleanType
     optimize,
@@ -759,6 +760,7 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
     number_threads;
 
   ssize_t
+    offsets[MaxPixelChannels],
     y;
 
   assert(cache_info != (CacheInfo *) NULL);
@@ -783,8 +785,16 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
       if (((cache_info->type == MemoryCache) || (cache_info->type == MapCache)) &&
           ((clone_info->type == MemoryCache) || (clone_info->type == MapCache)))
         {
-          (void) memcpy(clone_info->pixels,cache_info->pixels,cache_info->number_channels*
-            cache_info->columns*cache_info->rows*sizeof(*cache_info->pixels));
+          const size_t
+            stride = cache_info->number_channels*cache_info->columns;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+          #pragma omp parallel for schedule(static) \
+            cache_number_threads(cache_info,clone_info)
+#endif
+          for (y=0; y < (ssize_t) cache_info->rows; y++)
+            (void) memcpy(clone_info->pixels+(size_t) y*stride,cache_info->pixels+(size_t) y*
+              stride,stride*sizeof(*cache_info->pixels));
           if ((cache_info->metacontent_extent != 0) && (clone_info->metacontent_extent != 0))
             (void) memcpy(clone_info->metacontent,cache_info->metacontent,
               cache_info->columns*cache_info->rows*clone_info->metacontent_extent*
@@ -809,10 +819,23 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
     MagickTrue : MagickFalse;
   length=(size_t) MagickMin(cache_info->number_channels*cache_info->columns,
     clone_info->number_channels*clone_info->columns);
+  for (y=0; y < (ssize_t) clone_info->number_channels; y++)
+  {
+    PixelChannel
+      channel;
+
+    /*
+      Source offset of each destination channel, or -1 if there is none.
+    */
+    channel=clone_info->channel_map[y].channel;
+    offsets[y]=(-1);
+    if (cache_info->channel_map[channel].traits != UndefinedPixelTrait)
+      offsets[y]=cache_info->channel_map[channel].offset;
+  }
   status=MagickTrue;
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    cache_number_threads(cache_info,clone_info,cache_info->rows,3)
+    cache_number_threads(cache_info,clone_info)
 #endif
   for (y=0; y < (ssize_t) cache_info->rows; y++)
   {
@@ -841,21 +864,20 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
         status=MagickFalse;
         continue;
       }
-    pixels=SetPixelCacheNexusPixels(clone_info,WriteMode,0,y,clone_info->columns,1,MagickTrue,
+    /*
+      An in-memory clone is written in place, only a disk or distributed clone
+      needs the staging region.
+    */
+    pixels=SetPixelCacheNexusPixels(clone_info,WriteMode,0,y,clone_info->columns,1,MagickFalse,
       clone_nexus[id],exception);
     if (pixels == (Quantum *) NULL)
       {
         status=MagickFalse;
         continue;
       }
-    /*
-      Clear the staging region for this row only.  The nexus buffer is sized
-      for the longer image dimension, so clearing all of it for every row is
-      quadratic in the number of rows for a tall, narrow image.
-    */
-    (void) memset(clone_nexus[id]->pixels,0,(size_t) MagickMin((MagickSizeType)
-      clone_nexus[id]->length,(MagickSizeType) clone_info->columns*(clone_info->number_channels*
-      sizeof(Quantum)+clone_info->metacontent_extent)));
+    if (clone_info->columns > cache_info->columns)
+      (void) memset(pixels+cache_info->columns*clone_info->number_channels,0,
+        (clone_info->columns-cache_info->columns)*clone_info->number_channels*sizeof(Quantum));
     if (optimize != MagickFalse)
       (void) memcpy(clone_nexus[id]->pixels,cache_nexus[id]->pixels,length*sizeof(Quantum));
     else
@@ -871,28 +893,15 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
         */
         p=cache_nexus[id]->pixels;
         q=clone_nexus[id]->pixels;
-        for (x=0; x < (ssize_t) cache_info->columns; x++)
+        for (x=0; x < (ssize_t) MagickMin(cache_info->columns,clone_info->columns); x++)
         {
           ssize_t
             i;
 
-          if (x == (ssize_t) clone_info->columns)
-            break;
           for (i=0; i < (ssize_t) clone_info->number_channels; i++)
-          {
-            PixelChannel
-              channel;
-
-            PixelTrait
-              traits;
-
-            channel=clone_info->channel_map[i].channel;
-            traits=cache_info->channel_map[channel].traits;
-            if (traits != UndefinedPixelTrait)
-              *q=(*(p+cache_info->channel_map[channel].offset));
-            q++;
-          }
+            q[i]=offsets[i] < 0 ? (Quantum) 0 : p[offsets[i]];
           p+=(ptrdiff_t) cache_info->number_channels;
+          q+=(ptrdiff_t) clone_info->number_channels;
         }
       }
     if (WritePixelCachePixels(clone_info,clone_nexus[id],exception) == MagickFalse)
@@ -913,7 +922,7 @@ static MagickBooleanType ClonePixelCacheRepository(CacheInfo *magick_restrict cl
         clone_info->metacontent_extent);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \
-        cache_number_threads(cache_info,clone_info,cache_info->rows,3)
+        cache_number_threads(cache_info,clone_info)
 #endif
       for (y=0; y < (ssize_t) cache_info->rows; y++)
       {
@@ -1264,7 +1273,7 @@ MagickPrivate NexusInfo **DestroyPixelCacheNexus(NexusInfo **nexus_info,
       RelinquishCacheNexusPixels(nexus_info[i]);
     nexus_info[i]->signature=(~MagickCoreSignature);
   }
-  *nexus_info=(NexusInfo *) RelinquishMagickMemory(*nexus_info);
+  *nexus_info=(NexusInfo *) RelinquishAlignedMemory(*nexus_info);
   nexus_info=(NexusInfo **) RelinquishAlignedMemory(nexus_info);
   return(nexus_info);
 }
@@ -1879,7 +1888,8 @@ static Cache GetImagePixelCache(Image *image,const MagickBooleanType clone,
     }
   if ((cpu_throttle != 0) && ((cycles % 4096) == 0))
     MagickDelay(cpu_throttle);
-  cycles++;
+  if ((cpu_throttle != 0) || (GetDynamicThrottlePolicy() != MagickFalse))
+    cycles++;
   LockSemaphoreInfo(image->semaphore);
   assert(image->cache != (Cache) NULL);
   cache_info=(CacheInfo *) image->cache;
@@ -2932,6 +2942,89 @@ static inline MagickModulo VirtualPixelModulo(const ssize_t offset,
   return(modulo);
 }
 
+static inline ssize_t GetVirtualPixelOffset(
+  const VirtualPixelMethod virtual_pixel_method,const ssize_t offset,
+  const size_t extent)
+{
+  MagickModulo
+    modulo;
+
+  if ((offset >= 0) && (offset < (ssize_t) extent))
+    return(offset);
+  switch (virtual_pixel_method)
+  {
+    case TileVirtualPixelMethod:
+      return(VirtualPixelModulo(offset,extent).remainder);
+    case MirrorVirtualPixelMethod:
+    {
+      modulo=VirtualPixelModulo(offset,extent);
+      if ((modulo.quotient & 0x01) == 1L)
+        modulo.remainder=(ssize_t) extent-modulo.remainder-1L;
+      return(modulo.remainder);
+    }
+    default:
+      break;
+  }
+  return(EdgeX(offset,extent));
+}
+
+static void GetVirtualPixelsFromMemory(
+  const CacheInfo *magick_restrict cache_info,
+  const VirtualPixelMethod virtual_pixel_method,const ssize_t x,
+  const ssize_t y,const size_t columns,const size_t rows,
+  Quantum *magick_restrict q)
+{
+  const size_t
+    number_channels = cache_info->number_channels;
+
+  ssize_t
+    v;
+
+  /*
+    Resolve virtual pixels directly from the in-memory pixel cache.
+  */
+  for (v=0; v < (ssize_t) rows; v++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    size_t
+      length;
+
+    ssize_t
+      u;
+
+    p=cache_info->pixels+GetVirtualPixelOffset(virtual_pixel_method,y+v,
+      cache_info->rows)*(ssize_t) (cache_info->columns*number_channels);
+    for (u=0; u < (ssize_t) columns; u+=(ssize_t) length)
+    {
+      const Quantum
+        *magick_restrict r;
+
+      size_t
+        i;
+
+      const ssize_t
+        x_offset = x+u;
+
+      length=1;
+      if ((x_offset >= 0) && (x_offset < (ssize_t) cache_info->columns))
+        {
+          length=MagickMin(cache_info->columns-(size_t) x_offset,columns-
+            (size_t) u);
+          (void) memcpy(q,p+x_offset*(ssize_t) number_channels,length*
+            number_channels*sizeof(*q));
+          q+=(ptrdiff_t) (length*number_channels);
+          continue;
+        }
+      r=p+GetVirtualPixelOffset(virtual_pixel_method,x_offset,
+        cache_info->columns)*(ssize_t) number_channels;
+      for (i=0; i < number_channels; i++)
+        *q++=r[i];
+    }
+  }
+}
+
 MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
   const VirtualPixelMethod virtual_pixel_method,const ssize_t x,const ssize_t y,
   const size_t columns,const size_t rows,NexusInfo *nexus_info,ExceptionInfo *exception)
@@ -3025,6 +3118,18 @@ MagickPrivate const Quantum *GetVirtualPixelCacheNexus(const Image *image,
   /*
     Pixel request is outside cache extents.
   */
+  if (((cache_info->type == MemoryCache) || (cache_info->type == MapCache)) &&
+      (cache_info->metacontent_extent == 0) &&
+      (nexus_info->authentic_pixel_cache == MagickFalse) &&
+      ((virtual_pixel_method == UndefinedVirtualPixelMethod) ||
+       (virtual_pixel_method == EdgeVirtualPixelMethod) ||
+       (virtual_pixel_method == TileVirtualPixelMethod) ||
+       (virtual_pixel_method == MirrorVirtualPixelMethod)))
+    {
+      GetVirtualPixelsFromMemory(cache_info,virtual_pixel_method,x,y,columns,
+        rows,pixels);
+      return(pixels);
+    }
   virtual_nexus=nexus_info->virtual_nexus;
   if (virtual_nexus == (NexusInfo *) NULL)
     {
@@ -3743,8 +3848,9 @@ static MagickBooleanType OpenPixelCacheOnDisk(CacheInfo *cache_info,
   /*
     Open pixel cache on disk.
   */
-  if ((cache_info->file != -1) && (cache_info->disk_mode == mode))
-    return(MagickTrue);  /* cache already open and in the proper mode */
+  if ((cache_info->file != -1) && ((cache_info->disk_mode == mode) ||
+      ((cache_info->disk_mode == IOMode) && (mode == ReadMode))))
+    return(MagickTrue);  /* cache already open and in a suitable mode */
   if (*cache_info->cache_filename == '\0')
     file=AcquireUniqueFileResource(cache_info->cache_filename);
   else
@@ -3806,6 +3912,44 @@ static MagickBooleanType OpenPixelCacheOnDisk(CacheInfo *cache_info,
   cache_info->file=file;
   cache_info->disk_mode=mode;
   return(MagickTrue);
+}
+
+static inline MagickBooleanType BeginPixelCacheTransfer(CacheInfo *cache_info,
+  const MagickSizeType length)
+{
+  /*
+    Called with the file semaphore locked.  Positional I/O does not touch the
+    file offset, so the transfer itself does not need the semaphore; the count
+    keeps the descriptor open until the last transfer completes.  Transfers
+    made of many tiny requests stay serialized, they only contend in the
+    kernel.
+  */
+#if defined(MAGICKCORE_HAVE_PREAD) && defined(MAGICKCORE_HAVE_PWRITE)
+  if (length >= 4096)
+    {
+      cache_info->number_transfers++;
+      UnlockSemaphoreInfo(cache_info->file_semaphore);
+      return(MagickTrue);
+    }
+#else
+  (void) cache_info;
+  (void) length;
+#endif
+  return(MagickFalse);
+}
+
+static inline void EndPixelCacheTransfer(CacheInfo *cache_info,
+  const MagickBooleanType concurrent)
+{
+  if (concurrent != MagickFalse)
+    {
+      LockSemaphoreInfo(cache_info->file_semaphore);
+      cache_info->number_transfers--;
+    }
+  if ((cache_info->number_transfers == 0) &&
+      (IsFileDescriptorLimitExceeded() != MagickFalse))
+    (void) ClosePixelCacheOnDisk(cache_info);
+  UnlockSemaphoreInfo(cache_info->file_semaphore);
 }
 
 static inline MagickOffsetType WritePixelCacheRegion(
@@ -3912,6 +4056,29 @@ static void AbandonPixelCache(CacheInfo *cache_info,CacheInfo *source_info,
   cache_info->metacontent=(void *) NULL;
   cache_info->length=0;
   *cache_info->cache_filename='\0';
+}
+
+static inline void AdvisePixelCachePixels(void *pixels,const size_t length)
+{
+#if defined(MADV_HUGEPAGE)
+  const size_t
+    extent = 2097152UL;
+
+  size_t
+    end,
+    start;
+
+  /*
+    Back a large pixel cache with transparent huge pages when available.
+  */
+  start=((size_t) pixels+extent-1) & ~(extent-1);
+  end=((size_t) pixels+length) & ~(extent-1);
+  if ((end > start) && ((end-start) >= 2*extent))
+    (void) madvise((void *) start,end-start,MADV_HUGEPAGE);
+#else
+  (void) pixels;
+  (void) length;
+#endif
 }
 
 static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
@@ -4084,6 +4251,7 @@ static MagickBooleanType OpenPixelCache(Image *image,const MapMode mode,
                 Create memory pixel cache.
               */
               cache_info->type=MemoryCache;
+              AdvisePixelCachePixels(cache_info->pixels,(size_t) cache_info->length);
               if ((cache_info->mapped == MagickFalse) &&
                   ((image->channels & (ReadMaskChannel | WriteMaskChannel | CompositeMaskChannel)) != 0))
                 {
@@ -4972,6 +5140,9 @@ static MagickBooleanType ReadPixelCacheMetacontent(
     }
     case DiskCache:
     {
+      MagickBooleanType
+        concurrent;
+
       /*
         Read meta content from disk.
       */
@@ -4988,6 +5159,7 @@ static MagickBooleanType ReadPixelCacheMetacontent(
           length=extent;
           rows=1UL;
         }
+      concurrent=BeginPixelCacheTransfer(cache_info,length);
       extent=(MagickSizeType) cache_info->columns*cache_info->rows;
       for (y=0; y < (ssize_t) rows; y++)
       {
@@ -5000,9 +5172,7 @@ static MagickBooleanType ReadPixelCacheMetacontent(
         q+=(ptrdiff_t) (cache_info->metacontent_extent*
           nexus_info->region.width);
       }
-      if (IsFileDescriptorLimitExceeded() != MagickFalse)
-        (void) ClosePixelCacheOnDisk(cache_info);
-      UnlockSemaphoreInfo(cache_info->file_semaphore);
+      EndPixelCacheTransfer(cache_info,concurrent);
       break;
     }
     case DistributedCache:
@@ -5149,6 +5319,9 @@ static MagickBooleanType ReadPixelCachePixels(CacheInfo *magick_restrict cache_i
     }
     case DiskCache:
     {
+      MagickBooleanType
+        concurrent;
+
       /*
         Read pixels from disk.
       */
@@ -5166,6 +5339,7 @@ static MagickBooleanType ReadPixelCachePixels(CacheInfo *magick_restrict cache_i
           length=extent;
           rows=1UL;
         }
+      concurrent=BeginPixelCacheTransfer(cache_info,length);
       for (y=0; y < (ssize_t) rows; y++)
       {
         count=ReadPixelCacheRegion(cache_info,cache_info->offset+offset*
@@ -5176,9 +5350,7 @@ static MagickBooleanType ReadPixelCachePixels(CacheInfo *magick_restrict cache_i
         offset+=(MagickOffsetType) cache_info->columns;
         q+=(ptrdiff_t) (cache_info->number_channels*nexus_info->region.width);
       }
-      if (IsFileDescriptorLimitExceeded() != MagickFalse)
-        (void) ClosePixelCacheOnDisk(cache_info);
-      UnlockSemaphoreInfo(cache_info->file_semaphore);
+      EndPixelCacheTransfer(cache_info,concurrent);
       break;
     }
     case DistributedCache:
@@ -6155,6 +6327,9 @@ static MagickBooleanType WritePixelCacheMetacontent(CacheInfo *cache_info,
     }
     case DiskCache:
     {
+      MagickBooleanType
+        concurrent;
+
       /*
         Write associated pixels to disk.
       */
@@ -6172,6 +6347,7 @@ static MagickBooleanType WritePixelCacheMetacontent(CacheInfo *cache_info,
           length=extent;
           rows=1UL;
         }
+      concurrent=BeginPixelCacheTransfer(cache_info,length);
       extent=(MagickSizeType) cache_info->columns*cache_info->rows;
       for (y=0; y < (ssize_t) rows; y++)
       {
@@ -6184,9 +6360,7 @@ static MagickBooleanType WritePixelCacheMetacontent(CacheInfo *cache_info,
         p+=(ptrdiff_t) (cache_info->metacontent_extent*nexus_info->region.width);
         offset+=(MagickOffsetType) cache_info->columns;
       }
-      if (IsFileDescriptorLimitExceeded() != MagickFalse)
-        (void) ClosePixelCacheOnDisk(cache_info);
-      UnlockSemaphoreInfo(cache_info->file_semaphore);
+      EndPixelCacheTransfer(cache_info,concurrent);
       break;
     }
     case DistributedCache:
@@ -6321,6 +6495,9 @@ static MagickBooleanType WritePixelCachePixels(CacheInfo *magick_restrict cache_
     }
     case DiskCache:
     {
+      MagickBooleanType
+        concurrent;
+
       /*
         Write pixels to disk.
       */
@@ -6338,6 +6515,7 @@ static MagickBooleanType WritePixelCachePixels(CacheInfo *magick_restrict cache_
           length=extent;
           rows=1UL;
         }
+      concurrent=BeginPixelCacheTransfer(cache_info,length);
       for (y=0; y < (ssize_t) rows; y++)
       {
         count=WritePixelCacheRegion(cache_info,cache_info->offset+offset*(MagickOffsetType)
@@ -6348,9 +6526,7 @@ static MagickBooleanType WritePixelCachePixels(CacheInfo *magick_restrict cache_
         p+=(ptrdiff_t) (cache_info->number_channels*nexus_info->region.width);
         offset+=(MagickOffsetType) cache_info->columns;
       }
-      if (IsFileDescriptorLimitExceeded() != MagickFalse)
-        (void) ClosePixelCacheOnDisk(cache_info);
-      UnlockSemaphoreInfo(cache_info->file_semaphore);
+      EndPixelCacheTransfer(cache_info,concurrent);
       break;
     }
     case DistributedCache:

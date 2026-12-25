@@ -84,6 +84,16 @@
   Define declarations.
 */
 #define MagickMaxBlobExtent  (8*8192)
+#if defined(MAGICKCORE_HAVE_GETC_UNLOCKED)
+#  define BlobGetc(file)  getc_unlocked(file)
+#  define BlobPutc(c,file)  putc_unlocked(c,file)
+#elif defined(MAGICKCORE_WINDOWS_SUPPORT) && defined(_MSC_VER)
+#  define BlobGetc(file)  _getc_nolock(file)
+#  define BlobPutc(c,file)  _putc_nolock(c,file)
+#else
+#  define BlobGetc(file)  getc(file)
+#  define BlobPutc(c,file)  putc(c,file)
+#endif
 #if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
 # define MAP_ANONYMOUS  MAP_ANON
 #endif
@@ -181,7 +191,8 @@ struct _BlobInfo
     *custom_stream;
 
   unsigned char
-    *data;
+    *data,
+    *stream_buffer;
 
   MagickBooleanType
     debug;
@@ -584,6 +595,7 @@ MagickExport BlobInfo *CloneBlobInfo(const BlobInfo *blob_info)
   if (blob_info->mapped != MagickFalse)
     (void) AcquireMagickResource(MapResource,blob_info->length);
   clone_info->semaphore=semaphore;
+  clone_info->stream_buffer=(unsigned char *) NULL;  /* owned by the source */
   LockSemaphoreInfo(clone_info->semaphore);
   clone_info->reference_count=1;
   UnlockSemaphoreInfo(clone_info->semaphore);
@@ -612,6 +624,20 @@ MagickExport BlobInfo *CloneBlobInfo(const BlobInfo *blob_info)
 %    o image: the image.
 %
 */
+
+static inline int CloseBlobStream(BlobInfo *blob_info)
+{
+  int
+    status;
+
+  /*
+    The stream buffer must outlive the stream that uses it.
+  */
+  status=fclose(blob_info->file_info.file);
+  blob_info->stream_buffer=(unsigned char *) RelinquishMagickMemory(
+    blob_info->stream_buffer);
+  return(status);
+}
 
 static inline void ThrowBlobException(BlobInfo *blob_info)
 {
@@ -730,7 +756,7 @@ MagickExport MagickBooleanType CloseBlob(Image *image)
     {
       if (blob_info->file_info.file != (FILE *) NULL)
         {
-          status=fclose(blob_info->file_info.file);
+          status=CloseBlobStream(blob_info);
           if (status != 0)
             ThrowBlobException(blob_info);
         }
@@ -767,7 +793,7 @@ MagickExport MagickBooleanType CloseBlob(Image *image)
     {
       if (blob_info->file_info.file != (FILE *) NULL)
         {
-          status=fclose(blob_info->file_info.file);
+          status=CloseBlobStream(blob_info);
           if (status != 0)
             ThrowBlobException(blob_info);
         }
@@ -1492,9 +1518,6 @@ MagickExport void *FileToBlob(const char *filename,const size_t extent,
   unsigned char
     *blob;
 
-  void
-    *map;
-
   assert(filename != (const char *) NULL);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
@@ -1592,29 +1615,20 @@ MagickExport void *FileToBlob(const char *filename,const size_t extent,
         ResourceLimitError,"MemoryAllocationFailed","`%s'",filename);
       return(NULL);
     }
-  map=MapBlob(file,ReadMode,0,*length);
-  if (map != (unsigned char *) NULL)
+  (void) lseek(file,0,SEEK_SET);
+  for (i=0; i < *length; i+=(size_t) count)
+  {
+    count=MagickRead(file,blob+i,(size_t) MagickMin(*length-i,(size_t)
+      MagickMaxBufferExtent));
+    if (count <= 0)
+      break;
+  }
+  if (i < *length)
     {
-      (void) memcpy(blob,map,*length);
-      (void) UnmapBlob(map,*length);
-    }
-  else
-    {
-      (void) lseek(file,0,SEEK_SET);
-      for (i=0; i < *length; i+=(size_t) count)
-      {
-        count=MagickRead(file,blob+i,(size_t) MagickMin(*length-i,(size_t)
-          MagickMaxBufferExtent));
-        if (count <= 0)
-          break;
-      }
-      if (i < *length)
-        {
-          file=close_utf8(file)-1;
-          blob=(unsigned char *) RelinquishMagickMemory(blob);
-          ThrowFileException(exception,BlobError,"UnableToReadBlob",filename);
-          return(NULL);
-        }
+      file=close_utf8(file)-1;
+      blob=(unsigned char *) RelinquishMagickMemory(blob);
+      ThrowFileException(exception,BlobError,"UnableToReadBlob",filename);
+      return(NULL);
     }
   blob[*length]='\0';
   if (LocaleCompare(filename,"-") != 0)
@@ -3347,7 +3361,7 @@ MagickExport void MSBOrderShort(unsigned char *p,const size_t length)
 */
 
 static inline MagickBooleanType SetStreamBuffering(const ImageInfo *image_info,
-  const BlobInfo *blob_info)
+  BlobInfo *blob_info)
 {
   const char
     *option;
@@ -3358,12 +3372,22 @@ static inline MagickBooleanType SetStreamBuffering(const ImageInfo *image_info,
   size_t
     size;
 
-  size=MagickMinBufferExtent;
+  size=MagickMaxBlobExtent;
   option=GetImageOption(image_info,"stream:buffer-size");
   if (option != (const char *) NULL)
     size=StringToUnsignedLong(option);
-  status=setvbuf(blob_info->file_info.file,(char *) NULL,size == 0 ?
-    _IONBF : _IOFBF,size);
+  if ((blob_info->exempt == MagickFalse) && (size != 0) &&
+      (blob_info->stream_buffer == (unsigned char *) NULL))
+    {
+      /*
+        Some C libraries (e.g. glibc, musl) ignore the size unless a buffer is
+        supplied.  We only supply one when we also close the stream.
+      */
+      blob_info->stream_buffer=(unsigned char *) AcquireQuantumMemory(size,
+        sizeof(*blob_info->stream_buffer));
+    }
+  status=setvbuf(blob_info->file_info.file,(char *) blob_info->stream_buffer,
+    size == 0 ? _IONBF : _IOFBF,size);
   return(status == 0 ? MagickTrue : MagickFalse);
 }
 
@@ -3683,7 +3707,7 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
                 if (gzfile != (gzFile) NULL)
                   {
                     if (blob_info->file_info.file != (FILE *) NULL)
-                      (void) fclose(blob_info->file_info.file);
+                      (void) CloseBlobStream(blob_info);
                     blob_info->file_info.file=(FILE *) NULL;
                     blob_info->file_info.gzfile=gzfile;
                     blob_info->type=ZipStream;
@@ -3699,7 +3723,7 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
                 if (bzfile != (BZFILE *) NULL)
                   {
                     if (blob_info->file_info.file != (FILE *) NULL)
-                      (void) fclose(blob_info->file_info.file);
+                      (void) CloseBlobStream(blob_info);
                     blob_info->file_info.file=(FILE *) NULL;
                     blob_info->file_info.bzfile=bzfile;
                     blob_info->type=BZipStream;
@@ -3743,7 +3767,7 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
                           blob_info->exempt=MagickFalse;
                         else
                           {
-                            (void) fclose(blob_info->file_info.file);
+                            (void) CloseBlobStream(blob_info);
                             blob_info->file_info.file=(FILE *) NULL;
                           }
                         AttachBlob(blob_info,blob,length);
@@ -4036,7 +4060,7 @@ MagickExport ssize_t ReadBlob(Image *image,const size_t length,void *data)
         }
         case 4:
         {
-          c=getc(blob_info->file_info.file);
+          c=BlobGetc(blob_info->file_info.file);
           if (c == EOF)
             break;
           *q++=(unsigned char) c;
@@ -4045,7 +4069,7 @@ MagickExport ssize_t ReadBlob(Image *image,const size_t length,void *data)
         }
         case 3:
         {
-          c=getc(blob_info->file_info.file);
+          c=BlobGetc(blob_info->file_info.file);
           if (c == EOF)
             break;
           *q++=(unsigned char) c;
@@ -4054,7 +4078,7 @@ MagickExport ssize_t ReadBlob(Image *image,const size_t length,void *data)
         }
         case 2:
         {
-          c=getc(blob_info->file_info.file);
+          c=BlobGetc(blob_info->file_info.file);
           if (c == EOF)
             break;
           *q++=(unsigned char) c;
@@ -4063,7 +4087,7 @@ MagickExport ssize_t ReadBlob(Image *image,const size_t length,void *data)
         }
         case 1:
         {
-          c=getc(blob_info->file_info.file);
+          c=BlobGetc(blob_info->file_info.file);
           if (c == EOF)
             break;
           *q++=(unsigned char) c;
@@ -4272,7 +4296,7 @@ MagickExport int ReadBlobByte(Image *image)
     case FileStream:
     case PipeStream:
     {
-      c=getc(blob_info->file_info.file);
+      c=BlobGetc(blob_info->file_info.file);
       if (c == EOF)
         {
           if (ferror(blob_info->file_info.file) != 0)
@@ -6117,7 +6141,7 @@ MagickExport ssize_t WriteBlob(Image *image,const size_t length,
         }
         case 4:
         {
-          c=putc((int) *p++,blob_info->file_info.file);
+          c=BlobPutc((int) *p++,blob_info->file_info.file);
           if (c == EOF)
             break;
           count++;
@@ -6125,7 +6149,7 @@ MagickExport ssize_t WriteBlob(Image *image,const size_t length,
         }
         case 3:
         {
-          c=putc((int) *p++,blob_info->file_info.file);
+          c=BlobPutc((int) *p++,blob_info->file_info.file);
           if (c == EOF)
             break;
           count++;
@@ -6133,7 +6157,7 @@ MagickExport ssize_t WriteBlob(Image *image,const size_t length,
         }
         case 2:
         {
-          c=putc((int) *p++,blob_info->file_info.file);
+          c=BlobPutc((int) *p++,blob_info->file_info.file);
           if (c == EOF)
             break;
           count++;
@@ -6141,7 +6165,7 @@ MagickExport ssize_t WriteBlob(Image *image,const size_t length,
         }
         case 1:
         {
-          c=putc((int) *p++,blob_info->file_info.file);
+          c=BlobPutc((int) *p++,blob_info->file_info.file);
           if (c == EOF)
             break;
           count++;
@@ -6358,7 +6382,7 @@ MagickExport ssize_t WriteBlobByte(Image *image,const unsigned char value)
       int
         c;
 
-      c=putc((int) value,blob_info->file_info.file);
+      c=BlobPutc((int) value,blob_info->file_info.file);
       if (c == EOF)
         {
           if (ferror(blob_info->file_info.file) != 0)

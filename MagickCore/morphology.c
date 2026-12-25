@@ -3101,6 +3101,8 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     zero_sum=IsZeroSumKernel(kernel);
   if ((method == ConvolveMorphology) && (kernel->width == 1))
     {
+#define ColumnBlockExtent  32
+
       ssize_t
         x;
 
@@ -3108,14 +3110,19 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         Special handling (for speed) of vertical (blur) kernels.  This performs
         its handling in columns rather than in rows.  This is only done
         for convolve as it is the only method that generates very large 1-D
-        vertical kernels (such as a 'BlurKernel')
+        vertical kernels (such as a 'BlurKernel').  Process a block of columns
+        at a time: a strided single-column transfer is a cache miss per pixel
+        in memory and a system call per pixel on disk.
      */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(changed,progress,status) \
         magick_number_threads(image,morphology_image,image->columns,1)
 #endif
-      for (x=0; x < (ssize_t) image->columns; x++)
+      for (x=0; x < (ssize_t) image->columns; x+=ColumnBlockExtent)
       {
+        const size_t
+          width = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
+
         size_t
           changes = 0;
 
@@ -3131,17 +3138,17 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 
         if (status == MagickFalse)
           continue;
-        p=GetCacheViewVirtualPixels(image_view,x,-offset.y,1,image->rows+
+        p=GetCacheViewVirtualPixels(image_view,x,-offset.y,width,image->rows+
           kernel->height-1,exception);
-        q=GetCacheViewAuthenticPixels(morphology_view,x,0,1,
+        q=GetCacheViewAuthenticPixels(morphology_view,x,0,width,
           morphology_image->rows,exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
             continue;
           }
-        center=(ssize_t) GetPixelChannels(image)*offset.y;
-        for (r=0; r < (ssize_t) image->rows; r++)
+        center=(ssize_t) (GetPixelChannels(image)*width)*offset.y;
+        for (r=0; r < (ssize_t) (image->rows*width); r++)
         {
           ssize_t
             i;
@@ -3191,7 +3198,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                 if (!IsNaN(*k))
                   pixel+=(*k)*(double) pixels[i];
                 k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
+                pixels+=(ptrdiff_t) (GetPixelChannels(image)*width);
               }
             else
               {
@@ -3206,7 +3213,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                       gamma+=alpha*(*k);
                     }
                   k--;
-                  pixels+=(ptrdiff_t) GetPixelChannels(image);
+                  pixels+=(ptrdiff_t) (GetPixelChannels(image)*width);
                 }
               }
             if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
@@ -3232,7 +3239,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
             #pragma omp atomic
 #endif
-            progress++;
+            progress+=width;
             proceed=SetImageProgress(image,MorphologyTag,progress,
               image->columns);
             if (proceed == MagickFalse)

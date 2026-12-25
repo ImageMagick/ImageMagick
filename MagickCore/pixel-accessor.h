@@ -450,12 +450,18 @@ static inline PixelTrait GetPixelRedTraits(const Image *magick_restrict image)
 static inline void GetPixelInfoPixel(const Image *magick_restrict image,
   const Quantum *magick_restrict pixel,PixelInfo *magick_restrict pixel_info)
 {
-  (void) ResetMagickMemory(pixel_info,0,sizeof(*pixel_info));
   pixel_info->storage_class=DirectClass;
   pixel_info->colorspace=sRGBColorspace;
   pixel_info->depth=MAGICKCORE_QUANTUM_DEPTH;
   pixel_info->alpha_trait=UndefinedPixelTrait;
+  pixel_info->fuzz=0.0;
+  pixel_info->count=0;
+  pixel_info->red=0.0;
+  pixel_info->green=0.0;
+  pixel_info->blue=0.0;
+  pixel_info->black=0.0;
   pixel_info->alpha=(MagickRealType) OpaqueAlpha;
+  pixel_info->index=0.0;
   if (image != (Image *) NULL)
     {
       pixel_info->storage_class=image->storage_class;
