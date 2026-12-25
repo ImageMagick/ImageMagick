@@ -83,14 +83,14 @@ jobs:
         run: |
           set -e
           export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install automake fftw flif jbigkit libraqm librsvg libtool libxml2 pango
+          brew install automake fftw jbigkit libraqm librsvg libtool libxml2 pango
 
       - name: Configure ImageMagick
         run: |
           export CFLAGS="-Wall -Wextra -Werror -Wdeclaration-after-statement -Wno-deprecated-declarations -Wno-incompatible-library-redeclaration -Wno-incompatible-pointer-types-discards-qualifiers -Wno-missing-declarations -Wno-unused-function -Wno-unused-parameter"
           export LDFLAGS=$(pkg-config --libs libjpeg)
           autoreconf -fiv
-          ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --with-fftw --with-flif --with-rsvg
+          ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --with-fftw --with-rsvg
 
       - name: Build ImageMagick
         run: |
