@@ -3226,8 +3226,8 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
       (image->resolution.y > 0) && (image->resolution.y < (double) SHRT_MAX))
     {
       UINT16
-        x_density=(UINT16) image->resolution.x,
-        y_density=(UINT16) image->resolution.y;
+        x_density=(UINT16) (image->resolution.x+0.5),
+        y_density=(UINT16) (image->resolution.y+0.5);
 
       if ((x_density > 0) && (y_density > 0))
         {
