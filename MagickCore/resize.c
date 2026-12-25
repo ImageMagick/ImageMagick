@@ -3863,7 +3863,7 @@ static MagickBooleanType HorizontalFilter(
   VerticalFilter() filters a tile of adjacent columns per tap row, so each
   tap row is read contiguously rather than a full row apart per sample.
 */
-#define VerticalFilterTile  16
+#define VerticalFilterTile  32
 
 static inline void VerticalFilterTap(double *magick_restrict pixel,
   const Quantum *magick_restrict r,const double alpha,const ssize_t samples)
