@@ -3121,7 +3121,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
       for (x=0; x < (ssize_t) image->columns; x+=ColumnBlockExtent)
       {
         const size_t
-          width = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
+          block_extent = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
 
         size_t
           changes = 0;
@@ -3138,17 +3138,17 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 
         if (status == MagickFalse)
           continue;
-        p=GetCacheViewVirtualPixels(image_view,x,-offset.y,width,image->rows+
+        p=GetCacheViewVirtualPixels(image_view,x,-offset.y,block_extent,image->rows+
           kernel->height-1,exception);
-        q=GetCacheViewAuthenticPixels(morphology_view,x,0,width,
-          morphology_image->rows,exception);
+        q=GetCacheViewAuthenticPixels(morphology_view,x,0,block_extent,morphology_image->rows,
+          exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
             continue;
           }
-        center=(ssize_t) (GetPixelChannels(image)*width)*offset.y;
-        for (r=0; r < (ssize_t) (image->rows*width); r++)
+        center=(ssize_t) (GetPixelChannels(image)*block_extent)*offset.y;
+        for (r=0; r < (ssize_t) (image->rows*block_extent); r++)
         {
           ssize_t
             i;
@@ -3198,7 +3198,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                 if (!IsNaN(*k))
                   pixel+=(*k)*(double) pixels[i];
                 k--;
-                pixels+=(ptrdiff_t) (GetPixelChannels(image)*width);
+                pixels+=(ptrdiff_t) (GetPixelChannels(image)*block_extent);
               }
             else
               {
@@ -3213,7 +3213,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                       gamma+=alpha*(*k);
                     }
                   k--;
-                  pixels+=(ptrdiff_t) (GetPixelChannels(image)*width);
+                  pixels+=(ptrdiff_t) (GetPixelChannels(image)*block_extent);
                 }
               }
             if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
@@ -3239,7 +3239,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
             #pragma omp atomic
 #endif
-            progress+=width;
+            progress+=block_extent;
             proceed=SetImageProgress(image,MorphologyTag,progress,
               image->columns);
             if (proceed == MagickFalse)
