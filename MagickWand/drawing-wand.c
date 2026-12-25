@@ -5039,7 +5039,8 @@ WandExport MagickBooleanType DrawSetFillPatternURL(DrawingWand *wand,
       ThrowDrawException(DrawError,"NotARelativeURL",fill_url);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(pattern,MagickPathExtent,"%s",fill_url+1);
+  (void) FormatLocaleString(pattern,MagickPathExtent,
+    MVGDefinitionArtifactPrefix "%s",fill_url+1);
   if (GetImageArtifact(wand->image,pattern) == (const char *) NULL)
     {
       ThrowDrawException(DrawError,"URLNotFound",fill_url)
@@ -5485,7 +5486,8 @@ WandExport MagickBooleanType DrawSetStrokePatternURL(DrawingWand *wand,
       ThrowDrawException(DrawError,"NotARelativeURL",stroke_url);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(pattern,MagickPathExtent,"%s",stroke_url+1);
+  (void) FormatLocaleString(pattern,MagickPathExtent,
+    MVGDefinitionArtifactPrefix "%s",stroke_url+1);
   if (GetImageArtifact(wand->image,pattern) == (const char *) NULL)
     {
       ThrowDrawException(DrawError,"URLNotFound",stroke_url)
