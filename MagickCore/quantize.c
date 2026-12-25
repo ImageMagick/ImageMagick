@@ -2419,6 +2419,12 @@ MagickExport void GetQuantizeInfo(QuantizeInfo *quantize_info)
 %
 */
 
+/*
+  Bytes between the vectors of different threads.  One cache line avoids false
+  sharing, a few more keep the hardware prefetcher off a neighboring thread's lines.
+*/
+#define KmeansPadding  (4*CACHE_LINE_SIZE)
+
 typedef struct _KmeansInfo
 {
   double
@@ -2488,7 +2494,8 @@ static KmeansInfo **AcquireKmeansTLS(const size_t number_colors,size_t *number_s
   (void) memset(kmeans_info,0,(number_threads+1)*sizeof(*kmeans_info));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
-    kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors,sizeof(**kmeans_info));
+    kmeans_info[i]=(KmeansInfo *) AcquireQuantumMemory(number_colors+
+      KmeansPadding/sizeof(**kmeans_info)+1,sizeof(**kmeans_info));
     if (kmeans_info[i] == (KmeansInfo *) NULL)
       return(DestroyKmeansTLS(kmeans_info));
   }
@@ -2621,6 +2628,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,const size_t number_colo
     status;
 
   size_t
+    metrics_extent,
     number_threads;
 
   ssize_t
@@ -2738,7 +2746,8 @@ MagickExport MagickBooleanType KmeansImage(Image *image,const size_t number_colo
   /*
     Five colormap vectors followed by two metric vectors for each thread.
   */
-  kmeans_colormap.red=(double *) AcquireQuantumMemory(image->colors*(2*number_threads+5),
+  metrics_extent=2*image->colors+KmeansPadding/sizeof(*kmeans_metrics);
+  kmeans_colormap.red=(double *) AcquireQuantumMemory((number_threads+3)*metrics_extent,
     sizeof(*kmeans_colormap.red));
   if (kmeans_colormap.red == (double *) NULL)
     {
@@ -2749,7 +2758,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,const size_t number_colo
   kmeans_colormap.blue=kmeans_colormap.green+image->colors;
   kmeans_colormap.alpha=kmeans_colormap.blue+image->colors;
   kmeans_colormap.black=kmeans_colormap.alpha+image->colors;
-  kmeans_metrics=kmeans_colormap.black+image->colors;
+  kmeans_metrics=kmeans_colormap.red+3*metrics_extent;
   previous_tolerance=0.0;
   is_hue=IsHueCompatibleColorspace(image->colorspace);
   verbose=IsStringTrue(GetImageArtifact(image,"verbose"));
@@ -2788,7 +2797,7 @@ MagickExport MagickBooleanType KmeansImage(Image *image,const size_t number_colo
         id = GetOpenMPThreadId();
 
       double
-        *metrics = kmeans_metrics+2*(size_t) id*image->colors,
+        *metrics = kmeans_metrics+(size_t) id*metrics_extent,
         min_distance = 0.0;
 
       Quantum

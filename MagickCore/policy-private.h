@@ -34,7 +34,7 @@ extern "C" {
   https://imagemagick.org/script/security-policy.php.
 */
 static const char
-  *ZeroConfigurationPolicy = \
+  *ZeroConfigurationPolicy magick_attribute((__unused__)) = \
 "<policymap> \
 </policymap>";
 #endif

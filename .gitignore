@@ -31,6 +31,7 @@
 /Magick++/tests/colorHistogram
 /Magick++/tests/exceptions
 /Magick++/tests/geometry
+/Magick++/tests/guidedFilter
 /Magick++/tests/montageImages
 /Magick++/tests/morphImages
 /Magick++/tests/readWriteBlob
@@ -57,6 +58,8 @@
 /PerlMagick/check.sh
 
 /tests/drawtest
+/tests/guided-filter
+/tests/resize-filter-pixels
 /tests/validate
 /tests/wandtest
 
