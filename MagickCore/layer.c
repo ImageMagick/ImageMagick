@@ -371,10 +371,23 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
         next->alpha_trait != UndefinedPixelTrait ? OverCompositeOp :
         CopyCompositeOp,MagickTrue,next->page.x,next->page.y,exception);
     else
-      (void) CompositeImage(coalesce_image,next,
-        LocaleCompare(attribute,"AtopBackgroundAlphaBlend") == 0 ?
-        OverCompositeOp : CopyCompositeOp,MagickTrue,next->page.x,next->page.y,
-        exception);
+      {
+        CompositeOperator
+          compose;
+
+        compose=LocaleCompare(attribute,"AtopBackgroundAlphaBlend") == 0 ?
+          OverCompositeOp : CopyCompositeOp;
+        /*
+          Keep the transparency of a frame that replaces an opaque canvas.
+        */
+        if ((compose == CopyCompositeOp) &&
+            ((next->alpha_trait & BlendPixelTrait) != 0) &&
+            ((coalesce_image->alpha_trait & BlendPixelTrait) == 0))
+          (void) SetImageAlphaChannel(coalesce_image,OpaqueAlphaChannel,
+            exception);
+        (void) CompositeImage(coalesce_image,next,compose,MagickTrue,
+          next->page.x,next->page.y,exception);
+      }
     (void) CloneImageProfiles(coalesce_image,next);
     (void) CloneImageProperties(coalesce_image,next);
     (void) CloneImageArtifacts(coalesce_image,next);

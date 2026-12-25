@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# Animated WebP: frames that show the previous one through their transparent
+# pixels must be coalesced on write, other frames must keep their transparency.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+if ! ${MAGICK} -list format | grep 'WEBP\*.* rw+' > /dev/null; then
+  echo "1..0 # SKIP animated WebP unsupported"
+  exit 0
+fi
+
+echo "1..4"
+
+# print 1 if the expression is true for the second frame
+second() {
+  r=`${MAGICK} "$1" -coalesce -delete 0 -format "%[fx:$2]" info:`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $1: $r"
+}
+
+# optimized frames: the red first frame shows through
+${MAGICK} -dispose None -size 16x16 xc:red \
+  \( xc:none -fill blue -draw 'rectangle 0,0 7,7' \) \
+  -define webp:lossless=true webp_anim_over.webp
+second webp_anim_over.webp 'p{12,12}.r*p{12,12}.a==1'
+
+# background dispose: the red first frame is gone
+${MAGICK} -dispose Background -size 16x16 xc:red \
+  \( xc:none -fill blue -draw 'rectangle 0,0 7,7' \) \
+  -define webp:lossless=true webp_anim_bg.webp
+second webp_anim_bg.webp 'p{12,12}.a==0&&p{4,4}.b==1'
+
+# a semitransparent frame that replaces an opaque one
+${MAGICK} -dispose Background -size 16x16 gradient:red-blue \
+  \( gradient:red-lime -alpha set -channel A -evaluate set 50% +channel \) \
+  -define webp:lossless=true webp_anim_replace.webp
+second webp_anim_replace.webp 'abs(p{12,12}.a-0.5)<0.01'
+
+# complete frames with soft edges are not put over each other
+${MAGICK} -dispose None -size 16x16 'xc:rgba(255,0,0,0.5)' \
+  \( 'xc:rgba(255,0,0,0.5)' -fill blue -draw 'rectangle 0,0 7,7' \) \
+  -define webp:lossless=true webp_anim_soft.webp
+second webp_anim_soft.webp 'abs(p{12,12}.a-0.5)<0.01'
+:
