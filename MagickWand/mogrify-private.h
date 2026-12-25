@@ -119,6 +119,67 @@ RestoreMSCWarning \
   image_stack[k].image=(image); \
 }
 
+static inline MagickBooleanType IsRetinexArgument(const char *argument)
+{
+  const char
+    *p;
+
+  ssize_t
+    i;
+
+  /*
+    The -retinex argument is optional: return MagickTrue only if the argument looks
+    like contrast{xbrightness}{%} rather than a filename or the next option.
+  */
+  if (argument == (const char *) NULL)
+    return(MagickFalse);
+  p=argument;
+  if ((*p == 'x') || (*p == 'X'))
+    p++;
+  for (i=0; i < 2; i++)
+  {
+    size_t
+      digits;
+
+    /*
+      Percent escapes are arguments, %[filename:...] is an output filename.
+    */
+    if ((LocaleNCompare(p,"%[",2) == 0) && (LocaleNCompare(p,"%[filename:",11) != 0))
+      return(MagickTrue);
+    digits=strspn(p,"0123456789");
+    p+=(ptrdiff_t) digits;
+    if (*p == '.')
+      {
+        size_t
+          length;
+
+        length=strspn(p+1,"0123456789");
+        digits+=length;
+        p+=(ptrdiff_t) length+1;
+      }
+    if (digits == 0)
+      return(MagickFalse);
+    if (*p == '%')
+      p++;
+    if (*p == '\0')
+      return(MagickTrue);
+    if ((*p != 'x') && (*p != 'X'))
+      return(MagickFalse);
+    p++;
+    if (*p == '\0')
+      return(MagickTrue);
+  }
+  return(MagickFalse);
+}
+
+static inline ssize_t GetRetinexArgumentCount(const char *option,const char *argument,
+  const ssize_t count)
+{
+  if (LocaleCompare(option,"-retinex") != 0)
+    return(count);
+  return(IsRetinexArgument(argument) != MagickFalse ? 1 : 0);
+}
+
 typedef struct _ImageStack
 {
   ImageInfo

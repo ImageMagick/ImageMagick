@@ -3400,6 +3400,21 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
             _image->filter,_exception);
           break;
         }
+      if (LocaleCompare("retinex",option+1) == 0)
+        {
+          /*
+            Retinex: contrast{xbrightness}{%}.
+          */
+          if (IsGeometry(arg1) == MagickFalse)
+            CLIWandExceptArgBreak(OptionError,"InvalidArgument",option,arg1);
+          flags=ParseGeometry(arg1,&geometry_info);
+          if ((flags & RhoValue) == 0)
+            geometry_info.rho=300.0;
+          if ((flags & SigmaValue) == 0)
+            geometry_info.sigma=100.0;
+          (void) RetinexImage(_image,geometry_info.rho,geometry_info.sigma,_exception);
+          break;
+        }
       if (LocaleCompare("roll",option+1) == 0)
         {
           if (IsGeometry(arg1) == MagickFalse)

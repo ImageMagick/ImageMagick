@@ -9435,6 +9435,48 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 }
 
 /*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%   M a g i c k R e t i n e x I m a g e                                                           %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  MagickRetinexImage() enhances the color, contrast, and shadow detail of an image with a
+%  multiscale retinex with color restoration.
+%
+%  The format of the MagickRetinexImage method is:
+%
+%      MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
+%        const double brightness)
+%
+%  A description of each parameter follows:
+%
+%    o wand: the magick wand.
+%
+%    o contrast: the amount of the darkest pixels to stretch to black, in hundredths of a percent.
+%      300 is a good default.
+%
+%    o brightness: the amount of the brightest pixels to stretch to white, in hundredths of a
+%      percent.  100 is a good default.
+%
+*/
+WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
+  const double brightness)
+{
+  assert(wand != (MagickWand *) NULL);
+  assert(wand->signature == MagickWandSignature);
+  if (wand->debug != MagickFalse)
+    (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
+  if (wand->images == (Image *) NULL)
+    ThrowWandException(WandError,"ContainsNoImages",wand->name);
+  return(RetinexImage(wand->images,contrast,brightness,wand->exception));
+}
+
+/*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
 %                                                                             %
@@ -9462,8 +9504,7 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %
 %
 */
-WandExport MagickBooleanType MagickRollImage(MagickWand *wand,
-  const ssize_t x,const ssize_t y)
+WandExport MagickBooleanType MagickRollImage(MagickWand *wand,const ssize_t x,const ssize_t y)
 {
   Image
     *roll_image;

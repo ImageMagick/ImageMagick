@@ -592,6 +592,8 @@ static struct
       {"radius", RealReference}, {"epsilon", RealReference},
       {"subsampling", IntegerReference}, {"guide", ImageReference},
       {"mode", StringReference}, {"channel", MagickChannelOptions} } },
+    { "Retinex", { {"geometry", StringReference}, {"contrast", RealReference},
+      {"brightness", RealReference}, {"channel", MagickChannelOptions} } },
   };
 
 static SplayTreeInfo
@@ -7848,6 +7850,8 @@ Mogrify(ref,...)
     IntegralImage      = 310
     GuidedFilter       = 311
     GuidedFilterImage  = 312
+    Retinex            = 313
+    RetinexImage       = 314
     MogrifyRegion      = 666
   PPCODE:
   {
@@ -11905,6 +11909,26 @@ Mogrify(ref,...)
             geometry_info.rho,geometry_info.sigma,subsampling,exception);
           if (image != (Image *) NULL)
             (void) SetImageChannelMask(image,channel_mask);
+          break;
+        }
+        case 157:  /* Retinex */
+        {
+          flags=NoValue;
+          if (attribute_flag[0] != 0)
+            flags=ParseGeometry(argument_list[0].string_reference,&geometry_info);
+          if ((flags & RhoValue) == 0)
+            geometry_info.rho=300.0;
+          if ((flags & SigmaValue) == 0)
+            geometry_info.sigma=100.0;
+          if (attribute_flag[1] != 0)
+            geometry_info.rho=argument_list[1].real_reference;
+          if (attribute_flag[2] != 0)
+            geometry_info.sigma=argument_list[2].real_reference;
+          if (attribute_flag[3] != 0)
+            channel=(ChannelType) argument_list[3].integer_reference;
+          channel_mask=SetImageChannelMask(image,channel);
+          (void) RetinexImage(image,geometry_info.rho,geometry_info.sigma,exception);
+          (void) SetImageChannelMask(image,channel_mask);
           break;
         }
       }

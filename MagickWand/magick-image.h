@@ -251,6 +251,7 @@ extern WandExport MagickBooleanType
   MagickResampleImage(MagickWand *,const double,const double,const FilterType),
   MagickResetImagePage(MagickWand *,const char *),
   MagickResizeImage(MagickWand *,const size_t,const size_t,const FilterType),
+  MagickRetinexImage(MagickWand *,const double,const double),
   MagickRollImage(MagickWand *,const ssize_t,const ssize_t),
   MagickRotateImage(MagickWand *,const PixelWand *,const double),
   MagickSampleImage(MagickWand *,const size_t,const size_t),

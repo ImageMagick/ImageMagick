@@ -1080,6 +1080,8 @@ static const OptionInfo
     { "+respect-parenthesis", 0L, ImageInfoOptionFlag, MagickFalse },
     { "-respect-parentheses", 0L, ImageInfoOptionFlag, MagickFalse },
     { "+respect-parentheses", 0L, ImageInfoOptionFlag, MagickFalse },
+    { "+retinex", 1L, DeprecateOptionFlag, MagickTrue },
+    { "-retinex", 1L, SimpleOperatorFlag, MagickFalse },
     { "+reverse", 0L, DeprecateOptionFlag | FireOptionFlag, MagickTrue },
     { "-reverse", 0L, ListOperatorFlag | FireOptionFlag, MagickFalse },
     { "+roll", 1L, DeprecateOptionFlag, MagickTrue },

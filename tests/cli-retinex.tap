@@ -1,0 +1,56 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for -retinex.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+ok() { if [ "X$1" = "X$2" ]; then echo "ok"; else echo "not ok"; fi; }
+signature=`${MAGICK} rose: -retinex 300x100 -format '%#' info:-`
+
+# The brightness defaults to 100 and the percent sign is ignored.
+result=`${MAGICK} rose: -retinex 300 -format '%#' info:-`
+ok "$result" "$signature"
+result=`${MAGICK} rose: -retinex 300x100% -format '%#' info:-`
+ok "$result" "$signature"
+
+# The argument is required.
+if ${MAGICK} rose: -retinex cli-retinex_out.miff 2>/dev/null; then echo "not ok"; else echo "ok"; fi
+if ${MAGICK} rose: -retinex -flip cli-retinex_out.miff 2>/dev/null; then echo "not ok"; else echo "ok"; fi
+
+# Retinex is supported by mogrify.
+${MAGICK} rose: cli-retinex_out.miff
+${MAGICK} mogrify -retinex 300x100 -resize 35x23! cli-retinex_out.miff
+result=`${MAGICK} cli-retinex_out.miff -format '%wx%h' info:-`
+ok "$result" "35x23"
+rm -f cli-retinex_out.miff
+
+# A dark image is brightened.
+result=`${MAGICK} rose: -evaluate multiply 0.2 -retinex 300x100 -format '%[fx:mean>0.35]' info:-`
+ok "$result" "1"
+
+# A featureless image is unchanged.
+result=`${MAGICK} -size 20x20 'xc:rgb(200,10,30)' -retinex 300x100 \
+  -format '%[pixel:p{5,5}]' info:-`
+ok "$result" "srgb(200,10,30)"
+
+# Transparency is unchanged.
+result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 300x100 \
+  -alpha extract -format '%[fx:abs(mean-0.5)<0.005]' info:-`
+ok "$result" "1"
+:

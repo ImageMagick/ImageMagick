@@ -948,6 +948,7 @@ static MagickBooleanType MagickCommandUsage(void)
       "  -resample geometry   change the resolution of an image\n"
       "  -reshape geometry    reshape the image\n"
       "  -resize geometry     resize the image\n"
+      "  -retinex geometry    enhance color, contrast, and shadow detail\n"
       "  -roll geometry       roll an image vertically or horizontally\n"
       "  -rotate degrees      apply Paeth rotation to the image\n"
       "  -rotational-blur angle\n"

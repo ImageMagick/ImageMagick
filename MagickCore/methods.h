@@ -1075,6 +1075,7 @@ extern "C" {
 #define ResizeQuantumMemory  PrependMagickMethod(ResizeQuantumMemory)
 #define ResourceComponentGenesis  PrependMagickMethod(ResourceComponentGenesis)
 #define ResourceComponentTerminus  PrependMagickMethod(ResourceComponentTerminus)
+#define RetinexImage  PrependMagickMethod(RetinexImage)
 #define ReverseImageList  PrependMagickMethod(ReverseImageList)
 #define RollImage  PrependMagickMethod(RollImage)
 #define RotateImage  PrependMagickMethod(RotateImage)

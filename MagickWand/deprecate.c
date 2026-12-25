@@ -346,6 +346,7 @@ static MagickBooleanType ConvertUsage(void)
       "  -resample geometry   change the resolution of an image\n"
       "  -reshape geometry    reshape the image\n"
       "  -resize geometry     resize the image\n"
+      "  -retinex geometry    enhance color, contrast, and shadow detail\n"
       "  -roll geometry       roll an image vertically or horizontally\n"
       "  -rotate degrees      apply Paeth rotation to the image\n"
       "  -rotational-blur angle\n"
@@ -2787,6 +2788,17 @@ WandExport MagickBooleanType ConvertImageCommand(ImageInfo *image_info,
         if (LocaleNCompare("respect-parentheses",option+1,17) == 0)
           {
             respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
+            break;
+          }
+        if (LocaleCompare("retinex",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowConvertException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowConvertInvalidArgumentException(option,argv[i]);
             break;
           }
         if (LocaleCompare("reverse",option+1) == 0)

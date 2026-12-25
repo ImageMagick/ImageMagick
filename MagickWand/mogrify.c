@@ -2773,6 +2773,20 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
               (*image)->filter,exception);
             break;
           }
+        if (LocaleCompare("retinex",option+1) == 0)
+          {
+            /*
+              Multiscale retinex with color restoration.
+            */
+            (void) SyncImageSettings(mogrify_info,*image,exception);
+            flags=ParseGeometry(argv[i+1],&geometry_info);
+            if ((flags & RhoValue) == 0)
+              geometry_info.rho=300.0;
+            if ((flags & SigmaValue) == 0)
+              geometry_info.sigma=100.0;
+            (void) RetinexImage(*image,geometry_info.rho,geometry_info.sigma,exception);
+            break;
+          }
         if (LocaleCompare("roll",option+1) == 0)
           {
             /*
@@ -3749,6 +3763,7 @@ static MagickBooleanType MogrifyUsage(void)
       "  -resample geometry   change the resolution of an image\n"
       "  -reshape geometry    reshape the image\n"
       "  -resize geometry     resize the image\n"
+      "  -retinex geometry    enhance color, contrast, and shadow detail\n"
       "  -roll geometry       roll an image vertically or horizontally\n"
       "  -rotate degrees      apply Paeth rotation to the image\n"
       "  -rotational-blur angle\n"
@@ -6372,6 +6387,17 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
             (LocaleNCompare("respect-parenthesis",option+1,17) == 0))
           {
             respect_parentheses=(*option == '-') ? MagickTrue : MagickFalse;
+            break;
+          }
+        if (LocaleCompare("retinex",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowMogrifyException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowMogrifyInvalidArgumentException(option,argv[i]);
             break;
           }
         if (LocaleCompare("reverse",option+1) == 0)

@@ -69,6 +69,7 @@ TESTS_TESTS = \
   tests/cli-png.tap \
   tests/cli-policy.tap \
   tests/cli-svg.tap \
+  tests/cli-retinex.tap \
   tests/cli-statistic.tap \
   tests/cli-tiff.tap \
   tests/cli-uhdr.tap \
