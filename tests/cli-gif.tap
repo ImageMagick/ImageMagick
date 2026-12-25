@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the GIF coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..1"
+
+# Frame delays are rounded to the nearest 1/100 second.
+delays=`${MAGICK} -size 1x1 -delay 17x1000 xc:red -delay 1x60 xc:lime \
+  -delay 33x1000 xc:blue -delay 7x100 xc:white gif_delay_out.gif && \
+  ${MAGICK} gif_delay_out.gif -format '%T ' info:-`
+[ "X$delays" = "X2 2 3 7 " ] && echo "ok" || echo "not ok # $delays"
+:

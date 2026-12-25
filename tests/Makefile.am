@@ -58,6 +58,7 @@ TESTS_TESTS = \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
   tests/cli-fx.tap \
+  tests/cli-gif.tap \
   tests/cli-heic.tap \
   tests/cli-icon.tap \
   tests/cli-jpeg.tap \
