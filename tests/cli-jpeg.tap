@@ -28,7 +28,7 @@ if [ "X`${IDENTIFY} -format '%m' jpeg_base_out.jpg 2>/dev/null`" != "XJPEG" ]; t
   echo "1..0 # SKIP JPEG coder unavailable"
   exit 0
 fi
-echo "1..2"
+echo "1..3"
 
 # Write the image without its EOI marker, followed by a "first" comment.
 write_jpeg()
@@ -53,4 +53,11 @@ case "$error" in
   *InsufficientImageDataInFile*|*"insufficient image data"*) echo "ok" ;;
   *) echo "not ok" ;;
 esac
+
+# JFIF stores the density as whole numbers: it is rounded to the nearest one,
+# not truncated.
+density=`${MAGICK} -size 1x1 xc:white -units PixelsPerInch \
+  -density 143.99x71.6 jpeg_density_out.jpg && ${MAGICK} \
+  jpeg_density_out.jpg -format '%[resolution.x]x%[resolution.y]' info:-`
+[ "X$density" = "X144x72" ] && echo "ok" || echo "not ok"
 :
