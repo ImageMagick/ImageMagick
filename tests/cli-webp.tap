@@ -1,0 +1,56 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the WebP coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+if ! ${MAGICK} -list format | grep 'WEBP\*.* rw+' > /dev/null; then
+  echo "1..0 # SKIP WebP coder unsupported"
+  exit 0
+fi
+
+echo "1..5"
+
+# Frame delays are rounded to the nearest millisecond.
+delays=`${MAGICK} -size 1x1 -delay 17x1000 xc:red -delay 1x60 xc:lime \
+  -delay 33x1000 xc:blue -delay 7x100 xc:white webp_delay_out.webp && \
+  ${MAGICK} webp_delay_out.webp -format '%T ' info:-`
+[ "X$delays" = "X17 17 33 70 " ] && echo "ok" || echo "not ok # $delays"
+
+# 24 fps, 15 fps and 60 fps delays round up.
+delays=`${MAGICK} -size 1x1 -delay 1x24 xc:red -delay 1x15 xc:lime \
+  -delay 1x60 xc:blue webp_delay_out.webp && \
+  ${MAGICK} webp_delay_out.webp -format '%T ' info:-`
+[ "X$delays" = "X42 67 17 " ] && echo "ok" || echo "not ok # $delays"
+
+# A zero delay reuses the rounded delay of the previous frame.
+delays=`${MAGICK} -size 1x1 -delay 1x60 xc:red -delay 0x100 xc:lime \
+  webp_delay_out.webp && \
+  ${MAGICK} webp_delay_out.webp -format '%T ' info:-`
+[ "X$delays" = "X17 17 " ] && echo "ok" || echo "not ok # $delays"
+
+# Delays below 10 ms fall back to 100 ms.
+delays=`${MAGICK} -size 1x1 -delay 9x1000 xc:red xc:lime webp_delay_out.webp && \
+  ${MAGICK} webp_delay_out.webp -format '%T ' info:-`
+[ "X$delays" = "X100 100 " ] && echo "ok" || echo "not ok # $delays"
+
+# 9.5 ms rounds to 10 ms and no longer falls back to 100 ms.
+delays=`${MAGICK} -size 1x1 -delay 19x2000 xc:red xc:lime webp_delay_out.webp && \
+  ${MAGICK} webp_delay_out.webp -format '%T ' info:-`
+[ "X$delays" = "X10 10 " ] && echo "ok" || echo "not ok # $delays"
+:
