@@ -1799,7 +1799,26 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
         else
           {
             while ((*p != '\0') && (*p != '/') && (*p != '>'))
+            {
+              if ((*p == '"') || (*p == '\''))
+                {
+                  /*
+                    Delimiters inside quoted attributes do not end a tag,
+                    even when its contents are being skipped.
+                  */
+                  c=(*p++);
+                  while ((*p != '\0') && (*p != c))
+                    p++;
+                  if (*p == '\0')
+                    {
+                      (void) ThrowMagickException(exception,GetMagickModule(),
+                        OptionWarning,"ParseError","missing %c",c);
+                      utf8=DestroyString(utf8);
+                      return(&root->root);
+                    }
+                }
               p++;
+            }
           }
         if (*p == '/')
           {

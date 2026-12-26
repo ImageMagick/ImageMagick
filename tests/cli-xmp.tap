@@ -1,0 +1,57 @@
+#!/bin/sh
+#
+# Regression tests for quoted attributes inside skipped XMP containers.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+profile=cli-xmp-quoted.xmp
+errors=cli-xmp-quoted.err
+trap 'rm -f "$profile" "$errors"' EXIT
+trap 'exit 1' HUP INT TERM
+
+write_profile()
+{
+  printf '%s\n' \
+    '<x:xmpmeta xmlns:x="urn:x" xmlns:rdf="urn:rdf" xmlns:i="urn:item" xmlns:xmp="urn:xmp">' \
+    "<rdf:RDF><rdf:Description>$1<xmp:Rating>5</xmp:Rating></rdf:Description></rdf:RDF>" \
+    '</x:xmpmeta>' > "$profile"
+}
+
+check_valid()
+{
+  result=`${MAGICK} xc: -profile "$profile" -format '%[xmp:Rating]' info: 2>"$errors"`
+  if [ "$result" = 5 ] && [ ! -s "$errors" ]; then
+    echo "ok - $1"
+  else
+    echo "not ok - $1"
+  fi
+}
+
+check_invalid()
+{
+  ${MAGICK} xc: -profile "$profile" -format '%[xmp:Rating]' info: >/dev/null 2>"$errors"
+  if grep -Fq "ParseError $2" "$errors"; then
+    echo "ok - $1"
+  else
+    echo "not ok - $1"
+  fi
+}
+
+echo '1..8'
+write_profile '<rdf:Seq><rdf:li><i:Item i:Mime="image/jpeg"/></rdf:li></rdf:Seq>'
+check_valid 'slash in skipped attribute'
+write_profile "<rdf:Bag><rdf:li><i:Item i:Value='a>b/c'/></rdf:li></rdf:Bag>"
+check_valid 'single quoted delimiters in skipped attribute'
+write_profile '<rdf:Seq><rdf:li><i:Item i:Value="a>b"/></rdf:li></rdf:Seq>'
+check_valid 'greater than in skipped attribute'
+write_profile '<rdf:Seq><rdf:li rdf:resource="urn:example/a"/></rdf:Seq>'
+check_valid 'slash in skipped RDF attribute'
+write_profile '<rdf:Bag><rdf:li><i:Item i:Value="a>b">text</i:Item></rdf:li></rdf:Bag>'
+check_valid 'greater than in skipped opening tag'
+write_profile '<i:Item i:Mime="image/jpeg"/>'
+check_valid 'quoted slash outside skipped container'
+write_profile '<rdf:Seq><rdf:li><i:Item i:Value="unterminated'
+check_invalid 'unterminated quoted attribute' 'missing "'
+write_profile '<rdf:Seq><rdf:li><i:Item i:Value="ok"/'
+check_invalid 'missing tag terminator' 'missing >'
