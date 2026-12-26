@@ -1450,7 +1450,11 @@ static MagickBooleanType WriteSIXELImage(const ImageInfo *image_info,
       */
       if ((image->storage_class == DirectClass) ||
           (image->colors > SIXEL_PALETTE_MAX))
-        (void) SetImageType(image,PaletteType,exception);
+        {
+          status=SetImageType(image,PaletteType,exception);
+          if (status == MagickFalse)
+            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+        }
     }
   else
     {
@@ -1460,7 +1464,11 @@ static MagickBooleanType WriteSIXELImage(const ImageInfo *image_info,
       */
       if ((image->storage_class == DirectClass) ||
           (image->colors > SIXEL_PALETTE_MAX))
-        (void) SetImageType(image,PaletteBilevelAlphaType,exception);
+        {
+          status=SetImageType(image,PaletteBilevelAlphaType,exception);
+          if (status == MagickFalse)
+            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+        }
       for (i=0; i < (ssize_t) image->colors; i++)
         if (image->colormap[i].alpha != (double) OpaqueAlpha)
           {
