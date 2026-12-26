@@ -34,6 +34,8 @@ do
 done
 
 # date:modify is written in UTC, so its epoch() does not depend on TZ.
+# SOURCE_DATE_EPOCH omits date:modify for reproducible builds, so clear it.
+( unset SOURCE_DATE_EPOCH
 ${MAGICK} -size 1x1 xc:white fx_epoch_out.miff &&
   utc=$(TZ=UTC0 ${MAGICK} fx_epoch_out.miff -precision 16 \
     -format '%[fx:epoch(%[date:modify])]' info:) &&
@@ -43,6 +45,7 @@ ${MAGICK} -size 1x1 xc:white fx_epoch_out.miff &&
     echo "not ok"
     echo "# date:modify: TZ=UTC0 gave '$utc', TZ=XXX-5:30 gave '$local'"
   }
+)
 rm -f fx_epoch_out.miff
 
 # A color constant gives its own alpha and black, not its red value.
