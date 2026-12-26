@@ -832,7 +832,19 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     offset+=ReadBlob(image,sizeof(dpx.image.image_element[i].description),
       (unsigned char *) dpx.image.image_element[i].description);
   }
-  (void) SetImageColorspace(image,RGBColorspace,exception);
+  if (image_info->ping != MagickFalse)
+    (void) SetImageColorspace(image,RGBColorspace,exception);
+  else
+    {
+      /*
+        Set the colorspace without a pixel cache sync: the cache is allocated
+        after the element size is validated against the remaining blob size.
+      */
+      image->colorspace=RGBColorspace;
+      image->rendering_intent=UndefinedIntent;
+      image->gamma=1.0;
+      (void) memset(&image->chromaticity,0,sizeof(image->chromaticity));
+    }
   offset+=ReadBlob(image,sizeof(dpx.image.reserve),(unsigned char *)
     dpx.image.reserve);
   if (dpx.file.image_offset >= 1664U)
@@ -1153,6 +1165,17 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       default:
         break;
     }
+    extent=GetBytesPerRow(image->columns,samples_per_pixel,image->depth,
+      dpx.image.image_element[n].packing == 0 ? MagickFalse : MagickTrue);
+    {
+      MagickSizeType
+        available;
+
+      if ((extent != 0) &&
+          (GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          ((MagickSizeType) image->rows > (available/extent)))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    }
     switch (component_type)
     {
       case CbYCrY422ComponentType:
@@ -1187,8 +1210,6 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     status=ResetImagePixels(image,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
-    extent=GetBytesPerRow(image->columns,samples_per_pixel,image->depth,
-      dpx.image.image_element[n].packing == 0 ? MagickFalse : MagickTrue);
     /*
       DPX any-bit pixel format.
     */
