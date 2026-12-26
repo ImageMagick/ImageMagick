@@ -3014,6 +3014,46 @@ static ssize_t MorphologyExtremaPrimitive(const Image *image,
   return(status ? ChangedPixels(image,changed) : -1);
 }
 
+/*
+  ConvolveSamples() computes the weighted sums of adjacent samples together, so
+  the compiler can vectorize the loop.  The sums add their terms in the order of
+  the reflected kernel.
+*/
+#define ConvolveExtent  64
+
+static void ConvolveSamples(const KernelInfo *kernel,const double bias,
+  const size_t channels,const size_t stride,const Quantum *magick_restrict p,
+  double *magick_restrict sums)
+{
+  const MagickRealType
+    *magick_restrict k;
+
+  ssize_t
+    i,
+    u,
+    v;
+
+  k=(&kernel->values[kernel->width*kernel->height-1]);
+  for (i=0; i < ConvolveExtent; i++)
+    sums[i]=bias;
+  for (v=0; v < (ssize_t) kernel->height; v++)
+  {
+    const Quantum
+      *magick_restrict pixels = p+v*(ssize_t) stride;
+
+    for (u=0; u < (ssize_t) kernel->width; u++)
+    {
+      const MagickRealType
+        weight = *k--;
+
+      if (!IsNaN(weight))
+        for (i=0; i < ConvolveExtent; i++)
+          sums[i]+=weight*(double) pixels[i];
+      pixels+=(ptrdiff_t) channels;
+    }
+  }
+}
+
 static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   const MorphologyMethod method,const KernelInfo *kernel,const double bias,
   ExceptionInfo *exception)
@@ -3023,6 +3063,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
     *morphology_view;
 
   MagickBooleanType
+    batch,
     status,
     zero_sum;
 
@@ -3099,6 +3140,12 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   zero_sum=MagickFalse;
   if (method == ConvolveMorphology)
     zero_sum=IsZeroSumKernel(kernel);
+  /*
+    Convolve samples together if at least half of the channels change.
+  */
+  batch=((image->alpha_trait & BlendPixelTrait) == 0) &&
+    ((2*GetImageChannels(image)) >= GetPixelChannels(image)) ? MagickTrue :
+    MagickFalse;
   if ((method == ConvolveMorphology) && (kernel->width == 1))
     {
 #define ColumnBlockExtent  32
@@ -3123,6 +3170,13 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         const size_t
           block_extent = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
 
+        const ssize_t
+          samples = batch == MagickFalse ? 0 : (ssize_t) (image->rows*
+            block_extent*GetPixelChannels(image));
+
+        double
+          sums[ConvolveExtent];
+
         size_t
           changes = 0;
 
@@ -3134,6 +3188,7 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 
         ssize_t
           center,
+          first = -ConvolveExtent,
           r;
 
         if (status == MagickFalse)
@@ -3191,7 +3246,20 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
             pixels=p;
             pixel=bias;
             gamma=1.0;
-            if (((image->alpha_trait & BlendPixelTrait) == 0) ||
+            if (samples >= ConvolveExtent)
+              {
+                const ssize_t
+                  n = r*(ssize_t) GetPixelChannels(image)+i;
+
+                if (n >= (first+ConvolveExtent))
+                  {
+                    first=MagickMin(n,samples-ConvolveExtent);
+                    ConvolveSamples(kernel,bias,GetPixelChannels(image),
+                      block_extent*GetPixelChannels(image),p+i-(n-first),sums);
+                  }
+                pixel=sums[n-first];
+              }
+            else if (((image->alpha_trait & BlendPixelTrait) == 0) ||
                 ((morphology_traits & BlendPixelTrait) == 0))
               for (v=0; v < (ssize_t) kernel->height; v++)
               {
@@ -3260,6 +3328,13 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const ssize_t
+      samples = batch == MagickFalse ? 0 : (ssize_t) (image->columns*
+        GetPixelChannels(image));
+
+    double
+      sums[ConvolveExtent];
+
     size_t
       changes = 0;
 
@@ -3273,7 +3348,8 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
       x;
 
     ssize_t
-      center;
+      center,
+      first = -ConvolveExtent;
 
     if (status == MagickFalse)
       continue;
@@ -3375,6 +3451,20 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
                For more details of Correlation vs Convolution see
                  http://www.cs.umd.edu/~djacobs/CMSC426/Convolution.pdf
             */
+            if (samples >= ConvolveExtent)
+              {
+                const ssize_t
+                  n = x*(ssize_t) GetPixelChannels(image)+i;
+
+                if (n >= (first+ConvolveExtent))
+                  {
+                    first=MagickMin(n,samples-ConvolveExtent);
+                    ConvolveSamples(kernel,bias,GetPixelChannels(image),
+                      width*GetPixelChannels(image),p+i-(n-first),sums);
+                  }
+                pixel=sums[n-first];
+                break;
+              }
             k=(&kernel->values[kernel->width*kernel->height-1]);
             if (((image->alpha_trait & BlendPixelTrait) == 0) ||
                 ((morphology_traits & BlendPixelTrait) == 0))

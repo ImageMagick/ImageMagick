@@ -14,11 +14,11 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for the erode and dilate morphology methods.
+#  Regression tests for the erode, dilate and convolve morphology methods.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..8"
 
 # Rows with one long run, several runs, a don't care element and no run at all.
 kernel='7x4+2+1: 1,1,1,1,1,1,1 1,0,1,1,0,1,1 0,nan,0,0,0,0,0 0,0,0,1,1,1,1'
@@ -60,4 +60,18 @@ result=`${MAGICK} -size 5x5 xc:black -fill white -draw 'point 2,2' \
 result=`${MAGICK} -size 40x1 xc:black -fill white -draw 'point 0,0' \
   -alpha off -morphology Dilate:-1 Diamond:1 -format '%[fx:minima]' info:-`
 [ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# Convolve a single red pixel of value 1: the result is the kernel.
+for kernel in '4x3+0+0:1,2,nan,4,2,4,6,9,3,16,9,12' '1x3+0+0:5,6,7'; do
+  expected=`echo "${kernel#*:}" | sed 's/nan/0/;s/,/,0,0,/g;s/.*/,&,0,0,/'`
+  status="ok"
+  for x in 0 1 20 41 62 84 96; do
+    result=`${MAGICK} -size 100x100 xc:black -type TrueColor \
+      -fill 'rgb(1,0,0)' -draw "point $x,$x" -alpha off -virtual-pixel black \
+      -morphology Convolve "${kernel}" -crop "${kernel%%+*}+$x+$x" \
+      -depth 8 rgb:- | od -An -tu1 | tr -s ' \n' ','`
+    [ "X$result" = "X$expected" ] || status="not ok"
+  done
+  echo "$status"
+done
 :
