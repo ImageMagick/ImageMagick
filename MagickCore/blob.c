@@ -2091,6 +2091,7 @@ MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,MagickSiz
     *magick_restrict blob_info;
 
   MagickOffsetType
+    extent,
     offset;
 
   MagickSizeType
@@ -2132,7 +2133,7 @@ MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,MagickSiz
         return(MagickFalse);
       if (fstat_utf8(file_descriptor,&properties) != 0)
         return(MagickFalse);
-      if ((S_ISREG(properties.st_mode) == 0) || (properties.st_size < 0))
+      if ((S_ISREG(properties.st_mode) == 0) || (properties.st_size <= 0))
         return(MagickFalse);
       offset=ftell(blob_info->file_info.file);
       if (offset < 0)
@@ -2155,9 +2156,15 @@ MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,MagickSiz
       offset=TellBlob(image);
       if (offset < 0)
         return(MagickFalse);
-      blob_size=GetBlobSize(image);
-      if (blob_size == 0)
+      extent=blob_info->custom_stream->seeker(0,SEEK_END,blob_info->custom_stream->data);
+      if (blob_info->custom_stream->seeker(offset,SEEK_SET,blob_info->custom_stream->data) < 0)
+        {
+          blob_info->status=(-1);
+          return(MagickFalse);
+        }
+      if (extent <= 0)
         return(MagickFalse);
+      blob_size=(MagickSizeType) extent;
       if (remaining != (MagickSizeType *) NULL)
         {
           if ((MagickSizeType) offset >= blob_size)
