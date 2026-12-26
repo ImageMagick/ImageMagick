@@ -84,6 +84,7 @@ TESTS_TESTS = \
   tests/cli-webp-animation.tap \
   tests/cli-webp.tap \
   tests/cli-xcf.tap \
+  tests/cli-xmp.tap \
   tests/cli-video.tap \
   tests/validate-colorspace.tap \
   tests/validate-compare.tap \
