@@ -10,6 +10,8 @@ on:
   pull_request:
     branches:
     - main
+    paths:
+    - .github/workflows/scorecard-analysis.yml
 
 permissions: read-all
 
