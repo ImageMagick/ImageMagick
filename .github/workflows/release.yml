@@ -192,11 +192,12 @@ jobs:
 
       - name: Sign executables and libraries
         if: ${{ needs.version.outputs.publish == 'true' }}
-        uses: ImageMagick/code-signing-action@07cf9d99252a237fae818c2dc89c91e1a9cd1608 #v1.1.0
+        uses: ImageMagick/code-signing-action@067ebad744f24f7130ddd4a6aa7af5d153b1fe70 #v1.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          disable-code-signing: ${{ vars.DISABLE_CODE_SIGNING }}
           directory: ${{ github.workspace }}\Artifacts\bin
           files: '*.exe *.dll'
 
@@ -208,11 +209,12 @@ jobs:
 
       - name: Sign installer
         if: ${{ needs.version.outputs.publish == 'true' }}
-        uses: ImageMagick/code-signing-action@07cf9d99252a237fae818c2dc89c91e1a9cd1608 #v1.1.0
+        uses: ImageMagick/code-signing-action@067ebad744f24f7130ddd4a6aa7af5d153b1fe70 #v1.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          disable-code-signing: ${{ vars.DISABLE_CODE_SIGNING }}
           directory: ${{ github.workspace }}\Configure\Installer\Inno\Artifacts
           files: '*.exe'
 
@@ -335,11 +337,12 @@ jobs:
 
       - name: Sign executables and libraries
         if: ${{ needs.version.outputs.publish == 'true' }}
-        uses: ImageMagick/code-signing-action@07cf9d99252a237fae818c2dc89c91e1a9cd1608 #v1.1.0
+        uses: ImageMagick/code-signing-action@067ebad744f24f7130ddd4a6aa7af5d153b1fe70 #v1.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          disable-code-signing: ${{ vars.DISABLE_CODE_SIGNING }}
           directory: ${{ github.workspace }}\Artifacts\bin
           files: '*.exe *.dll'
 
