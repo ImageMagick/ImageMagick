@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..17"
+echo "1..23"
 
 zeros()
 {
@@ -275,6 +275,67 @@ if [ "X$fl32_dec" = "X2x1 srgb  5.2" ] && [ "X$fl32_big_ping" = "X16384x16384" ]
 else
   echo "not ok 17 - multispectral FL32 decodes and pings cleanly"
   echo "# dec='$fl32_dec' big_ping='$fl32_big_ping'"
+fi
+
+# 18-20. PALM: 16-byte header claiming 16384x16384 (uncompressed, RLE, scanline).
+printf '\100\000\100\000\100\000\000\000\010\000\000\000\000\377\000\000' > reader_blob_size_out.palm
+check_reject 18 "PALM impossible dimensions rejected before pixel cache" \
+  palm:reader_blob_size_out.palm
+
+printf '\100\000\100\000\100\000\200\000\010\002\000\000\000\001\000\000' > reader_blob_size_rle_out.palm
+check_reject 19 "PALM RLE impossible dimensions rejected before pixel cache" \
+  palm:reader_blob_size_rle_out.palm
+
+printf '\100\000\100\000\100\000\200\000\010\002\000\000\000\000\000\000' > reader_blob_size_scan_out.palm
+check_reject 20 "PALM scanline impossible dimensions rejected before pixel cache" \
+  palm:reader_blob_size_scan_out.palm
+
+# 21. DPX: valid 4x4 file whose header is changed to claim 16384x16384.
+${MAGICK} -size 4x4 xc:red -endian MSB dpx:reader_blob_size_ok_out.dpx
+cp reader_blob_size_ok_out.dpx reader_blob_size_out.dpx
+printf '\000\000\100\000\000\000\100\000' | \
+  dd of=reader_blob_size_out.dpx bs=1 seek=772 conv=notrunc 2>/dev/null
+check_reject 21 "DPX impossible dimensions rejected before pixel cache" \
+  dpx:reader_blob_size_out.dpx
+
+# 22. PALM rows with the fewest bytes (RLE: one color per row, scanline: equal rows) still decode.
+${MAGICK} -size 600x20 gradient: +dither palm:reader_blob_size_ok_out.palm
+${MAGICK} -size 600x20 gradient: +dither -compress RLE palm:reader_blob_size_ok_rle_out.palm
+${MAGICK} -size 600x20 xc:gray50 palm:reader_blob_size_ok_flat_out.palm
+${MAGICK} -size 600x20 xc:gray50 -compress Fax palm:reader_blob_size_ok_scan_out.palm
+palm_none=`LC_ALL=C ${MAGICK} palm:reader_blob_size_ok_out.palm \
+  -format '%wx%h %#' info:- 2>&1`
+palm_rle=`LC_ALL=C ${MAGICK} palm:reader_blob_size_ok_rle_out.palm \
+  -format '%wx%h %#' info:- 2>&1`
+palm_flat=`LC_ALL=C ${MAGICK} palm:reader_blob_size_ok_flat_out.palm \
+  -format '%wx%h %#' info:- 2>&1`
+palm_scan=`LC_ALL=C ${MAGICK} palm:reader_blob_size_ok_scan_out.palm \
+  -format '%wx%h %#' info:- 2>&1`
+palm_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping palm:reader_blob_size_out.palm \
+  -format '%wx%h' info:- 2>/dev/null`
+palm_ok=1
+case "$palm_none" in "600x20 "*) ;; *) palm_ok=0 ;; esac
+case "$palm_flat" in "600x20 "*) ;; *) palm_ok=0 ;; esac
+[ "X$palm_rle" = "X$palm_none" ] || palm_ok=0
+[ "X$palm_scan" = "X$palm_flat" ] || palm_ok=0
+[ "X$palm_big_ping" = "X16384x16384" ] || palm_ok=0
+if [ "$palm_ok" = 1 ]; then
+  echo "ok 22 - PALM decodes all compressions and pings cleanly"
+else
+  echo "not ok 22 - PALM decodes all compressions and pings cleanly"
+  echo "# none='$palm_none' rle='$palm_rle' flat='$palm_flat' scan='$palm_scan' big_ping='$palm_big_ping'"
+fi
+
+# 23. DPX valid file decodes and the large header pings without cache allocation.
+dpx_dec=`LC_ALL=C ${MAGICK} dpx:reader_blob_size_ok_out.dpx \
+  -format '%wx%h %[fx:mean.r] %[fx:mean.g]' info:- 2>&1`
+dpx_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping dpx:reader_blob_size_out.dpx \
+  -format '%wx%h' info:- 2>/dev/null`
+if [ "X$dpx_dec" = "X4x4 1 0" ] && [ "X$dpx_big_ping" = "X16384x16384" ]; then
+  echo "ok 23 - DPX decodes and pings cleanly"
+else
+  echo "not ok 23 - DPX decodes and pings cleanly"
+  echo "# dec='$dpx_dec' big_ping='$dpx_big_ping'"
 fi
 
 rm -f reader_blob_size_*out.*

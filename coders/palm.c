@@ -362,6 +362,25 @@ static Image *ReadPALMImage(const ImageInfo *image_info,
     else
       if ((bytes_per_row*8) < (image->columns*bits_per_pixel))
         ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    if (image_info->ping == MagickFalse)
+      {
+        MagickSizeType
+          available,
+          row_extent;
+
+        /*
+          A row takes at least two bytes for each run of 255 bytes (RLE), one
+          flag byte for each 8 bytes (scanline), or bytes_per_row bytes
+          (uncompressed).
+        */
+        row_extent=(MagickSizeType) bytes_per_row;
+        if ((flags & PALM_IS_COMPRESSED_FLAG) != 0)
+          row_extent=compressionType == PALM_COMPRESSION_RLE ?
+            2*((row_extent+254)/255) : (row_extent+7)/8;
+        if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+            ((MagickSizeType) image->rows > (available/row_extent)))
+          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+      }
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
