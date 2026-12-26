@@ -755,6 +755,9 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
     QuantumAny
       range = 0;
 
+    size_t
+      channels;
+
     ssize_t
       y;
 
@@ -763,6 +766,14 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
     LocaleLower(colorspace);
     image->depth=GetImageQuantumDepth(image,MagickTrue);
     range=GetQuantumRange(image->depth);
+    channels=((image->colorspace == LinearGRAYColorspace) ||
+      (image->colorspace == GRAYColorspace)) ? 1 : 3;
+    if (image->colorspace == CMYKColorspace)
+      channels++;
+    if ((image->alpha_trait != UndefinedPixelTrait) &&
+        (GetPixelAlphaTraits(image) != UndefinedPixelTrait))
+      channels++;
+    channels+=image->number_meta_channels;
     if (image->alpha_trait != UndefinedPixelTrait)
       (void) ConcatenateMagickString(colorspace,"a",MagickPathExtent);
     if (sparse_color == MagickFalse)
@@ -824,13 +835,20 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
           }
         (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g,%.17g: (",
           (double) x,(double) y);
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) channels; i++)
         {
-          QuantumAny channel = ScaleQuantumToAny(p[i],range);
+          PixelChannel pixel_channel = GetPixelChannelChannel(image,i);
+          QuantumAny channel = 0;
+
+          if (((GetPixelChannelTraits(image,pixel_channel) &
+              UpdatePixelTrait) != 0) ||
+              ((pixel_channel == AlphaPixelChannel) &&
+              (image->alpha_trait != UndefinedPixelTrait)))
+            channel=ScaleQuantumToAny(p[i],range);
           (void) FormatLocaleString(tuple,MagickPathExtent,"%.17g",
             (double) channel);
           (void) ConcatenateMagickString(buffer,tuple,MagickPathExtent);
-          if ((i+1) < (ssize_t) GetImageChannels(image))
+          if ((i+1) < (ssize_t) channels)
             (void) ConcatenateMagickString(buffer,",",MagickPathExtent);
         }
         (void) ConcatenateMagickString(buffer,")  ",MagickPathExtent);
