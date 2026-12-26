@@ -1,0 +1,95 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the BGR coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..16"
+
+# A 2x1 image with alpha 64/255 has opacity 191/255.  The fourth channel of
+# BGRO is opacity (0 is opaque), with and without interlacing.
+write_bgr()
+{
+  ${MAGICK} -size 2x1 xc:'rgba(255,0,0,0.25)' -depth 8 "$@"
+}
+
+check_bytes()
+{
+  actual=`od -An -v -tu1 "$1" | tr -s ' \n' ' ' | sed -e 's/^ //' -e 's/ $//'`
+  [ "X$actual" = "X$2" ] && echo "ok" || {
+    echo "not ok"
+    echo "# $3: expected '$2', got '$actual'"
+  }
+}
+
+check_alpha()
+{
+  label=$1
+  shift
+  actual=`${MAGICK} -size 2x1 -depth 8 "$@" \
+    -format '%[fx:round(255*p{0,0}.a)]' info:`
+  [ "X$actual" = "X64" ] && echo "ok" || {
+    echo "not ok"
+    echo "# ${label}: expected alpha 64, got '$actual'"
+  }
+}
+
+write_bgr BGRO:bgr_none_out.bgro
+check_bytes bgr_none_out.bgro "0 0 255 191 0 0 255 191" "non-interlaced BGRO"
+check_alpha "non-interlaced BGRO" BGRO:bgr_none_out.bgro
+
+write_bgr -interlace line BGRO:bgr_line_out.bgro
+check_bytes bgr_line_out.bgro "0 0 0 0 255 255 191 191" "line BGRO"
+check_alpha "line BGRO" -interlace line BGRO:bgr_line_out.bgro
+
+write_bgr -interlace plane BGRO:bgr_plane_out.bgro
+check_bytes bgr_plane_out.bgro "255 255 0 0 0 0 191 191" "plane BGRO"
+check_alpha "plane BGRO" -interlace plane BGRO:bgr_plane_out.bgro
+
+write_bgr -interlace partition BGRO:bgr_partition_out.bgro
+check_bytes bgr_partition_out.A "191 191" "partition BGRO opacity plane"
+check_alpha "partition BGRO" -interlace partition BGRO:bgr_partition_out.bgro
+
+# BGRO files written by other tools store opacity in the fourth channel.
+printf '\000\000\000\000\377\377\277\277' > bgr_ext_line.bgro
+check_alpha "line BGRO with opacity 191" -interlace line BGRO:bgr_ext_line.bgro
+printf '\377\377\000\000\000\000\277\277' > bgr_ext_plane.bgro
+check_alpha "plane BGRO with opacity 191" -interlace plane BGRO:bgr_ext_plane.bgro
+printf '\000\000' > bgr_ext.B
+printf '\000\000' > bgr_ext.G
+printf '\377\377' > bgr_ext.R
+printf '\277\277' > bgr_ext.A
+check_alpha "partition BGRO with opacity 191" -interlace partition BGRO:bgr_ext.bgro
+
+# BGRA still stores alpha and BGR/RGBO keep their channels.
+write_bgr -interlace line BGRA:bgr_bgra_out.bgra
+check_bytes bgr_bgra_out.bgra "0 0 0 0 255 255 64 64" "line BGRA"
+check_alpha "line BGRA" -interlace line BGRA:bgr_bgra_out.bgra
+
+write_bgr -interlace line BGR:bgr_bgr_out.bgr
+check_bytes bgr_bgr_out.bgr "0 0 0 0 255 255" "line BGR"
+
+write_bgr -interlace line RGBO:bgr_rgbo_out.rgbo
+check_bytes bgr_rgbo_out.rgbo "255 255 0 0 0 0 191 191" "line RGBO"
+check_alpha "line RGBO" -interlace line RGBO:bgr_rgbo_out.rgbo
+
+rm -f bgr_none_out.bgro bgr_line_out.bgro bgr_plane_out.bgro \
+  bgr_partition_out.A bgr_partition_out.B bgr_partition_out.G \
+  bgr_partition_out.R bgr_ext_line.bgro bgr_ext_plane.bgro bgr_ext.A \
+  bgr_ext.B bgr_ext.G bgr_ext.R bgr_bgra_out.bgra bgr_bgr_out.bgr \
+  bgr_rgbo_out.rgbo
+:
