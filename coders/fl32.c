@@ -187,6 +187,16 @@ static Image *ReadFL32Image(const ImageInfo *image_info,
   if ((EOFBlob(image) != MagickFalse) || (image->columns == 0) ||
       (image->rows == 0) || (channels == 0) || (channels >= MaxPixelChannels))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if (image_info->ping == MagickFalse)
+    {
+      MagickSizeType
+        available;
+
+      if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          ((MagickSizeType) image->rows >
+           ((available/((MagickSizeType) channels*sizeof(float)))/image->columns)))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    }
   switch (channels)
   {
     case 1:
@@ -222,8 +232,9 @@ static Image *ReadFL32Image(const ImageInfo *image_info,
         row must be read as multispectral data, not as 3-channel RGB.
       */
       image->colorspace=sRGBColorspace;
-      if (SetPixelMetaChannels(image,channels-3,exception) == MagickFalse)
-        return(DestroyImageList(image));
+      if ((channels-3) >= (size_t) (MaxPixelChannels-MetaPixelChannels))
+        ThrowReaderException(CorruptImageError,"MaximumChannelsExceeded");
+      image->number_meta_channels=channels-3;
       quantum_type=MultispectralQuantum;
       break;
     }

@@ -2060,6 +2060,132 @@ MagickExport MagickSizeType GetBlobSize(const Image *image)
 %                                                                             %
 %                                                                             %
 %                                                                             %
+%   G e t B l o b R e m a i n i n g S i z e                                   %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetBlobRemainingSize() reports the unread byte count of an uncompressed,
+%  seekable blob (regular file, in-memory blob, or seekable custom stream).
+%  It returns MagickFalse for compressed streams (ZipStream, BZipStream),
+%  pipes, FIFOs, and non-seekable streams whose uncompressed remaining size
+%  cannot be determined from the underlying stream.
+%
+%  The format of the GetBlobRemainingSize method is:
+%
+%      MagickBooleanType GetBlobRemainingSize(const Image *image,
+%        MagickSizeType *remaining)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image.
+%
+%    o remaining: receives the number of unread bytes when MagickTrue is
+%      returned, or 0 otherwise.
+%
+*/
+MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,
+  MagickSizeType *remaining)
+{
+  BlobInfo
+    *magick_restrict blob_info;
+
+  MagickOffsetType
+    offset;
+
+  MagickSizeType
+    blob_size;
+
+  assert(image != (const Image *) NULL);
+  assert(image->signature == MagickCoreSignature);
+  assert(image->blob != (BlobInfo *) NULL);
+  if (remaining != (MagickSizeType *) NULL)
+    *remaining=0;
+  blob_info=image->blob;
+  switch (blob_info->type)
+  {
+    case BlobStream:
+    {
+      if (blob_info->offset < 0)
+        return(MagickFalse);
+      if (remaining != (MagickSizeType *) NULL)
+        {
+          if ((MagickSizeType) blob_info->offset >=
+              (MagickSizeType) blob_info->length)
+            *remaining=0;
+          else
+            *remaining=(MagickSizeType) blob_info->length-
+              (MagickSizeType) blob_info->offset;
+        }
+      return(MagickTrue);
+    }
+    case FileStream:
+    {
+      int
+        file_descriptor;
+
+      struct stat
+        properties;
+
+      if (blob_info->file_info.file == (FILE *) NULL)
+        return(MagickFalse);
+      file_descriptor=fileno(blob_info->file_info.file);
+      if (file_descriptor == -1)
+        return(MagickFalse);
+      if (fstat_utf8(file_descriptor,&properties) != 0)
+        return(MagickFalse);
+      if ((S_ISREG(properties.st_mode) == 0) || (properties.st_size < 0))
+        return(MagickFalse);
+      offset=ftell(blob_info->file_info.file);
+      if (offset < 0)
+        return(MagickFalse);
+      blob_size=(MagickSizeType) properties.st_size;
+      if (remaining != (MagickSizeType *) NULL)
+        {
+          if ((MagickSizeType) offset >= blob_size)
+            *remaining=0;
+          else
+            *remaining=blob_size-(MagickSizeType) offset;
+        }
+      return(MagickTrue);
+    }
+    case CustomStream:
+    {
+      if ((blob_info->custom_stream->teller == (CustomStreamTeller) NULL) ||
+          (blob_info->custom_stream->seeker == (CustomStreamSeeker) NULL))
+        return(MagickFalse);
+      offset=TellBlob(image);
+      if (offset < 0)
+        return(MagickFalse);
+      blob_size=GetBlobSize(image);
+      if (blob_size == 0)
+        return(MagickFalse);
+      if (remaining != (MagickSizeType *) NULL)
+        {
+          if ((MagickSizeType) offset >= blob_size)
+            *remaining=0;
+          else
+            *remaining=blob_size-(MagickSizeType) offset;
+        }
+      return(MagickTrue);
+    }
+    case UndefinedStream:
+    case StandardStream:
+    case PipeStream:
+    case ZipStream:
+    case BZipStream:
+    case FifoStream:
+    default:
+      return(MagickFalse);
+  }
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 +   G e t B l o b S t r e a m D a t a                                         %
 %                                                                             %
 %                                                                             %

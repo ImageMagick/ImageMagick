@@ -232,17 +232,32 @@ static Image *ReadQOIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   colorspace=(size_t) ReadBlobByte(image);
   if (EOFBlob(image) != MagickFalse)
     ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
-  if (colorspace == QOI_SRGB)
-    (void) SetImageColorspace(image,sRGBColorspace,exception);
-  else if (colorspace == QOI_LINEAR)
-    (void) SetImageColorspace(image,RGBColorspace,exception);
-  else
+  if (colorspace == QOI_LINEAR)
+    {
+      image->colorspace=RGBColorspace;
+      image->rendering_intent=UndefinedIntent;
+      image->gamma=1.0;
+      (void) memset(&image->chromaticity,0,sizeof(image->chromaticity));
+    }
+  else if (colorspace != QOI_SRGB)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (image->ping != MagickFalse)
     {
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
+  {
+    MagickSizeType
+      available;
+
+    /*
+      Each QOI_OP_RUN byte encodes at most 62 pixels; every other chunk is at
+      least one byte per pixel.
+    */
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        (((((MagickSizeType) image->columns*image->rows)-1)/62+1) > available))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
