@@ -442,19 +442,40 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
         (void) CloseBlob(image);
         return(GetFirstImageInList(image));
       }
-    status=SetImageExtent(image,image->columns,image->rows,exception);
-    if (status == MagickFalse)
-      return(DestroyImageList(image));
     if (sun_info.length == 0)
-      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-    number_pixels=(MagickSizeType) image->columns*image->rows;
-    if ((sun_info.type != RT_ENCODED) &&
-        ((number_pixels*sun_info.depth) > ((MagickSizeType) 8*sun_info.length)))
-      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-    if (HeapOverflowSanityCheckGetSize(sun_info.width,sun_info.depth,&bytes_per_line) != MagickFalse)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if (sun_info.length > GetBlobSize(image))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    number_pixels=(MagickSizeType) image->columns*image->rows;
+    if ((sun_info.type != RT_ENCODED) &&
+        (number_pixels > (((MagickSizeType) 8*sun_info.length)/sun_info.depth)))
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    if (HeapOverflowSanityCheckGetSize(sun_info.width,sun_info.depth,
+        &bytes_per_line) != MagickFalse)
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    height=sun_info.height;
+    if ((height == 0) || (sun_info.width == 0) || (sun_info.depth == 0) ||
+        ((bytes_per_line/sun_info.depth) != sun_info.width))
+      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
+    quantum=sun_info.depth == 1 ? 15 : 7;
+    if (bytes_per_line > (MAGICK_SIZE_MAX-quantum))
+      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
+    bytes_per_line+=quantum;
+    bytes_per_line<<=1;
+    if ((bytes_per_line >> 1) != ((size_t) sun_info.width*sun_info.depth+quantum))
+      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
+    bytes_per_line>>=4;
+    if (HeapOverflowSanityCheckGetSize(height,bytes_per_line,
+        &pixels_length) != MagickFalse)
+      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
+    if (image->rows > (MAGICK_SIZE_MAX-pixels_length))
+      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
+    if ((sun_info.type == RT_ENCODED) &&
+        ((MagickSizeType) pixels_length > ((MagickSizeType) 256*sun_info.length)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
     sun_data=(unsigned char *) AcquireQuantumMemory(sun_info.length,
       sizeof(*sun_data));
     if (sun_data == (unsigned char *) NULL)
@@ -465,32 +486,6 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
       {
         sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
         ThrowReaderException(CorruptImageError,"UnableToReadImageData");
-      }
-    height=sun_info.height;
-    if ((height == 0) || (sun_info.width == 0) || (sun_info.depth == 0) ||
-        ((bytes_per_line/sun_info.depth) != sun_info.width))
-      {
-        sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
-        ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-      }
-    quantum=sun_info.depth == 1 ? 15 : 7;
-    bytes_per_line+=quantum;
-    bytes_per_line<<=1;
-    if ((bytes_per_line >> 1) != ((size_t) sun_info.width*sun_info.depth+quantum))
-      {
-        sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
-        ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-      }
-    bytes_per_line>>=4;
-    if (HeapOverflowSanityCheckGetSize(height,bytes_per_line,&pixels_length) != MagickFalse)
-      {
-        sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
-        ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-      }
-    if (image->rows > (MAGICK_SIZE_MAX-pixels_length))
-      {
-        sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
-        ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
       }
     sun_pixels=(unsigned char *) AcquireQuantumMemory(pixels_length+image->rows,
       sizeof(*sun_pixels));

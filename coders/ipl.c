@@ -195,7 +195,9 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     quantum_type;
 
   size_t
-    extent;
+    channels,
+    extent,
+    frames;
 
   /*
    Open Image
@@ -300,9 +302,22 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       quantum_format = UnsignedQuantumFormat;
       break;
   }
+  if (ipl_info.z == 0UL)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  channels=(ipl_info.colors == 1UL) ? 1UL : 3UL;
+  if (ipl_info.time > 0UL)
+    {
+      if (HeapOverflowSanityCheckGetSize((size_t) ipl_info.z,
+          (size_t) ipl_info.time,&frames) != MagickFalse)
+        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    }
+  else
+    frames=1UL;
   if (HeapOverflowSanityCheckGetSize(ipl_info.width,ipl_info.height,&extent) != MagickFalse)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (HeapOverflowSanityCheckGetSize(extent,ipl_info.z,&extent) != MagickFalse)
+  if (HeapOverflowSanityCheckGetSize(extent,channels,&extent) != MagickFalse)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  if (HeapOverflowSanityCheckGetSize(extent,frames,&extent) != MagickFalse)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (HeapOverflowSanityCheckGetSize(extent,ipl_info.depth/8,&extent) != MagickFalse)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -399,7 +414,7 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
                  image->filename);
       break;
     }
-   if (t_count < (size_t) (ipl_info.z*ipl_info.time))
+   if (t_count < frames)
      {
       /*
        Proceed to next image.
@@ -416,7 +431,7 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       if (status == MagickFalse)
         break;
     }
-  } while (t_count < (size_t) (ipl_info.z*ipl_info.time));
+  } while (t_count < frames);
   CloseBlob(image);
   if (status == MagickFalse)
     return(DestroyImageList(image));

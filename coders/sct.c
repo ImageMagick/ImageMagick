@@ -137,14 +137,12 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
-  MagickSizeType
-    extent;
-
   Quantum
     pixel,
     *q;
 
   size_t
+    extent,
     number_pixels,
     separations,
     separations_mask,
@@ -219,8 +217,6 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->columns=StringToUnsignedLong((char *) buffer);
   count=ReadBlob(image,200,buffer);
   count=ReadBlob(image,768,buffer);
-  if (separations_mask == 0x0f)
-    SetImageColorspace(image,CMYKColorspace,exception);
   if ((image->columns < 1) || (image->rows < 1) ||
       (width < MagickEpsilon) || (height < MagickEpsilon))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -229,7 +225,7 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   */
   if ((separations < 1) || (separations > 4))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if ((image->colorspace == CMYKColorspace) && (separations != 4))
+  if ((separations_mask == 0x0f) && (separations != 4))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (EOFBlob(image) != MagickFalse)
     ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
@@ -243,6 +239,8 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->resolution.x*=10.0;
       image->resolution.y*=10.0;
     }
+  if (separations_mask == 0x0f)
+    image->colorspace=CMYKColorspace;
   if (image_info->ping != MagickFalse)
     {
       (void) CloseBlob(image);
@@ -251,8 +249,10 @@ static Image *ReadSCTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (HeapOverflowSanityCheckGetSize(image->columns,image->rows,
       &number_pixels) != MagickFalse)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  extent=(MagickSizeType) number_pixels*separations;
-  if (extent > GetBlobSize(image))
+  if (HeapOverflowSanityCheckGetSize(number_pixels,separations,
+      &extent) != MagickFalse)
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  if ((MagickSizeType) extent > GetBlobSize(image))
     {
       ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
         image->filename);

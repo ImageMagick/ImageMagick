@@ -1,0 +1,215 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for integer overflows in reader dimension and size checks.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..9"
+
+zeros()
+{
+  dd if=/dev/zero bs=1 count=$1 2>/dev/null
+}
+
+LIMITS="-limit memory 8MiB -limit map 8MiB -limit disk 8MiB"
+WIDE="-limit width 1000000000000000 -limit height 1000000000000000"
+
+# 1. SCT: 2147483648 * 2147483648 * 4 wraps 64-bit size_t to 0 (both <= ULONG_MAX on LLP64).
+{
+  zeros 80
+  printf 'CT'
+  zeros 942
+  printf '\000\004\000\017'
+  printf '%-14s%-14s%-12s%-12s' '10.0' '10.0' '2147483648' '2147483648'
+  zeros 968
+} > reader_overflow_sct_out.sct
+error=`LC_ALL=C ${MAGICK} $LIMITS $WIDE sct:reader_overflow_sct_out.sct null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok 1 - SCT 64-bit separations product overflow"
+    echo "# status=$status error=$error"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*|*MemoryAllocationFailed*|*"memory allocation failed"*)
+    echo "ok 1 - SCT 64-bit separations product overflow"
+    ;;
+  *)
+    echo "not ok 1 - SCT 64-bit separations product overflow"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 2. SCT: valid 2x2 CMYK image decodes cleanly and ping reports CMYK without cache allocation.
+{
+  zeros 80
+  printf 'CT'
+  zeros 942
+  printf '\000\004\000\017'
+  printf '%-14s%-14s%-12s%-12s' '10.0' '10.0' '2' '2'
+  zeros 968
+  printf '\377\377\000\000\200\200\000\000\377\377\000\000\200\200\000\000'
+} > reader_overflow_sct_ok_out.sct
+actual=`LC_ALL=C ${MAGICK} sct:reader_overflow_sct_ok_out.sct \
+  -format '%wx%h %[colorspace] %[pixel:p{0,0}]' info:- 2>/dev/null`
+ping_cs=`LC_ALL=C ${MAGICK} -ping sct:reader_overflow_sct_ok_out.sct \
+  -format '%wx%h %[colorspace]' info:- 2>/dev/null`
+big_ping=`LC_ALL=C ${MAGICK} identify $LIMITS $WIDE -ping \
+  -format '%wx%h %[colorspace]' sct:reader_overflow_sct_out.sct 2>/dev/null`
+if [ "X$actual" = "X2x2 CMYK cmyk(0,255,127,255)" ] && [ "X$ping_cs" = "X2x2 CMYK" ] && [ "X$big_ping" = "X2147483648x2147483648 CMYK" ]; then
+  echo "ok 2 - valid CMYK SCT decode and ping"
+else
+  echo "not ok 2 - valid CMYK SCT decode and ping"
+  echo "# actual='$actual' ping='$ping_cs' big_ping='$big_ping'"
+fi
+
+# 3. SUN: 2^30 * 2^30 * 32 wraps 64-bit MagickSizeType to 0.
+printf '\131\246\152\225\100\000\000\000\100\000\000\000\000\000\000\040\000\000\000\004\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_wrap_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS $WIDE sun:reader_overflow_sun_wrap_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok 3 - SUN 64-bit depth product overflow"
+    echo "# status=$status error=$error"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok 3 - SUN 64-bit depth product overflow"
+    ;;
+  *)
+    echo "not ok 3 - SUN 64-bit depth product overflow"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 4. SUN: impossible 16384x16384 dimensions rejected before SetImageExtent (raw).
+printf '\131\246\152\225\000\000\100\000\000\000\100\000\000\000\000\040\000\000\000\004\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_raw_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS sun:reader_overflow_sun_raw_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok 4 - SUN uncompressed bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok 4 - SUN uncompressed bounds rejected before pixel cache"
+    ;;
+  *)
+    echo "not ok 4 - SUN uncompressed bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 5. SUN: impossible 16384x16384 RLE rejected before SetImageExtent.
+printf '\131\246\152\225\000\000\100\000\000\000\100\000\000\000\000\010\000\000\000\004\000\000\000\002\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_rle_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS sun:reader_overflow_sun_rle_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok 5 - SUN RLE bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*)
+    echo "ok 5 - SUN RLE bounds rejected before pixel cache"
+    ;;
+  *)
+    echo "not ok 5 - SUN RLE bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 6. SUN: valid uncompressed round-trip and genuine RT_ENCODED (type=2) RLE decode.
+sun_none=`LC_ALL=C ${MAGICK} -size 7x5 xc:'#123456' -compress None \
+  sun:reader_overflow_sun_ok1_out.sun && LC_ALL=C ${MAGICK} \
+  sun:reader_overflow_sun_ok1_out.sun -format '%wx%h %[pixel:p{3,2}]' info:-`
+{
+  printf '\131\246\152\225\000\000\000\004\000\000\000\002\000\000\000\030'
+  printf '\000\000\000\006\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\200\013\042\200\013\146'
+} > reader_overflow_sun_ok2_out.sun
+sun_rle=`LC_ALL=C ${MAGICK} sun:reader_overflow_sun_ok2_out.sun \
+  -format '%wx%h %[pixel:p{0,0}] %[pixel:p{3,1}]' info:-`
+if [ "X$sun_none" = "X7x5 srgb(18,52,86)" ] && [ "X$sun_rle" = "X4x2 srgb(34,34,34) srgb(102,102,102)" ]; then
+  echo "ok 6 - valid SUN uncompressed and RT_ENCODED RLE decode"
+else
+  echo "not ok 6 - valid SUN uncompressed and RT_ENCODED RLE decode"
+  echo "# none='$sun_none' rle='$sun_rle'"
+fi
+
+# 7. IPL: z=65536, time=65536 wraps 32-bit z*time to 0.
+{
+  printf 'iiii'
+  zeros 8
+  printf 'data'
+  printf '\034\000\000\000\001\000\000\000\001\000\000\000\001\000\000\000'
+  printf '\000\000\001\000\000\000\001\000\000\000\000\000'
+  dd if=/dev/zero bs=1024 count=64 2>/dev/null
+} > reader_overflow_ipl_wrap_out.ipl
+error=`LC_ALL=C ${MAGICK} $LIMITS ipl:reader_overflow_ipl_wrap_out.ipl null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok 7 - IPL 32-bit z*time product overflow"
+    echo "# unexpectedly succeeded"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*|*ImproperImageHeader*|*"improper image header"*)
+    echo "ok 7 - IPL 32-bit z*time product overflow"
+    ;;
+  *)
+    echo "not ok 7 - IPL 32-bit z*time product overflow"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 8. IPL: channels and time included in pre-allocation extent check.
+{
+  printf 'iiii'
+  zeros 8
+  printf 'data'
+  printf '\034\000\000\000\001\000\000\000\001\000\000\000\003\000\000\000'
+  printf '\001\000\000\000\350\003\000\000\000\000\000\000\000'
+} > reader_overflow_ipl_time_out.ipl
+error=`LC_ALL=C ${MAGICK} $LIMITS ipl:reader_overflow_ipl_time_out.ipl null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok 8 - IPL channels and time extent check"
+    echo "# unexpectedly succeeded"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*)
+    echo "ok 8 - IPL channels and time extent check"
+    ;;
+  *)
+    echo "not ok 8 - IPL channels and time extent check"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# 9. IPL: valid multi-scene RGB round-trip.
+ipl_ok=`LC_ALL=C ${MAGICK} -size 4x3 xc:'#102030' -size 4x3 xc:'#405060' \
+  ipl:reader_overflow_ipl_ok_out.ipl && LC_ALL=C ${MAGICK} \
+  ipl:reader_overflow_ipl_ok_out.ipl -format '%n:%wx%h:%[pixel:p{0,0}] ' info:-`
+if [ "X$ipl_ok" = "X2:4x3:srgb(16,32,48) 2:4x3:srgb(64,80,96) " ]; then
+  echo "ok 9 - valid multi-scene IPL round-trip"
+else
+  echo "not ok 9 - valid multi-scene IPL round-trip"
+  echo "# got='$ipl_ok'"
+fi
+
+rm -f reader_overflow_*out.*
+:
