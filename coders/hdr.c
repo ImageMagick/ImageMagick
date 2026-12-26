@@ -434,8 +434,7 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (MagickSizeType) 4+8*((((MagickSizeType) image->columns-1)/127)+1) :
             (MagickSizeType) 4*image->columns;
           if ((MagickSizeType) image->rows > (available/min_row_bytes))
-            ThrowReaderException(CorruptImageError,
-              "InsufficientImageDataInFile");
+            ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
         }
     }
     status=SetImageExtent(image,image->columns,image->rows,exception);
@@ -445,8 +444,7 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Read RGBE (red+green+blue+exponent) pixels.
   */
-  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,4*
-    sizeof(*pixels));
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,4*sizeof(*pixels));
   if (pixels == (unsigned char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   (void) memset(pixels,0,4*image->columns*sizeof(*pixels));

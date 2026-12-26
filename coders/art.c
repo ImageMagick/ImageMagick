@@ -155,8 +155,7 @@ static Image *ReadARTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       available;
 
     if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
-        ((MagickSizeType) image->rows >
-         (available/((((MagickSizeType) image->columns-1)/8)+1))))
+        ((MagickSizeType) image->rows > (available/((((MagickSizeType) image->columns-1)/8)+1))))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   }
   status=SetImageExtent(image,image->columns,image->rows,exception);

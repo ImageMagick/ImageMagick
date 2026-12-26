@@ -193,8 +193,7 @@ static Image *ReadFL32Image(const ImageInfo *image_info,
         available;
 
       if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
-          ((MagickSizeType) image->rows >
-           ((available/((MagickSizeType) channels*sizeof(float)))/image->columns)))
+          ((MagickSizeType) image->rows > ((available/((MagickSizeType) channels*sizeof(float)))/image->columns)))
         ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     }
   switch (channels)

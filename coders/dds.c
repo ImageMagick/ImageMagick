@@ -3149,13 +3149,10 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   if ((dds_info.width == 0) || (dds_info.height == 0))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-
   if ((num_images == 0) || (num_images > GetBlobSize(image)))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-
   if (AcquireMagickResource(ListLengthResource,num_images) == MagickFalse)
     ThrowReaderException(ResourceLimitError,"ListLengthExceedsLimit");
-
   option=GetImageOption(image_info,"dds:skip-mipmaps");
   if (IsStringFalse(option) != MagickFalse)
     read_mipmaps=MagickTrue;
@@ -3196,8 +3193,7 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
           if (compression == NoCompression)
             {
               if ((MagickSizeType) image->rows > (available/image->columns))
-                ThrowReaderException(CorruptImageError,
-                  "InsufficientImageDataInFile");
+                ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
             }
           else
             {
@@ -3210,8 +3206,7 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
               blocks_x=(((MagickSizeType) image->columns-1)/4)+1;
               blocks_y=(((MagickSizeType) image->rows-1)/4)+1;
               if (blocks_y > ((available/block_size)/blocks_x))
-                ThrowReaderException(CorruptImageError,
-                  "InsufficientImageDataInFile");
+                ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
             }
         }
     }

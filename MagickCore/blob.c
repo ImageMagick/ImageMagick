@@ -2085,8 +2085,7 @@ MagickExport MagickSizeType GetBlobSize(const Image *image)
 %      returned, or 0 otherwise.
 %
 */
-MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,
-  MagickSizeType *remaining)
+MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,MagickSizeType *remaining)
 {
   BlobInfo
     *magick_restrict blob_info;
@@ -2111,12 +2110,10 @@ MagickExport MagickBooleanType GetBlobRemainingSize(const Image *image,
         return(MagickFalse);
       if (remaining != (MagickSizeType *) NULL)
         {
-          if ((MagickSizeType) blob_info->offset >=
-              (MagickSizeType) blob_info->length)
+          if ((MagickSizeType) blob_info->offset >= (MagickSizeType) blob_info->length)
             *remaining=0;
           else
-            *remaining=(MagickSizeType) blob_info->length-
-              (MagickSizeType) blob_info->offset;
+            *remaining=(MagickSizeType) blob_info->length-(MagickSizeType) blob_info->offset;
         }
       return(MagickTrue);
     }
