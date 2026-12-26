@@ -73,6 +73,7 @@ TESTS_TESTS = \
   tests/cli-policy.tap \
   tests/cli-property.tap \
   tests/cli-reader-blob-size.tap \
+  tests/cli-reader-size-overflows.tap \
   tests/cli-svg.tap \
   tests/cli-retinex.tap \
   tests/cli-statistic.tap \
