@@ -377,33 +377,71 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
       while ((c != EOF) && (isspace((int) ((unsigned char) c)) != 0))
         c=ReadBlobByte(image);
   }
-  if (LocaleCompare(format,"32-bit_rle_rgbe") == 0)
-    (void) SetImageColorspace(image,RGBColorspace,exception);
-  else if (LocaleCompare(format,"32-bit_rle_xyze") == 0)
-    (void) SetImageColorspace(image,XYZColorspace,exception);
-  else
-    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (chromaticity_count == 8)
+  {
+    ColorspaceType
+      colorspace;
+
+    if (LocaleCompare(format,"32-bit_rle_rgbe") == 0)
+      colorspace=RGBColorspace;
+    else if (LocaleCompare(format,"32-bit_rle_xyze") == 0)
+      colorspace=XYZColorspace;
+    else
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    if ((image->columns == 0) || (image->rows == 0))
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    /*
+      Apply colorspace metadata without syncing the pixel cache yet so ping
+      and the remaining-size check run before any cache allocation, and
+      SetImageExtent() allocates the cache once in the target colorspace.
+    */
+    image->colorspace=colorspace;
+    image->rendering_intent=UndefinedIntent;
+    image->gamma=1.0;
+    (void) memset(&image->chromaticity,0,sizeof(image->chromaticity));
+    if (chromaticity_count == 8)
+      {
+        image->chromaticity.red_primary.x=chromaticity[0];
+        image->chromaticity.red_primary.y=chromaticity[1];
+        image->chromaticity.green_primary.x=chromaticity[2];
+        image->chromaticity.green_primary.y=chromaticity[3];
+        image->chromaticity.blue_primary.x=chromaticity[4];
+        image->chromaticity.blue_primary.y=chromaticity[5];
+        image->chromaticity.white_point.x=white_point[0];
+        image->chromaticity.white_point.y=white_point[1];
+      }
+    image->compression=HDRIsRunlengthEncoded(image->columns) ?
+      RLECompression : NoCompression;
+    if (image_info->ping != MagickFalse)
+      {
+        (void) CloseBlob(image);
+        return(GetFirstImageInList(image));
+      }
     {
-      image->chromaticity.red_primary.x=chromaticity[0];
-      image->chromaticity.red_primary.y=chromaticity[1];
-      image->chromaticity.green_primary.x=chromaticity[2];
-      image->chromaticity.green_primary.y=chromaticity[3];
-      image->chromaticity.blue_primary.x=chromaticity[4];
-      image->chromaticity.blue_primary.y=chromaticity[5];
-      image->chromaticity.white_point.x=white_point[0];
-      image->chromaticity.white_point.y=white_point[1];
+      MagickSizeType
+        available;
+
+      /*
+        Each flat scanline takes 4 * columns bytes; each new-style RLE scanline
+        takes a 4-byte header plus four planes of at least 2 bytes per 127
+        samples (strictly smaller than 4 * columns whenever RLE is enabled).
+      */
+      if (GetBlobRemainingSize(image,&available) != MagickFalse)
+        {
+          MagickSizeType
+            min_row_bytes;
+
+          min_row_bytes=image->compression == RLECompression ?
+            (MagickSizeType) 4+8*((((MagickSizeType) image->columns-1)/127)+1) :
+            (MagickSizeType) 4*image->columns;
+          if ((MagickSizeType) image->rows > (available/min_row_bytes))
+            ThrowReaderException(CorruptImageError,
+              "InsufficientImageDataInFile");
+        }
     }
-  image->compression=HDRIsRunlengthEncoded(image->columns) ?
-    RLECompression : NoCompression;
-  if (image_info->ping != MagickFalse)
-    {
-      (void) CloseBlob(image);
-      return(GetFirstImageInList(image));
-    }
-  status=SetImageExtent(image,image->columns,image->rows,exception);
-  if (status == MagickFalse)
-    return(DestroyImageList(image));
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      return(DestroyImageList(image));
+  }
   /*
     Read RGBE (red+green+blue+exponent) pixels.
   */

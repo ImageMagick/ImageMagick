@@ -505,6 +505,10 @@ static Image *ReadVIPSImage(const ImageInfo *image_info,
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (image_info->ping == MagickFalse)
     {
+      MagickSizeType
+        available,
+        pixel_bytes;
+
       /*
         Validate before any pixel cache gets allocated.
       */
@@ -515,6 +519,11 @@ static Image *ReadVIPSImage(const ImageInfo *image_info,
         ThrowReaderException(CoderError,"Unsupported number of channels");
       if (coding != VIPSCodingNONE)
         ThrowReaderException(CoderError,"Unsupported coding");
+      pixel_bytes=(MagickSizeType) channels*(image->depth/8);
+      if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          ((MagickSizeType) image->rows > ((available/pixel_bytes)/
+           image->columns)))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)

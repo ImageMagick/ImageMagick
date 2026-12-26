@@ -109,7 +109,7 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
     status;
 
   MagickSizeType
-    blob_size,
+    available,
     length;
 
   Quantum
@@ -157,19 +157,17 @@ static Image *ReadMONOImage(const ImageInfo *image_info,
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
+  /*
+    Reject files that are too small for the requested dimensions before
+    allocating the pixel cache (only when the blob size is known).
+  */
+  length=(((MagickSizeType) image->columns-1)/8)+1;
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) image->rows > (available/length)))
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
-  /*
-    Reject files that are too small for the requested dimensions before
-    committing to the pixel loop (only when the blob size is known).
-  */
-  length=(MagickSizeType) ((image->columns+7)/8);
-  blob_size=GetBlobSize(image);
-  if ((blob_size != 0) && ((MagickSizeType) image->offset <= blob_size) &&
-      ((MagickSizeType) image->rows > ((blob_size-(MagickSizeType)
-        image->offset)/length)))
-    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   /*
     Convert bi-level image to pixel packets.
   */

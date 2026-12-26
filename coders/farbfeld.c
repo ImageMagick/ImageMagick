@@ -190,6 +190,14 @@ static Image *ReadFARBFELDImage(const ImageInfo *image_info,
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
+  {
+    MagickSizeType
+      available;
+
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((MagickSizeType) image->rows > ((available/8)/image->columns)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));

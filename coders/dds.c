@@ -3187,6 +3187,34 @@ static Image *ReadDDSImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->depth=8;
     if (image_info->ping != MagickFalse)
       continue;
+    {
+      MagickSizeType
+        available;
+
+      if (GetBlobRemainingSize(image,&available) != MagickFalse)
+        {
+          if (compression == NoCompression)
+            {
+              if ((MagickSizeType) image->rows > (available/image->columns))
+                ThrowReaderException(CorruptImageError,
+                  "InsufficientImageDataInFile");
+            }
+          else
+            {
+              MagickSizeType
+                block_size,
+                blocks_x,
+                blocks_y;
+
+              block_size=(compression == DXT1Compression) ? 8UL : 16UL;
+              blocks_x=(((MagickSizeType) image->columns-1)/4)+1;
+              blocks_y=(((MagickSizeType) image->rows-1)/4)+1;
+              if (blocks_y > ((available/block_size)/blocks_x))
+                ThrowReaderException(CorruptImageError,
+                  "InsufficientImageDataInFile");
+            }
+        }
+    }
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
