@@ -1110,6 +1110,12 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
       status=SetImageStorageClass(image,DirectClass,exception);
       if (status == MagickFalse)
         break;
+      if (image->alpha_trait == UndefinedPixelTrait)
+        {
+          status=SetImageAlpha(image,OpaqueAlpha,exception);
+          if (status == MagickFalse)
+            break;
+        }
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(status) \

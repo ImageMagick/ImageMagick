@@ -18,11 +18,16 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..15"
+echo "1..40"
 
 # First pixel alpha, read back at depth 8.
 read_alpha() {
   ${MAGICK} "$1:$2" -depth 8 RGBA:- | od -An -v -tu1 | awk '{print $4; exit}'
+}
+
+# First pixel RGBA, read back at depth 8.
+read_rgba() {
+  ${MAGICK} "$1:$2" -depth 8 RGBA:- | od -An -v -tu1 | awk '{print $1, $2, $3, $4; exit}'
 }
 
 # Channel count field of an FL32 header (bytes 13 to 16, LSB order).
@@ -33,6 +38,15 @@ fl32_header() {
 # Number of components in the first pixel tuple of a TXT file.
 txt_tuple() {
   sed -n '2p' "$1" | cut -d'(' -f2 | cut -d')' -f1 | awk -F, '{print NF}'
+}
+
+# Component N of the first pixel tuple of a TXT file.
+txt_value() {
+  sed -n '2p' "$1" | cut -d'(' -f2 | cut -d')' -f1 | awk -F, -v n="$2" '{print $n}'
+}
+
+check() {
+  [ "$3" = "$2" ] && echo "ok" || echo "not ok # $1: $3"
 }
 
 # -alpha Associate and -alpha Deactivate set CopyPixelTrait; the writers must
@@ -70,5 +84,83 @@ ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0.25)' -alpha Associate \
 actual=$(${MAGICK} identify -format '%C' dds:alpha_dds_out.dds)
 [ "$actual" = "DXT1" ] && echo "ok" || echo "not ok # dxt1 option: $actual"
 
-rm -f alpha_dds_out.dds alpha_fl32_out.fl32 alpha_txt_out.txt
+# A channel mask that excludes a color channel before alpha must not shift the
+# FL32 channel count or leak excluded TXT channels.
+for mask in RG RB GB; do
+  for pre in "" "-alpha Associate"; do
+    ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' $pre -channel ${mask} \
+      fl32:alpha_fl32_out.fl32
+    check "FL32 ${pre:-plain} -channel ${mask}" "64" \
+      "$(read_alpha fl32 alpha_fl32_out.fl32)"
+  done
+done
+
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel R txt:alpha_txt_out.txt
+check "TXT -channel R" "255 0 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG txt:alpha_txt_out.txt
+check "TXT -channel RG" "255 128 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
+  -channel R txt:alpha_txt_out.txt
+check "TXT -alpha Associate -channel R" "64 0 0 64" \
+  "$(read_rgba txt alpha_txt_out.txt)"
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
+  -channel RG txt:alpha_txt_out.txt
+check "TXT -alpha Associate -channel RG" "64 32 0 64" \
+  "$(read_rgba txt alpha_txt_out.txt)"
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel A txt:alpha_txt_out.txt
+check "TXT -channel A" "0 0 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG \
+  miff:alpha_mask.miff
+${MAGICK} miff:alpha_mask.miff fl32:alpha_fl32_out.fl32
+check "MIFF mask RG FL32" "64" "$(read_alpha fl32 alpha_fl32_out.fl32)"
+${MAGICK} miff:alpha_mask.miff txt:alpha_txt_out.txt
+check "MIFF mask RG TXT" "255 128 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+
+printf '0,0:65535,32768,16384,16384,8192\n1,0:65535,32768,16384,16384,8192\n' \
+  > alpha_meta.txt
+${MAGICK} -size 2x1 -colorspace sRGB -define ftxt:hasalpha=true \
+  -define ftxt:nummeta=1 ftxt:alpha_meta.txt -colorspace sRGB -alpha Associate \
+  fl32:alpha_fl32_out.fl32
+check "FL32 1 meta Associate channels" "04000000" \
+  "$(fl32_header alpha_fl32_out.fl32)"
+check "FL32 1 meta Associate alpha" "64" \
+  "$(read_alpha fl32 alpha_fl32_out.fl32)"
+
+${MAGICK} -size 2x1 'xc:rgba(64,32,16,0.25)' -colorspace CMYK -alpha Associate \
+  -channel RGB fl32:alpha_fl32_out.fl32
+actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
+check "CMYK channel RGB Associate FL32" "04000000 64" "$actual"
+${MAGICK} -size 2x1 'xc:rgba(64,32,16,0.25)' -colorspace CMYK -alpha Associate \
+  -channel RGB txt:alpha_txt_out.txt
+check "CMYK channel RGB Associate TXT components" "5" \
+  "$(txt_tuple alpha_txt_out.txt)"
+check "CMYK channel RGB Associate TXT K" "0" \
+  "$(txt_value alpha_txt_out.txt 4)"
+check "CMYK channel RGB Associate TXT alpha" "64" \
+  "$(read_alpha txt alpha_txt_out.txt)"
+
+# -alpha Associate on an image without an alpha channel creates an opaque one.
+actual="$(${MAGICK} -size 2x1 xc:red -alpha Associate -depth 8 RGBA:- | \
+  od -An -v -tu1 | awk '{print $4; exit}')"
+check "opaque Associate raw alpha" "255" "$actual"
+${MAGICK} -size 2x1 xc:red -alpha Associate dds:alpha_dds_out.dds
+actual="$(${MAGICK} identify -format '%C' dds:alpha_dds_out.dds) $(read_alpha dds alpha_dds_out.dds)"
+check "opaque Associate DDS" "DXT5 255" "$actual"
+${MAGICK} -size 2x1 xc:red -alpha Associate fl32:alpha_fl32_out.fl32
+actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
+check "opaque Associate FL32" "04000000 255" "$actual"
+${MAGICK} -size 2x1 xc:red -alpha Associate txt:alpha_txt_out.txt
+actual="$(txt_tuple alpha_txt_out.txt) $(read_alpha txt alpha_txt_out.txt)"
+check "opaque Associate TXT" "4 255" "$actual"
+
+for alpha in Copy Discrete; do
+  ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0.25)' -alpha ${alpha} \
+    dds:alpha_dds_out.dds
+  check "alpha ${alpha} DDS" "DXT5" \
+    "$(${MAGICK} identify -format '%C' dds:alpha_dds_out.dds)"
+done
+
+rm -f alpha_dds_out.dds alpha_fl32_out.fl32 alpha_txt_out.txt \
+  alpha_mask.miff alpha_meta.txt
 :
