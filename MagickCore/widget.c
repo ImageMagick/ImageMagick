@@ -1141,17 +1141,31 @@ static void XEditText(Display *display,XWidgetInfo *text_info,
     default:
     {
       char
-        *p,
-        *q;
+        *cursor;
 
-      int
-        i;
+      size_t
+        cursor_offset,
+        length,
+        text_length;
 
       if (state & ControlState)
         break;
       if (*text == '\0')
         break;
-      if ((Extent(text_info->text)+1) >= (int) MagickPathExtent)
+      length=strlen(text);
+      if (text_info->highlight != MagickFalse)
+        {
+          cursor_offset=0;
+          text_length=0;
+        }
+      else
+        {
+          text_length=strlen(text_info->text);
+          cursor_offset=(size_t) (text_info->cursor-text_info->text);
+          if (cursor_offset > text_length)
+            break;
+        }
+      if ((length >= (size_t) MagickPathExtent-text_length))
         (void) XBell(display,0);
       else
         {
@@ -1161,23 +1175,17 @@ static void XEditText(Display *display,XWidgetInfo *text_info,
                 Erase the entire line of text.
               */
               *text_info->text='\0';
-              text_info->cursor=text_info->text;
               text_info->marker=text_info->text;
-              text_info->highlight=MagickFalse;
             }
           /*
             Insert a string into the text.
           */
-          q=text_info->text+Extent(text_info->text)+strlen(text);
-          for (i=0; i <= Extent(text_info->cursor); i++)
-          {
-            if ((q-Extent(text)) > text_info->text)
-              *q=(*(q-Extent(text)));
-            q--;
-          }
-          p=text;
-          for (i=0; i < Extent(text); i++)
-            *text_info->cursor++=(*p++);
+          cursor=text_info->text+cursor_offset;
+          (void) memmove(cursor+length,cursor,
+            strlen(cursor)+1);
+          (void) memcpy(cursor,text,length);
+          text_info->cursor=cursor+length;
+          text_info->highlight=MagickFalse;
         }
       break;
     }
