@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for image property escapes.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..3"
+
+# A palette image with 2 colormap entries, but 256 unique colors because each
+# pixel has its own alpha value.
+{
+  printf 'id=ImageMagick  version=1.0\nclass=PseudoClass colors=2 '
+  printf 'alpha-trait=Blend\ncolumns=16 rows=16 depth=8\ncolorspace=sRGB\n'
+  printf '\014\n:\032'
+  printf '\000\000\000\377\000\000'
+  i=0
+  while [ $i -lt 256 ]; do
+    printf "\\000\\`printf '%03o' $i`"
+    i=`expr $i + 1`
+  done
+} > property_colors.miff
+
+# %[colors] reports the number of unique colors.
+colors=`${MAGICK} property_colors.miff -format '%[colors] %k' info:-`
+[ "X$colors" = "X256 256" ] && echo "ok" || {
+  echo "not ok"
+  echo "# expected '256 256', got '$colors'"
+}
+
+# Expanding %[colors] must not change the colormap size (GHSA-444q-5mgv-7gm9).
+entries=`${MAGICK} property_colors.miff -set my '%[colors]' -verbose info:- | \
+  sed -n 's/^ *Colormap entries: *//p'`
+[ "X$entries" = "X2" ] && echo "ok" || {
+  echo "not ok"
+  echo "# expected 2 colormap entries, got '$entries'"
+}
+
+# Colormap operators must stay in bounds after %[colors] is expanded.
+${MAGICK} property_colors.miff -set my '%[colors]' -negate -modulate 90 \
+  -contrast -level 10%,90% -normalize property_colors_out.miff && \
+  echo "ok" || echo "not ok"
+
+rm -f property_colors.miff property_colors_out.miff
+:

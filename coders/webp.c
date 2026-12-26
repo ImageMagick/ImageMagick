@@ -1088,7 +1088,7 @@ static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
     if (status == MagickFalse)
       break;
     effective_delta=(size_t) CastDoubleToSizeT((double) frame->delay*1000.0*
-      MagickSafeReciprocal((double) frame->ticks_per_second));
+      MagickSafeReciprocal((double) frame->ticks_per_second)+0.5);
     if (effective_delta < 10)
       {
         /*
@@ -1104,7 +1104,7 @@ static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
 
             previous_delta=(size_t) CastDoubleToSizeT(
               (double) frame->previous->delay*1000.0*MagickSafeReciprocal(
-              (double) frame->previous->ticks_per_second));
+              (double) frame->previous->ticks_per_second)+0.5);
             if (previous_delta >= 10)
               effective_delta=previous_delta;
           }

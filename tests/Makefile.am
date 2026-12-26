@@ -51,6 +51,7 @@ TESTS_XFAIL_TESTS =
 
 TESTS_TESTS = \
   tests/cli-alpha-export.tap \
+  tests/cli-bgr.tap \
   tests/cli-bmp.tap \
   tests/cli-colorspace.tap \
   tests/cli-compose-formulas.tap \
@@ -70,6 +71,7 @@ TESTS_TESTS = \
   tests/cli-pipe.tap \
   tests/cli-png.tap \
   tests/cli-policy.tap \
+  tests/cli-property.tap \
   tests/cli-svg.tap \
   tests/cli-retinex.tap \
   tests/cli-statistic.tap \
@@ -78,6 +80,7 @@ TESTS_TESTS = \
   tests/cli-uhdr-encoder.tap \
   tests/cli-uhdr-resize-filter.tap \
   tests/cli-webp-animation.tap \
+  tests/cli-webp.tap \
   tests/cli-xcf.tap \
   tests/cli-video.tap \
   tests/validate-colorspace.tap \
