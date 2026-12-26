@@ -138,6 +138,7 @@ struct _LoadContext
   ddjvu_document_t *document;
   ddjvu_page_t *page;
   int streamid;
+  int stream_closed;
   int pages;
   Image *image;
 };
@@ -170,6 +171,8 @@ pump_data_until_message(LoadContext *lc,Image *image) /* ddjvu_context_t *contex
         size_t size;
         ddjvu_message_t *message;
 
+        if (lc->stream_closed)
+                return NULL;
         /* i might check for a condition! */
         size=0;
         while (!(message = ddjvu_message_peek(lc->context))
@@ -181,6 +184,7 @@ pump_data_until_message(LoadContext *lc,Image *image) /* ddjvu_context_t *contex
         if (size)
                 ddjvu_stream_write(lc->document, lc->streamid, (char *) data, size);
         ddjvu_stream_close(lc->document, lc->streamid, 0);
+        lc->stream_closed=1;
         return NULL;
 }
 #define DEBUG 0
@@ -229,6 +233,13 @@ process_message(ddjvu_message_t *message)
 
 
    switch (message->m_any.tag){
+   case DDJVU_NEWSTREAM:
+   {
+      if (message->m_newstream.streamid != 0)
+         ddjvu_stream_close(message->m_any.document,
+           message->m_newstream.streamid, 0);
+      break;
+   }
    case DDJVU_DOCINFO:
    {
       ddjvu_document_t* document= message->m_any.document;
@@ -307,6 +318,32 @@ process_message(ddjvu_message_t *message)
       printf("unexpected\n");
    };
   return((int) message->m_any.tag);
+}
+
+static MagickBooleanType
+wait_for_job(LoadContext *lc,Image *image,ddjvu_job_t *job)
+{
+  ddjvu_message_t
+    *message;
+
+  int
+    tag;
+
+  for (;;)
+    {
+      while ((message=ddjvu_message_peek(lc->context)) != NULL)
+        {
+          tag=process_message(message);
+          ddjvu_message_pop(lc->context);
+          if (tag == DDJVU_ERROR)
+            return(MagickFalse);
+        }
+      if (ddjvu_job_done(job))
+        return(ddjvu_job_error(job) ? MagickFalse : MagickTrue);
+      message=pump_data_until_message(lc,image);
+      if ((message == NULL) && !ddjvu_job_done(job))
+        (void) ddjvu_message_wait(lc->context);
+    }
 }
 
 
@@ -568,10 +605,8 @@ static Image *ReadOneDJVUImage(LoadContext* lc,const int pagenum,
      type;
 
   ddjvu_pageinfo_t info;
-  ddjvu_message_t *message;
   Image *image;
   MagickBooleanType logging;
-  int tag;
   MagickBooleanType status;
 
         /* so, we know that the page is there! Get its dimension, and  */
@@ -589,31 +624,11 @@ static Image *ReadOneDJVUImage(LoadContext* lc,const int pagenum,
 #endif
         lc->page = ddjvu_page_create_by_pageno(lc->document, pagenum); /*  0? */
 
-        /* pump data untill the page is ready for rendering. */
-        tag=(-1);
-        do {
-                while ((message = ddjvu_message_peek(lc->context)))
-                        {
-                                tag=process_message(message);
-                                if (tag == 0) break;
-                                ddjvu_message_pop(lc->context);
-                        }
-                /* fixme: maybe exit? */
-                /* if (lc->error) break; */
-
-                message = pump_data_until_message(lc,image);
-                if (message)
-                        do {
-                                tag=process_message(message);
-                                if (tag == 0) break;
-                                ddjvu_message_pop(lc->context);
-                        } while ((message = ddjvu_message_peek(lc->context)));
-               if (tag == 0) break;
-        } while (!ddjvu_page_decoding_done(lc->page));
-
-        if (ddjvu_page_decoding_error(lc->page) != 0)
+        if ((lc->page == NULL) ||
+            (wait_for_job(lc,image,ddjvu_page_job(lc->page)) == MagickFalse) ||
+            (ddjvu_document_get_pageinfo(lc->document,pagenum,&info) !=
+             DDJVU_JOB_OK))
           ThrowReaderException(CorruptImageError,"CorruptImage");
-        ddjvu_document_get_pageinfo(lc->document, pagenum, &info);
 
         image->resolution.x = (float) info.dpi;
         image->resolution.y =(float) info.dpi;
@@ -717,8 +732,6 @@ static Image *ReadOneDJVUImage(LoadContext* lc,const int pagenum,
         }
 
         /* image->page.y=mng_info->y_off[mng_info->object_id]; */
-        if (tag == 0)
-          image=DestroyImage(image);
         return image;
         /* end of reading one DJVU page/image */
 }
@@ -740,12 +753,12 @@ static Image *ReadOneDJVUImage(LoadContext* lc,const int pagenum,
 
 static void djvu_close_lc(LoadContext* lc)
 {
+        if (lc->page)
+                ddjvu_page_release(lc->page);
         if (lc->document)
                 ddjvu_document_release(lc->document);
         if (lc->context)
                 ddjvu_context_release(lc->context);
-        if (lc->page)
-                ddjvu_page_release(lc->page);
         RelinquishMagickMemory(lc);
 }
 
@@ -849,22 +862,13 @@ static Image *ReadDJVUImage(const ImageInfo *image_info,
   lc->streamid = message->m_newstream.streamid;
   ddjvu_message_pop(lc->context);
 
-  message = pump_data_until_message(lc,image);
-  /* now process the messages: */
-
-
-  if (message) do {
-          process_message(message);
-          ddjvu_message_pop(lc->context);
-  } while ((message = ddjvu_message_peek(lc->context)));
-
-  /* fixme: i hope we have not read any messages pertinent(?) related to the page itself!  */
-
-  while (lc->pages == 0) {
-          message = ddjvu_message_wait(lc->context);
-          process_message(message);
-          ddjvu_message_pop(lc->context);
-  }
+  status=wait_for_job(lc,image,ddjvu_document_job(lc->document));
+  lc->pages=ddjvu_document_get_pagenum(lc->document);
+  if ((status == MagickFalse) || (lc->pages <= 0))
+    {
+      djvu_close_lc(lc);
+      ThrowReaderException(CorruptImageError,"CorruptImage");
+    }
 
   images=NewImageList();
   i=0;

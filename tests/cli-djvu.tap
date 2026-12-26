@@ -1,0 +1,102 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+formats=`${MAGICK} -list format` || {
+  echo "1..1"
+  echo "not ok # unable to list formats"
+  exit 1
+}
+if ! command -v timeout >/dev/null 2>&1 ||
+   ! printf '%s\n' "$formats" | grep -Eq '^[[:space:]]*DJVU\*?[[:space:]]+r'; then
+  echo "1..0 # SKIP DJVU decoder or timeout unavailable"
+  exit 0
+fi
+
+test_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-djvu.XXXXXXXX"` || exit 1
+cleanup()
+{
+  rm -f "$test_dir/single.djvu" "$test_dir/bundled.djvu" \
+    "$test_dir/empty.djvu" "$test_dir/indirect.djvu" "$test_dir/include.djvu"
+  rmdir "$test_dir"
+}
+trap cleanup 0
+trap 'exit 1' 1 2 15
+
+{
+  printf '\101\124\046\124\106\117\122\115\000\000\000\052\104\112\126\125'
+  printf '\111\116\106\117\000\000\000\012\000\010\000\010\030\000\054\001'
+  printf '\026\001\123\152\142\172\000\000\000\014\216\351\045\142\247\124'
+  printf '\106\306\325\031\050\255'
+} > "$test_dir/single.djvu"
+{
+  printf '\101\124\046\124\106\117\122\115\000\000\000\226\104\112\126\115'
+  printf '\104\111\122\115\000\000\000\046\201\000\002\000\000\000\076\000'
+  printf '\000\000\160\377\377\340\277\212\037\351\332\263\077\366\212\044'
+  printf '\275\377\301\224\277\240\165\135\124\227\315\007\306\343\106\117'
+  printf '\122\115\000\000\000\052\104\112\126\125\111\116\106\117\000\000'
+  printf '\000\012\000\010\000\010\030\000\054\001\026\001\123\152\142\172'
+  printf '\000\000\000\014\216\351\045\142\247\124\106\306\325\031\050\255'
+  printf '\106\117\122\115\000\000\000\052\104\112\126\125\111\116\106\117'
+  printf '\000\000\000\012\000\010\000\010\030\000\054\001\026\001\123\152'
+  printf '\142\172\000\000\000\014\216\351\045\142\247\124\106\306\325\031'
+  printf '\050\255'
+} > "$test_dir/bundled.djvu"
+{
+  printf '\101\124\046\124\106\117\122\115\000\000\000\020\104\112\126\115'
+  printf '\104\111\122\115\000\000\000\003\201\000\000\000'
+} > "$test_dir/empty.djvu"
+{
+  printf '\101\124\046\124\106\117\122\115\000\000\000\030\104\112\126\115'
+  printf '\104\111\122\115\000\000\000\014\001\000\001\377\377\370\277\236'
+  printf '\037\276\006\173'
+} > "$test_dir/indirect.djvu"
+{
+  printf '\101\124\046\124\106\117\122\115\000\000\000\040\104\112\126\125'
+  printf '\111\116\106\117\000\000\000\012\000\010\000\010\030\000\054\001'
+  printf '\026\001\111\116\103\114\000\000\000\001\141\000'
+} > "$test_dir/include.djvu"
+
+echo "1..7"
+check_valid()
+{
+  actual=`timeout 5 ${MAGICK} "$@" -format '%wx%h ' info: 2>/dev/null`
+  status=$?
+  if [ "$status" -eq 0 ] && [ "X$actual" = "X$expected" ]; then
+    echo "ok"
+  else
+    echo "not ok # status $status, expected '$expected', got '$actual'"
+  fi
+}
+
+expected='8x8 '
+check_valid -ping "$test_dir/single.djvu"
+check_valid "$test_dir/single.djvu"
+expected='8x8 8x8 '
+check_valid -ping "$test_dir/bundled.djvu"
+check_valid "$test_dir/bundled.djvu"
+
+for input in empty indirect include; do
+  timeout 5 ${IDENTIFY} "$test_dir/$input.djvu" >/dev/null 2>&1
+  status=$?
+  if [ "$status" -eq 1 ]; then
+    echo "ok"
+  else
+    echo "not ok # $input: expected rejection, got status $status"
+  fi
+done
