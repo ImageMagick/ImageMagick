@@ -110,8 +110,7 @@
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType AutoGammaImage(Image *image,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *exception)
 {
   double
     gamma,
@@ -4193,9 +4192,15 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %    Color Images and the Human Observation of Scenes," IEEE Transactions on Image Processing,
 %    6(7), 1997.
 %
+%  The implementation follows Fred Weinhaus' retinex script (-m RGB -f 100):
+%
+%    reflectance = normalize(mean(log(I/surround+1))), for surrounds of sigma 5, 20, and 240
+%    boost = log(I/gray(I)+1)
+%    result = contrast-stretch(reflectance*boost)
+%
 %  Each color channel is compared, as a log ratio, to its Gaussian surround at three scales.  The
-%  average of the ratios is weighted by a color restoration factor and the result is contrast
-%  stretched to the full quantum range.
+%  average of the ratios is normalized, multiplied by a color boost, the log ratio of the channel to
+%  the pixel intensity, and the product is contrast stretched to the full quantum range.
 %
 %  The format of the RetinexImage method is:
 %
@@ -4218,7 +4223,18 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 
 #define MaxRetinexBins  65536
 #define MaxRetinexScales  3
-#define MaxRetinexValue  32.0
+#define MaxRetinexValue  16.0
+#define RetinexImageTag  "Retinex/Image"
+
+typedef struct _RetinexLevels
+{
+  double
+    black,
+    gamma;
+
+  MagickBooleanType
+    featureless;
+} RetinexLevels;
 
 static Image *RetinexSurroundImage(const Image *image,const double sigma,ExceptionInfo *exception)
 {
@@ -4254,66 +4270,28 @@ static Image *RetinexSurroundImage(const Image *image,const double sigma,Excepti
   return(surround_image);
 }
 
-static inline double RetinexLog(const Quantum pixel)
+static inline double RetinexLogRatio(const double numerator,const double denominator)
+{
+#define RetinexEpsilon  1.0e-10
+
+  /*
+    Natural log of a ratio, offset by one so the result is never negative.
+  */
+  return(log(numerator/MagickMax(denominator,RetinexEpsilon)+1.0));
+}
+
+static inline double RetinexValue(const Quantum pixel)
 {
   double
     value;
 
   /*
-    Natural log of a pixel in the range 1 to 256; NaN is treated as black.
+    Normalized pixel; NaN and negative values are treated as black.
   */
-  value=255.0*QuantumScale*(double) pixel;
+  value=QuantumScale*(double) pixel;
   if (!(value > 0.0))
-    value=0.0;
-  return(log(MagickMin(value,MagickMaximumValue)+1.0));
-}
-
-static void RetinexPixel(const Image *image,const Quantum *magick_restrict p,
-  const Quantum *magick_restrict *surround,double *magick_restrict retinex)
-{
-#define RetinexAlpha  125.0
-
-  double
-    logs[MaxPixelChannels],
-    sum;
-
-  ssize_t
-    i;
-
-  /*
-    Multiscale retinex with color restoration for each color channel.
-  */
-  sum=0.0;
-  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-  {
-    PixelChannel channel = GetPixelChannelChannel(image,i);
-    PixelTrait traits = GetPixelChannelTraits(image,channel);
-    retinex[i]=0.0;
-    if (((traits & UpdatePixelTrait) == 0) || (channel == AlphaPixelChannel))
-      continue;
-    logs[i]=RetinexLog(p[i]);
-    sum+=exp(logs[i]);
-  }
-  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-  {
-    double
-      restoration;
-
-    ssize_t
-      j;
-
-    PixelChannel channel = GetPixelChannelChannel(image,i);
-    PixelTrait traits = GetPixelChannelTraits(image,channel);
-    if (((traits & UpdatePixelTrait) == 0) || (channel == AlphaPixelChannel))
-      continue;
-    for (j=0; j < MaxRetinexScales; j++)
-      retinex[i]+=(logs[i]-RetinexLog(surround[j][i]))/MaxRetinexScales;
-    /*
-      A negative factor would invert the channel.
-    */
-    restoration=log(RetinexAlpha)+logs[i]-log(sum);
-    retinex[i]*=MagickMax(restoration,0.0);
-  }
+    return(0.0);
+  return(MagickMin(value,MagickMaximumValue));
 }
 
 static inline ssize_t RetinexBin(const double value)
@@ -4321,7 +4299,7 @@ static inline ssize_t RetinexBin(const double value)
   double
     scale;
 
-  scale=(value+MaxRetinexValue)/(2.0*MaxRetinexValue);
+  scale=value/MaxRetinexValue;
   return((ssize_t) ((MaxRetinexBins-1)*MagickMin(MagickMax(scale,0.0),1.0)+0.5));
 }
 
@@ -4357,11 +4335,167 @@ static double RetinexIntensity(const Image *image,const double *magick_restrict 
   return(intensity*MagickSafeReciprocal((double) number_channels));
 }
 
+static void RetinexPixel(const Image *image,const Quantum *magick_restrict p,
+  const Quantum *magick_restrict *surround,const RetinexLevels *magick_restrict levels,
+  double *magick_restrict retinex)
+{
+  double
+    intensity,
+    pixel[MaxPixelChannels];
+
+  ssize_t
+    i;
+
+  /*
+    Multiscale retinex reflectance for each color channel.
+  */
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    ssize_t
+      j;
+
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    pixel[i]=0.0;
+    retinex[i]=0.0;
+    if (((traits & UpdatePixelTrait) == 0) || (channel == AlphaPixelChannel))
+      continue;
+    pixel[i]=RetinexValue(p[i]);
+    for (j=0; j < MaxRetinexScales; j++)
+      retinex[i]+=RetinexLogRatio(pixel[i],RetinexValue(surround[j][i]))/MaxRetinexScales;
+  }
+  if (levels == (const RetinexLevels *) NULL)
+    return;
+  /*
+    Normalize the reflectance, then multiply by the color boost.
+  */
+  intensity=RetinexIntensity(image,pixel);
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    if (((traits & UpdatePixelTrait) == 0) || (channel == AlphaPixelChannel))
+      continue;
+    retinex[i]=MagickMin(MagickMax(levels->gamma*(retinex[i]-levels->black),0.0),1.0)*
+      RetinexLogRatio(pixel[i],intensity);
+  }
+}
+
+static MagickBooleanType GetRetinexLevels(Image *image,const Image *retinex_image,
+  const CacheView *retinex_view,CacheView *const *surround_view,const RetinexLevels *reflectance,
+  const double black_point,const double white_point,double *histogram,MagickOffsetType *offset,
+  RetinexLevels *levels,ExceptionInfo *exception)
+{
+  double
+    number_pixels,
+    sum,
+    white;
+
+  MagickBooleanType
+    status;
+
+  MagickOffsetType
+    progress;
+
+  ssize_t
+    maximum,
+    minimum,
+    y;
+
+  /*
+    Form a histogram of the retinex intensity.
+  */
+  status=MagickTrue;
+  progress=(*offset);
+  (void) memset(histogram,0,MaxRetinexBins*sizeof(*histogram));
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(progress,status) \
+    magick_number_threads(retinex_image,retinex_image,image->rows,1)
+#endif
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p,
+      *magick_restrict s[MaxRetinexScales];
+
+    double
+      retinex[MaxPixelChannels];
+
+    ssize_t
+      j,
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(retinex_view,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      status=MagickFalse;
+    for (j=0; j < MaxRetinexScales; j++)
+    {
+      s[j]=GetCacheViewVirtualPixels(surround_view[j],0,y,image->columns,1,exception);
+      if (s[j] == (const Quantum *) NULL)
+        status=MagickFalse;
+    }
+    if (status == MagickFalse)
+      continue;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      ssize_t
+        bin;
+
+      RetinexPixel(retinex_image,p,s,reflectance,retinex);
+      bin=RetinexBin(RetinexIntensity(retinex_image,retinex));
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+      #pragma omp atomic
+#endif
+      histogram[bin]++;
+      p+=(ptrdiff_t) GetPixelChannels(retinex_image);
+      for (j=0; j < MaxRetinexScales; j++)
+        s[j]+=(ptrdiff_t) GetPixelChannels(retinex_image);
+    }
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        progress++;
+        proceed=SetImageProgress(image,RetinexImageTag,progress,3*image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
+  }
+  *offset=progress;
+  /*
+    Find the black and white levels: clip a fraction of the darkest and brightest pixels.
+  */
+  number_pixels=(double) image->columns*image->rows;
+  sum=0.0;
+  for (minimum=0; minimum < (MaxRetinexBins-1); minimum++)
+  {
+    sum+=histogram[minimum];
+    if (sum > (black_point*number_pixels))
+      break;
+  }
+  sum=0.0;
+  for (maximum=MaxRetinexBins-1; maximum > minimum; maximum--)
+  {
+    sum+=histogram[maximum];
+    if (sum > (white_point*number_pixels))
+      break;
+  }
+  levels->black=MaxRetinexValue*(double) minimum/(MaxRetinexBins-1);
+  white=MaxRetinexValue*(double) maximum/(MaxRetinexBins-1);
+  levels->gamma=1.0/MagickMax(white-levels->black,MaxRetinexValue/(MaxRetinexBins-1));
+  levels->featureless=histogram[minimum] < number_pixels ? MagickFalse : MagickTrue;
+  return(status);
+}
+
 MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   const double brightness,ExceptionInfo *exception)
 {
-#define RetinexImageTag  "Retinex/Image"
-
   CacheView
     *image_view,
     *retinex_view,
@@ -4371,16 +4505,12 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
     colorspace;
 
   const double
-    sigma[MaxRetinexScales] = { 15.0, 80.0, 250.0 };
+    sigma[MaxRetinexScales] = { 5.0, 20.0, 240.0 };
 
   double
-    black,
     black_point,
     clip,
     *histogram,
-    number_pixels,
-    sum,
-    white,
     white_point;
 
   Image
@@ -4393,10 +4523,12 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   MagickOffsetType
     progress;
 
+  RetinexLevels
+    levels,
+    reflectance;
+
   ssize_t
     i,
-    maximum,
-    minimum,
     y;
 
   assert(image != (Image *) NULL);
@@ -4438,7 +4570,6 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
     status=MagickFalse;
   else
     {
-      (void) memset(histogram,0,MaxRetinexBins*sizeof(*histogram));
       (void) SetImageProgressMonitor(retinex_image,(MagickProgressMonitor) NULL,(void *) NULL);
       (void) SetImageMask(retinex_image,ReadPixelMask,(const Image *) NULL,exception);
       (void) SetImageMask(retinex_image,WritePixelMask,(const Image *) NULL,exception);
@@ -4469,76 +4600,8 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
       return(MagickFalse);
     }
   /*
-    Form a histogram of the retinex intensity.
+    Clip contrast/100 percent of the darkest pixels and brightness/100 percent of the brightest.
   */
-  progress=0;
-  retinex_view=AcquireVirtualCacheView(retinex_image,exception);
-  for (i=0; i < MaxRetinexScales; i++)
-    surround_view[i]=AcquireVirtualCacheView(surround_image[i],exception);
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(retinex_image,retinex_image,image->rows,1)
-#endif
-  for (y=0; y < (ssize_t) image->rows; y++)
-  {
-    const Quantum
-      *magick_restrict p,
-      *magick_restrict s[MaxRetinexScales];
-
-    double
-      retinex[MaxPixelChannels];
-
-    ssize_t
-      j,
-      x;
-
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(retinex_view,0,y,image->columns,1,exception);
-    if (p == (const Quantum *) NULL)
-      status=MagickFalse;
-    for (j=0; j < MaxRetinexScales; j++)
-    {
-      s[j]=GetCacheViewVirtualPixels(surround_view[j],0,y,image->columns,1,exception);
-      if (s[j] == (const Quantum *) NULL)
-        status=MagickFalse;
-    }
-    if (status == MagickFalse)
-      continue;
-    for (x=0; x < (ssize_t) image->columns; x++)
-    {
-      ssize_t
-        bin;
-
-      RetinexPixel(retinex_image,p,s,retinex);
-      bin=RetinexBin(RetinexIntensity(retinex_image,retinex));
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp atomic
-#endif
-      histogram[bin]++;
-      p+=(ptrdiff_t) GetPixelChannels(retinex_image);
-      for (j=0; j < MaxRetinexScales; j++)
-        s[j]+=(ptrdiff_t) GetPixelChannels(surround_image[j]);
-    }
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,RetinexImageTag,progress,2*image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
-      }
-  }
-  /*
-    Find the black and white points: clip contrast/100 percent of the darkest pixels and
-    brightness/100 percent of the brightest.
-  */
-  number_pixels=(double) image->columns*image->rows;
   black_point=MagickMin(contrast/10000.0,1.0);
   white_point=MagickMin(brightness/10000.0,1.0);
   clip=black_point+white_point;
@@ -4547,31 +4610,25 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
       black_point/=clip;
       white_point/=clip;
     }
-  sum=0.0;
-  for (minimum=0; minimum < (MaxRetinexBins-1); minimum++)
-  {
-    sum+=histogram[minimum];
-    if (sum > (black_point*number_pixels))
-      break;
-  }
-  sum=0.0;
-  for (maximum=MaxRetinexBins-1; maximum > minimum; maximum--)
-  {
-    sum+=histogram[maximum];
-    if (sum > (white_point*number_pixels))
-      break;
-  }
-  black=2.0*MaxRetinexValue*(double) minimum/(MaxRetinexBins-1)-MaxRetinexValue;
-  white=2.0*MaxRetinexValue*(double) maximum/(MaxRetinexBins-1)-MaxRetinexValue;
+  /*
+    Find the levels that normalize the reflectance (see NormalizeImage()), then those that stretch
+    the color boosted result.
+  */
+  progress=0;
+  levels.featureless=MagickTrue;
+  retinex_view=AcquireVirtualCacheView(retinex_image,exception);
+  for (i=0; i < MaxRetinexScales; i++)
+    surround_view[i]=AcquireVirtualCacheView(surround_image[i],exception);
+  status=GetRetinexLevels(image,retinex_image,retinex_view,surround_view,
+    (const RetinexLevels *) NULL,0.02,0.01,histogram,&progress,&reflectance,exception);
+  if ((status != MagickFalse) && (reflectance.featureless == MagickFalse))
+    status=GetRetinexLevels(image,retinex_image,retinex_view,surround_view,&reflectance,
+      black_point,white_point,histogram,&progress,&levels,exception);
   /*
     Stretch the retinex pixels; a featureless image has nothing to stretch.
   */
-  if ((status != MagickFalse) && (histogram[minimum] < number_pixels))
+  if ((status != MagickFalse) && (levels.featureless == MagickFalse))
     {
-      double
-        gamma;
-
-      gamma=(double) QuantumRange/MagickMax(white-black,2.0*MaxRetinexValue/(MaxRetinexBins-1));
       image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp parallel for schedule(static) shared(progress,status) \
@@ -4609,7 +4666,7 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
           continue;
         for (x=0; x < (ssize_t) image->columns; x++)
         {
-          RetinexPixel(retinex_image,p,s,retinex);
+          RetinexPixel(retinex_image,p,s,&reflectance,retinex);
           for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,j);
@@ -4617,8 +4674,8 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
             if (((traits & UpdatePixelTrait) == 0) || (channel == AlphaPixelChannel) ||
                 (GetPixelChannelTraits(retinex_image,channel) == UndefinedPixelTrait))
               continue;
-            q[j]=ClampToQuantum(MagickMin(MagickMax(gamma*(retinex[
-              GetPixelChannelOffset(retinex_image,channel)]-black),0.0),(double) QuantumRange));
+            q[j]=ClampToQuantum((double) QuantumRange*MagickMin(MagickMax(levels.gamma*(retinex[
+              GetPixelChannelOffset(retinex_image,channel)]-levels.black),0.0),1.0));
           }
           p+=(ptrdiff_t) GetPixelChannels(retinex_image);
           q+=(ptrdiff_t) GetPixelChannels(image);
@@ -4636,7 +4693,7 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
             #pragma omp atomic
 #endif
             progress++;
-            proceed=SetImageProgress(image,RetinexImageTag,progress,2*image->rows);
+            proceed=SetImageProgress(image,RetinexImageTag,progress,3*image->rows);
             if (proceed == MagickFalse)
               status=MagickFalse;
           }
