@@ -169,8 +169,7 @@ static MagickBooleanType DecodeImage(const unsigned char *compressed_pixels,
   assert(pixels != (unsigned char *) NULL);
   p=compressed_pixels;
   q=pixels;
-  while (((size_t) (p-compressed_pixels) < length) &&
-         ((size_t) (q-pixels) < extent))
+  while (((size_t) (p-compressed_pixels) < length) && ((size_t) (q-pixels) < extent))
   {
     byte=(*p++);
     if (byte != 128U)
@@ -255,13 +254,6 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
   Quantum
     *q;
 
-  ssize_t
-    i,
-    x;
-
-  unsigned char
-    *p;
-
   size_t
     bytes_per_line,
     extent,
@@ -271,12 +263,15 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   ssize_t
     count,
+    i,
+    x,
     y;
 
   SUNInfo
     sun_info;
 
   unsigned char
+    *p,
     *sun_data,
     *sun_pixels;
 
@@ -365,8 +360,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
         /*
           Read SUN raster colormap.
         */
-        sun_colormap=(unsigned char *) AcquireQuantumMemory(image->colors,
-          sizeof(*sun_colormap));
+        sun_colormap=(unsigned char *) AcquireQuantumMemory(image->colors,sizeof(*sun_colormap));
         if (sun_colormap == (unsigned char *) NULL)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
         count=ReadBlob(image,image->colors,sun_colormap);
@@ -376,8 +370,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
             ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
           }
         for (i=0; i < (ssize_t) image->colors; i++)
-          image->colormap[i].red=(MagickRealType) ScaleCharToQuantum(
-            sun_colormap[i]);
+          image->colormap[i].red=(MagickRealType) ScaleCharToQuantum(sun_colormap[i]);
         count=ReadBlob(image,image->colors,sun_colormap);
         if (count != (ssize_t) image->colors)
           {
@@ -385,8 +378,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
             ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
           }
         for (i=0; i < (ssize_t) image->colors; i++)
-          image->colormap[i].green=(MagickRealType) ScaleCharToQuantum(
-            sun_colormap[i]);
+          image->colormap[i].green=(MagickRealType) ScaleCharToQuantum(sun_colormap[i]);
         count=ReadBlob(image,image->colors,sun_colormap);
         if (count != (ssize_t) image->colors)
           {
@@ -394,8 +386,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
             ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
           }
         for (i=0; i < (ssize_t) image->colors; i++)
-          image->colormap[i].blue=(MagickRealType) ScaleCharToQuantum(
-            sun_colormap[i]);
+          image->colormap[i].blue=(MagickRealType) ScaleCharToQuantum(sun_colormap[i]);
         sun_colormap=(unsigned char *) RelinquishMagickMemory(sun_colormap);
         /*
           Skip any bytes of the map not consumed above (maplength is not a
@@ -476,8 +467,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
-    sun_data=(unsigned char *) AcquireQuantumMemory(sun_info.length,
-      sizeof(*sun_data));
+    sun_data=(unsigned char *) AcquireQuantumMemory(sun_info.length,sizeof(*sun_data));
     if (sun_data == (unsigned char *) NULL)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     (void) memset(sun_data,0,sun_info.length*sizeof(*sun_data));
@@ -530,8 +520,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
         {
           for (bit=7; bit >= 0; bit--)
           {
-            SetPixelIndex(image,(Quantum) ((*p) & (0x01 << bit) ? 0x00 : 0x01),
-              q);
+            SetPixelIndex(image,(Quantum) ((*p) & (0x01 << bit) ? 0x00 : 0x01),q);
             q+=(ptrdiff_t) GetPixelChannels(image);
           }
           p++;
@@ -540,8 +529,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
           {
             for (bit=7; bit >= (int) (8-(image->columns % 8)); bit--)
             {
-              SetPixelIndex(image,(Quantum) ((*p) & (0x01 << bit) ? 0x00 :
-                0x01),q);
+              SetPixelIndex(image,(Quantum) ((*p) & (0x01 << bit) ? 0x00 : 0x01),q);
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
             p++;
@@ -552,8 +540,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
           break;
         if (image->previous == (Image *) NULL)
           {
-            status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
-              image->rows);
+            status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,image->rows);
             if (status == MagickFalse)
               break;
           }
@@ -568,8 +555,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
               break;
             for (x=0; x < (ssize_t) image->columns; x++)
             {
-              SetPixelIndex(image,(Quantum)
-                ConstrainColormapIndex(image,*p,exception),q);
+              SetPixelIndex(image,(Quantum) ConstrainColormapIndex(image,*p,exception),q);
               p++;
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
@@ -626,8 +612,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
               break;
             if (image->previous == (Image *) NULL)
               {
-                status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,
-                image->rows);
+                status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,image->rows);
                 if (status == MagickFalse)
                   break;
               }
@@ -646,8 +631,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) SyncImage(image,exception);
     if (EOFBlob(image) != MagickFalse)
       {
-        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-          image->filename);
+        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",image->filename);
         break;
       }
     /*
@@ -669,8 +653,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
             break;
           }
         image=SyncNextImageInList(image);
-        status=SetImageProgress(image,LoadImagesTag,TellBlob(image),
-          GetBlobSize(image));
+        status=SetImageProgress(image,LoadImagesTag,TellBlob(image),GetBlobSize(image));
         if (status == MagickFalse)
           break;
       }
@@ -874,8 +857,7 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
         /*
           Full color SUN raster.
         */
-        sun_info.depth=(image->alpha_trait != UndefinedPixelTrait) ? 32U :
-          24U;
+        sun_info.depth=(image->alpha_trait != UndefinedPixelTrait) ? 32U : 24U;
         length_bytes=(MagickSizeType) ((image->alpha_trait !=
           UndefinedPixelTrait) ? 4 : 3)*number_pixels;
         if ((length_bytes & 0x01) != 0)
@@ -891,10 +873,9 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             Monochrome SUN raster.
           */
           sun_info.depth=1;
-          sun_info.length=(unsigned int) (((image->columns+7) >> 3)*
-            image->rows);
-          sun_info.length+=(unsigned int) (((image->columns/8)+(image->columns %
-            8 ? 1 : 0)) % 2 ? image->rows : 0);
+          sun_info.length=(unsigned int) (((image->columns+7) >> 3)*image->rows);
+          sun_info.length+=(unsigned int) (((image->columns/8)+(image->columns % 8 ? 1 : 0)) % 2 ?
+            image->rows : 0);
         }
       else
         {
@@ -903,8 +884,7 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
           */
           sun_info.depth=8;
           sun_info.length=(unsigned int) number_pixels;
-          sun_info.length+=(unsigned int) (image->columns & 0x01 ? image->rows :
-            0);
+          sun_info.length+=(unsigned int) (image->columns & 0x01 ? image->rows : 0);
           sun_info.maptype=RMT_EQUAL_RGB;
           sun_info.maplength=(unsigned int) (3*image->colors);
         }
@@ -926,15 +906,14 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
     y=0;
     if (image->storage_class == DirectClass)
       {
-        unsigned char
-          *q;
 
         size_t
           bytes_per_pixel,
           length;
 
         unsigned char
-          *pixels;
+          *pixels,
+          *q;
 
         /*
           Allocate memory for pixels.
@@ -973,8 +952,7 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             }
           if (image->previous == (Image *) NULL)
             {
-              status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-                image->rows);
+              status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,image->rows);
               if (status == MagickFalse)
                 break;
             }
@@ -1032,19 +1010,16 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             }
             if (bit != 0)
               *q++=(unsigned char) (byte << (8-bit));
-            if ((((image->columns/8)+
-                (image->columns % 8 ? 1 : 0)) % 2) != 0)
+            if ((((image->columns/8)+(image->columns % 8 ? 1 : 0)) % 2) != 0)
               *q++=0;  /* pad scanline */
-            if (WriteBlob(image,(size_t) (q-pixels),pixels) !=
-                (ssize_t) (q-pixels))
+            if (WriteBlob(image,(size_t) (q-pixels),pixels) != (ssize_t) (q-pixels))
               {
                 status=MagickFalse;
                 break;
               }
             if (image->previous == (Image *) NULL)
               {
-                status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-                image->rows);
+                status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,image->rows);
                 if (status == MagickFalse)
                   break;
               }
@@ -1055,12 +1030,12 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
         }
       else
         {
+          size_t
+            length;
+
           unsigned char
             *pixels,
             *q;
-
-          size_t
-            length;
 
           /*
             Dump colormap to file.
@@ -1097,16 +1072,14 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             }
             if (image->columns & 0x01)
               *q++=0;  /* pad scanline */
-            if (WriteBlob(image,(size_t) (q-pixels),pixels) !=
-                (ssize_t) (q-pixels))
+            if (WriteBlob(image,(size_t) (q-pixels),pixels) != (ssize_t) (q-pixels))
               {
                 status=MagickFalse;
                 break;
               }
             if (image->previous == (Image *) NULL)
               {
-                status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
-                  image->rows);
+                status=SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,image->rows);
                 if (status == MagickFalse)
                   break;
               }
