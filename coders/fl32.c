@@ -429,6 +429,10 @@ static MagickBooleanType WriteFL32Image(const ImageInfo *image_info,
   image->endian=LSBEndian;
   image->depth=32;
   channels=GetImageChannels(image);
+  if ((image->alpha_trait != UndefinedPixelTrait) &&
+      (GetPixelAlphaTraits(image) != UndefinedPixelTrait) &&
+      ((GetPixelAlphaTraits(image) & UpdatePixelTrait) == 0))
+    channels++;
   switch (channels)
   {
     case 1:

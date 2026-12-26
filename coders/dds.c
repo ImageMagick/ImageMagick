@@ -4572,7 +4572,7 @@ static MagickBooleanType WriteDDSImage(const ImageInfo *image_info,
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
   pixelFormat=DDPF_FOURCC;
   compression=FOURCC_DXT5;
-  if ((image->alpha_trait & BlendPixelTrait) == 0)
+  if (image->alpha_trait == UndefinedPixelTrait)
     compression=FOURCC_DXT1;
   if ((LocaleCompare(image_info->magick,"dxt1") == 0) ||
       (image_info->compression == DXT1Compression))
