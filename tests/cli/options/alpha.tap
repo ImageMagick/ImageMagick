@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..1"
+echo "1..7"
 
 check() {
   [ "$3" = "$2" ] && echo "ok" || echo "not ok # $1: $3"
@@ -28,4 +28,28 @@ check() {
 actual="$(${MAGICK} -size 2x1 xc:red -alpha Associate -depth 8 RGBA:- | \
   od -An -v -tu1 | awk '{print $4; exit}')"
 check "opaque Associate raw alpha" "255" "$actual"
+
+# The alpha of an image with a colormap is also changed in its colormap.
+${MAGICK} -size 2x1 'xc:rgba(255,0,0,0)' 'xc:rgba(0,0,255,0.6)' +append \
+  -type PaletteAlpha alpha_out.tga
+png="$(${MAGICK} -list format | grep '^ *PNG[* ]')"
+for format in TGA PNG; do
+  for option in "opaque 255" "transparent 0" "off,set 255"; do
+    set -- $option
+    if [ $format = PNG ] && [ -z "$png" ]; then
+      echo "ok # skip no PNG delegate"
+      continue
+    fi
+    case $1 in
+      off,set) ${MAGICK} alpha_out.tga -alpha off -alpha set $format:alpha_out.img;;
+      *) ${MAGICK} alpha_out.tga -alpha $1 $format:alpha_out.img;;
+    esac
+    actual="$(${MAGICK} $format:alpha_out.img -depth 8 RGBA:- | \
+      od -An -v -tu1 | tr -s ' ' '\n' | sed '/^$/d' | \
+      awk 'NR % 4 == 0' | sort -u)"
+    check "$1 $format" "$2" "$actual"
+  done
+done
+
+rm -f alpha_out.tga alpha_out.img
 :
