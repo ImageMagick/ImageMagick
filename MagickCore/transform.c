@@ -230,6 +230,13 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     parser saturates), and the sum would overflow a signed ssize_t.
   */
   extent=(*chop_info);
+  /*
+    The offset of an empty side is meaningless: nothing is removed there.
+  */
+  if (extent.width == 0)
+    extent.x=0;
+  if (extent.height == 0)
+    extent.y=0;
   if (extent.x < 0)
     {
       if (extent.width <= (size_t) (-(extent.x+1)))
@@ -1895,7 +1902,7 @@ MagickExport Image *SpliceImage(const Image *image,
     case WestGravity:
     {
       splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.width/2);
+        (ssize_t) splice_geometry.height/2);
       break;
     }
     case CenterGravity:
