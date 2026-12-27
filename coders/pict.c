@@ -594,7 +594,8 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
 %  The format of the EncodeImage method is:
 %
 %      size_t EncodeImage(Image *image,const unsigned char *scanline,
-%        const size_t bytes_per_line,unsigned char *pixels)
+%        const size_t bytes_per_line,const size_t row_bytes,
+%        unsigned char *pixels)
 %
 %  A description of each parameter follows:
 %
@@ -604,12 +605,15 @@ static unsigned char *DecodeImage(Image *blob,Image *image,
 %
 %    o bytes_per_line: the number of bytes in a scanline.
 %
+%    o row_bytes: the row bytes of the pixmap, more than 250 means that the
+%      length of the packed scanline is a short.
+%
 %    o pixels: A pointer to an array of characters where the packed
 %      characters are stored.
 %
 */
 static size_t EncodeImage(Image *image,const unsigned char *scanline,
-  const size_t bytes_per_line,unsigned char *pixels)
+  const size_t bytes_per_line,const size_t row_bytes,unsigned char *pixels)
 {
 #define MaxCount  128
 #define MaxPackbitsRunlength  128
@@ -646,7 +650,7 @@ static size_t EncodeImage(Image *image,const unsigned char *scanline,
   count=0;
   runlength=0;
   p=scanline+(bytes_per_line-1);
-  prefix=bytes_per_line > 250 ? 2 : 1;
+  prefix=row_bytes > 250 ? 2 : 1;
   q=pixels+prefix;
   index=(*p);
   for (i=(ssize_t) bytes_per_line-1; i >= 0; i--)
@@ -1204,7 +1208,7 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
               {
                 (void) ReadBlobMSBShort(image);
                 (void) ReadBlobMSBShort(image);
-                (void) ReadBlobMSBShort(image);
+                bytes_per_line=(ssize_t) ReadBlobMSBShort(image);
               }
             if (ReadRectangle(image,&frame) == MagickFalse)
               ThrowPICTException(CorruptImageError,"ImproperImageHeader");
@@ -1861,6 +1865,8 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
       transfer_mode=0x40;
       row_bytes=4*image->columns;
     }
+  if (row_bytes < 8)
+    row_bytes=8;  /* scanlines of less than 8 bytes are not packed */
   /*
     Allocate memory.
   */
@@ -2123,7 +2129,7 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
         p+=(ptrdiff_t) GetPixelChannels(image);
       }
       length=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
-        packed_scanline);
+        row_bytes,packed_scanline);
       if (length == 0)
         {
           status=MagickFalse;
@@ -2145,7 +2151,7 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
         for (y=0; y < (ssize_t) image->rows; y++)
         {
           length=EncodeImage(image,scanline,(size_t) (row_bytes & 0x7FFF),
-            packed_scanline);
+            row_bytes,packed_scanline);
           if (length == 0)
             {
               status=MagickFalse;
@@ -2190,7 +2196,8 @@ static MagickBooleanType WritePICTImage(const ImageInfo *image_info,
               *opacity++=ScaleQuantumToChar((Quantum) (GetPixelAlpha(image,p)));
             p+=(ptrdiff_t) GetPixelChannels(image);
           }
-          length=EncodeImage(image,scanline,bytes_per_line,packed_scanline);
+          length=EncodeImage(image,scanline,bytes_per_line,row_bytes,
+            packed_scanline);
           if (length == 0)
             {
               status=MagickFalse;

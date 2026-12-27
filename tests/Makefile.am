@@ -69,6 +69,7 @@ TESTS_TESTS = \
   tests/cli-mogrify.tap \
   tests/cli-morphology.tap \
   tests/cli-pcx.tap \
+  tests/cli-pict.tap \
   tests/cli-pipe.tap \
   tests/cli-png.tap \
   tests/cli-policy.tap \
