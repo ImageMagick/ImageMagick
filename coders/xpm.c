@@ -563,7 +563,7 @@ static Image *ReadXPMImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
         available=next == (char *) NULL ? 0 : strlen(next);
         row_extent=image->columns*(size_t) width;
-        if ((width <= 0) ||
+        if ((width == 0) ||
             (row_extent/(size_t) width != image->columns) ||
             (image->rows > (size_t) (available/row_extent)))
           ThrowReaderException(CorruptImageError,
