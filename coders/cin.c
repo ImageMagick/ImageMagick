@@ -393,6 +393,9 @@ static Image *ReadCINImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickOffsetType
     offset;
 
+  MagickSizeType
+    available;
+
   QuantumInfo
     *quantum_info;
 
@@ -708,7 +711,8 @@ static Image *ReadCINImage(const ImageInfo *image_info,ExceptionInfo *exception)
       /*
         User defined data.
       */
-      if (cin.file.user_length > GetBlobSize(image))
+      if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          (cin.file.user_length > available))
         ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
       profile=AcquireProfileStringInfo("dpx:user.data",cin.file.user_length,
         exception);
@@ -736,7 +740,8 @@ static Image *ReadCINImage(const ImageInfo *image_info,ExceptionInfo *exception)
   extent=0;
   if ((((image->columns != 0) && (image->rows != 0) &&
        (HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) != MagickFalse))) ||
-      (((MagickSizeType) extent/8) > GetBlobSize(image)))
+      ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+       (((MagickSizeType) extent/8) > available)))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   for ( ; offset < (MagickOffsetType) cin.file.image_offset; offset++)
   {

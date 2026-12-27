@@ -152,6 +152,9 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  MagickSizeType
+    available;
+
   size_t
     length;
 
@@ -197,8 +200,9 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  if ((image->columns > GetBlobSize(image)) ||
-      (image->rows > GetBlobSize(image)))
+  length=(size_t) (((MagickSizeType) image->columns*image->depth+7)/8);
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) image->rows > (available/length)))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)

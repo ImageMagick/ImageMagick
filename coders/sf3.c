@@ -263,6 +263,7 @@ static Image *ReadSF3Image(const ImageInfo *image_info,ExceptionInfo *exception)
     status;
 
   MagickSizeType
+    available,
     number_pixels;
 
   Image
@@ -428,7 +429,8 @@ static Image *ReadSF3Image(const ImageInfo *image_info,ExceptionInfo *exception)
     if (image_info->ping != MagickFalse)
       break;
     number_pixels=(MagickSizeType) image->columns*image->rows;
-    if ((number_pixels > (GetBlobSize(image)/pixel_size)) ||
+    if (((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+         (number_pixels > (available/pixel_size))) ||
         (image->columns > (MAGICK_SIZE_MAX/pixel_size)))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);

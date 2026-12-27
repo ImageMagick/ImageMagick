@@ -165,6 +165,9 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     authentic_colormap;
 
+  MagickSizeType
+    available;
+
   MagickStatusType
     status;
 
@@ -323,7 +326,8 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (((header.bitmap_pad % 8) != 0) || (header.bitmap_pad > 32))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   length=(size_t) (header.header_size-sz_XWDheader);
-  if ((GetBlobSize(image) != 0) && ((MagickSizeType) length > GetBlobSize(image)))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) length > available))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   comment=(char *) AcquireQuantumMemory(length+1,sizeof(*comment));
   if (comment == (char *) NULL)
@@ -414,8 +418,8 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
       length=(size_t) header.ncolors;
       if ((length > ((~0UL)/sizeof(*colors))) ||
-          ((GetBlobSize(image) != 0) && (((MagickSizeType) length*
-            sz_XWDColor) > GetBlobSize(image))))
+          ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+           (((MagickSizeType) length*sz_XWDColor) > available)))
         {
           ximage=(XImage *) RelinquishMagickMemory(ximage);
           ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -482,7 +486,8 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
           ThrowReaderException(CorruptImageError,"ImproperImageHeader");
         }
     }
-  if ((GetBlobSize(image) != 0) && ((MagickSizeType) length > GetBlobSize(image)))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) length > available))
     {
       if (header.ncolors != 0)
         colors=(XColor *) RelinquishMagickMemory(colors);

@@ -194,6 +194,9 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   QuantumType
     quantum_type;
 
+  MagickSizeType
+    available;
+
   size_t
     channels,
     extent,
@@ -321,7 +324,8 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   if (HeapOverflowSanityCheckGetSize(extent,ipl_info.depth/8,&extent) != MagickFalse)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (extent > GetBlobSize(image))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) extent > available))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
 
   /*

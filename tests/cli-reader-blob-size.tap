@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..33"
+echo "1..35"
 
 zeros()
 {
@@ -477,6 +477,45 @@ if [ "X$rla_dec" = "X2x2 srgb(64,128,192) srgb(64,128,192)" ] && \
 else
   echo "not ok 33 - RLA decodes and pings cleanly"
   echo "# rla='$rla_dec' rla_ping='$rla_big_ping'"
+fi
+
+# 34-35. The size of a pipe is unknown, and a gzip file is smaller than its
+# image: neither may be mistaken for a file that is too short.
+pipe_ok=1
+gzip_ok=1
+gzip_skip=
+case "$delegates" in
+  *zlib*) ;;
+  *) gzip_skip="zlib delegate unavailable" ;;
+esac
+command -v gzip >/dev/null 2>&1 || gzip_skip="gzip utility unavailable"
+for fmt in aai avs cin fits ipl mtv pcx pgx pgm sf3 sun tga vicar viff wbmp \
+  xbm xwd; do
+  out=reader_blob_size_stream_out.$fmt
+  LC_ALL=C ${MAGICK} -size 64x64 xc:'#204060' "$fmt:$out" 2>/dev/null
+  expected=`LC_ALL=C ${MAGICK} "$fmt:$out" -format '%wx%h %#' info:- 2>/dev/null`
+  [ "X$expected" = X ] && continue  # the format is not built in
+  got=`cat "$out" | LC_ALL=C ${MAGICK} "$fmt:-" -format '%wx%h %#' info:- 2>&1`
+  if [ "X$got" != "X$expected" ]; then
+    pipe_ok=0
+    echo "# pipe failed for $fmt: got '$got'"
+  fi
+  [ "X$gzip_skip" = X ] || continue
+  gzip -f "$out"
+  got=`LC_ALL=C ${MAGICK} "$fmt:$out.gz" -format '%wx%h %#' info:- 2>&1`
+  if [ "X$got" != "X$expected" ]; then
+    gzip_ok=0
+    echo "# gzip failed for $fmt: got '$got'"
+  fi
+done
+[ "$pipe_ok" = 1 ] && echo "ok 34 - images decode from a pipe" \
+  || echo "not ok 34 - images decode from a pipe"
+if [ "X$gzip_skip" != X ]; then
+  echo "ok 35 - gzip-compressed images decode # SKIP $gzip_skip"
+elif [ "$gzip_ok" = 1 ]; then
+  echo "ok 35 - gzip-compressed images decode"
+else
+  echo "not ok 35 - gzip-compressed images decode"
 fi
 
 rm -f reader_blob_size_*out.*

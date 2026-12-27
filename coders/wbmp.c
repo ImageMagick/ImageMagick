@@ -129,6 +129,9 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
+  MagickSizeType
+    available;
+
   ssize_t
     x;
 
@@ -185,8 +188,8 @@ static Image *ReadWBMPImage(const ImageInfo *image_info,
   /*
     Each row is packed eight pixels to a byte and padded to a whole byte.
   */
-  if ((MagickSizeType) image->rows >
-      (GetBlobSize(image)/((image->columns-1)/8+1)))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) image->rows > (available/((image->columns-1)/8+1))))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
