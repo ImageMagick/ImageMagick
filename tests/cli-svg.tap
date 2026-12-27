@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..13"
+echo "1..14"
 
 # gradientTransform should not cause a double-free / SIGABRT (#8582)
 ${MAGICK} ${SRCDIR}/input_svg_gradient_transform.svg null: && echo "ok" || echo "not ok"
@@ -87,6 +87,21 @@ case "$msvg_mode" in
       '255,0 '*) [ "X$symbol" = "X$group" ] && echo "ok" || echo "not ok" ;;
       *) echo "not ok" ;;
     esac
+    ;;
+  *) echo "ok # SKIP MSVG coder unavailable" ;;
+esac
+
+# The view box keeps its aspect ratio: centered by default, and a missing
+# height is computed from the width.
+case "$msvg_mode" in
+  *r*)
+    meet=`printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 10">' \
+      '<rect width="20" height="10" fill="red"/></svg>' |
+      ${MAGICK} MSVG:- -format '%[fx:int(255*p{10,2}.g+0.5)],%[fx:int(255*p{10,10}.g+0.5)],%[fx:int(255*p{10,17}.g+0.5)]' info:- 2>/dev/null`
+    size=`printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="40" viewBox="0 0 20 10">' \
+      '<rect width="20" height="10" fill="red"/></svg>' |
+      ${MAGICK} MSVG:- -format '%wx%h' info:- 2>/dev/null`
+    [ "X$meet $size" = "X255,0,255 40x20" ] && echo "ok" || echo "not ok"
     ;;
   *) echo "ok # SKIP MSVG coder unavailable" ;;
 esac
