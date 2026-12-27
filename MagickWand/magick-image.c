@@ -9462,8 +9462,9 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
 %
-%    o dynamic: the range of values to stretch to the full range, from 0 to 4.  Smaller values
-%      increase the contrast and color saturation.  1.2 is a good default.
+%    o dynamic: the range of values to stretch to the full range, up to 4.  Smaller values increase
+%      the contrast and color saturation.  0 turns off the clipping: the entire range is stretched.
+%      1.2 is a good default.
 %
 %    o level: the distribution of the scales: 0 is balanced, 1 favors small scales, which lightens
 %      shadows and emphasizes local detail, and 2 favors large scales, which preserves more of the

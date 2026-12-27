@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..22"
+echo "1..24"
 
 ok() { if [ "X$1" = "X$2" ]; then echo "ok"; else echo "not ok"; fi; }
 signature=`${MAGICK} rose: -retinex 240x3+1.2+0 -format '%#' info:-`
@@ -78,5 +78,14 @@ result=`${MAGICK} rose: -write mpr:in +delete \
   -compose multiply -composite -contrast-stretch 3x1% \
   \( mpr:in -retinex 240x3+1.2 \) -metric rmse -compare \
   -format '%[fx:%[distortion]<0.02]' info:-`
+ok "$result" "1"
+
+# A dynamic of 0 turns off the final clipping, so the default clipping can follow as a separate step.
+result=`${MAGICK} rose: \( -clone 0 -retinex 240x3+1.2 \) \
+  \( -clone 0 -retinex 240x3+0 -contrast-stretch 3x1% \) -delete 0 \
+  -metric rmse -compare -format '%[fx:%[distortion]<0.005]' info:-`
+ok "$result" "1"
+result=`${MAGICK} rose: -retinex 240x3+0 -separate -append -fill black +opaque white \
+  -format '%[fx:mean*w*h<4]' info:-`
 ok "$result" "1"
 :

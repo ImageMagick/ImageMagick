@@ -4186,8 +4186,7 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %  RetinexImage() enhances the color, contrast, and shadow detail of an RGB or grayscale image,
 %  especially a dark, hazy, or low contrast image.  An image in another colorspace is converted to
-%  sRGB for processing, then back.  It is a multiscale retinex with a color boost, and follows Fred
-%  Weinhaus' retinex script:
+%  sRGB for processing, then back.  It is a multiscale retinex with a color boost:
 %
 %    reflectance = normalize(mean(log(I/surround+1))), for a surround of each scale
 %    boost = log(I/gray+1)
@@ -4215,9 +4214,10 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
 %
-%    o dynamic: the range of values to stretch to the full range, from 0 to 4.  1.2 is the range
-%      left by the contrast stretch.  Smaller values increase the contrast and color saturation,
-%      larger values decrease them.  1.2 is a good default.
+%    o dynamic: the range of values to stretch to the full range, up to 4.  1.2 is the range left by
+%      the contrast stretch.  Smaller values increase the contrast and color saturation, larger
+%      values decrease them.  0 turns off the clipping of the contrast stretch: the entire range is
+%      stretched.  1.2 is a good default.
 %
 %    o level: the distribution of the scales: 0 is balanced (5, 20, and 240 for a scale of 240 and 3
 %      surrounds), 1 favors small scales, which lightens shadows and emphasizes local detail, and 2
@@ -4603,6 +4603,33 @@ static double GetRetinexLevels(const float *pixels,const size_t number_channels,
   return(1.0/(white-(*black)));
 }
 
+static double GetRetinexRange(const float *pixels,const size_t number_values,double *black)
+{
+  double
+    maximum,
+    minimum;
+
+  ssize_t
+    i;
+
+  /*
+    Set the levels to the range of all the color channels so the stretch does not clip.
+  */
+  minimum=(double) pixels[0];
+  maximum=minimum;
+  for (i=1; i < (ssize_t) number_values; i++)
+  {
+    if ((double) pixels[i] < minimum)
+      minimum=(double) pixels[i];
+    if ((double) pixels[i] > maximum)
+      maximum=(double) pixels[i];
+  }
+  *black=minimum;
+  if ((maximum-minimum) < 1.0e-5)
+    return(0.0);  /* featureless */
+  return(1.0/(maximum-minimum));
+}
+
 static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   const size_t number_scales,const size_t level,const size_t number_channels,float *pixels,
   float *reflectance,float *surround,double *histogram,ExceptionInfo *exception)
@@ -4846,20 +4873,24 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
   status=GetRetinexPixels(image,scale,number_scales,level,number_channels,pixels,reflectance,
     reflectance+number_channels*number_pixels,histogram,exception);
   if (status != MagickFalse)
-    gamma=GetRetinexLevels(reflectance,number_channels,number_pixels,0.03,0.01,histogram,&black);
+    {
+      if (dynamic < MagickEpsilon)
+        gamma=GetRetinexRange(reflectance,number_channels*number_pixels,&black);
+      else
+        gamma=GetRetinexLevels(reflectance,number_channels,number_pixels,0.03,0.01,histogram,
+          &black);
+    }
   histogram=(double *) RelinquishMagickMemory(histogram);
-  if (gamma > 0.0)
+  if ((gamma > 0.0) && (dynamic >= MagickEpsilon))
     {
       /*
-        Narrow or widen the levels about their midpoint; without a range use 1.
+        Narrow or widen the levels about their midpoint.
       */
       const double
         midpoint = black+0.5/gamma;
 
-      gamma=dynamic < MagickEpsilon ? 1.0 : gamma*RetinexDynamic/dynamic;
+      gamma*=RetinexDynamic/dynamic;
       black=midpoint-0.5/gamma;
-      if (dynamic < MagickEpsilon)
-        black=midpoint;
     }
   /*
     Stretch the retinex pixels; a featureless image has nothing to stretch.

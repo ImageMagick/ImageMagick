@@ -7590,7 +7590,7 @@ correction, apply the transform, then restore it like this:</p>
     <dt class="col-md-4">number-scales</dt>
     <dd class="col-md-8">the number of scales, from 1 to 8. The default is 3.</dd>
     <dt class="col-md-4">dynamic</dt>
-    <dd class="col-md-8">adjusts the contrast and, for color images, the saturation, from 0 to 4. Smaller values increase them and larger values decrease them. The default is 1.2.</dd>
+    <dd class="col-md-8">adjusts the contrast and, for color images, the saturation, up to 4. Smaller values increase them and larger values decrease them. 0 is special: it turns off the final clipping, and stretches the entire range of values. The default is 1.2.</dd>
     <dt class="col-md-4">level</dt>
     <dd class="col-md-8">how the scales are distributed: 0 (balanced) mixes small, medium, and large scales, 1 (low) favors small scales, which lightens shadows and brings out local detail, and 2 (high) favors large scales, which preserves more of the overall light and dark areas. The default is 0. It has no effect with fewer than 3 scales.</dd>
 </dl>
@@ -7603,13 +7603,13 @@ correction, apply the transform, then restore it like this:</p>
 
 <p>From there, adjust <var>dynamic</var> first, then <var>level</var>. For example, use <code>240x3+0.8</code> for more contrast and color, <code>240x3+2</code> for a softer image, or <code>240x3+1.2+1</code> for lighter shadows and more local detail.</p>
 
-<p>Internally, the log ratios of the image to its surroundings are averaged and normalized, multiplied by the log ratio of each channel to the pixel intensity, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. A <var>dynamic</var> other than 1.2 narrows or widens that range about its midpoint. With the default <var>level</var>, the Gaussian sigmas range from <var>scale</var>/48 to <var>scale</var>: 5, 20, and 240 for <code>240x3</code>. One scale uses half of <var>scale</var>, and two scales use half of <var>scale</var> and <var>scale</var>.</p>
+<p>Internally, the log ratios of the image to its surroundings are averaged and normalized, multiplied by the log ratio of each channel to the pixel intensity, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. A <var>dynamic</var> other than 1.2 narrows or widens that range about its midpoint, and a <var>dynamic</var> of 0 stretches the darkest value to black and the brightest to white instead. With the default <var>level</var>, the Gaussian sigmas range from <var>scale</var>/48 to <var>scale</var>: 5, 20, and 240 for <code>240x3</code>. One scale uses half of <var>scale</var>, and two scales use half of <var>scale</var> and <var>scale</var>.</p>
 
-<p>To choose how many pixels are stretched to black and white, use a <var>dynamic</var> of 4, which leaves the range unclipped, and follow with <a href="#contrast-stretch">-contrast-stretch</a>. The more dark pixels, the greater the contrast, and the more bright pixels, the brighter the image:</p>
+<p>To choose how many pixels are stretched to black and white, use a <var>dynamic</var> of 0 to turn off the final clipping, and follow with <a href="#contrast-stretch">-contrast-stretch</a>. The more dark pixels, the greater the contrast, and the more bright pixels, the brighter the image:</p>
 
-<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 240x3+4 -contrast-stretch 5x2% butterfly-retinex.jpg</samp></pre>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 240x3+0 -contrast-stretch 5x2% butterfly-retinex.jpg</samp></pre>
 
-<p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray. An image of a single color is unchanged, and so is the alpha channel. Otherwise, no values leave the image unchanged.</p>
+<p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray, or toward black if there is little else in the image, so this option is best suited to photos. An image of a single color is unchanged, and so is the alpha channel. Otherwise, no values leave the image unchanged.</p>
 
 <p>An image in another colorspace, such as CMYK, is converted to sRGB for processing and then back to its original colorspace, so you do not need to convert it first. A grayscale image remains grayscale.</p>
 
