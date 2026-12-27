@@ -1207,7 +1207,7 @@ static MagickBooleanType WritePS3Image(const ImageInfo *image_info,Image *image,
         (void) FormatLocaleString(buffer,MagickPathExtent,
           "%%%%Creator: ImageMagick %s\n",MagickLibVersionText);
         (void) WriteBlobString(image,buffer);
-        FilenameToTitle(image->filename,title,MagickPathExtent);
+        FilenameToTitle(image_info->filename,title,MagickPathExtent);
         (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Title: %s\n",
           title);
         (void) WriteBlobString(image,buffer);

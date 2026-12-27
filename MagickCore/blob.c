@@ -1786,7 +1786,8 @@ MagickExport MagickBooleanType FileToImage(Image *image,const char *filename,
     count=WriteBlobStream(image,length,blob);
     if (count != (ssize_t) length)
       {
-        ThrowFileException(exception,BlobError,"UnableToWriteBlob",filename);
+        ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+          image->filename);
         status=MagickFalse;
         break;
       }
@@ -3217,6 +3218,9 @@ MagickExport MagickBooleanType IsBlobSeekable(const Image *image)
 
       if (blob_info->file_info.gzfile == (gzFile) NULL)
         return(MagickFalse);
+      if ((blob_info->mode != ReadBlobMode) &&
+          (blob_info->mode != ReadBinaryBlobMode))
+        return(MagickFalse);  /* a gzip file is only written forward */
       offset=gzseek(blob_info->file_info.gzfile,0,SEEK_CUR);
       return(offset < 0 ? MagickFalse : MagickTrue);
 #else
