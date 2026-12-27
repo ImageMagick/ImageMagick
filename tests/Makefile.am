@@ -51,59 +51,64 @@ TESTS_XFAIL_TESTS =
 
 TESTS_TESTS = \
   tests/cli/coders/ase.tap \
-  tests/cli-alpha-export.tap \
+  tests/cli/options/alpha.tap \
   tests/cli/coders/bgr.tap \
   tests/cli/coders/bmp.tap \
-  tests/cli-colors.tap \
-  tests/cli-colorspace.tap \
-  tests/cli-compose-formulas.tap \
-  tests/cli-distort.tap \
+  tests/cli/options/colors.tap \
+  tests/cli/options/colorspace.tap \
+  tests/cli/options/compose-formulas.tap \
+  tests/cli/options/distort.tap \
+  tests/cli/coders/dds.tap \
   tests/cli/coders/djvu.tap \
   tests/cli/coders/dpx.tap \
-  tests/cli-encoder-stream.tap \
-  tests/cli-exif.tap \
-  tests/cli-exif-color.tap \
+  tests/cli/encoder-stream.tap \
+  tests/cli/profiles/exif.tap \
+  tests/cli/profiles/exif-color.tap \
   tests/cli/coders/exr.tap \
-  tests/cli-fx.tap \
+  tests/cli/coders/fl32.tap \
+  tests/cli/fx.tap \
   tests/cli/coders/gif.tap \
-  tests/cli-gzip.tap \
+  tests/cli/gzip.tap \
   tests/cli/coders/gray.tap \
   tests/cli/coders/hdr.tap \
   tests/cli/coders/heic.tap \
   tests/cli/coders/icon.tap \
+  tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
-  tests/cli-mogrify.tap \
-  tests/cli-morphology.tap \
+  tests/cli/mogrify.tap \
+  tests/cli/options/morphology.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/palm.tap \
   tests/cli/coders/pam.tap \
   tests/cli/coders/pcx.tap \
   tests/cli/coders/pdb.tap \
   tests/cli/coders/pict.tap \
-  tests/cli-pipe.tap \
+  tests/cli/pipe.tap \
   tests/cli/coders/pnm.tap \
   tests/cli/coders/png.tap \
-  tests/cli-policy.tap \
-  tests/cli-property.tap \
+  tests/cli/policy.tap \
+  tests/cli/property.tap \
   tests/cli/coders/ps.tap \
   tests/cli/coders/psd.tap \
-  tests/cli-reader-blob-size.tap \
-  tests/cli-reader-size-overflows.tap \
+  tests/cli/reader-blob-size.tap \
+  tests/cli/options/read-write.tap \
   tests/cli/coders/svg.tap \
-  tests/cli-retinex.tap \
+  tests/cli/options/retinex.tap \
   tests/cli/coders/rla.tap \
-  tests/cli-similarity.tap \
+  tests/cli/similarity.tap \
   tests/cli/coders/sixel.tap \
-  tests/cli-statistic.tap \
+  tests/cli/coders/sct.tap \
+  tests/cli/options/statistic.tap \
   tests/cli/coders/sun.tap \
   tests/cli/coders/tiff.tap \
+  tests/cli/coders/txt.tap \
   tests/cli/coders/uhdr.tap \
   tests/cli/coders/uhdr-encoder.tap \
   tests/cli/coders/uhdr-resize-filter.tap \
   tests/cli/coders/webp-animation.tap \
   tests/cli/coders/webp.tap \
   tests/cli/coders/xcf.tap \
-  tests/cli-xmp.tap \
+  tests/cli/profiles/xmp.tap \
   tests/cli/coders/video.tap \
   tests/validate-colorspace.tap \
   tests/validate-compare.tap \

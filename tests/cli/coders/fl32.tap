@@ -1,0 +1,86 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the FL32 coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..15"
+
+# First pixel alpha, read back at depth 8.
+read_alpha() {
+  ${MAGICK} "$1:$2" -depth 8 RGBA:- | od -An -v -tu1 | awk '{print $4; exit}'
+}
+
+# Channel count field of an FL32 header (bytes 13 to 16, LSB order).
+fl32_header() {
+  od -An -v -tx1 -N16 "$1" | tr -d ' \n' | cut -c25-32
+}
+
+check() {
+  [ "$3" = "$2" ] && echo "ok" || echo "not ok # $1: $3"
+}
+
+# -alpha Associate and -alpha Deactivate set CopyPixelTrait; the writers must
+# still export the alpha channel of a 25% transparent red pixel (alpha 64).
+write_alpha() {
+  label=$1
+  shift
+  ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0.25)' "$@" fl32:alpha_fl32_out.fl32
+  actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
+  [ "$actual" = "04000000 64" ] && echo "ok" || echo "not ok # $label FL32: $actual"
+}
+
+write_alpha plain
+write_alpha associate -alpha Associate
+write_alpha deactivate -alpha Deactivate
+write_alpha activate -alpha Associate -alpha Activate
+
+for mask in RG RB GB; do
+  for pre in "" "-alpha Associate"; do
+    ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' $pre -channel ${mask} \
+      fl32:alpha_fl32_out.fl32
+    check "FL32 ${pre:-plain} -channel ${mask}" "64" \
+      "$(read_alpha fl32 alpha_fl32_out.fl32)"
+  done
+done
+
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG \
+  miff:alpha_fl32_mask.miff
+${MAGICK} miff:alpha_fl32_mask.miff fl32:alpha_fl32_out.fl32
+check "MIFF mask RG FL32" "64" "$(read_alpha fl32 alpha_fl32_out.fl32)"
+
+printf '0,0:65535,32768,16384,16384,8192\n1,0:65535,32768,16384,16384,8192\n' \
+  > alpha_fl32_meta.txt
+${MAGICK} -size 2x1 -colorspace sRGB -define ftxt:hasalpha=true \
+  -define ftxt:nummeta=1 ftxt:alpha_fl32_meta.txt -colorspace sRGB -alpha Associate \
+  fl32:alpha_fl32_out.fl32
+check "FL32 1 meta Associate channels" "04000000" \
+  "$(fl32_header alpha_fl32_out.fl32)"
+check "FL32 1 meta Associate alpha" "64" \
+  "$(read_alpha fl32 alpha_fl32_out.fl32)"
+
+${MAGICK} -size 2x1 'xc:rgba(64,32,16,0.25)' -colorspace CMYK -alpha Associate \
+  -channel RGB fl32:alpha_fl32_out.fl32
+actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
+check "CMYK channel RGB Associate FL32" "04000000 64" "$actual"
+
+${MAGICK} -size 2x1 xc:red -alpha Associate fl32:alpha_fl32_out.fl32
+actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
+check "opaque Associate FL32" "04000000 255" "$actual"
+
+rm -f alpha_fl32_out.fl32 alpha_fl32_mask.miff alpha_fl32_meta.txt
+:

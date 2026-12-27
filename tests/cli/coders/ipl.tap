@@ -1,0 +1,91 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the IPL coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..3"
+
+zeros()
+{
+  dd if=/dev/zero bs=1 count=$1 2>/dev/null
+}
+
+LIMITS="-limit memory 8MiB -limit map 8MiB -limit disk 8MiB"
+
+# IPL: z=65536, time=65536 wraps 32-bit z*time to 0.
+{
+  printf 'iiii'
+  zeros 8
+  printf 'data'
+  printf '\034\000\000\000\001\000\000\000\001\000\000\000\001\000\000\000'
+  printf '\000\000\001\000\000\000\001\000\000\000\000\000'
+  dd if=/dev/zero bs=1024 count=64 2>/dev/null
+} > reader_overflow_ipl_wrap_out.ipl
+error=`LC_ALL=C ${MAGICK} $LIMITS ipl:reader_overflow_ipl_wrap_out.ipl null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - IPL 32-bit z*time product overflow"
+    echo "# unexpectedly succeeded"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*|*ImproperImageHeader*|*"improper image header"*)
+    echo "ok - IPL 32-bit z*time product overflow"
+    ;;
+  *)
+    echo "not ok - IPL 32-bit z*time product overflow"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# IPL: channels and time included in pre-allocation extent check.
+{
+  printf 'iiii'
+  zeros 8
+  printf 'data'
+  printf '\034\000\000\000\001\000\000\000\001\000\000\000\003\000\000\000'
+  printf '\001\000\000\000\350\003\000\000\000\000\000\000\000'
+} > reader_overflow_ipl_time_out.ipl
+error=`LC_ALL=C ${MAGICK} $LIMITS ipl:reader_overflow_ipl_time_out.ipl null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - IPL channels and time extent check"
+    echo "# unexpectedly succeeded"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*)
+    echo "ok - IPL channels and time extent check"
+    ;;
+  *)
+    echo "not ok - IPL channels and time extent check"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# IPL: valid multi-scene RGB round-trip.
+ipl_ok=`LC_ALL=C ${MAGICK} -size 4x3 xc:'#102030' -size 4x3 xc:'#405060' \
+  ipl:reader_overflow_ipl_ok_out.ipl && LC_ALL=C ${MAGICK} \
+  ipl:reader_overflow_ipl_ok_out.ipl -format '%n:%wx%h:%[pixel:p{0,0}] ' info:-`
+if [ "X$ipl_ok" = "X2:4x3:srgb(16,32,48) 2:4x3:srgb(64,80,96) " ]; then
+  echo "ok - valid multi-scene IPL round-trip"
+else
+  echo "not ok - valid multi-scene IPL round-trip"
+  echo "# got='$ipl_ok'"
+fi
+
+rm -f reader_overflow_ipl_*out.*
+:

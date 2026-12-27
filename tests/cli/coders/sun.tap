@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..17"
+echo "1..21"
 
 # Scanlines are padded to an even number of bytes, images of any size should
 # round-trip.
@@ -44,4 +44,84 @@ actual=`${MAGICK} sun_frames_out.sun -format '%[fx:p{2,3}.r]%[fx:p{2,3}.g]%[fx:p
   echo "not ok # frames: $actual"
 
 rm -f sun_color_out.ppm sun_color_out.sun sun_frames_out.sun
+
+LIMITS="-limit memory 8MiB -limit map 8MiB -limit disk 8MiB"
+WIDE="-limit width 1000000000000000 -limit height 1000000000000000"
+
+# SUN: 2^30 * 2^30 * 32 wraps 64-bit MagickSizeType to 0.
+printf '\131\246\152\225\100\000\000\000\100\000\000\000\000\000\000\040\000\000\000\004\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_wrap_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS $WIDE sun:reader_overflow_sun_wrap_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok - SUN 64-bit depth product overflow"
+    echo "# status=$status error=$error"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok - SUN 64-bit depth product overflow"
+    ;;
+  *)
+    echo "not ok - SUN 64-bit depth product overflow"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# SUN: impossible 16384x16384 dimensions rejected before SetImageExtent (raw).
+printf '\131\246\152\225\000\000\100\000\000\000\100\000\000\000\000\040\000\000\000\004\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_raw_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS sun:reader_overflow_sun_raw_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok - SUN uncompressed bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok - SUN uncompressed bounds rejected before pixel cache"
+    ;;
+  *)
+    echo "not ok - SUN uncompressed bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# SUN: impossible 16384x16384 RLE rejected before SetImageExtent.
+printf '\131\246\152\225\000\000\100\000\000\000\100\000\000\000\000\010\000\000\000\004\000\000\000\002\000\000\000\000\000\000\000\000\000\000\000\000' \
+  > reader_overflow_sun_rle_out.sun
+error=`LC_ALL=C ${MAGICK} $LIMITS sun:reader_overflow_sun_rle_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok - SUN RLE bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*)
+    echo "ok - SUN RLE bounds rejected before pixel cache"
+    ;;
+  *)
+    echo "not ok - SUN RLE bounds rejected before pixel cache"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# SUN: valid uncompressed round-trip and genuine RT_ENCODED (type=2) RLE decode.
+sun_none=`LC_ALL=C ${MAGICK} -size 7x5 xc:'#123456' -compress None \
+  sun:reader_overflow_sun_ok1_out.sun && LC_ALL=C ${MAGICK} \
+  sun:reader_overflow_sun_ok1_out.sun -format '%wx%h %[pixel:p{3,2}]' info:-`
+{
+  printf '\131\246\152\225\000\000\000\004\000\000\000\002\000\000\000\030'
+  printf '\000\000\000\006\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\200\013\042\200\013\146'
+} > reader_overflow_sun_ok2_out.sun
+sun_rle=`LC_ALL=C ${MAGICK} sun:reader_overflow_sun_ok2_out.sun \
+  -format '%wx%h %[pixel:p{0,0}] %[pixel:p{3,1}]' info:-`
+if [ "X$sun_none" = "X7x5 srgb(18,52,86)" ] && [ "X$sun_rle" = "X4x2 srgb(34,34,34) srgb(102,102,102)" ]; then
+  echo "ok - valid SUN uncompressed and RT_ENCODED RLE decode"
+else
+  echo "not ok - valid SUN uncompressed and RT_ENCODED RLE decode"
+  echo "# none='$sun_none' rle='$sun_rle'"
+fi
+
+rm -f reader_overflow_sun_*out.*
 :

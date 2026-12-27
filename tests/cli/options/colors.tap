@@ -18,32 +18,20 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..4"
 
 same() {
-  actual=`${MAGICK} compare -metric AE colors_out.ppm $2 null: 2>&1`
+  actual=`${MAGICK} compare -metric AE colors_option_out.ppm colors_option_out.miff null: 2>&1`
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
 }
 
-png=
-if ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:space:]]+)?rw' >/dev/null; then
-  png=yes
-fi
-
-# The colors of an image do not change if the colormap can hold all of them.
+# Colors are unchanged if the colormap can hold all of them.
 for start in black red; do
-  ${MAGICK} -size 20x250 gradient:$start-white -depth 8 colors_out.ppm
-  ${MAGICK} colors_out.ppm colors_out.gif
-  same "$start gif" colors_out.gif
-  if [ "X$png" = "Xyes" ]; then
-    ${MAGICK} colors_out.ppm png8:colors_out.png
-    same "$start png8" colors_out.png
-  else
-    echo "ok # SKIP PNG coder unavailable"
-  fi
-  ${MAGICK} colors_out.ppm -colors 250 colors_out.miff
-  same "$start 250 colors" colors_out.miff
-  ${MAGICK} colors_out.ppm -dither FloydSteinberg -type palette colors_out.miff
-  same "$start palette" colors_out.miff
+  ${MAGICK} -size 20x250 gradient:$start-white -depth 8 colors_option_out.ppm
+  ${MAGICK} colors_option_out.ppm -colors 250 colors_option_out.miff
+  same "$start 250 colors"
+  ${MAGICK} colors_option_out.ppm -dither FloydSteinberg -type palette colors_option_out.miff
+  same "$start palette"
 done
+rm -f colors_option_out.ppm colors_option_out.miff
 :

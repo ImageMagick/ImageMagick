@@ -14,32 +14,14 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for command-line piping.
+#  Regression tests for command-line read and write options.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..9"
+echo "1..4"
 
-# IMv7 "magick" testing
-# -read option
 ${MAGICK} -read ${SRCDIR}/rose.pnm info: && echo "ok" || echo "not ok"
-# -exit can be used instead of implicit write
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: -exit && echo "ok" || echo "not ok"
-# null: does not require an image during write
 ${MAGICK} -write null: -exit && echo "ok" || echo "not ok"
-# implied write null: without image
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: +delete null: && echo "ok" || echo "not ok"
-# Write to file descriptor
-${MAGICK} ${SRCDIR}/rose.pnm fd:6  6>&1 | ${IDENTIFY} - && echo "ok" || echo "not ok"
-# Read from file descriptor
-exec 5<${SRCDIR}/rose.pnm
-${MAGICK} fd:5 info: && echo "ok" || echo "not ok"
-exec 5<&-
-# pipelined magick script
-echo "-read ${SRCDIR}/rose.pnm -write info:" | ${MAGICK} -script - && echo "ok" || echo "not ok"
-# pipelined magick script, input image pre-read
-echo "-write info:" | ${MAGICK} ${SRCDIR}/rose.pnm -script - && echo "ok" || echo "not ok"
-# pipelined script from file descriptor, read image from stdin
-echo "-read pnm:- -write info:" |\
-   ${MAGICK} -script fd:5 5<&0 <${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
 :

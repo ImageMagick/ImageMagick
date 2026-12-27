@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..7"
+echo "1..9"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -108,6 +108,15 @@ else
   echo "ok - APNG variable delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
   echo "ok - APNG equal delays # SKIP FFmpeg APNG muxer or ffprobe unavailable"
 fi
+
+# A PNG8 colormap that can hold every input color preserves the pixels.
+for start in black red; do
+  ${MAGICK} -size 20x250 gradient:$start-white -depth 8 png_colors_out.ppm
+  ${MAGICK} png_colors_out.ppm png8:png_colors_out.png
+  actual=`${MAGICK} compare -metric AE png_colors_out.ppm png_colors_out.png null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $start png8: $actual"
+done
+rm -f png_colors_out.ppm png_colors_out.png
 
 rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
   png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
