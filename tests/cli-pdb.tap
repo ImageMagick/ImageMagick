@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the PDB coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+same() {
+  ${MAGICK} pdb_out.pgm $2 pdb_out.pdb
+  actual=`${MAGICK} compare -metric AE pdb_out.pgm pdb_out.pdb null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# The compressed data can be much smaller than the image.
+for size in 16x1 64x64 320x200; do
+  ${MAGICK} -size $size xc:black -depth 8 pdb_out.pgm
+  same "black $size"
+done
+${MAGICK} -size 320x200 pattern:checkerboard -monochrome pdb_out.pgm
+same "bitmap"
+
+# An image has up to 16 gray levels.
+for levels in 4 16; do
+  ${MAGICK} -size 64x64 gradient: -colorspace Gray +dither \
+    -posterize $levels -depth 8 pdb_out.pgm
+  same "$levels levels"
+  same "$levels levels and comment" "-set comment text"
+done
+:
