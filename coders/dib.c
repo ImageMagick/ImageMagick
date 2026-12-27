@@ -675,6 +675,17 @@ static Image *ReadDIBImage(const ImageInfo *image_info,ExceptionInfo *exception)
         if ((geometry.height != 0) && (geometry.height < image->rows))
           image->rows=geometry.height;
     }
+  if ((dib_info.compression == DibRgbCompression) ||
+      (dib_info.compression == DibBitfieldsCompression))
+    {
+      MagickSizeType available;
+      size_t row_extent;
+
+      row_extent=4*((image->columns*dib_info.bits_per_pixel+31)/32);
+      if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          (image->rows > (available/row_extent)))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    }
   if ((image->columns > (8*GetBlobSize(image))) ||
       (image->rows > (8*GetBlobSize(image))))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
