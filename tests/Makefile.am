@@ -124,19 +124,19 @@ TESTS_TESTS = \
 
 TESTS_EXTRA_DIST = \
   tests/common.shi \
-  tests/rose.pnm \
-  tests/cli-uhdr-iptc.jpg \
-  tests/input_svg_font_shorthand.svg \
-  tests/input_svg_gradient_transform.svg \
-  tests/input_svg_inline_style.svg \
-  tests/input_256c.miff \
-  tests/input_bilevel.miff \
-  tests/input_gray.miff \
-  tests/input_gray_opacity.xcf \
-  tests/input_rgb_opacity.xcf \
-  tests/input_truecolor.miff \
-  tests/sequence.miff \
-  tests/resize-filter-pixels.q16.txt \
+  tests/input/rose.pnm \
+  tests/input/cli-uhdr-iptc.jpg \
+  tests/input/input_svg_font_shorthand.svg \
+  tests/input/input_svg_gradient_transform.svg \
+  tests/input/input_svg_inline_style.svg \
+  tests/input/input_256c.miff \
+  tests/input/input_bilevel.miff \
+  tests/input/input_gray.miff \
+  tests/input/input_gray_opacity.xcf \
+  tests/input/input_rgb_opacity.xcf \
+  tests/input/input_truecolor.miff \
+  tests/input/sequence.miff \
+  tests/input/resize-filter-pixels.q16.txt \
   $(TESTS_TESTS)
 
 TESTS_CLEANFILES = \

@@ -1,6 +1,6 @@
 # Test environment
 TOPSRCDIR=`cd $srcdir && pwd`
-SRCDIR="${TOPSRCDIR}/tests"
+SRCDIR="${TOPSRCDIR}/tests/input"
 REFERENCE_IMAGE="${TOPSRCDIR}/images/rose.pnm"
 . ./common.shi
 [ "X$CONVERT" = "X" ] && CONVERT=convert
