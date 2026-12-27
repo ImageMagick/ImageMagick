@@ -1,0 +1,61 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the similarity map of a subimage search.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# glibc fills new memory with this byte, other C libraries ignore it: pixels of
+# the map that are never written are then not zero.
+MALLOC_PERTURB_=165
+export MALLOC_PERTURB_
+
+# The template matches in the first row.
+search="-limit thread 1 -size 32x24 gradient:white-black -colorspace Gray \
+  ( +clone -crop 8x8+0+0 +repage )"
+
+# The match is found, and it is in the map.
+result=`${MAGICK} ${search} -metric SSIM -subimage \
+  -format '%[subimage:x]%[subimage:y],%[fx:p{0,0}.r>0.99]' info:-`
+[ "X$result" = "X+0+0,1" ] && echo "ok" || echo "not ok"
+
+# The rows skipped once the threshold is met are zero.
+result=`${MAGICK} ${search} -metric SSIM -subimage -crop 32x23+0+1 +repage \
+  -format '%[fx:minima==0&&maxima==0]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# The map of a grayscale image is zero if its only channel is not updated.
+result=`${MAGICK} ${search} -metric AE -channel G -subimage +channel \
+  -format '%[fx:minima==0&&maxima==0]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# The map does not depend on the contents of new memory if only some channels
+# are updated, this includes the frequency domain metrics (FFTW builds).
+map_signature()
+{
+  MALLOC_PERTURB_=$1 ${MAGICK} -size 32x24 gradient:red-blue -depth 16 \
+    \( +clone -crop 8x8+0+4 +repage \) -channel G -metric $2 -subimage \
+    +channel -depth 32 -define quantum:format=floating-point gray:- | cksum
+}
+status="ok"
+for metric in MSE NCC PSNR RMSE SSIM; do
+  [ "X`map_signature 90 $metric`" = "X`map_signature 165 $metric`" ] ||
+    status="not ok"
+done
+echo "$status"
+:

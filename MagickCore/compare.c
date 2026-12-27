@@ -3828,6 +3828,8 @@ static Image *SIMSubtractImageMean(const Image *alpha_image,
     MagickTrue,exception);
   if (subtract_image == (Image *) NULL)
     return(subtract_image);
+  if (ResetImagePixels(subtract_image,exception) == MagickFalse)
+    return(DestroyImage(subtract_image));
   image_view=AcquireAuthenticCacheView(subtract_image,exception);
   beta_view=AcquireVirtualCacheView(beta_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -3912,6 +3914,8 @@ static Image *SIMUnityImage(const Image *alpha_image,const Image *beta_image,
   if (unity_image == (Image *) NULL)
     return(unity_image);
   if (SetImageStorageClass(unity_image,DirectClass,exception) == MagickFalse)
+    return(DestroyImage(unity_image));
+  if (ResetImagePixels(unity_image,exception) == MagickFalse)
     return(DestroyImage(unity_image));
   image_view=AcquireAuthenticCacheView(unity_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -5084,6 +5088,12 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
   similarity_image->colorspace=GRAYColorspace;
   similarity_image->alpha_trait=UndefinedPixelTrait;
   status=SetImageStorageClass(similarity_image,DirectClass,exception);
+  /*
+    Clear the map: rows skipped by the similarity threshold and channels that
+    are not updated are never written.
+  */
+  if (status != MagickFalse)
+    status=ResetImagePixels(similarity_image,exception);
   if (status == MagickFalse)
     return(DestroyImage(similarity_image));
   /*
