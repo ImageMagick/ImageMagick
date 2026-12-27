@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..23"
+echo "1..27"
 
 zeros()
 {
@@ -336,6 +336,59 @@ if [ "X$dpx_dec" = "X4x4 1 0" ] && [ "X$dpx_big_ping" = "X16384x16384" ]; then
 else
   echo "not ok 23 - DPX decodes and pings cleanly"
   echo "# dec='$dpx_dec' big_ping='$dpx_big_ping'"
+fi
+
+# 24. CUT header claims 16384x16384 but only the first row is present.
+{
+  printf '\000\100\000\100\000\000\043\000'
+  i=0
+  while [ $i -lt 16 ]; do printf '\377\000'; i=$((i+1)); done
+  printf '\220\000\000'
+} > reader_blob_size_out.cut
+check_reject 24 "CUT impossible dimensions rejected before pixel cache" \
+  cut:reader_blob_size_out.cut
+
+# 25. XBM header claims 16384x16384 but almost no bitmap data follows.
+printf '#define x_width 16384\n#define x_height 16384\nstatic unsigned char x_bits[] = { 0x00 };\n' > reader_blob_size_out.xbm
+check_reject 25 "XBM impossible dimensions rejected before pixel cache" \
+  xbm:reader_blob_size_out.xbm
+
+# 26. XPM header claims 16384x16384 but only one pixel row follows.
+printf '/* XPM */\nstatic char *x[] = {\n"16384 16384 1 1",\n"  c #000000",\n" "};\n' > reader_blob_size_out.xpm
+check_reject 26 "XPM impossible dimensions rejected before pixel cache" \
+  xpm:reader_blob_size_out.xpm
+
+# 27. CUT, XBM, and XPM valid files decode and the large headers ping
+# without cache allocation.
+{
+  printf '\130\002\024\000\000\000'
+  i=0
+  while [ $i -lt 20 ]; do printf '\003\000\313\000\000'; i=$((i+1)); done
+} > reader_blob_size_ok_out.cut
+
+${MAGICK} -size 600x20 xc:white xbm:reader_blob_size_ok_out.xbm
+${MAGICK} -size 600x20 xc:gray50 xpm:reader_blob_size_ok_out.xpm
+cut_dec=`LC_ALL=C ${MAGICK} cut:reader_blob_size_ok_out.cut \
+  -format '%wx%h' info:- 2>&1`
+xbm_dec=`LC_ALL=C ${MAGICK} xbm:reader_blob_size_ok_out.xbm \
+  -format '%wx%h' info:- 2>&1`
+xpm_dec=`LC_ALL=C ${MAGICK} xpm:reader_blob_size_ok_out.xpm \
+  -format '%wx%h' info:- 2>&1`
+cut_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping cut:reader_blob_size_out.cut \
+  -format '%wx%h' info:- 2>/dev/null`
+xbm_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping xbm:reader_blob_size_out.xbm \
+  -format '%wx%h' info:- 2>/dev/null`
+xpm_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping xpm:reader_blob_size_out.xpm \
+  -format '%wx%h' info:- 2>/dev/null`
+if [ "X$cut_dec" = "X600x20" ] && [ "X$xbm_dec" = "X600x20" ] && \
+   [ "X$xpm_dec" = "X600x20" ] && \
+   [ "X$cut_big_ping" = "X16384x16384" ] && \
+   [ "X$xbm_big_ping" = "X16384x16384" ] && \
+   [ "X$xpm_big_ping" = "X16384x16384" ]; then
+  echo "ok 27 - CUT, XBM, and XPM decode and ping cleanly"
+else
+  echo "not ok 27 - CUT, XBM, and XPM decode and ping cleanly"
+  echo "# cut='$cut_dec' xbm='$xbm_dec' xpm='$xpm_dec' cut_ping='$cut_big_ping' xbm_ping='$xbm_big_ping' xpm_ping='$xpm_big_ping'"
 fi
 
 rm -f reader_blob_size_*out.*

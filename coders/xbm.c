@@ -315,6 +315,18 @@ static Image *ReadXBMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
+  (void) SeekBlob(image,offset+(MagickOffsetType) ((char *) p-buffer)+1,SEEK_SET);
+  {
+    MagickSizeType
+      available,
+      row_extent;
+
+    available=0;
+    row_extent=(image->columns+7)/8;
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        (image->rows > (size_t) (available/row_extent)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
