@@ -77,6 +77,7 @@ TESTS_TESTS = \
   tests/cli-png.tap \
   tests/cli-policy.tap \
   tests/cli-property.tap \
+  tests/cli-ps.tap \
   tests/cli-psd.tap \
   tests/cli-reader-blob-size.tap \
   tests/cli-reader-size-overflows.tap \

@@ -1,0 +1,81 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the size of a Postscript page.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..5"
+
+# a blue image with an orange frame of one pixel
+LC_ALL=C ${MAGICK} -size 58x38 xc:blue -bordercolor orange -border 1x1 \
+  -depth 8 ps_in_out.miff
+LC_ALL=C ${MAGICK} ps_in_out.miff eps:ps_out.eps
+skip=
+case "`LC_ALL=C ${MAGICK} eps:ps_out.eps -format '%wx%h' info:- 2>/dev/null`" in
+  60x40) ;;
+  *) skip="Ghostscript or PNG unavailable" ;;
+esac
+
+# check NUMBER DESCRIPTION EXPECTED FILE [OPTION...]: the size of each page, and
+# the colors in the middle of its first row and its last column
+check()
+{
+  number=$1; description=$2; expected=$3; file=$4
+  shift 4
+  if [ -n "$skip" ]; then
+    echo "ok $number - $description # SKIP $skip"
+    return
+  fi
+  got=`LC_ALL=C ${MAGICK} -background white "$@" "$file" -alpha remove \
+    -alpha off -depth 8 -format \
+    '%wx%h %[hex:p{w/2,0}] %[hex:p{w-1,h/2}];' info:- 2>&1`
+  if [ "X$got" = "X$expected" ]; then
+    echo "ok $number - $description"
+  else
+    echo "# got '$got'"
+    echo "not ok $number - $description"
+  fi
+}
+
+LC_ALL=C ${MAGICK} ps_in_out.miff ps:ps_out.ps
+check 1 "a page keeps its first row and its last column" \
+  "60x40 FFA500 FFA500;" ps:ps_out.ps
+check 2 "the size of a page depends on the density" \
+  "120x80 FFA500 FFA500;" ps:ps_out.ps -density 144
+check 3 "a page has the requested size" \
+  "80x50 FFFFFF FFFFFF;" ps:ps_out.ps -page 80x50
+check 4 "a page has the size to fit in" \
+  "120x80 FFFFFF FFFFFF;" ps:ps_out.ps -define eps:fit-page=120x80
+
+# 5. The bounding box of a document contains all of its pages.
+pass=1
+for fmt in ps ps2 ps3; do
+  LC_ALL=C ${MAGICK} -size 60x40 xc:blue -size 100x30 xc:orange $fmt:ps_out.ps
+  got=`LC_ALL=C sed -n '/^%*BoundingBox:/p' ps_out.ps | tr '\n' ' '`
+  case "$got" in
+    "%%BoundingBox: (atend) %%BoundingBox: "*" 100 40 ") ;;
+    *) pass=0; echo "# $fmt: got '$got'" ;;
+  esac
+done
+if [ $pass -eq 1 ]; then
+  echo "ok 5 - the bounding box of a document contains all of its pages"
+else
+  echo "not ok 5 - the bounding box of a document contains all of its pages"
+fi
+
+rm -f ps_in_out.miff ps_out.*
+:
