@@ -146,6 +146,10 @@ typedef struct _JPEGClientInfo
     skip_app_profiles,
     uhdr_metadata;
 
+  size_t
+    xmp_extension_count,
+    xmp_extension_size;
+
   StringInfo
     *profiles[MaxJPEGProfiles+1];
 
@@ -1134,6 +1138,39 @@ static boolean ReadAPPProfiles(j_decompress_ptr jpeg_info)
   if (status == MagickFalse)
     return(FALSE);
   p=GetStringInfoDatum(client_info->profiles[marker])+offset;
+  if ((marker == 1) && (length >= sizeof("http://ns.adobe.com/xmp/extension/")) &&
+      (memcmp(p,"http://ns.adobe.com/xmp/extension/",
+        sizeof("http://ns.adobe.com/xmp/extension/")) == 0))
+    {
+      char
+        name[MagickPathExtent];
+
+      size_t
+        max_profile_size = GetMaxProfileSize();
+
+      /*
+        Keep each Extended XMP segment separate from unrelated APP1 data.
+        Its original header and chunk boundaries are needed on write.
+      */
+      if ((length > max_profile_size) ||
+          (client_info->xmp_extension_size > max_profile_size-length))
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"ProfileSizeExceedsLimit","`%s'",image->filename);
+          return(FALSE);
+        }
+      (void) FormatLocaleString(name,MagickPathExtent,"%s%020llu",
+        MagickXMPJPEGExtensionProfilePrefix,
+        (unsigned long long) client_info->xmp_extension_count++);
+      SetStringInfoName(client_info->profiles[marker],name);
+      status=SetImageProfilePrivate(image,client_info->profiles[marker],exception);
+      client_info->profiles[marker]=(StringInfo *) NULL;
+      if ((status == MagickFalse) ||
+          (GetImageProfile(image,name) == (const StringInfo *) NULL))
+        return(FALSE);
+      client_info->xmp_extension_size+=length;
+      return(status != MagickFalse ? TRUE : FALSE);
+    }
   if ((marker == 1) &&
       (client_info->detect_uhdr != MagickFalse) &&
       (IsJPEGXMPProfile(p,length) != MagickFalse) &&
@@ -1165,7 +1202,7 @@ static boolean ReadAPPProfiles(j_decompress_ptr jpeg_info)
             {
               (void) memcpy(GetStringInfoDatum(profile),p+1,length-i-1);
               SetStringInfoLength(profile,length-i-1);
-              status=SetImageProfilePrivate(image,profile,exception);
+              status=SetImageProfileFromDecoder(image,profile,exception);
             }
         }
       if (client_info->profiles[marker] != (StringInfo *) NULL)
@@ -1453,11 +1490,17 @@ static JPEGClientInfo *JPEGCleanup(struct jpeg_decompress_struct *jpeg_info,
 
 static void JPEGSyncImageProfiles(JPEGClientInfo *client_info)
 {
+  const StringInfo
+    *xmp;
+
   ExceptionInfo
     *exception;
 
   Image
     *image;
+
+  StringInfo
+    *primary = (StringInfo *) NULL;
 
   /*
     Attach the comment, ICC, and 8BIM data gathered by the marker handlers.
@@ -1473,8 +1516,21 @@ static void JPEGSyncImageProfiles(JPEGClientInfo *client_info)
     (void) SetImageProfile(image,"icc",client_info->profiles[ICC_INDEX],
       exception);
   if (client_info->pending[IPTC_INDEX] != MagickFalse)
-    (void) SetImageProfile(image,"8bim",client_info->profiles[IPTC_INDEX],
-      exception);
+    {
+      /*
+        Preserve the APP1 primary when extension segments are present.
+        This uses the segment marker only. It does not validate GUID links
+        or assemble the extension. Without segments, retain 8BIM precedence.
+      */
+      xmp=GetImageProfile(image,"xmp");
+      if ((xmp != (const StringInfo *) NULL) &&
+          (client_info->xmp_extension_count != 0))
+        primary=CloneStringInfo(xmp);
+      (void) SetImageProfile(image,"8bim",client_info->profiles[IPTC_INDEX],
+        exception);
+      if (primary != (StringInfo *) NULL)
+        (void) SetImageProfileFromDecoder(image,primary,exception);
+    }
   (void) memset(client_info->pending,0,sizeof(client_info->pending));
 }
 
@@ -2797,7 +2853,16 @@ static void WriteProfiles(j_compress_ptr jpeg_info,Image *image,
   {
     profile=GetImageProfile(image,name);
     length=GetStringInfoLength(profile);
-    if (LocaleNCompare(name,"APP",3) == 0)
+    if (IsJPEGXMPExtensionProfile(name,profile) != MagickFalse)
+      {
+        if (length <= 65533L)
+          jpeg_write_marker(jpeg_info,APP_MARKER+1,GetStringInfoDatum(profile),
+            (unsigned int) length);
+        else
+          (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
+            "XmpProfileSizeExceedsLimit","`%s'",image->filename);
+      }
+    else if (LocaleNCompare(name,"APP",3) == 0)
       {
         int
           marker;

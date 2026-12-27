@@ -19,18 +19,51 @@
 #define MAGICKCORE_PROFILE_PRIVATE_H
 
 #include "MagickCore/string_.h"
+#include <string.h>
+
+/* JPEG Extended XMP APP1 segments are stored separately from the primary XMP. */
+#define MagickXMPJPEGExtensionProfilePrefix "xmp-jpeg-extension-"
+
+/*
+  A profile name alone can also refer to an unrelated user profile. Recognize
+  only the complete generated name and the JPEG extension marker payload.
+*/
+static inline MagickBooleanType IsJPEGXMPExtensionProfile(const char *name,
+  const StringInfo *profile)
+{
+  static const char
+    signature[]="http://ns.adobe.com/xmp/extension/";
+
+  size_t
+    i,
+    prefix_length = strlen(MagickXMPJPEGExtensionProfilePrefix);
+
+  if ((name == (const char *) NULL) || (profile == (const StringInfo *) NULL) ||
+      (strlen(name) != prefix_length+20) ||
+      (strncmp(name,MagickXMPJPEGExtensionProfilePrefix,prefix_length) != 0) ||
+      (GetStringInfoLength(profile) < sizeof(signature)) ||
+      (memcmp(GetStringInfoDatum(profile),signature,sizeof(signature)) != 0))
+    return(MagickFalse);
+  for (i=prefix_length; i < prefix_length+20; i++)
+    if ((name[i] < '0') || (name[i] > '9'))
+      return(MagickFalse);
+  return(MagickTrue);
+}
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
 #endif
 
 /*
-  SetImageProfilePrivate() takes ownership of the StringInfo in every case:
-  it is stored in the image or destroyed (on rejection or failure), so the
-  caller must not touch it afterwards.  The profile name is taken from the
-  StringInfo itself (SetStringInfoName()).
+  These methods take ownership of the StringInfo in every case. It is stored
+  in the image or destroyed, so the caller must not touch it afterwards.
+  The profile name is taken from the StringInfo (SetStringInfoName()).
+  FromDecoder preserves imported resources, Owned applies edit side effects,
+  and Private retains the existing import behavior.
 */
 extern MagickExport MagickBooleanType
+  SetImageProfileFromDecoder(Image *,StringInfo *,ExceptionInfo *),
+  SetImageProfileOwned(Image *,StringInfo *,ExceptionInfo *),
   SetImageProfilePrivate(Image *,StringInfo *,ExceptionInfo *);
 
 extern MagickExport size_t
