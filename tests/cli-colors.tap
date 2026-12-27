@@ -1,0 +1,40 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for reducing the number of colors.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+same() {
+  actual=`${MAGICK} compare -metric AE colors_out.ppm $2 null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# The colors of an image do not change if the colormap can hold all of them.
+for start in black red; do
+  ${MAGICK} -size 20x250 gradient:$start-white -depth 8 colors_out.ppm
+  ${MAGICK} colors_out.ppm colors_out.gif
+  same "$start gif" colors_out.gif
+  ${MAGICK} colors_out.ppm png8:colors_out.png
+  same "$start png8" colors_out.png
+  ${MAGICK} colors_out.ppm -colors 250 colors_out.miff
+  same "$start 250 colors" colors_out.miff
+  ${MAGICK} colors_out.ppm -dither FloydSteinberg -type palette colors_out.miff
+  same "$start palette" colors_out.miff
+done
+:
