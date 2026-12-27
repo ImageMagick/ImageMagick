@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..10"
+echo "1..14"
 
 # First pixel alpha, read back at depth 8.
 read_alpha() {
@@ -69,5 +69,21 @@ for alpha in Copy Discrete; do
     "$(${MAGICK} identify -format '%C' dds:alpha_dds_out.dds)"
 done
 
-rm -f alpha_dds_out.dds
+# A block with two colors of the same intensity keeps both of them.
+for colors in "red lime" "lime blue" "cyan magenta"; do
+  set -- $colors
+  ${MAGICK} -size 2x4 xc:$1 xc:$2 +append colors_dds_out.miff
+  ${MAGICK} colors_dds_out.miff dds:alpha_dds_out.dds
+  actual=`${MAGICK} colors_dds_out.miff dds:alpha_dds_out.dds \
+    -metric AE -compare -format '%[distortion]' info: 2>&1`
+  check "$colors DDS" "0" "$actual"
+done
+
+${MAGICK} -size 2x4 'xc:rgba(255,0,0,0.5)' 'xc:rgba(0,255,0,0.5)' +append \
+  dds:alpha_dds_out.dds
+actual=$(${MAGICK} dds:alpha_dds_out.dds -crop 4x1+0+0 +repage -alpha off \
+  -depth 8 RGB:- | od -An -v -tu1 | tr -s ' ' | sed 's/^ //;s/ $//')
+check "DXT5 colors" "255 0 0 255 0 0 0 255 0 0 255 0" "$actual"
+
+rm -f alpha_dds_out.dds colors_dds_out.miff
 :
