@@ -32,7 +32,7 @@ for size in 1x1 1x2 2x1 3x3 3x4 4x3 7x10 8x10; do
   # The length in the header is the size of the padded scanlines.
   expected=`tail -c +33 sun_color_out.sun | wc -c | tr -d ' '`
   actual=`od -An -v -tu1 -j16 -N4 sun_color_out.sun | \
-    awk '{ print (($1*256+$2)*256+$3)*256+$4 }'`
+    awk 'NF { print (($1*256+$2)*256+$3)*256+$4 }'`
   [ "X$actual" = "X$expected" ] && echo "ok" || \
     echo "not ok # length $size: $actual, not $expected"
 done
