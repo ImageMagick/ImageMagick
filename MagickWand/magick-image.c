@@ -9450,29 +9450,29 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %
 %  The format of the MagickRetinexImage method is:
 %
-%      MagickBooleanType MagickRetinexImage(MagickWand *wand,const double scale,
-%        const size_t number_scales,const double dynamic,const size_t level)
+%      MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
+%        const double scale,const size_t number_scales,const size_t level)
 %
 %  A description of each parameter follows:
 %
 %    o wand: the magick wand.
+%
+%    o contrast: the contrast gain, up to 10.  1 is no additional gain.  Larger values increase the
+%      contrast and color saturation, smaller values decrease them.  0 is special: it turns off the
+%      clipping, and the entire range is stretched.  1 is a good default.
 %
 %    o scale: the largest scale of the surrounds, in pixels, from 16 to 250.  Smaller values
 %      emphasize local detail, larger values preserve the overall tone.  240 is a good default.
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
 %
-%    o dynamic: the range of values to stretch to the full range, up to 4.  Smaller values increase
-%      the contrast and color saturation.  0 turns off the clipping: the entire range is stretched.
-%      1.2 is a good default.
-%
 %    o level: the distribution of the scales: 0 is balanced, 1 favors small scales, which lightens
 %      shadows and emphasizes local detail, and 2 favors large scales, which preserves more of the
 %      overall tone.  It has no effect with fewer than 3 scales.  0 is a good default.
 %
 */
-WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double scale,
-  const size_t number_scales,const double dynamic,const size_t level)
+WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
+  const double scale,const size_t number_scales,const size_t level)
 {
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -9480,7 +9480,7 @@ WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double sc
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if (wand->images == (Image *) NULL)
     ThrowWandException(WandError,"ContainsNoImages",wand->name);
-  return(RetinexImage(wand->images,scale,number_scales,dynamic,level,wand->exception));
+  return(RetinexImage(wand->images,contrast,scale,number_scales,level,wand->exception));
 }
 
 /*

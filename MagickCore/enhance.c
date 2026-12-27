@@ -4202,22 +4202,22 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %  The format of the RetinexImage method is:
 %
-%      MagickBooleanType RetinexImage(Image *image,const double scale,const size_t number_scales,
-%        const double dynamic,const size_t level,ExceptionInfo *exception)
+%      MagickBooleanType RetinexImage(Image *image,const double contrast,const double scale,
+%        const size_t number_scales,const size_t level,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
+%    o contrast: the gain about the midpoint of the contrast stretch, up to 10.  1 leaves the stretch
+%      as is.  Larger values increase the contrast and color saturation, smaller values decrease
+%      them.  0 is special: it turns off the clipping of the contrast stretch, and the entire range
+%      is stretched.  1 is a good default.
+%
 %    o scale: the largest scale of the surrounds, in pixels, from 16 to 250.  Smaller values
 %      emphasize local detail, larger values preserve the overall tone.  240 is a good default.
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
-%
-%    o dynamic: the range of values to stretch to the full range, up to 4.  1.2 is the range left by
-%      the contrast stretch.  Smaller values increase the contrast and color saturation, larger
-%      values decrease them.  0 turns off the clipping of the contrast stretch: the entire range is
-%      stretched.  1.2 is a good default.
 %
 %    o level: the distribution of the scales: 0 is balanced (5, 20, and 240 for a scale of 240 and 3
 %      surrounds), 1 favors small scales, which lightens shadows and emphasizes local detail, and 2
@@ -4230,14 +4230,13 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 
 #define MaxRetinexBins  65536
 #define MaxRetinexChannels  3
-#define MaxRetinexDynamic  4.0
+#define MaxRetinexContrast  10.0
 #define MaxRetinexLevel  2
 #define MaxRetinexLines  16
 #define MaxRetinexScale  250.0
 #define MaxRetinexScales  8
 #define MinRetinexScale  16.0
 #define MinRetinexSigma  0.5
-#define RetinexDynamic  1.2
 #define RetinexImageTag  "Retinex/Image"
 
 typedef struct _RetinexFilter
@@ -4783,8 +4782,8 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   return(MagickTrue);
 }
 
-MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
-  const size_t number_scales,const double dynamic,const size_t level,ExceptionInfo *exception)
+MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
+  const double scale,const size_t number_scales,const size_t level,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
@@ -4821,12 +4820,12 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (!((scale >= MinRetinexScale) && (scale <= MaxRetinexScale)) || (number_scales < 1) ||
-      (number_scales > MaxRetinexScales) || !((dynamic >= 0.0) && (dynamic <= MaxRetinexDynamic)) ||
-      (level > MaxRetinexLevel))
+  if (!((contrast >= 0.0) && (contrast <= MaxRetinexContrast)) ||
+      !((scale >= MinRetinexScale) && (scale <= MaxRetinexScale)) || (number_scales < 1) ||
+      (number_scales > MaxRetinexScales) || (level > MaxRetinexLevel))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidArgument",
-        "`%gx%.20g+%g+%.20g'",scale,(double) number_scales,dynamic,(double) level);
+        "`%gx%g+%.20g+%.20g'",contrast,scale,(double) number_scales,(double) level);
       return(MagickFalse);
     }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
@@ -4874,22 +4873,22 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
     reflectance+number_channels*number_pixels,histogram,exception);
   if (status != MagickFalse)
     {
-      if (dynamic < MagickEpsilon)
+      if (contrast < MagickEpsilon)
         gamma=GetRetinexRange(reflectance,number_channels*number_pixels,&black);
       else
         gamma=GetRetinexLevels(reflectance,number_channels,number_pixels,0.03,0.01,histogram,
           &black);
     }
   histogram=(double *) RelinquishMagickMemory(histogram);
-  if ((gamma > 0.0) && (dynamic >= MagickEpsilon))
+  if ((gamma > 0.0) && (contrast >= MagickEpsilon))
     {
       /*
-        Narrow or widen the levels about their midpoint.
+        Apply the contrast gain about the midpoint of the levels.
       */
       const double
         midpoint = black+0.5/gamma;
 
-      gamma*=RetinexDynamic/dynamic;
+      gamma*=contrast;
       black=midpoint-0.5/gamma;
     }
   /*

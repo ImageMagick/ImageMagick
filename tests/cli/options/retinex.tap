@@ -18,27 +18,27 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..24"
+echo "1..25"
 
 ok() { if [ "X$1" = "X$2" ]; then echo "ok"; else echo "not ok"; fi; }
-signature=`${MAGICK} rose: -retinex 240x3+1.2+0 -format '%#' info:-`
+signature=`${MAGICK} rose: -retinex 1x240+3+0 -format '%#' info:-`
 
-# The number of scales defaults to 3, the dynamic to 1.2, and the level to 0.
-result=`${MAGICK} rose: -retinex 240 -format '%#' info:-`
+# The scale defaults to 240, the number of scales to 3, and the level to 0.
+result=`${MAGICK} rose: -retinex 1 -format '%#' info:-`
 ok "$result" "$signature"
-result=`${MAGICK} rose: -retinex 240x3 -format '%#' info:-`
+result=`${MAGICK} rose: -retinex 1x240 -format '%#' info:-`
 ok "$result" "$signature"
-result=`${MAGICK} rose: -retinex 240x3+1.2 -format '%#' info:-`
+result=`${MAGICK} rose: -retinex 1x240+3 -format '%#' info:-`
 ok "$result" "$signature"
 
 # Each setting has an effect.
-for geometry in 60x3+1.2+0 240x5+1.2+0 240x3+0.6+0 240x3+1.2+1 240x3+1.2+2; do
+for geometry in 2x240+3+0 1x60+3+0 1x240+5+0 1x240+3+1 1x240+3+2; do
   result=`${MAGICK} rose: -retinex $geometry -format '%#' info:-`
   if [ "X$result" != "X$signature" ]; then echo "ok"; else echo "not ok"; fi
 done
 
-# The scale is 16 to 250, the number of scales 1 to 8, the dynamic 0 to 4, and the level 0 to 2.
-for geometry in 300x3 10x3 240x9 240x0 240x3+5 240x3-1 240x3+1.2+3; do
+# The contrast is 0 to 10, the scale 16 to 250, the number of scales 1 to 8, and the level 0 to 2.
+for geometry in 11x240 -1x240 1x300 1x10 1x240+9 1x240+0 1x240+3+3; do
   result=`${MAGICK} rose: -retinex $geometry null: 2>&1 | grep -ci "invalid *argument"`
   ok "$result" "1"
 done
@@ -49,22 +49,29 @@ if ${MAGICK} rose: -retinex -flip cli-retinex_out.miff 2>/dev/null; then echo "n
 
 # Retinex is supported by mogrify.
 ${MAGICK} rose: cli-retinex_out.miff
-${MAGICK} mogrify -retinex 240x3+1.2 -resize 35x23! cli-retinex_out.miff
+${MAGICK} mogrify -retinex 1x240+3 -resize 35x23! cli-retinex_out.miff
 result=`${MAGICK} cli-retinex_out.miff -format '%wx%h' info:-`
 ok "$result" "35x23"
 rm -f cli-retinex_out.miff
 
+# A larger contrast increases the contrast, and a smaller one decreases it.
+result=`${MAGICK} rose: \( -clone 0 -retinex 0.5 \) \( -clone 0 -retinex 1 \) \
+  \( -clone 0 -retinex 2 \) -delete 0 -colorspace gray \
+  -format '%[fx:u[0].standard_deviation<u[1].standard_deviation&&u[1].standard_deviation<u[2].standard_deviation]\n' \
+  info:- | sort -u`
+ok "$result" "1"
+
 # A dark image is brightened.
-result=`${MAGICK} rose: -evaluate multiply 0.2 -retinex 240x3+1.2 -format '%[fx:mean>0.35]' info:-`
+result=`${MAGICK} rose: -evaluate multiply 0.2 -retinex 1x240+3 -format '%[fx:mean>0.35]' info:-`
 ok "$result" "1"
 
 # A featureless image is unchanged.
-result=`${MAGICK} -size 20x20 'xc:rgb(200,10,30)' -retinex 240x3+1.2 \
+result=`${MAGICK} -size 20x20 'xc:rgb(200,10,30)' -retinex 1x240+3 \
   -format '%[pixel:p{5,5}]' info:-`
 ok "$result" "srgb(200,10,30)"
 
 # Transparency is unchanged.
-result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 240x3+1.2 \
+result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 1x240+3 \
   -alpha extract -format '%[fx:abs(mean-0.5)<0.005]' info:-`
 ok "$result" "1"
 
@@ -76,16 +83,16 @@ result=`${MAGICK} rose: -write mpr:in +delete \
   -evaluate-sequence mean -normalize \
   \( mpr:in \( +clone -colorspace gray \) -fx 'log(u/max(v,1e-6)+1)' \) \
   -compose multiply -composite -contrast-stretch 3x1% \
-  \( mpr:in -retinex 240x3+1.2 \) -metric rmse -compare \
+  \( mpr:in -retinex 1x240+3 \) -metric rmse -compare \
   -format '%[fx:%[distortion]<0.02]' info:-`
 ok "$result" "1"
 
-# A dynamic of 0 turns off the final clipping, so the default clipping can follow as a separate step.
-result=`${MAGICK} rose: \( -clone 0 -retinex 240x3+1.2 \) \
-  \( -clone 0 -retinex 240x3+0 -contrast-stretch 3x1% \) -delete 0 \
+# A contrast of 0 turns off the final clipping, so the default clipping can follow as a separate step.
+result=`${MAGICK} rose: \( -clone 0 -retinex 1x240+3 \) \
+  \( -clone 0 -retinex 0x240+3 -contrast-stretch 3x1% \) -delete 0 \
   -metric rmse -compare -format '%[fx:%[distortion]<0.005]' info:-`
 ok "$result" "1"
-result=`${MAGICK} rose: -retinex 240x3+0 -separate -append -fill black +opaque white \
+result=`${MAGICK} rose: -retinex 0x240+3 -separate -append -fill black +opaque white \
   -format '%[fx:mean*w*h<4]' info:-`
 ok "$result" "1"
 :
