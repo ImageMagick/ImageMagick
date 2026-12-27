@@ -50,6 +50,7 @@ tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 
 TESTS_TESTS = \
+  tests/cli-ase.tap \
   tests/cli-alpha-export.tap \
   tests/cli-bgr.tap \
   tests/cli-bmp.tap \
@@ -66,17 +67,21 @@ TESTS_TESTS = \
   tests/cli-fx.tap \
   tests/cli-gif.tap \
   tests/cli-gzip.tap \
+  tests/cli-gray.tap \
   tests/cli-hdr.tap \
   tests/cli-heic.tap \
   tests/cli-icon.tap \
   tests/cli-jpeg.tap \
   tests/cli-mogrify.tap \
   tests/cli-morphology.tap \
+  tests/cli-miff.tap \
   tests/cli-palm.tap \
+  tests/cli-pam.tap \
   tests/cli-pcx.tap \
   tests/cli-pdb.tap \
   tests/cli-pict.tap \
   tests/cli-pipe.tap \
+  tests/cli-pnm.tap \
   tests/cli-png.tap \
   tests/cli-policy.tap \
   tests/cli-property.tap \
@@ -86,6 +91,7 @@ TESTS_TESTS = \
   tests/cli-reader-size-overflows.tap \
   tests/cli-svg.tap \
   tests/cli-retinex.tap \
+  tests/cli-rla.tap \
   tests/cli-similarity.tap \
   tests/cli-statistic.tap \
   tests/cli-sun.tap \

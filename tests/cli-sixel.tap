@@ -1,0 +1,38 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the Sixel coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..1"
+
+# A SIXEL repeat run that ends on the last pixel of the canvas must decode.
+pipe_sixel_input=cli-sixel-repeat-input.six
+rm -f "$pipe_sixel_input"
+{ printf '\033Pq"1;1;2048;2052#1;2;100;0;0#1'
+  printf '%341s' '' | tr ' ' '-'
+  printf '!2048_\033\\\n'
+  printf '%2300s\n' ''; } >"$pipe_sixel_input"
+pixels=`LC_ALL=C ${MAGICK} "SIXEL:$pipe_sixel_input" \
+  -format '%wx%h|%[pixel:p{0,2051}]|%[pixel:p{2047,2051}]' info:- 2>/dev/null`
+if [ "X$pixels" = 'X2048x2052|srgb(255,0,0)|srgb(255,0,0)' ]; then
+  echo "ok"
+else
+  echo "not ok # $pixels"
+fi
+rm -f "$pipe_sixel_input"
+:

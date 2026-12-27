@@ -1,0 +1,73 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the MIFF coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+pipe_direct_output=cli-miff-direct-output.miff
+pipe_stdout_output=cli-miff-stdout-output.miff
+pipe_direct_error=cli-miff-direct-error.log
+pipe_stdout_error=cli-miff-stdout-error.log
+rm -f "$pipe_direct_output" "$pipe_stdout_output" \
+  "$pipe_direct_error" "$pipe_stdout_error"
+
+if LC_ALL=C ${MAGICK} -size 1x1 xc:white "MIFF:$pipe_direct_output" \
+    >/dev/null 2>"$pipe_direct_error" && test -s "$pipe_direct_output" &&
+    ${IDENTIFY} "$pipe_direct_output" >/dev/null 2>&1; then
+  echo "ok"
+else
+  echo "not ok"
+fi
+
+if LC_ALL=C ${MAGICK} -size 1x1 xc:white MIFF:- \
+    >"$pipe_stdout_output" 2>"$pipe_stdout_error" &&
+    test -s "$pipe_stdout_output" &&
+    ${IDENTIFY} "$pipe_stdout_output" >/dev/null 2>&1; then
+  echo "ok"
+else
+  echo "not ok"
+fi
+
+if test ! -c /dev/full || test ! -w /dev/full; then
+  echo "ok # SKIP /dev/full unavailable or not writable"
+  echo "ok # SKIP /dev/full unavailable or not writable"
+elif printf x >/dev/full 2>/dev/null; then
+  echo "not ok # /dev/full accepted a write"
+  echo "not ok # /dev/full accepted a write"
+else
+  if LC_ALL=C ${MAGICK} -size 1x1 xc:white MIFF:/dev/full \
+      >/dev/null 2>"$pipe_direct_error"; then
+    echo "not ok"
+  elif grep -qi "unable to write file" "$pipe_direct_error"; then
+    echo "ok"
+  else
+    echo "not ok"
+  fi
+  if LC_ALL=C ${MAGICK} -size 1x1 xc:white MIFF:- \
+      >/dev/full 2>"$pipe_stdout_error"; then
+    echo "not ok"
+  elif grep -qi "unable to write file" "$pipe_stdout_error"; then
+    echo "ok"
+  else
+    echo "not ok"
+  fi
+fi
+rm -f "$pipe_direct_output" "$pipe_stdout_output" \
+  "$pipe_direct_error" "$pipe_stdout_error"
+:

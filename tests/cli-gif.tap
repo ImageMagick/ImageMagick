@@ -18,11 +18,36 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..1"
+echo "1..3"
 
 # Frame delays are rounded to the nearest 1/100 second.
 delays=`${MAGICK} -size 1x1 -delay 17x1000 xc:red -delay 1x60 xc:lime \
   -delay 33x1000 xc:blue -delay 7x100 xc:white gif_delay_out.gif && \
   ${MAGICK} gif_delay_out.gif -format '%T ' info:-`
 [ "X$delays" = "X2 2 3 7 " ] && echo "ok" || echo "not ok # $delays"
+
+# Read-only streams may be flushed before EOF when probing a file with
+# trailing data.
+pipe_trailing_input=cli-gif-trailing-input.gif
+rm -f "$pipe_trailing_input"
+if LC_ALL=C ${MAGICK} -size 2x2 xc:white "GIF:$pipe_trailing_input" \
+    >/dev/null 2>&1 &&
+    dd if=/dev/zero bs=8192 count=1 >>"$pipe_trailing_input" 2>/dev/null; then
+  if LC_ALL=C ${IDENTIFY} -limit map 0 -ping "GIF:$pipe_trailing_input" \
+      >/dev/null 2>&1; then
+    echo "ok"
+  else
+    echo "not ok"
+  fi
+  if LC_ALL=C ${MAGICK} -limit map 0 "GIF:$pipe_trailing_input" null: \
+      >/dev/null 2>&1; then
+    echo "ok"
+  else
+    echo "not ok"
+  fi
+else
+  echo "not ok"
+  echo "not ok"
+fi
+rm -f "$pipe_trailing_input"
 :
