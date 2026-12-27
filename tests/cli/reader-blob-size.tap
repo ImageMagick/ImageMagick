@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..35"
+echo "1..39"
 
 zeros()
 {
@@ -516,6 +516,29 @@ elif [ "$gzip_ok" = 1 ]; then
   echo "ok 35 - gzip-compressed images decode"
 else
   echo "not ok 35 - gzip-compressed images decode"
+fi
+
+# 36-38. OTB, MAT v4 and BMP headers claiming 16384x16384 with only
+# 20000 bytes of data are rejected before the pixel cache is allocated.
+{ printf '\020\100\000\100\000\001'; zeros 20000; } > reader_blob_size_out.otb
+check_reject 36 "OTB impossible dimensions rejected before pixel cache" \
+  otb:reader_blob_size_out.otb
+{ printf '\000\000\000\000\000\100\000\000\000\100\000\000\000\000\000\000\001\000\000\000x'; zeros 20000; } > reader_blob_size_out.mat
+check_reject 37 "MAT v4 impossible dimensions rejected before pixel cache" \
+  mat:reader_blob_size_out.mat
+{ printf 'BM\152\117\000\000\000\000\000\000\066\000\000\000\050\000\000\000\000\100\000\000\000\100\000\000\001\000\030\000'; zeros 24; zeros 20000; } > reader_blob_size_out.bmp
+check_reject 38 "BMP impossible dimensions rejected before pixel cache" \
+  bmp:reader_blob_size_out.bmp
+# 39. Complete small OTB (from a pipe), MAT v4 and BMP files decode.
+{ printf '\000\010\010\001'; zeros 8; } > reader_blob_size_ok_out.otb
+{ printf '\000\000\000\000\010\000\000\000\010\000\000\000\000\000\000\000\001\000\000\000x'; zeros 512; } > reader_blob_size_ok_out.mat
+{ printf 'BM\366\000\000\000\000\000\000\000\066\000\000\000\050\000\000\000\010\000\000\000\010\000\000\000\001\000\030\000'; zeros 24; zeros 192; } > reader_blob_size_ok_out.bmp
+if cat reader_blob_size_ok_out.otb | LC_ALL=C ${MAGICK} otb:- null: 2>/dev/null && \
+   LC_ALL=C ${MAGICK} mat:reader_blob_size_ok_out.mat null: 2>/dev/null && \
+   LC_ALL=C ${MAGICK} bmp:reader_blob_size_ok_out.bmp null: 2>/dev/null; then
+  echo "ok 39 - valid OTB pipe, MAT v4 and BMP files decode"
+else
+  echo "not ok 39 - valid OTB pipe, MAT v4 and BMP files decode"
 fi
 
 rm -f reader_blob_size_*out.*
