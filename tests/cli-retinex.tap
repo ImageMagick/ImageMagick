@@ -39,7 +39,7 @@ done
 
 # The scale is 16 to 250, the number of scales 1 to 8, the dynamic 0 to 4, and the level 0 to 2.
 for geometry in 300x3 10x3 240x9 240x0 240x3+5 240x3-1 240x3+1.2+3; do
-  result=`${MAGICK} rose: -retinex $geometry null: 2>&1 | grep -c InvalidArgument`
+  result=`${MAGICK} rose: -retinex $geometry null: 2>&1 | grep -ci "invalid *argument"`
   ok "$result" "1"
 done
 
