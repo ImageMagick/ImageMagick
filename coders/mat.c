@@ -1274,18 +1274,7 @@ RestoreMSCWarning
       image->rows = temp;
       goto done_reading; /* !!!!!! BAD  !!!! */
     }
-    {
-    MagickSizeType available;
-    size_t element_size;
-
-    element_size=(HDR.Type[1] == 0) ? 8 : ((HDR.Type[1] == 1) ? 4 :
-      (((HDR.Type[1] == 2) || (HDR.Type[1] == 3)) ? 2 : 1));
-    if (HDR.imagf == 1)
-      element_size*=2;
-    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
-        (image->rows > ((available/element_size)/image->columns)))
-      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-  }
+    
   if ((image->columns > GetBlobSize(image)) ||
         (image->rows > GetBlobSize(image)))
       {
