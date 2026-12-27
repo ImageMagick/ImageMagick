@@ -4197,8 +4197,8 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %  alike.  The surrounds are Gaussian, computed with a recursive filter whose cost does not depend
 %  on sigma:
 %
-%    Jobson, D. J., Rahman, Z., & Woodell, G. A. (1997). Properties and performance of a
-%    center/surround retinex. IEEE Transactions on Image Processing
+%    Jobson, D. J. (2004). Retinex processing for automatic image enhancement.
+%    Journal of Electronic Imaging.
 %
 %  The format of the RetinexImage method is:
 %
