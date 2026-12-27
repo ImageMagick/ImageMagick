@@ -60,6 +60,7 @@
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
+#include "MagickCore/transform.h"
 #include "MagickCore/module.h"
 
 /*
@@ -149,8 +150,11 @@ static MagickBooleanType IsHDR(const unsigned char *magick,
 static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   char
+    axis,
+    direction,
     format[MagickPathExtent],
     keyword[MagickPathExtent],
+    sign,
     tag[MagickPathExtent],
     value[MagickPathExtent];
 
@@ -171,6 +175,9 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status,
     value_expected;
+
+  OrientationType
+    orientation;
 
   Quantum
     *q;
@@ -209,6 +216,8 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->columns=0;
   image->rows=0;
   *format='\0';
+  orientation=TopLeftOrientation;
+  sign='-';
   c=ReadBlobByte(image);
   if (c == EOF)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -257,7 +266,10 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     else
       if (isalnum((int) ((unsigned char) c)) == 0)
-        c=ReadBlobByte(image);
+        {
+          sign=(char) c;
+          c=ReadBlobByte(image);
+        }
       else
         {
           char
@@ -283,7 +295,8 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
               value_expected=MagickTrue;
             c=ReadBlobByte(image);
           }
-          if (LocaleCompare(keyword,"Y") == 0)
+          if ((LocaleCompare(keyword,"X") == 0) ||
+              (LocaleCompare(keyword,"Y") == 0))
             value_expected=MagickTrue;
           if (value_expected == MagickFalse)
             continue;
@@ -339,25 +352,43 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
               (void) SetImageProperty(image,tag,value,exception);
               break;
             }
+            case 'X':
+            case 'x':
             case 'Y':
             case 'y':
             {
-              char
-                target[] = "Y";
-
-              if (strcmp(keyword,target) == 0)
+              if ((strcmp(keyword,"X") == 0) || (strcmp(keyword,"Y") == 0))
                 {
                   int
                     height,
                     width;
 
-                  if (MagickSscanf(value,"%d +X %d",&height,&width) == 2)
+                  /*
+                    The first axis is the order of the scanlines, the second
+                    one is the order of the pixels in a scanline.
+                  */
+                  if ((MagickSscanf(value,"%d %c%c %d",&height,&direction,&axis,
+                        &width) == 4) &&
+                      ((direction == '-') || (direction == '+')) &&
+                      (axis == (*keyword == 'Y' ? 'X' : 'Y')))
                     {
                       if ((width <= 0) || (height <= 0))
                         ThrowReaderException(CorruptImageError,
                           "ImproperImageHeader");
                       image->columns=(size_t) width;
                       image->rows=(size_t) height;
+                      if (axis == 'X')
+                        orientation=sign == '+' ?
+                          (direction == '+' ? BottomLeftOrientation :
+                           BottomRightOrientation) :
+                          (direction == '+' ? TopLeftOrientation :
+                           TopRightOrientation);
+                      else
+                        orientation=sign == '+' ?
+                          (direction == '+' ? LeftBottomOrientation :
+                           LeftTopOrientation) :
+                          (direction == '+' ? RightBottomOrientation :
+                           RightTopOrientation);
                     }
                   break;
                 }
@@ -413,6 +444,8 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
       RLECompression : NoCompression;
     if (image_info->ping != MagickFalse)
       {
+        if (orientation >= LeftTopOrientation)
+          Swap(image->columns,image->rows);
         (void) CloseBlob(image);
         return(GetFirstImageInList(image));
       }
@@ -534,6 +567,20 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
       break;
   }
   pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+  if ((orientation != TopLeftOrientation) && (status != MagickFalse))
+    {
+      Image
+        *orient_image;
+
+      orient_image=AutoOrientImage(image,orientation,exception);
+      if (orient_image == (Image *) NULL)
+        status=MagickFalse;
+      else
+        {
+          DuplicateBlob(orient_image,image);
+          ReplaceImageInList(&image,orient_image);
+        }
+    }
   if (EOFBlob(image) != MagickFalse)
     {
       ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",

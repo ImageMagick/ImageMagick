@@ -1,0 +1,54 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the HDR coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..10"
+
+# The pixels 1 to 6 of a 3x2 image: 1 2 3 in the first row, 4 5 6 in the second.
+write() {
+  printf '#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n%s\n' "$1" > hdr_out.hdr
+  for pixel in $2; do
+    printf "\\0${pixel}0\\0${pixel}0\\0${pixel}0\\200" >> hdr_out.hdr
+  done
+}
+
+same() {
+  write "$1" "$2"
+  actual=`${MAGICK} hdr_out.hdr -format '%w %h %[fx:round(p{0,0}.r*32)] %[fx:round(p{1,0}.r*32)] %[fx:round(p{2,0}.r*32)] %[fx:round(p{0,1}.r*32)] %[fx:round(p{1,1}.r*32)] %[fx:round(p{2,1}.r*32)]' info: 2>&1`
+  [ "X$actual" = "X3 2 1 2 3 4 5 6" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# The first axis is the order of the scanlines.
+same "-Y 2 +X 3" "1 2 3 4 5 6"
+same "+Y 2 +X 3" "4 5 6 1 2 3"
+same "-Y 2 -X 3" "3 2 1 6 5 4"
+same "+Y 2 -X 3" "6 5 4 3 2 1"
+same "+X 3 -Y 2" "1 4 2 5 3 6"
+same "+X 3 +Y 2" "4 1 5 2 6 3"
+same "-X 3 -Y 2" "3 6 2 5 1 4"
+same "-X 3 +Y 2" "6 3 5 2 4 1"
+
+# The dimensions are also right if only the header is read.
+actual=`${MAGICK} identify -ping -format '%w %h' hdr_out.hdr 2>&1`
+[ "X$actual" = "X3 2" ] && echo "ok" || echo "not ok # ping: $actual"
+
+# Images are written in the standard order.
+${MAGICK} hdr_out.hdr hdr2_out.hdr
+grep -a "^-Y 2 +X 3$" hdr2_out.hdr > /dev/null && echo "ok" || echo "not ok # write"
+:
