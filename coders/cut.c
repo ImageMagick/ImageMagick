@@ -414,6 +414,17 @@ static Image *ReadCUTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->colors=(size_t) (GetQuantumRange((size_t) i)+1);
 
   if (image_info->ping != MagickFalse) goto Finish;
+  {
+    MagickSizeType
+      available,
+      row_extent;
+
+    available=0;
+    row_extent=3+2*((ldblk+126)/127);
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((image->rows-1) > (size_t) (available/row_extent)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));

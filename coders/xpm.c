@@ -556,6 +556,19 @@ static Image *ReadXPMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       /*
         Read image pixels.
       */
+      {
+        MagickSizeType
+          available,
+          row_extent;
+
+        available=next == (char *) NULL ? 0 : strlen(next);
+        row_extent=image->columns*(size_t) width;
+        if ((width == 0) ||
+            (row_extent/(size_t) width != image->columns) ||
+            (image->rows > (size_t) (available/row_extent)))
+          ThrowReaderException(CorruptImageError,
+            "InsufficientImageDataInFile");
+      }
       status=SetImageExtent(image,image->columns,image->rows,exception);
       if (status == MagickFalse)
         {
