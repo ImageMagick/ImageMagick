@@ -4011,6 +4011,8 @@ MagickExport MagickBooleanType NegateImage(Image *image,
         image->colormap[i].green=(double) QuantumRange-image->colormap[i].green;
       if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
         image->colormap[i].blue=(double) QuantumRange-image->colormap[i].blue;
+      if ((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0)
+        image->colormap[i].alpha=(double) QuantumRange-image->colormap[i].alpha;
     }
   /*
     Negate image.
