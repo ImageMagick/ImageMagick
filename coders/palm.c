@@ -165,51 +165,6 @@ static MagickBooleanType
   WritePALMImage(const ImageInfo *,Image *,ExceptionInfo *);
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%   F i n d C o l o r                                                         %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%
-%  FindColor() returns the index of the matching entry from PalmPalette for a
-%  given PixelInfo.
-%
-%  The format of the FindColor method is:
-%
-%      ssize_t FindColor(const PixelInfo *pixel)
-%
-%  A description of each parameter follows:
-%
-%    o ssize_t: the index of the matching color or -1 if not found.
-%
-%    o pixel: a pointer to the PixelInfo to be matched.
-%
-*/
-static ssize_t FindColor(const PixelInfo *packet)
-{
-  ssize_t
-    i;
-
-  unsigned char
-    blue,
-    green,
-    red;
-
-  red=ScaleQuantumToChar(ClampToQuantum(packet->red));
-  green=ScaleQuantumToChar(ClampToQuantum(packet->green));
-  blue=ScaleQuantumToChar(ClampToQuantum(packet->blue));
-  for (i=0; i < 256; i++)
-    if ((red == PalmPalette[i][0]) && (green == PalmPalette[i][1]) &&
-        (blue == PalmPalette[i][2]))
-      return(i);
-  return(-1);
-}
-
-/*
   Scale a quantum to the range [0..maximum] with rounding (the 5-6-5 direct
   color channels of a 16-bit Palm pixmap).
 */
@@ -218,6 +173,43 @@ static inline unsigned int PalmScaleQuantum(const Quantum quantum,
 {
   return((unsigned int) (((double) maximum*(double) ClampToQuantum(
     (MagickRealType) quantum))/(double) QuantumRange+0.5));
+}
+
+/*
+  Return MagickTrue if all pixels are one of the evenly spaced gray levels of a
+  pixmap with less than 8 bits per pixel, these pixmaps have no colormap.
+*/
+static MagickBooleanType IsPalmGrayImage(const Image *image,
+  const size_t bits_per_pixel,ExceptionInfo *exception)
+{
+  const Quantum
+    *p;
+
+  ssize_t
+    x,
+    y;
+
+  unsigned char
+    gray,
+    step;
+
+  step=(unsigned char) (255/((1UL << bits_per_pixel)-1));
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      return(MagickFalse);
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      gray=ScaleQuantumToChar(GetPixelRed(image,p));
+      if (((gray % step) != 0) ||
+          (gray != ScaleQuantumToChar(GetPixelGreen(image,p))) ||
+          (gray != ScaleQuantumToChar(GetPixelBlue(image,p))))
+        return(MagickFalse);
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  return(MagickTrue);
 }
 
 /*
@@ -750,12 +742,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
     scene,
     sizeOffset;
 
-  QuantizeInfo
-    *quantize_info;
-
-  Quantum
-    *q;
-
   size_t
     count,
     bits_per_pixel,
@@ -765,7 +751,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
     one;
 
   ssize_t
-    i,
     x,
     y;
 
@@ -802,7 +787,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  quantize_info=AcquireQuantizeInfo(image_info);
   currentOffset=0;
   transparentIndex=0;
   one=1;
@@ -823,20 +807,17 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
     for (bits_per_pixel=1; (bits_per_pixel < 64) && (one << bits_per_pixel) < count; bits_per_pixel*=2) ;
     if (bits_per_pixel > 16)
       bits_per_pixel=16;
+    while ((bits_per_pixel < 8) &&
+           (IsPalmGrayImage(image,bits_per_pixel,exception) == MagickFalse))
+      bits_per_pixel*=2;
     bytes_per_row=((image->columns+(16/bits_per_pixel-1))/(16/
       bits_per_pixel))*2;
     if ((image->columns > 65535UL) || (image->rows > 65535UL) ||
         (bytes_per_row > 65535UL))
-      {
-        quantize_info=DestroyQuantizeInfo(quantize_info);
-        ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
-      }
-    if (bits_per_pixel < 8)
-      {
-        (void) TransformImageColorspace(image,GRAYColorspace,exception);
-        (void) SetImageType(image,PaletteType,exception);
-        (void) SortColormapByIntensity(image,exception);
-      }
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    if ((bits_per_pixel == 8) &&
+        ((image->storage_class != PseudoClass) || (image->colors > 256)))
+      (void) SetImageType(image,PaletteType,exception);
     if ((image->storage_class == PseudoClass) && (image->colors > 256))
       (void) SetImageStorageClass(image,DirectClass,exception);
     /*
@@ -847,7 +828,7 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
     if (bits_per_pixel == 16)
       flags|=PALM_IS_DIRECT_COLOR;
     else
-      if ((bits_per_pixel == 8) && (image->storage_class == PseudoClass))
+      if (bits_per_pixel == 8)
         flags|=PALM_HAS_COLORMAP_FLAG;
     if ((image_info->compression == RLECompression) ||
         (image_info->compression == FaxCompression))
@@ -883,79 +864,20 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
         (void) WriteBlobMSBLong(image,0);  /* no transparent color, YET */
         offset+=8;
       }
-    if (bits_per_pixel == 8)
+    if (bits_per_pixel == 8)  /* Write out colormap */
       {
-        if (flags & PALM_HAS_COLORMAP_FLAG)  /* Write out colormap */
-          {
-            quantize_info->dither_method=IdentifyPaletteImage(image,exception)
-              == MagickFalse ? RiemersmaDitherMethod : NoDitherMethod;
-            quantize_info->number_colors=image->colors;
-            (void) QuantizeImage(quantize_info,image,exception);
-            (void) WriteBlobMSBShort(image,(unsigned short) image->colors);
-            for (count = 0; count < image->colors; count++)
-            {
-              (void) WriteBlobByte(image,(unsigned char) count);
-              (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
-                image->colormap[count].red)));
-              (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
-                image->colormap[count].green)));
-              (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
-                image->colormap[count].blue)));
-            }
-            offset+=2+(MagickOffsetType) count*4;
-          }
-        else  /* Map colors to Palm standard colormap */
-          {
-            Image
-              *affinity_image;
-
-            ssize_t
-              *palm_index;
-
-            affinity_image=ConstituteImage(256,1,"RGB",CharPixel,&PalmPalette,
-              exception);
-            if (affinity_image == (Image *) NULL)
-              {
-                quantize_info=DestroyQuantizeInfo(quantize_info);
-                ThrowWriterException(ResourceLimitError,
-                  "MemoryAllocationFailed");
-              }
-            (void) RemapImage(quantize_info,image,affinity_image,exception);
-            affinity_image=DestroyImage(affinity_image);
-            /*
-              Translate each colormap entry to its Palm palette index once,
-              rather than searching the palette for every pixel.
-            */
-            palm_index=(ssize_t *) AcquireQuantumMemory(image->colors,
-              sizeof(*palm_index));
-            if (palm_index == (ssize_t *) NULL)
-              {
-                quantize_info=DestroyQuantizeInfo(quantize_info);
-                ThrowWriterException(ResourceLimitError,
-                  "MemoryAllocationFailed");
-              }
-            for (i=0; i < (ssize_t) image->colors; i++)
-            {
-              palm_index[i]=FindColor(image->colormap+i);
-              if (palm_index[i] < 0)
-                palm_index[i]=0;
-            }
-            for (y=0; y < (ssize_t) image->rows; y++)
-            {
-              q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
-              if (q == (Quantum *) NULL)
-                break;
-              for (x=0; x < (ssize_t) image->columns; x++)
-              {
-                i=(ssize_t) GetPixelIndex(image,q);
-                SetPixelIndex(image,(Quantum) palm_index[i],q);
-                q+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
-            }
-            palm_index=(ssize_t *) RelinquishMagickMemory(palm_index);
-          }
+        (void) WriteBlobMSBShort(image,(unsigned short) image->colors);
+        for (count = 0; count < image->colors; count++)
+        {
+          (void) WriteBlobByte(image,(unsigned char) count);
+          (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
+            image->colormap[count].red)));
+          (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
+            image->colormap[count].green)));
+          (void) WriteBlobByte(image,ScaleQuantumToChar(ClampToQuantum(
+            image->colormap[count].blue)));
+        }
+        offset+=2+(MagickOffsetType) count*4;
       }
     sizeOffset=offset;  /* where the compressed size field lives */
     if (flags & PALM_IS_COMPRESSED_FLAG)
@@ -966,10 +888,7 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
         last_row=(unsigned char *) AcquireQuantumMemory(bytes_per_row+256,
           sizeof(*last_row));
         if (last_row == (unsigned char *) NULL)
-          {
-            quantize_info=DestroyQuantizeInfo(quantize_info);
-            ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
-          }
+          ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
       }
     one_row=(unsigned char *) AcquireQuantumMemory(bytes_per_row+256,
       sizeof(*one_row));
@@ -977,7 +896,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
       {
         if (last_row != (unsigned char *) NULL)
           last_row=(unsigned char *) RelinquishMagickMemory(last_row);
-        quantize_info=DestroyQuantizeInfo(quantize_info);
         ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
       }
     encoded_row=(unsigned char *) NULL;
@@ -990,7 +908,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
             one_row=(unsigned char *) RelinquishMagickMemory(one_row);
             if (last_row != (unsigned char *) NULL)
               last_row=(unsigned char *) RelinquishMagickMemory(last_row);
-            quantize_info=DestroyQuantizeInfo(quantize_info);
             ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
           }
       }
@@ -1030,8 +947,8 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
             if (bits_per_pixel >= 8)
               color=(unsigned char) ((ssize_t) GetPixelIndex(image,p));
             else
-              color=(unsigned char) (GetPixelIndex(image,p)*
-                ((one << bits_per_pixel)-1)/MagickMax(1*image->colors-1,1));
+              color=(unsigned char) ((255-ScaleQuantumToChar(GetPixelRed(image,
+                p)))*((one << bits_per_pixel)-1)/255);  /* 0 is white */
             byte|=(unsigned char) (color << bit);
             if (bit != 0)
               bit-=(int) bits_per_pixel;
@@ -1165,7 +1082,6 @@ static MagickBooleanType WritePALMImage(const ImageInfo *image_info,
     if (status == MagickFalse)
       break;
   } while (image_info->adjoin != MagickFalse);
-  quantize_info=DestroyQuantizeInfo(quantize_info);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);
