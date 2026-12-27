@@ -2416,6 +2416,20 @@ MagickExport MagickBooleanType SetImageAlpha(Image *image,const Quantum alpha,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
   image->alpha_trait=BlendPixelTrait;
+  if (image->storage_class == PseudoClass)
+    {
+      if ((image->channels & WriteMaskChannel) == 0)
+        {
+          ssize_t
+            i;
+
+          for (i=0; i < (ssize_t) image->colors; i++)
+            image->colormap[i].alpha=(MagickRealType) alpha;
+        }
+      else
+        if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
+          return(MagickFalse);
+    }
   /* Disable mask to make sure that all pixels are changed */
   original_mask=image->mask_trait;
   image->mask_trait=UndefinedPixelTrait;
