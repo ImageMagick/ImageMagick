@@ -28,7 +28,7 @@ if [ "X`${IDENTIFY} -format '%m' jpeg_base_out.jpg 2>/dev/null`" != "XJPEG" ]; t
   echo "1..0 # SKIP JPEG coder unavailable"
   exit 0
 fi
-echo "1..3"
+echo "1..19"
 
 # Write the image without its EOI marker, followed by a "first" comment.
 write_jpeg()
@@ -60,4 +60,141 @@ density=`${MAGICK} -size 1x1 xc:white -units PixelsPerInch \
   -density 143.99x71.6 jpeg_density_out.jpg && ${MAGICK} \
   jpeg_density_out.jpg -format '%[resolution.x]x%[resolution.y]' info:-`
 [ "X$density" = "X144x72" ] && echo "ok" || echo "not ok"
+
+# Build synthetic APP1 and Photoshop 8BIM packets around the same JPEG.
+printf '%s' '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" dc:rights="extended"/></rdf:RDF></x:xmpmeta>' > jpeg_xmp_extension.xml
+printf '%s' '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:n="http://ns.adobe.com/xmp/note/" n:HasExtendedXMP="42389E8DFC634FD64A0877D41E7A65C7"/></rdf:RDF></x:xmpmeta>' > jpeg_xmp_primary.xml
+printf '%s' '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" dc:rights="replacement"/></rdf:RDF></x:xmpmeta>' > jpeg_xmp_replacement.xmp
+sed 's/replacement/original/' jpeg_xmp_replacement.xmp > jpeg_xmp_original.xml
+sed 's/replacement/embedded/' jpeg_xmp_replacement.xmp > jpeg_xmp_embedded.xml
+for packet in primary original; do
+  {
+    printf 'http://ns.adobe.com/xap/1.0/\000'
+    cat "jpeg_xmp_$packet.xml"
+  } > "jpeg_xmp_$packet.bin"
+done
+{
+  printf 'http://ns.adobe.com/xmp/extension/\00042389E8DFC634FD64A0877D41E7A65C7'
+  printf '\000\000\000\333\000\000\000\000'
+  cat jpeg_xmp_extension.xml
+} > jpeg_xmp_extension.bin
+printf 'urn:example:opaque\000unrelated-app1-control' > jpeg_xmp_opaque.bin
+
+append_marker()
+{
+  length=$(( $(wc -c < "$2") + 2 ))
+  printf '\377'
+  printf '%b' "\\0$(printf '%03o' "$1")\\0$(printf '%03o' "$((length / 256))")\\0$(printf '%03o' "$((length % 256))")"
+  cat "$2"
+}
+make_resource()
+{
+  size=$(wc -c < "$1")
+  printf 'Photoshop 3.0\0008BIM\004\044\000\000\000\000'
+  printf '%b' "\\0$(printf '%03o' "$((size / 256))")\\0$(printf '%03o' "$((size % 256))")"
+  cat "$1"
+  if [ "$((size % 2))" -ne 0 ]; then printf '\000'; fi
+}
+# Arguments are primary packet, extension (yes/no), resource file or empty,
+# and resource order. The unrelated APP1 marker is always present.
+make_jpeg()
+{
+  dd if=jpeg_base_out.jpg bs=1 count=2 2>/dev/null
+  append_marker 225 jpeg_xmp_opaque.bin
+  if [ "$4" = before ]; then append_marker 237 "$3"; fi
+  append_marker 225 "$1"
+  if [ "$2" = yes ]; then append_marker 225 jpeg_xmp_extension.bin; fi
+  if [ "$4" = after ]; then append_marker 237 "$3"; fi
+  tail -c +3 jpeg_base_out.jpg
+}
+
+write_result()
+{
+  rm -f jpeg_xmp_out.jpg
+  converted=no
+  if $MAGICK "$@" jpeg_xmp_out.jpg >/dev/null 2>&1 && [ -s jpeg_xmp_out.jpg ]; then
+    converted=yes
+  fi
+}
+# Prefix a marker with ! to require its absence.
+check_result()
+{
+  description=$1
+  shift
+  if [ "$converted" = yes ]; then
+    for marker do
+      case "$marker" in
+        !*) if LC_ALL=C grep -a -F -q "${marker#!}" jpeg_xmp_out.jpg; then
+              converted=no
+            fi ;;
+        *) if ! LC_ALL=C grep -a -F -q "$marker" jpeg_xmp_out.jpg; then
+             converted=no
+           fi ;;
+      esac
+    done
+  fi
+  if [ "$converted" = yes ]; then
+    echo "ok - $description"
+  else
+    echo "not ok - $description"
+  fi
+}
+
+extension='http://ns.adobe.com/xmp/extension/'
+primary='n:HasExtendedXMP="42389E8DFC634FD64A0877D41E7A65C7"'
+opaque=unrelated-app1-control
+replacement='dc:rights="replacement"'
+make_jpeg jpeg_xmp_primary.bin yes '' none > jpeg_xmp_input.jpg
+write_result jpeg_xmp_input.jpg
+check_result 'copy preserves Extended XMP and unrelated APP1' "$primary" "$extension" "$opaque"
+write_result jpeg_xmp_input.jpg +profile xmp
+check_result 'removing XMP removes its extension' "!$extension" "!$primary" "$opaque"
+write_result jpeg_xmp_input.jpg -profile jpeg_xmp_replacement.xmp
+check_result 'replacing XMP discards its extension' "!$extension" "$replacement" "$opaque"
+write_result jpeg_xmp_input.jpg +profile '!xmp,*'
+check_result 'keeping XMP also keeps its extension' "$extension" "$primary" "!$opaque"
+
+# With extension segments present, retain APP1 even if 8BIM differs.
+for packet in primary embedded; do
+  if [ "$packet" = primary ]; then
+    make_resource jpeg_xmp_primary.xml > jpeg_xmp_resource.bin
+  else
+    make_resource jpeg_xmp_embedded.xml > jpeg_xmp_resource.bin
+  fi
+  for order in before after; do
+    make_jpeg jpeg_xmp_primary.bin yes jpeg_xmp_resource.bin "$order" > jpeg_xmp_duplicate.jpg
+    write_result jpeg_xmp_duplicate.jpg
+    check_result "$packet 8BIM XMP $order APP1 preserves linked extension" "$primary" "$extension" 'dc:rights="extended"'
+  done
+done
+write_result jpeg_xmp_duplicate.jpg +profile xmp
+check_result 'removing duplicate XMP discards extension' "!$extension" "!$primary"
+write_result jpeg_xmp_duplicate.jpg -profile jpeg_xmp_replacement.xmp
+check_result 'replacing duplicate XMP discards extension' "!$extension" "!$primary" '!dc:rights="embedded"' "$replacement"
+write_result jpeg_xmp_duplicate.jpg -strip
+check_result 'strip removes all XMP and APP1 profiles' "!$extension" "!$primary" "!$opaque" '!dc:rights="original"' '!dc:rights="embedded"'
+
+# Without extension segments, retain the existing 8BIM precedence.
+make_resource jpeg_xmp_embedded.xml > jpeg_xmp_resource.bin
+for order in before after; do
+  make_jpeg jpeg_xmp_original.bin no jpeg_xmp_resource.bin "$order" > jpeg_xmp_ordinary.jpg
+  write_result jpeg_xmp_ordinary.jpg
+  check_result "ordinary 8BIM XMP $order APP1 retains precedence" 'dc:rights="embedded"' '!dc:rights="original"'
+done
+make_jpeg jpeg_xmp_original.bin yes jpeg_xmp_resource.bin after > jpeg_xmp_orphan.jpg
+write_result jpeg_xmp_orphan.jpg
+check_result 'extension marker retains APP1 without validating linkage' 'dc:rights="original"'
+for input in jpeg_xmp_input.jpg jpeg_xmp_orphan.jpg; do
+  cp "$input" jpeg_xmp_out.jpg
+  converted=no
+  if $MAGICK mogrify -set profile jpeg_xmp_replacement.xmp jpeg_xmp_out.jpg >/dev/null 2>&1; then
+    converted=yes
+  fi
+  check_result "mogrify replaces XMP and removes extension from $input" "!$extension" "!$primary" '!dc:rights="original"' '!dc:rights="embedded"' "$replacement"
+done
+rm -f jpeg_xmp_extension.xml jpeg_xmp_primary.xml jpeg_xmp_original.xml jpeg_xmp_embedded.xml \
+  jpeg_xmp_primary.bin jpeg_xmp_original.bin jpeg_xmp_extension.bin \
+  jpeg_xmp_opaque.bin jpeg_xmp_replacement.xmp jpeg_xmp_input.jpg \
+  jpeg_xmp_duplicate.jpg jpeg_xmp_resource.bin jpeg_xmp_ordinary.jpg \
+  jpeg_xmp_orphan.jpg jpeg_xmp_out.jpg
 :

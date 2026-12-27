@@ -2413,7 +2413,7 @@ WandExport MagickBooleanType MagickSetImageProfile(MagickWand *wand,
   profile_info=BlobToProfileStringInfo(name,profile,length,wand->exception);
   if (profile_info == (StringInfo *) NULL)
     return(MagickFalse);
-  status=SetImageProfilePrivate(wand->images,profile_info,wand->exception);
+  status=SetImageProfileOwned(wand->images,profile_info,wand->exception);
   return(status);
 }
 

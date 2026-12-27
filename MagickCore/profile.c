@@ -120,7 +120,7 @@ static size_t
 */
 static MagickBooleanType
   SetImageProfileInternal(Image *,const char *,StringInfo *,
-    const MagickBooleanType,ExceptionInfo *);
+    const MagickBooleanType,const MagickBooleanType,ExceptionInfo *);
 
 static void
   WriteTo8BimProfile(Image *,const char*,const StringInfo *,ExceptionInfo *);
@@ -239,6 +239,27 @@ MagickExport MagickBooleanType CloneImageProfiles(Image *image,const Image *clon
     }
   return(MagickTrue);
 }
+
+/*
+  JPEG Extended XMP segments are stored separately from other APP1 data.
+  Remove them with their primary XMP profile.
+*/
+static void DeleteJPEGXMPExtensionProfiles(Image *image)
+{
+  const char
+    *name;
+
+  ResetImageProfileIterator(image);
+  for (name=GetNextImageProfile(image); name != (const char *) NULL; )
+  {
+    if (IsJPEGXMPExtensionProfile(name,GetImageProfile(image,name)) != MagickFalse)
+      {
+        (void) DeleteImageProfile(image,name);
+        ResetImageProfileIterator(image);
+      }
+    name=GetNextImageProfile(image);
+  }
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -266,6 +287,10 @@ MagickExport MagickBooleanType CloneImageProfiles(Image *image,const Image *clon
 */
 MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
 {
+  MagickBooleanType
+    remove_extensions,
+    status;
+
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
@@ -273,7 +298,11 @@ MagickExport MagickBooleanType DeleteImageProfile(Image *image,const char *name)
   if (image->profiles == (SplayTreeInfo *) NULL)
     return(MagickFalse);
   WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
-  return(DeleteNodeFromSplayTree((SplayTreeInfo *) image->profiles,name));
+  remove_extensions=LocaleCompare(name,"xmp") == 0 ? MagickTrue : MagickFalse;
+  status=DeleteNodeFromSplayTree((SplayTreeInfo *) image->profiles,name);
+  if (remove_extensions != MagickFalse)
+    DeleteJPEGXMPExtensionProfiles(image);
+  return(status);
 }
 
 /*
@@ -1114,7 +1143,13 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
       ResetImageProfileIterator(image);
       for (next=GetNextImageProfile(image); next != (const char *) NULL; )
       {
-        if (IsOptionMember(next,name) != MagickFalse)
+        const char
+          *selected = next;
+
+        /* Extended XMP follows the selection of its primary profile. */
+        if (IsJPEGXMPExtensionProfile(next,GetImageProfile(image,next)) != MagickFalse)
+          selected="xmp";
+        if (IsOptionMember(selected,name) != MagickFalse)
           {
             (void) DeleteImageProfile(image,next);
             ResetImageProfileIterator(image);
@@ -1132,7 +1167,10 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
     return(MagickFalse);
   SetStringInfoDatum(profile,(unsigned char *) datum);
   if ((LocaleCompare(name,"icc") != 0) && (LocaleCompare(name,"icm") != 0))
-    status=SetImageProfilePrivate(image,profile,exception);
+    {
+      status=SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+        MagickFalse,MagickTrue,exception);
+    }
   else
     {
       const StringInfo
@@ -1636,6 +1674,9 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
 */
 MagickExport StringInfo *RemoveImageProfile(Image *image,const char *name)
 {
+  MagickBooleanType
+    remove_extensions;
+
   StringInfo
     *profile;
 
@@ -1646,7 +1687,10 @@ MagickExport StringInfo *RemoveImageProfile(Image *image,const char *name)
   if (image->profiles == (SplayTreeInfo *) NULL)
     return((StringInfo *) NULL);
   WriteTo8BimProfile(image,name,(StringInfo *) NULL,(ExceptionInfo *) NULL);
+  remove_extensions=LocaleCompare(name,"xmp") == 0 ? MagickTrue : MagickFalse;
   profile=(StringInfo *) RemoveNodeFromSplayTree((SplayTreeInfo *) image->profiles,name);
+  if (remove_extensions != MagickFalse)
+    DeleteJPEGXMPExtensionProfiles(image);
   return(profile);
 }
 
@@ -2017,8 +2061,8 @@ static void GetProfilesFromResourceBlock(Image *image,
         */
         profile=BlobToProfileStringInfo("iptc",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
-            exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+            MagickTrue,MagickFalse,exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -2037,8 +2081,8 @@ static void GetProfilesFromResourceBlock(Image *image,
         */
         profile=BlobToProfileStringInfo("icc",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
-            exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+            MagickTrue,MagickFalse,exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -2049,8 +2093,8 @@ static void GetProfilesFromResourceBlock(Image *image,
         */
         profile=BlobToProfileStringInfo("exif",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
-            exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+            MagickTrue,MagickFalse,exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -2061,8 +2105,8 @@ static void GetProfilesFromResourceBlock(Image *image,
         */
         profile=BlobToProfileStringInfo("xmp",p,count,exception);
         if (profile != (StringInfo *) NULL)
-          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickTrue,
-            exception);
+          (void) SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+            MagickTrue,MagickFalse,exception);
         p+=(ptrdiff_t) count;
         break;
       }
@@ -2177,13 +2221,15 @@ static MagickBooleanType ValidateXMPProfile(Image *image,
 }
 
 static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
-  StringInfo *profile,const MagickBooleanType recursive,ExceptionInfo *exception)
+  StringInfo *profile,const MagickBooleanType recursive,
+  const MagickBooleanType edit,ExceptionInfo *exception)
 {
   char
     key[MagickPathExtent],
     *profile_key;
 
   MagickBooleanType
+    replace_xmp,
     status;
 
   size_t
@@ -2256,6 +2302,9 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
     (void) CopyMagickString(key,"exif",MagickPathExtent);
   else
     LocaleLower(key);
+  /* Decoder imports can encounter the same primary in more than one place. */
+  replace_xmp=(edit != MagickFalse) && (LocaleCompare(key,"xmp") == 0) ?
+    MagickTrue : MagickFalse;
   profile_key=ConstantString(key);
   status=AddValueToSplayTree((SplayTreeInfo *) image->profiles,profile_key,
     profile);
@@ -2266,6 +2315,8 @@ static MagickBooleanType SetImageProfileInternal(Image *image,const char *name,
     }
   else
     {
+      if (replace_xmp != MagickFalse)
+        DeleteJPEGXMPExtensionProfiles(image);
       if (LocaleCompare(key,"8bim") == 0)
         GetProfilesFromResourceBlock(image,profile,exception);
       else
@@ -2313,7 +2364,8 @@ MagickExport MagickBooleanType SetImageProfile(Image *image,const char *name,
   if (profile == (const StringInfo *) NULL)
     return(MagickFalse);
   clone_profile=CloneStringInfo(profile);
-  return(SetImageProfileInternal(image,name,clone_profile,MagickFalse,exception));
+  return(SetImageProfileInternal(image,name,clone_profile,MagickFalse,MagickTrue,
+    exception));
 }
 
 MagickExport MagickBooleanType SetImageProfilePrivate(Image *image,
@@ -2321,7 +2373,33 @@ MagickExport MagickBooleanType SetImageProfilePrivate(Image *image,
 {
   if (profile == (const StringInfo *) NULL)
     return(MagickFalse);
-  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,MagickFalse,exception));
+  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+    MagickFalse,MagickFalse,exception));
+}
+
+/*
+  Apply an explicit profile edit, taking ownership of the supplied profile.
+*/
+MagickExport MagickBooleanType SetImageProfileOwned(Image *image,
+  StringInfo *profile,ExceptionInfo *exception)
+{
+  if (profile == (StringInfo *) NULL)
+    return(MagickFalse);
+  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+    MagickFalse,MagickTrue,exception));
+}
+
+/*
+  Attach a decoded profile without applying edit side effects or rewriting
+  embedded resource blocks. The caller transfers ownership of the profile.
+*/
+MagickExport MagickBooleanType SetImageProfileFromDecoder(Image *image,
+  StringInfo *profile,ExceptionInfo *exception)
+{
+  if (profile == (StringInfo *) NULL)
+    return(MagickFalse);
+  return(SetImageProfileInternal(image,GetStringInfoName(profile),profile,
+    MagickTrue,MagickFalse,exception));
 }
 
 /*

@@ -2957,7 +2957,7 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
                     if (profile != (StringInfo *) NULL)
                       {
                         SetStringInfoName(profile,image_info->magick);
-                        status=SetImageProfilePrivate(*image,profile,exception);
+                        status=SetImageProfileOwned(*image,profile,exception);
                       }
                   }
                 else

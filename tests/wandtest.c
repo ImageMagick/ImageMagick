@@ -59,6 +59,83 @@
 
 #define WandDelay   3
 
+static MagickBooleanType ProfileMatches(MagickWand *wand,const char *name,
+  const unsigned char *expected,const size_t expected_length)
+{
+  unsigned char
+    *profile;
+
+  size_t
+    length;
+
+  MagickBooleanType
+    matches;
+
+  profile=MagickGetImageProfile(wand,name,&length);
+  matches=(profile != (unsigned char *) NULL) && (length == expected_length) &&
+    (memcmp(profile,expected,length) == 0) ? MagickTrue : MagickFalse;
+  if (profile != (unsigned char *) NULL)
+    profile=(unsigned char *) MagickRelinquishMemory(profile);
+  return(matches);
+}
+
+static MagickBooleanType ValidateJPEGXMPExtensionProfiles(void)
+{
+  static const unsigned char
+    extension[]="http://ns.adobe.com/xmp/extension/\0synthetic",
+    custom[]="independent profile",
+    xmp[]="<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>";
+
+  static const char
+    extension_name[]="xmp-jpeg-extension-00000000000000000000",
+    custom_name[]="xmp-jpeg-extension-private",
+    similar_name[]="xmp-jpeg-extension-00000000000000000001";
+
+  MagickBooleanType
+    status = MagickFalse;
+
+  MagickWand
+    *wand = NewMagickWand();
+
+  if (MagickReadImage(wand,"xc:white") == MagickFalse)
+    goto cleanup;
+  /*
+    Both public setters must discard orphaned extension chunks on an edit.
+  */
+  if ((MagickSetImageProfile(wand,extension_name,extension,sizeof(extension)-1) == MagickFalse) ||
+      (MagickSetImageProfile(wand,"xmp",xmp,sizeof(xmp)-1) == MagickFalse) ||
+      (ProfileMatches(wand,extension_name,extension,sizeof(extension)-1) != MagickFalse))
+    goto cleanup;
+  if ((MagickProfileImage(wand,"xmp",(const void *) NULL,0) == MagickFalse) ||
+      (MagickSetImageProfile(wand,extension_name,extension,sizeof(extension)-1) == MagickFalse) ||
+      (MagickProfileImage(wand,"xmp",xmp,sizeof(xmp)-1) == MagickFalse) ||
+      (ProfileMatches(wand,extension_name,extension,sizeof(extension)-1) != MagickFalse))
+    goto cleanup;
+  /*
+    A similar name, or even a generated-looking name with unrelated data,
+    remains an independent profile.
+  */
+  if ((MagickSetImageProfile(wand,extension_name,extension,sizeof(extension)-1) == MagickFalse) ||
+      (MagickSetImageProfile(wand,custom_name,custom,sizeof(custom)-1) == MagickFalse) ||
+      (MagickSetImageProfile(wand,similar_name,custom,sizeof(custom)-1) == MagickFalse) ||
+      (MagickProfileImage(wand,"!xmp,*",(const void *) NULL,0) == MagickFalse) ||
+      (ProfileMatches(wand,extension_name,extension,sizeof(extension)-1) == MagickFalse) ||
+      (ProfileMatches(wand,custom_name,custom,sizeof(custom)-1) != MagickFalse) ||
+      (ProfileMatches(wand,similar_name,custom,sizeof(custom)-1) != MagickFalse))
+    goto cleanup;
+  if ((MagickSetImageProfile(wand,custom_name,custom,sizeof(custom)-1) == MagickFalse) ||
+      (MagickSetImageProfile(wand,similar_name,custom,sizeof(custom)-1) == MagickFalse) ||
+      (MagickProfileImage(wand,"xmp",(const void *) NULL,0) == MagickFalse) ||
+      (ProfileMatches(wand,extension_name,extension,sizeof(extension)-1) != MagickFalse) ||
+      (ProfileMatches(wand,custom_name,custom,sizeof(custom)-1) == MagickFalse) ||
+      (ProfileMatches(wand,similar_name,custom,sizeof(custom)-1) == MagickFalse))
+    goto cleanup;
+  status=MagickTrue;
+cleanup:
+  wand=DestroyMagickWand(wand);
+  return(status);
+}
+
 int main(int argc,char **argv)
 {
 #define ThrowAPIException(wand) \
@@ -5206,6 +5283,12 @@ do \
   (void) argc;
   (void) argv;
   MagickWandGenesis();
+  if (ValidateJPEGXMPExtensionProfiles() == MagickFalse)
+    {
+      (void) FormatLocaleFile(stderr,"JPEG Extended XMP profile lifecycle failed\n");
+      MagickWandTerminus();
+      return(1);
+    }
   (void) setlocale(LC_ALL,"");
   (void) setlocale(LC_NUMERIC,"C");
   magick_wand=NewMagickWand();
