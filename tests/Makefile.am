@@ -63,6 +63,7 @@ TESTS_TESTS = \
   tests/cli-exr.tap \
   tests/cli-fx.tap \
   tests/cli-gif.tap \
+  tests/cli-gzip.tap \
   tests/cli-heic.tap \
   tests/cli-icon.tap \
   tests/cli-jpeg.tap \

@@ -1,0 +1,119 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for reading gzip-compressed images with coders that
+#  require a seekable stream or the name of a file.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+case "`LC_ALL=C ${MAGICK} -version 2>/dev/null`" in
+  *zlib*) ;;
+  *) echo "1..0 # SKIP zlib delegate unavailable"; exit 0 ;;
+esac
+if ! command -v gzip >/dev/null 2>&1; then
+  echo "1..0 # SKIP gzip utility unavailable"
+  exit 0
+fi
+echo "1..5"
+
+ok()
+{
+  if [ "$1" -eq 1 ]; then
+    echo "ok $2 - $3"
+  else
+    echo "not ok $2 - $3"
+  fi
+}
+
+# describe FILE: the size and the pixels of the image, or the error
+describe()
+{
+  LC_ALL=C ${MAGICK} "$1" -format '%wx%h %#\n' info:- 2>&1
+}
+
+# 1. The size of a gzip file says nothing about the size of its image.
+pass=1
+for fmt in ase bmp cur dib exr ico jng jp2 mat psd sgi tiff webp wpg; do
+  file=gzip_out.$fmt
+  LC_ALL=C ${MAGICK} -size 300x200 xc:white "$fmt:$file" 2>/dev/null
+  expected=`describe "$fmt:$file"`
+  case "$expected" in
+    300x200*) ;;
+    *) continue ;;  # the format is not built in
+  esac
+  gzip -c "$file" > "$file.gz"
+  got=`describe "$fmt:$file.gz"`
+  if [ "X$got" != "X$expected" ]; then
+    pass=0
+    echo "# $fmt: got '$got'"
+  fi
+done
+ok $pass 1 "gzip-compressed images decode"
+
+# 2. GIMP itself writes .xcf.gz.
+gzip -c "${srcdir}/tests/input_rgb_opacity.xcf" > gzip_out.xcf.gz
+expected=`describe "${srcdir}/tests/input_rgb_opacity.xcf"`
+got=`describe gzip_out.xcf.gz`
+pass=0
+[ "X$got" = "X$expected" ] && pass=1 || echo "# got '$got'"
+ok $pass 2 "a GIMP image saved as .xcf.gz decodes"
+
+# 3. Ghostscript gets the document, not the gzip file.
+pass=1
+skip=" # SKIP Ghostscript unavailable"
+for fmt in ps pdf; do
+  LC_ALL=C ${MAGICK} -size 60x40 xc:navy "$fmt:gzip_out.$fmt" 2>/dev/null
+  expected=`describe gzip_out.$fmt`
+  case "$expected" in
+    [1-9]*x[1-9]*) ;;
+    *) continue ;;
+  esac
+  skip=
+  gzip -c gzip_out.$fmt > gzip_out.$fmt.gz
+  got=`describe gzip_out.$fmt.gz`
+  if [ "X$got" != "X$expected" ]; then
+    pass=0
+    echo "# $fmt: got '$got'"
+  fi
+done
+ok $pass 3 "gzip-compressed documents decode$skip"
+
+# 4. Every page keeps the name, the size, and the date of the gzip file.
+pass=0
+LC_ALL=C ${MAGICK} -size 60x40 xc:navy xc:white miff:gzip_out.miff
+gzip -c gzip_out.miff > gzip_out.miff.gz
+TZ=UTC0 touch -t 202002031200 gzip_out.miff.gz
+size=`wc -c < gzip_out.miff.gz | tr -d ' '`
+got=`LC_ALL=C ${MAGICK} identify gzip_out.miff.gz 2>&1`
+date=`LC_ALL=C ${MAGICK} gzip_out.miff.gz -format '%[date:modify]\n' info:- 2>&1`
+[ "`echo "$got" | grep -c '^gzip_out.miff.gz\[[01]\] '`" = 2 ] && \
+  [ "`echo "$got" | grep -c " ${size}B "`" = 1 ] && \
+  [ "`echo "$date" | grep -c '^2020-02-03T12:00:00'`" = 2 ] && \
+  pass=1 || echo "# got '$got' '$date'"
+ok $pass 4 "the pages keep the name, the size, and the date of the gzip file"
+
+# 5. The same through standard input.
+pass=0
+LC_ALL=C ${MAGICK} -size 60x40 gradient:navy-white bmp:gzip_out.bmp
+gzip -c gzip_out.bmp > gzip_out.bmp.gz
+expected=`describe gzip_out.bmp`
+got=`cat gzip_out.bmp.gz | describe -`
+[ "X$got" = "X$expected" ] && pass=1 || echo "# got '$got'"
+ok $pass 5 "a gzip-compressed image decodes from standard input"
+
+rm -f gzip_out.*
+:
