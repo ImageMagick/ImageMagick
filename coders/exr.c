@@ -631,8 +631,8 @@ static Image *ReadEXRImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (result == EXR_ERR_SUCCESS)
     result=exr_get_storage(ctxt,part_index,&storage_type);
   if ((result != EXR_ERR_SUCCESS) ||
-      (data_window.min.x >= data_window.max.x) ||
-      (data_window.min.y >= data_window.max.y))
+      (data_window.min.x > data_window.max.x) ||
+      (data_window.min.y > data_window.max.y))
     {
       exr_finish(&ctxt);
       ThrowReaderException(CorruptImageError,"CorruptImage");

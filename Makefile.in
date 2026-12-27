@@ -6362,6 +6362,7 @@ TESTS_TESTS = \
   tests/cli-dpx.tap \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
+  tests/cli-exr.tap \
   tests/cli-fx.tap \
   tests/cli-gif.tap \
   tests/cli-heic.tap \
