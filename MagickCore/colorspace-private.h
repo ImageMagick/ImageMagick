@@ -789,14 +789,15 @@ static inline void ConvertProPhotoToXYZ(const double red,const double green,
     r;
 
   /*
-    Convert ProPhoto to XYZ colorspace.
+    Convert ProPhoto to XYZ colorspace.  The matrix is adapted from D50 to the
+    D65 white of ConvertRGBToXYZ() (Bradford).
   */
   r=QuantumScale*DecodePixelGamma((double) QuantumRange*red);
   g=QuantumScale*DecodePixelGamma((double) QuantumRange*green);
   b=QuantumScale*DecodePixelGamma((double) QuantumRange*blue);
-  *X=0.7977604896723027*r+0.13518583717574031*g+0.03134934958152480000*b;
-  *Y=0.2880711282292934*r+0.71184321781010140*g+0.00008565396060525902*b;
-  *Z=0.0000000000000000*r+0.00000000000000000*g+0.82510460251046010000*b;
+  *X=0.7555955658900282*r+0.1127436655178373*g+0.0821324357049653*b;
+  *Y=0.2683282461782205*r+0.7150752884539787*g+0.0165534985001434*b;
+  *Z=0.0039151841976084*r-0.0129334367723803*g+1.0979964577789472*b;
 }
 
 static inline void ConvertProPhotoToRGB(const double r,const double g,
@@ -1265,9 +1266,9 @@ static inline void ConvertXYZToProPhoto(const double X,const double Y,
     g,
     r;
 
-  r=1.3457989731028281*X-0.25558010007997534*Y-0.05110628506753401*Z;
-  g=(-0.5446224939028347)*X+1.50823274131327810*Y+0.02053603239147973*Z;
-  b=0.0000000000000000*X+0.0000000000000000*Y+1.21196754563894540*Z;
+  r=1.4032050507563978*X-0.2230765275957243*Y-0.1015995551322791*Z;
+  g=(-0.5262859911123869)*X+1.4817399861846425*Y+0.0170284426293807*Z;
+  b=(-0.0112026707771436)*X+0.0182490353025901*Y+0.9113126095897348*Z;
   *red=QuantumScale*EncodePixelGamma((double) QuantumRange*r);
   *green=QuantumScale*EncodePixelGamma((double) QuantumRange*g);
   *blue=QuantumScale*EncodePixelGamma((double) QuantumRange*b);
