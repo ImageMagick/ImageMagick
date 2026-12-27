@@ -101,6 +101,9 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  MagickSizeType
+    available;
+
   Quantum
     *q;
 
@@ -159,22 +162,9 @@ static Image *ReadAAIImage(const ImageInfo *image_info,ExceptionInfo *exception)
       Reject dimensions that need more pixel data than the blob holds, so a
       tiny file cannot force a huge canvas allocation.
     */
-    if (GetBlobSize(image) != 0)
-      {
-        MagickOffsetType
-          offset;
-
-        MagickSizeType
-          available;
-
-        offset=TellBlob(image);
-        if (offset < 0)
-          offset=0;
-        available=GetBlobSize(image)-MagickMin(GetBlobSize(image),
-          (MagickSizeType) offset);
-        if ((MagickSizeType) height > ((available/4)/width))
-          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-      }
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((MagickSizeType) height > ((available/4)/width)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));

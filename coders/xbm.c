@@ -194,7 +194,7 @@ static Image *ReadXBMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     offset;
 
   MagickSizeType
-    blob_size;
+    available;
 
   Quantum
     *q;
@@ -320,10 +320,8 @@ static Image *ReadXBMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     (void) SeekBlob(image,offset+((char *) p-buffer)+1,SEEK_SET);
   {
     MagickSizeType
-      available,
       row_extent;
 
-    available=0;
     row_extent=(image->columns+7)/8;
     if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
         (image->rows > (size_t) (available/row_extent)))
@@ -379,8 +377,8 @@ static Image *ReadXBMImage(const ImageInfo *image_info,ExceptionInfo *exception)
   bytes_per_line=(image->columns+7)/8+padding;
   if (HeapOverflowSanityCheckGetSize(bytes_per_line,image->rows,&length) != MagickFalse)
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  blob_size=GetBlobSize(image);
-  if ((blob_size != 0) && ((MagickSizeType) length > blob_size))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) length > available))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   data=(unsigned char *) AcquireQuantumMemory(length,sizeof(*data));
   if (data == (unsigned char *) NULL)

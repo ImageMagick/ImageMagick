@@ -342,25 +342,17 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
       return(image);
     }
   {
-    MagickOffsetType
-      position;
-
     MagickSizeType
-      blob_size,
+      available,
       pixel_bytes,
-      pixel_count,
-      remaining;
+      pixel_count;
 
     /*
       Reject a file that is far too small to hold the pixel data promised by
       its header before a large pixel cache is allocated for it.
     */
-    blob_size=GetBlobSize(image);
-    position=TellBlob(image);
-    if ((blob_size != 0) && (position >= 0) &&
-        ((MagickSizeType) position <= blob_size))
+    if (GetBlobRemainingSize(image,&available) != MagickFalse)
       {
-        remaining=blob_size-(MagickSizeType) position;
         pixel_count=(MagickSizeType) tga_info.width*tga_info.height;
         if ((tga_info.image_type == TGARLEColormap) ||
             (tga_info.image_type == TGARLERGB) ||
@@ -375,7 +367,7 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
               (tga_info.bits_per_pixel == 24) ? 3 :
               ((tga_info.bits_per_pixel == 15) ||
                (tga_info.bits_per_pixel == 16)) ? 2 : 1);
-        if (pixel_bytes > remaining)
+        if (pixel_bytes > available)
           ThrowReaderException(CorruptImageError,
             "InsufficientImageDataInFile");
       }

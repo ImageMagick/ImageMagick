@@ -249,6 +249,7 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
     status;
 
   MagickSizeType
+    available,
     number_pixels;
 
   Quantum
@@ -350,7 +351,8 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
     number_pixels=(MagickSizeType) viff_info.columns*viff_info.rows;
     if (HeapOverflowSanityCheck(viff_info.columns,viff_info.rows) != MagickFalse)
         ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-    if (number_pixels > 8*GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((number_pixels/8) > available))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     if (number_pixels == 0)
       ThrowReaderException(CoderError,"ImageColumnOrRowSizeIsNotSupported");
@@ -447,7 +449,8 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
             (HeapOverflowSanityCheckGetSize(colormap_entries,bytes_per_pixel,
               &colormap_length) != MagickFalse))
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        if ((MagickSizeType) colormap_length > GetBlobSize(image))
+        if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+            ((MagickSizeType) colormap_length > available))
           ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
         count=(ssize_t) colormap_length;
         if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
@@ -559,7 +562,8 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
           &pixel_bytes) != MagickFalse)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     count=(ssize_t) pixel_bytes;
-    if ((MagickSizeType) count > GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((MagickSizeType) count > available))
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     pixels=(unsigned char *) AcquireQuantumMemory((size_t) MagickMax(
       number_pixels,max_packets),bytes_per_pixel*sizeof(*pixels));

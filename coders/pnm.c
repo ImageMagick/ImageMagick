@@ -299,6 +299,9 @@ static Image *ReadPNMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     is_mono = MagickTrue,
     status;
 
+  MagickSizeType
+    available;
+
   QuantumAny
     max_value;
 
@@ -624,7 +627,8 @@ static Image *ReadPNMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     extent=0;
     if (((image->columns != 0) && (image->rows != 0) &&
          (HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) != MagickFalse)) ||
-        (((MagickSizeType) extent/8) > GetBlobSize(image)))
+        ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+         (((MagickSizeType) extent/8) > available)))
       ThrowPNMException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)

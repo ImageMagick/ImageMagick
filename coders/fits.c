@@ -210,11 +210,8 @@ static inline double GetFITSPixelRange(const size_t depth)
 static MagickBooleanType IsFITSDataAvailable(Image *image,
   const MagickSizeType number_pixels,const int bits_per_pixel)
 {
-  MagickOffsetType
-    offset;
-
   MagickSizeType
-    blob_size,
+    available,
     bytes_per_pixel;
 
   /*
@@ -223,11 +220,8 @@ static MagickBooleanType IsFITSDataAvailable(Image *image,
   bytes_per_pixel=(MagickSizeType) (MagickAbsoluteValue(bits_per_pixel)/8);
   if (bytes_per_pixel == 0)
     return(MagickFalse);
-  offset=TellBlob(image);
-  blob_size=GetBlobSize(image);
-  if ((offset < 0) || ((MagickSizeType) offset > blob_size))
-    return(MagickFalse);
-  if (number_pixels > ((blob_size-(MagickSizeType) offset)/bytes_per_pixel))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      (number_pixels > (available/bytes_per_pixel)))
     return(MagickFalse);
   return(MagickTrue);
 }

@@ -104,6 +104,9 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
   MagickBooleanType
     status;
 
+  MagickSizeType
+    available;
+
   ssize_t
     x;
 
@@ -171,7 +174,8 @@ static Image *ReadMTVImage(const ImageInfo *image_info,ExceptionInfo *exception)
     */
     extent=0;
     if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) != MagickFalse) ||
-        (((MagickSizeType) extent) > (GetBlobSize(image)/3)))
+        ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+         (((MagickSizeType) extent) > (available/3))))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)

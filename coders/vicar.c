@@ -163,6 +163,9 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
     status,
     value_expected;
 
+  MagickSizeType
+    available;
+
   QuantumInfo
     *quantum_info;
 
@@ -233,7 +236,7 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
         /*
           Determine a keyword and its value.
         */
-        offset=TellBlob(image)-1;
+        offset=count-1;
         p=keyword;
         do
         {
@@ -390,7 +393,8 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
     }
   if (HeapOverflowSanityCheckGetSize(image->columns,image->rows,&number_pixels) != MagickFalse)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  if (number_pixels > (size_t) GetBlobSize(image))
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) number_pixels > available))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)

@@ -242,6 +242,9 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     offset,
     *page_table;
 
+  MagickSizeType
+    available;
+
   MemoryInfo
     *pixel_info;
 
@@ -368,7 +371,8 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
-    if (((MagickSizeType) image->columns*image->rows/255) > GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        (((MagickSizeType) image->columns*image->rows/255) > available))
       ThrowPCXException(CorruptImageError,"InsufficientImageDataInFile");
     (void) memset(pcx_colormap,0,sizeof(pcx_colormap));
     count=ReadBlob(image,3*image->colors,pcx_colormap);
@@ -400,7 +404,8 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowPCXException(CorruptImageError,"ImproperImageHeader");
     if ((size_t) (pcx_info.bits_per_pixel*pcx_info.planes*image->columns) > (pcx_packets*8U))
       ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    if ((MagickSizeType) (pcx_packets/32+128) > GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((MagickSizeType) (pcx_packets/32) > available))
       ThrowPCXException(CorruptImageError,"InsufficientImageDataInFile");
     {
       size_t bytes_per_line = image->columns*pcx_info.bits_per_pixel;

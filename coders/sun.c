@@ -249,6 +249,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
     status;
 
   MagickSizeType
+    available,
     number_pixels;
 
   Quantum
@@ -313,7 +314,8 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
     sun_info.maplength=ReadBlobMSBLong(image);
     if (EOFBlob(image) != MagickFalse)
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-    if (sun_info.maplength > GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        (sun_info.maplength > available))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     if (HeapOverflowSanityCheckGetSize(sun_info.width,sun_info.height,&extent) != MagickFalse)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
@@ -435,7 +437,8 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
     if (sun_info.length == 0)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-    if (sun_info.length > GetBlobSize(image))
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        (sun_info.length > available))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     number_pixels=(MagickSizeType) image->columns*image->rows;
     if ((sun_info.type != RT_ENCODED) &&
