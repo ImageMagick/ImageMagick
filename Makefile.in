@@ -2178,7 +2178,7 @@ am_Magick___tests_readWriteImages_OBJECTS =  \
 Magick___tests_readWriteImages_OBJECTS =  \
 	$(am_Magick___tests_readWriteImages_OBJECTS)
 Magick___tests_readWriteImages_DEPENDENCIES = $(am__DEPENDENCIES_3)
-am_tests_drawtest_OBJECTS = tests/drawtest-drawtest.$(OBJEXT)
+am_tests_drawtest_OBJECTS = tests/api/drawtest-drawtest.$(OBJEXT)
 tests_drawtest_OBJECTS = $(am_tests_drawtest_OBJECTS)
 tests_drawtest_DEPENDENCIES = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
 tests_drawtest_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
@@ -2186,7 +2186,7 @@ tests_drawtest_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
 	$(AM_CFLAGS) $(CFLAGS) $(tests_drawtest_LDFLAGS) $(LDFLAGS) -o \
 	$@
 am_tests_guided_filter_OBJECTS =  \
-	tests/guided_filter-guided-filter.$(OBJEXT)
+	tests/api/guided_filter-guided-filter.$(OBJEXT)
 tests_guided_filter_OBJECTS = $(am_tests_guided_filter_OBJECTS)
 tests_guided_filter_DEPENDENCIES = $(MAGICKCORE_LIBS) \
 	$(MAGICKWAND_LIBS) $(am__DEPENDENCIES_1)
@@ -2195,7 +2195,7 @@ tests_guided_filter_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
 	$(AM_CFLAGS) $(CFLAGS) $(tests_guided_filter_LDFLAGS) \
 	$(LDFLAGS) -o $@
 am_tests_resize_filter_pixels_OBJECTS =  \
-	tests/resize_filter_pixels-resize-filter-pixels.$(OBJEXT)
+	tests/api/resize_filter_pixels-resize-filter-pixels.$(OBJEXT)
 tests_resize_filter_pixels_OBJECTS =  \
 	$(am_tests_resize_filter_pixels_OBJECTS)
 tests_resize_filter_pixels_DEPENDENCIES = $(MAGICKCORE_LIBS) \
@@ -2213,7 +2213,7 @@ tests_validate_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
 	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
 	$(AM_CFLAGS) $(CFLAGS) $(tests_validate_LDFLAGS) $(LDFLAGS) -o \
 	$@
-am_tests_wandtest_OBJECTS = tests/wandtest-wandtest.$(OBJEXT)
+am_tests_wandtest_OBJECTS = tests/api/wandtest-wandtest.$(OBJEXT)
 tests_wandtest_OBJECTS = $(am_tests_wandtest_OBJECTS)
 tests_wandtest_DEPENDENCIES = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
 tests_wandtest_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
@@ -2699,10 +2699,10 @@ am__depfiles_remade = ./$(DEPDIR)/dummy.Po \
 	coders/$(DEPDIR)/yuv_la-yuv.Plo \
 	filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo \
 	filters/$(DEPDIR)/analyze_la-analyze.Plo \
-	tests/$(DEPDIR)/drawtest-drawtest.Po \
-	tests/$(DEPDIR)/guided_filter-guided-filter.Po \
-	tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po \
-	tests/$(DEPDIR)/wandtest-wandtest.Po \
+	tests/api/$(DEPDIR)/drawtest-drawtest.Po \
+	tests/api/$(DEPDIR)/guided_filter-guided-filter.Po \
+	tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po \
+	tests/api/$(DEPDIR)/wandtest-wandtest.Po \
 	tests/validation/$(DEPDIR)/validate-validate.Po \
 	utilities/$(DEPDIR)/magick.Po
 am__mv = mv -f
@@ -6335,19 +6335,19 @@ tests_validate_SOURCES = tests/validation/validate.c tests/validation/validate.h
 tests_validate_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_validate_LDFLAGS = $(LDFLAGS)
 tests_validate_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
-tests_drawtest_SOURCES = tests/drawtest.c
+tests_drawtest_SOURCES = tests/api/drawtest.c
 tests_drawtest_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_drawtest_LDFLAGS = $(LDFLAGS)
 tests_drawtest_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
-tests_wandtest_SOURCES = tests/wandtest.c
+tests_wandtest_SOURCES = tests/api/wandtest.c
 tests_wandtest_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_wandtest_LDFLAGS = $(LDFLAGS)
 tests_wandtest_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
-tests_resize_filter_pixels_SOURCES = tests/resize-filter-pixels.c
+tests_resize_filter_pixels_SOURCES = tests/api/resize-filter-pixels.c
 tests_resize_filter_pixels_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_resize_filter_pixels_LDFLAGS = $(LDFLAGS)
 tests_resize_filter_pixels_LDADD = $(MAGICKCORE_LIBS) $(MATH_LIBS)
-tests_guided_filter_SOURCES = tests/guided-filter.c
+tests_guided_filter_SOURCES = tests/api/guided-filter.c
 tests_guided_filter_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_guided_filter_LDFLAGS = $(LDFLAGS)
 tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
@@ -6425,10 +6425,10 @@ TESTS_TESTS = \
   tests/validation/validate-magick.tap \
   tests/validation/validate-montage.tap \
   tests/validation/validate-stream.tap \
-  tests/drawtest.tap \
-  tests/guided-filter.tap \
-  tests/resize-filter-pixels.tap \
-  tests/wandtest.tap
+  tests/api/drawtest.tap \
+  tests/api/guided-filter.tap \
+  tests/api/resize-filter-pixels.tap \
+  tests/api/wandtest.tap
 
 TESTS_EXTRA_DIST = \
   tests/common.shi \
@@ -8484,26 +8484,29 @@ Magick++/tests/readWriteImages-readWriteImages.$(OBJEXT):  \
 Magick++/tests/readWriteImages$(EXEEXT): $(Magick___tests_readWriteImages_OBJECTS) $(Magick___tests_readWriteImages_DEPENDENCIES) $(EXTRA_Magick___tests_readWriteImages_DEPENDENCIES) Magick++/tests/$(am__dirstamp)
 	@rm -f Magick++/tests/readWriteImages$(EXEEXT)
 	$(AM_V_CXXLD)$(CXXLINK) $(Magick___tests_readWriteImages_OBJECTS) $(Magick___tests_readWriteImages_LDADD) $(LIBS)
+tests/api/$(am__dirstamp):
+	@$(MKDIR_P) tests/api
+	@: >>tests/api/$(am__dirstamp)
+tests/api/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) tests/api/$(DEPDIR)
+	@: >>tests/api/$(DEPDIR)/$(am__dirstamp)
+tests/api/drawtest-drawtest.$(OBJEXT): tests/api/$(am__dirstamp) \
+	tests/api/$(DEPDIR)/$(am__dirstamp)
 tests/$(am__dirstamp):
 	@$(MKDIR_P) tests
 	@: >>tests/$(am__dirstamp)
-tests/$(DEPDIR)/$(am__dirstamp):
-	@$(MKDIR_P) tests/$(DEPDIR)
-	@: >>tests/$(DEPDIR)/$(am__dirstamp)
-tests/drawtest-drawtest.$(OBJEXT): tests/$(am__dirstamp) \
-	tests/$(DEPDIR)/$(am__dirstamp)
 
 tests/drawtest$(EXEEXT): $(tests_drawtest_OBJECTS) $(tests_drawtest_DEPENDENCIES) $(EXTRA_tests_drawtest_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/drawtest$(EXEEXT)
 	$(AM_V_CCLD)$(tests_drawtest_LINK) $(tests_drawtest_OBJECTS) $(tests_drawtest_LDADD) $(LIBS)
-tests/guided_filter-guided-filter.$(OBJEXT): tests/$(am__dirstamp) \
-	tests/$(DEPDIR)/$(am__dirstamp)
+tests/api/guided_filter-guided-filter.$(OBJEXT):  \
+	tests/api/$(am__dirstamp) tests/api/$(DEPDIR)/$(am__dirstamp)
 
 tests/guided-filter$(EXEEXT): $(tests_guided_filter_OBJECTS) $(tests_guided_filter_DEPENDENCIES) $(EXTRA_tests_guided_filter_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/guided-filter$(EXEEXT)
 	$(AM_V_CCLD)$(tests_guided_filter_LINK) $(tests_guided_filter_OBJECTS) $(tests_guided_filter_LDADD) $(LIBS)
-tests/resize_filter_pixels-resize-filter-pixels.$(OBJEXT):  \
-	tests/$(am__dirstamp) tests/$(DEPDIR)/$(am__dirstamp)
+tests/api/resize_filter_pixels-resize-filter-pixels.$(OBJEXT):  \
+	tests/api/$(am__dirstamp) tests/api/$(DEPDIR)/$(am__dirstamp)
 
 tests/resize-filter-pixels$(EXEEXT): $(tests_resize_filter_pixels_OBJECTS) $(tests_resize_filter_pixels_DEPENDENCIES) $(EXTRA_tests_resize_filter_pixels_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/resize-filter-pixels$(EXEEXT)
@@ -8521,8 +8524,8 @@ tests/validation/validate-validate.$(OBJEXT):  \
 tests/validate$(EXEEXT): $(tests_validate_OBJECTS) $(tests_validate_DEPENDENCIES) $(EXTRA_tests_validate_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/validate$(EXEEXT)
 	$(AM_V_CCLD)$(tests_validate_LINK) $(tests_validate_OBJECTS) $(tests_validate_LDADD) $(LIBS)
-tests/wandtest-wandtest.$(OBJEXT): tests/$(am__dirstamp) \
-	tests/$(DEPDIR)/$(am__dirstamp)
+tests/api/wandtest-wandtest.$(OBJEXT): tests/api/$(am__dirstamp) \
+	tests/api/$(DEPDIR)/$(am__dirstamp)
 
 tests/wandtest$(EXEEXT): $(tests_wandtest_OBJECTS) $(tests_wandtest_DEPENDENCIES) $(EXTRA_tests_wandtest_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/wandtest$(EXEEXT)
@@ -8589,7 +8592,7 @@ mostlyclean-compile:
 	-rm -f coders/*.lo
 	-rm -f filters/*.$(OBJEXT)
 	-rm -f filters/*.lo
-	-rm -f tests/*.$(OBJEXT)
+	-rm -f tests/api/*.$(OBJEXT)
 	-rm -f tests/validation/*.$(OBJEXT)
 	-rm -f utilities/*.$(OBJEXT)
 
@@ -9052,10 +9055,10 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@coders/$(DEPDIR)/yuv_la-yuv.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@filters/$(DEPDIR)/analyze_la-analyze.Plo@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/drawtest-drawtest.Po@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/guided_filter-guided-filter.Po@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/wandtest-wandtest.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/api/$(DEPDIR)/drawtest-drawtest.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/api/$(DEPDIR)/guided_filter-guided-filter.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/api/$(DEPDIR)/wandtest-wandtest.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/validation/$(DEPDIR)/validate-validate.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@utilities/$(DEPDIR)/magick.Po@am__quote@ # am--include-marker
 
@@ -11980,47 +11983,47 @@ filters/analyze_la-analyze.lo: filters/analyze.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(filters_analyze_la_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o filters/analyze_la-analyze.lo `test -f 'filters/analyze.c' || echo '$(srcdir)/'`filters/analyze.c
 
-tests/drawtest-drawtest.o: tests/drawtest.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/drawtest-drawtest.o -MD -MP -MF tests/$(DEPDIR)/drawtest-drawtest.Tpo -c -o tests/drawtest-drawtest.o `test -f 'tests/drawtest.c' || echo '$(srcdir)/'`tests/drawtest.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/drawtest-drawtest.Tpo tests/$(DEPDIR)/drawtest-drawtest.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/drawtest.c' object='tests/drawtest-drawtest.o' libtool=no @AMDEPBACKSLASH@
+tests/api/drawtest-drawtest.o: tests/api/drawtest.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/drawtest-drawtest.o -MD -MP -MF tests/api/$(DEPDIR)/drawtest-drawtest.Tpo -c -o tests/api/drawtest-drawtest.o `test -f 'tests/api/drawtest.c' || echo '$(srcdir)/'`tests/api/drawtest.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/drawtest-drawtest.Tpo tests/api/$(DEPDIR)/drawtest-drawtest.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/drawtest.c' object='tests/api/drawtest-drawtest.o' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/drawtest-drawtest.o `test -f 'tests/drawtest.c' || echo '$(srcdir)/'`tests/drawtest.c
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/drawtest-drawtest.o `test -f 'tests/api/drawtest.c' || echo '$(srcdir)/'`tests/api/drawtest.c
 
-tests/drawtest-drawtest.obj: tests/drawtest.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/drawtest-drawtest.obj -MD -MP -MF tests/$(DEPDIR)/drawtest-drawtest.Tpo -c -o tests/drawtest-drawtest.obj `if test -f 'tests/drawtest.c'; then $(CYGPATH_W) 'tests/drawtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/drawtest.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/drawtest-drawtest.Tpo tests/$(DEPDIR)/drawtest-drawtest.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/drawtest.c' object='tests/drawtest-drawtest.obj' libtool=no @AMDEPBACKSLASH@
+tests/api/drawtest-drawtest.obj: tests/api/drawtest.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/drawtest-drawtest.obj -MD -MP -MF tests/api/$(DEPDIR)/drawtest-drawtest.Tpo -c -o tests/api/drawtest-drawtest.obj `if test -f 'tests/api/drawtest.c'; then $(CYGPATH_W) 'tests/api/drawtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/drawtest.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/drawtest-drawtest.Tpo tests/api/$(DEPDIR)/drawtest-drawtest.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/drawtest.c' object='tests/api/drawtest-drawtest.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/drawtest-drawtest.obj `if test -f 'tests/drawtest.c'; then $(CYGPATH_W) 'tests/drawtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/drawtest.c'; fi`
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_drawtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/drawtest-drawtest.obj `if test -f 'tests/api/drawtest.c'; then $(CYGPATH_W) 'tests/api/drawtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/drawtest.c'; fi`
 
-tests/guided_filter-guided-filter.o: tests/guided-filter.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/guided_filter-guided-filter.o -MD -MP -MF tests/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/guided_filter-guided-filter.o `test -f 'tests/guided-filter.c' || echo '$(srcdir)/'`tests/guided-filter.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/$(DEPDIR)/guided_filter-guided-filter.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/guided-filter.c' object='tests/guided_filter-guided-filter.o' libtool=no @AMDEPBACKSLASH@
+tests/api/guided_filter-guided-filter.o: tests/api/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/guided_filter-guided-filter.o -MD -MP -MF tests/api/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/api/guided_filter-guided-filter.o `test -f 'tests/api/guided-filter.c' || echo '$(srcdir)/'`tests/api/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/api/$(DEPDIR)/guided_filter-guided-filter.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/guided-filter.c' object='tests/api/guided_filter-guided-filter.o' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/guided_filter-guided-filter.o `test -f 'tests/guided-filter.c' || echo '$(srcdir)/'`tests/guided-filter.c
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/guided_filter-guided-filter.o `test -f 'tests/api/guided-filter.c' || echo '$(srcdir)/'`tests/api/guided-filter.c
 
-tests/guided_filter-guided-filter.obj: tests/guided-filter.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/guided_filter-guided-filter.obj -MD -MP -MF tests/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/guided_filter-guided-filter.obj `if test -f 'tests/guided-filter.c'; then $(CYGPATH_W) 'tests/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/guided-filter.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/$(DEPDIR)/guided_filter-guided-filter.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/guided-filter.c' object='tests/guided_filter-guided-filter.obj' libtool=no @AMDEPBACKSLASH@
+tests/api/guided_filter-guided-filter.obj: tests/api/guided-filter.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/guided_filter-guided-filter.obj -MD -MP -MF tests/api/$(DEPDIR)/guided_filter-guided-filter.Tpo -c -o tests/api/guided_filter-guided-filter.obj `if test -f 'tests/api/guided-filter.c'; then $(CYGPATH_W) 'tests/api/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/guided-filter.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/guided_filter-guided-filter.Tpo tests/api/$(DEPDIR)/guided_filter-guided-filter.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/guided-filter.c' object='tests/api/guided_filter-guided-filter.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/guided_filter-guided-filter.obj `if test -f 'tests/guided-filter.c'; then $(CYGPATH_W) 'tests/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/guided-filter.c'; fi`
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_guided_filter_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/guided_filter-guided-filter.obj `if test -f 'tests/api/guided-filter.c'; then $(CYGPATH_W) 'tests/api/guided-filter.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/guided-filter.c'; fi`
 
-tests/resize_filter_pixels-resize-filter-pixels.o: tests/resize-filter-pixels.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/resize_filter_pixels-resize-filter-pixels.o -MD -MP -MF tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo -c -o tests/resize_filter_pixels-resize-filter-pixels.o `test -f 'tests/resize-filter-pixels.c' || echo '$(srcdir)/'`tests/resize-filter-pixels.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/resize-filter-pixels.c' object='tests/resize_filter_pixels-resize-filter-pixels.o' libtool=no @AMDEPBACKSLASH@
+tests/api/resize_filter_pixels-resize-filter-pixels.o: tests/api/resize-filter-pixels.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/resize_filter_pixels-resize-filter-pixels.o -MD -MP -MF tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo -c -o tests/api/resize_filter_pixels-resize-filter-pixels.o `test -f 'tests/api/resize-filter-pixels.c' || echo '$(srcdir)/'`tests/api/resize-filter-pixels.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/resize-filter-pixels.c' object='tests/api/resize_filter_pixels-resize-filter-pixels.o' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/resize_filter_pixels-resize-filter-pixels.o `test -f 'tests/resize-filter-pixels.c' || echo '$(srcdir)/'`tests/resize-filter-pixels.c
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/resize_filter_pixels-resize-filter-pixels.o `test -f 'tests/api/resize-filter-pixels.c' || echo '$(srcdir)/'`tests/api/resize-filter-pixels.c
 
-tests/resize_filter_pixels-resize-filter-pixels.obj: tests/resize-filter-pixels.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/resize_filter_pixels-resize-filter-pixels.obj -MD -MP -MF tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo -c -o tests/resize_filter_pixels-resize-filter-pixels.obj `if test -f 'tests/resize-filter-pixels.c'; then $(CYGPATH_W) 'tests/resize-filter-pixels.c'; else $(CYGPATH_W) '$(srcdir)/tests/resize-filter-pixels.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/resize-filter-pixels.c' object='tests/resize_filter_pixels-resize-filter-pixels.obj' libtool=no @AMDEPBACKSLASH@
+tests/api/resize_filter_pixels-resize-filter-pixels.obj: tests/api/resize-filter-pixels.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/resize_filter_pixels-resize-filter-pixels.obj -MD -MP -MF tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo -c -o tests/api/resize_filter_pixels-resize-filter-pixels.obj `if test -f 'tests/api/resize-filter-pixels.c'; then $(CYGPATH_W) 'tests/api/resize-filter-pixels.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/resize-filter-pixels.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Tpo tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/resize-filter-pixels.c' object='tests/api/resize_filter_pixels-resize-filter-pixels.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/resize_filter_pixels-resize-filter-pixels.obj `if test -f 'tests/resize-filter-pixels.c'; then $(CYGPATH_W) 'tests/resize-filter-pixels.c'; else $(CYGPATH_W) '$(srcdir)/tests/resize-filter-pixels.c'; fi`
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/resize_filter_pixels-resize-filter-pixels.obj `if test -f 'tests/api/resize-filter-pixels.c'; then $(CYGPATH_W) 'tests/api/resize-filter-pixels.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/resize-filter-pixels.c'; fi`
 
 tests/validation/validate-validate.o: tests/validation/validate.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/validation/validate-validate.o -MD -MP -MF tests/validation/$(DEPDIR)/validate-validate.Tpo -c -o tests/validation/validate-validate.o `test -f 'tests/validation/validate.c' || echo '$(srcdir)/'`tests/validation/validate.c
@@ -12036,19 +12039,19 @@ tests/validation/validate-validate.obj: tests/validation/validate.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/validation/validate-validate.obj `if test -f 'tests/validation/validate.c'; then $(CYGPATH_W) 'tests/validation/validate.c'; else $(CYGPATH_W) '$(srcdir)/tests/validation/validate.c'; fi`
 
-tests/wandtest-wandtest.o: tests/wandtest.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/wandtest-wandtest.o -MD -MP -MF tests/$(DEPDIR)/wandtest-wandtest.Tpo -c -o tests/wandtest-wandtest.o `test -f 'tests/wandtest.c' || echo '$(srcdir)/'`tests/wandtest.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/wandtest-wandtest.Tpo tests/$(DEPDIR)/wandtest-wandtest.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/wandtest.c' object='tests/wandtest-wandtest.o' libtool=no @AMDEPBACKSLASH@
+tests/api/wandtest-wandtest.o: tests/api/wandtest.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/wandtest-wandtest.o -MD -MP -MF tests/api/$(DEPDIR)/wandtest-wandtest.Tpo -c -o tests/api/wandtest-wandtest.o `test -f 'tests/api/wandtest.c' || echo '$(srcdir)/'`tests/api/wandtest.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/wandtest-wandtest.Tpo tests/api/$(DEPDIR)/wandtest-wandtest.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/wandtest.c' object='tests/api/wandtest-wandtest.o' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/wandtest-wandtest.o `test -f 'tests/wandtest.c' || echo '$(srcdir)/'`tests/wandtest.c
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/wandtest-wandtest.o `test -f 'tests/api/wandtest.c' || echo '$(srcdir)/'`tests/api/wandtest.c
 
-tests/wandtest-wandtest.obj: tests/wandtest.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/wandtest-wandtest.obj -MD -MP -MF tests/$(DEPDIR)/wandtest-wandtest.Tpo -c -o tests/wandtest-wandtest.obj `if test -f 'tests/wandtest.c'; then $(CYGPATH_W) 'tests/wandtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/wandtest.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/wandtest-wandtest.Tpo tests/$(DEPDIR)/wandtest-wandtest.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/wandtest.c' object='tests/wandtest-wandtest.obj' libtool=no @AMDEPBACKSLASH@
+tests/api/wandtest-wandtest.obj: tests/api/wandtest.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/api/wandtest-wandtest.obj -MD -MP -MF tests/api/$(DEPDIR)/wandtest-wandtest.Tpo -c -o tests/api/wandtest-wandtest.obj `if test -f 'tests/api/wandtest.c'; then $(CYGPATH_W) 'tests/api/wandtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/wandtest.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/api/$(DEPDIR)/wandtest-wandtest.Tpo tests/api/$(DEPDIR)/wandtest-wandtest.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api/wandtest.c' object='tests/api/wandtest-wandtest.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/wandtest-wandtest.obj `if test -f 'tests/wandtest.c'; then $(CYGPATH_W) 'tests/wandtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/wandtest.c'; fi`
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/api/wandtest-wandtest.obj `if test -f 'tests/api/wandtest.c'; then $(CYGPATH_W) 'tests/api/wandtest.c'; else $(CYGPATH_W) '$(srcdir)/tests/api/wandtest.c'; fi`
 
 .cpp.o:
 @am__fastdepCXX_TRUE@	$(AM_V_CXX)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.o$$||'`;\
@@ -13345,8 +13348,9 @@ distclean-generic:
 	-$(am__rm_f) coders/$(am__dirstamp)
 	-$(am__rm_f) filters/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) filters/$(am__dirstamp)
-	-$(am__rm_f) tests/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) tests/$(am__dirstamp)
+	-$(am__rm_f) tests/api/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) tests/api/$(am__dirstamp)
 	-$(am__rm_f) tests/validation/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) tests/validation/$(am__dirstamp)
 	-$(am__rm_f) utilities/$(DEPDIR)/$(am__dirstamp)
@@ -13821,10 +13825,10 @@ distclean: distclean-am
 	-rm -f coders/$(DEPDIR)/yuv_la-yuv.Plo
 	-rm -f filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo
 	-rm -f filters/$(DEPDIR)/analyze_la-analyze.Plo
-	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
-	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
-	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po
+	-rm -f tests/api/$(DEPDIR)/drawtest-drawtest.Po
+	-rm -f tests/api/$(DEPDIR)/guided_filter-guided-filter.Po
+	-rm -f tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
+	-rm -f tests/api/$(DEPDIR)/wandtest-wandtest.Po
 	-rm -f tests/validation/$(DEPDIR)/validate-validate.Po
 	-rm -f utilities/$(DEPDIR)/magick.Po
 	-rm -f Makefile
@@ -14338,10 +14342,10 @@ maintainer-clean: maintainer-clean-am
 	-rm -f coders/$(DEPDIR)/yuv_la-yuv.Plo
 	-rm -f filters/$(DEPDIR)/MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-analyze.Plo
 	-rm -f filters/$(DEPDIR)/analyze_la-analyze.Plo
-	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
-	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
-	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po
+	-rm -f tests/api/$(DEPDIR)/drawtest-drawtest.Po
+	-rm -f tests/api/$(DEPDIR)/guided_filter-guided-filter.Po
+	-rm -f tests/api/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
+	-rm -f tests/api/$(DEPDIR)/wandtest-wandtest.Po
 	-rm -f tests/validation/$(DEPDIR)/validate-validate.Po
 	-rm -f utilities/$(DEPDIR)/magick.Po
 	-rm -f Makefile

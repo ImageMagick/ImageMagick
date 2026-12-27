@@ -33,7 +33,7 @@
   generator, so the results do not depend on coders, configuration files,
   or random seeds.  Thresholds are expressed in normalized [0,1] units and
   hold for every quantum depth, with or without HDRI.  The program writes
-  14 TAP result lines to standard output; tests/guided-filter.tap prints
+  14 TAP result lines to standard output; tests/api/guided-filter.tap prints
   the plan and adds command line checks.
 */
 #include <math.h>

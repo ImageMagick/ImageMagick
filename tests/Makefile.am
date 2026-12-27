@@ -27,22 +27,22 @@ tests_validate_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_validate_LDFLAGS  = $(LDFLAGS)
 tests_validate_LDADD    = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 
-tests_drawtest_SOURCES  = tests/drawtest.c
+tests_drawtest_SOURCES  = tests/api/drawtest.c
 tests_drawtest_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_drawtest_LDFLAGS  = $(LDFLAGS)
 tests_drawtest_LDADD    = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
 
-tests_wandtest_SOURCES  = tests/wandtest.c
+tests_wandtest_SOURCES  = tests/api/wandtest.c
 tests_wandtest_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_wandtest_LDFLAGS  = $(LDFLAGS)
 tests_wandtest_LDADD    = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
 
-tests_resize_filter_pixels_SOURCES = tests/resize-filter-pixels.c
+tests_resize_filter_pixels_SOURCES = tests/api/resize-filter-pixels.c
 tests_resize_filter_pixels_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_resize_filter_pixels_LDFLAGS = $(LDFLAGS)
 tests_resize_filter_pixels_LDADD = $(MAGICKCORE_LIBS) $(MATH_LIBS)
 
-tests_guided_filter_SOURCES = tests/guided-filter.c
+tests_guided_filter_SOURCES = tests/api/guided-filter.c
 tests_guided_filter_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_guided_filter_LDFLAGS = $(LDFLAGS)
 tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
@@ -122,10 +122,10 @@ TESTS_TESTS = \
   tests/validation/validate-magick.tap \
   tests/validation/validate-montage.tap \
   tests/validation/validate-stream.tap \
-  tests/drawtest.tap \
-  tests/guided-filter.tap \
-  tests/resize-filter-pixels.tap \
-  tests/wandtest.tap
+  tests/api/drawtest.tap \
+  tests/api/guided-filter.tap \
+  tests/api/resize-filter-pixels.tap \
+  tests/api/wandtest.tap
 
 TESTS_EXTRA_DIST = \
   tests/common.shi \
