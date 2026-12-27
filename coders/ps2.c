@@ -640,7 +640,7 @@ static MagickBooleanType WritePS2Image(const ImageInfo *image_info,Image *image,
             MagickPathExtent);
         (void) WriteBlobString(image,buffer);
         (void) WriteBlobString(image,"%%Creator: (ImageMagick)\n");
-        FilenameToTitle(image->filename,title,MagickPathExtent);
+        FilenameToTitle(image_info->filename,title,MagickPathExtent);
         (void) FormatLocaleString(buffer,MagickPathExtent,"%%%%Title: (%s)\n",
           title);
         (void) WriteBlobString(image,buffer);

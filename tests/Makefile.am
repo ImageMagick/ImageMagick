@@ -58,6 +58,7 @@ TESTS_TESTS = \
   tests/cli-distort.tap \
   tests/cli-djvu.tap \
   tests/cli-dpx.tap \
+  tests/cli-encoder-stream.tap \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
   tests/cli-exr.tap \

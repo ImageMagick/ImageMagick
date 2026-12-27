@@ -1,0 +1,156 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for encoders that require a seekable stream and write to a
+#  stream that can't seek: a gzip file, a bzip2 file, or a pipe.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..5"
+
+ok()
+{
+  if [ "$1" -eq 1 ]; then
+    echo "ok $2 - $3"
+  else
+    echo "not ok $2 - $3"
+  fi
+}
+
+# has DELEGATE: ImageMagick is built with this library
+has()
+{
+  case "`LC_ALL=C ${MAGICK} -version 2>/dev/null`" in
+    *$1*) return 0 ;;
+  esac
+  return 1
+}
+
+# reads_and_writes FORMAT: ImageMagick is built with a decoder and an encoder
+reads_and_writes()
+{
+  echo "$formats" | grep -i "^ *$1[* ].* rw[-+] " >/dev/null
+}
+
+# describe FILE: the size and the pixels of the image, or the error
+describe()
+{
+  LC_ALL=C ${MAGICK} "$1" -format '%wx%h %#\n' info:- 2>&1
+}
+
+# check WRITER: does WRITER put the same image into stream_out.copy as a file?
+check()
+{
+  pass=1
+  for fmt in ase dcx ico jp2 palm pcx pict psd sf3 tiff wpg; do
+    reads_and_writes "$fmt" || continue
+    rm -f stream_out.*
+    LC_ALL=C ${MAGICK} stream_in_out.miff "$fmt:stream_out.$fmt" 2>/dev/null
+    expected=`describe "$fmt:stream_out.$fmt"`
+    "$1" "$fmt" 2>/dev/null
+    got=`describe "$fmt:stream_out.copy"`
+    if [ "X$got" != "X$expected" ]; then
+      pass=0
+      echo "# $fmt: got '$got'"
+    fi
+  done
+}
+
+write_gzip()
+{
+  LC_ALL=C ${MAGICK} stream_in_out.miff "$1:stream_out.$1.gz"
+  gzip -dc "stream_out.$1.gz" > stream_out.copy
+}
+
+write_bzip2()
+{
+  LC_ALL=C ${MAGICK} stream_in_out.miff "$1:stream_out.$1.bz2"
+  bzip2 -dc "stream_out.$1.bz2" > stream_out.copy
+}
+
+write_pipe()
+{
+  LC_ALL=C ${MAGICK} stream_in_out.miff "$1:fd:3" 3>&1 >/dev/null |
+    cat > stream_out.copy
+}
+
+formats=`LC_ALL=C ${MAGICK} -list format`
+gzip=
+has zlib && command -v gzip >/dev/null 2>&1 && gzip=yes
+bzip2=
+has bzlib && command -v bzip2 >/dev/null 2>&1 && bzip2=yes
+LC_ALL=C ${MAGICK} -size 60x40 gradient:navy-orange -depth 8 stream_in_out.miff
+
+# 1. The encoder seeks backward, a gzip file can only be written forward.
+if [ -n "$gzip" ]; then
+  check write_gzip
+  ok $pass 1 "a gzip file gets the image"
+else
+  echo "ok 1 - a gzip file gets the image # SKIP zlib or gzip unavailable"
+fi
+
+# 2. The temporary file is compressed, not renamed.
+if [ -n "$bzip2" ]; then
+  check write_bzip2
+  ok $pass 2 "a bzip2 file gets the image"
+else
+  echo "ok 2 - a bzip2 file gets the image # SKIP bzlib or bzip2 unavailable"
+fi
+
+# 3. The pipe is not replaced by a file.
+check write_pipe
+ok $pass 3 "a pipe gets the image"
+
+# 4. Each image gets its own file.
+if [ -n "$bzip2" ]; then
+  rm -f stream_out*
+  pass=1
+  LC_ALL=C ${MAGICK} -size 60x40 xc:navy xc:orange +adjoin \
+    psd:stream_out-%d.psd.bz2
+  for scene in 0 1; do
+    bzip2 -dc stream_out-$scene.psd.bz2 > stream_out.copy 2>/dev/null
+    got=`describe psd:stream_out.copy`
+    case "$got" in
+      60x40*) ;;
+      *) pass=0; echo "# scene $scene: got '$got'" ;;
+    esac
+  done
+  ok $pass 4 "each image gets its own bzip2 file"
+else
+  echo "ok 4 - each image gets its own file # SKIP bzlib or bzip2 unavailable"
+fi
+
+# 5. The title of a document is not the name of the temporary file.
+pass=1
+got=`LC_ALL=C ${MAGICK} stream_in_out.miff ps2:- |
+  LC_ALL=C sed -n '/^%%Title:/p'`
+if [ "X$got" != "X%%Title: (-)" ]; then
+  pass=0
+  echo "# got '$got'"
+fi
+if [ -n "$gzip" ]; then
+  LC_ALL=C ${MAGICK} stream_in_out.miff -scene 7 ps2:stream_out-%d.ps2.gz
+  got=`gzip -dc stream_out-7.ps2.gz 2>/dev/null |
+  LC_ALL=C sed -n '/^%%Title:/p'`
+  if [ "X$got" != "X%%Title: (stream_out-7.ps2.gz)" ]; then
+    pass=0
+    echo "# got '$got'"
+  fi
+fi
+ok $pass 5 "the title of a document is the name of its file"
+
+rm -f stream_out* stream_in_out.miff
+:
