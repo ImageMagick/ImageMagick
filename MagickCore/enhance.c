@@ -4197,8 +4197,8 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %  alike.  The surrounds are Gaussian, computed with a recursive filter whose cost does not depend
 %  on sigma:
 %
-%    L. J. van Vliet, I. T. Young, and P. W. Verbeek, "Recursive Gaussian Derivative Filters,"
-%    Proceedings of the 14th International Conference on Pattern Recognition, 1998.
+%    Jobson, D. J., Rahman, Z., & Woodell, G. A. (1997). Properties and performance of a
+%    center/surround retinex. IEEE Transactions on Image Processing
 %
 %  The format of the RetinexImage method is:
 %
