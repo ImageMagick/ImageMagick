@@ -969,6 +969,24 @@ static MagickBooleanType WriteSingleWEBPImage(const ImageInfo *image_info,
   return(status);
 }
 
+static inline void SetBooleanOption(const ImageInfo *image_info,
+  const char *option,int *setting)
+{
+  const char
+    *value;
+
+  ssize_t
+    option_value;
+
+  value=GetImageOption(image_info,option);
+  if (value != (char *) NULL)
+    {
+      option_value=ParseCommandOption(MagickBooleanOptions,MagickFalse,value);
+      if (option_value >= 0)
+        *setting=(int) option_value;
+    }
+}
+
 #if defined(MAGICKCORE_WEBPMUX_DELEGATE)
 static void *WebPDestroyMemoryInfo(void *memory_info)
 {
@@ -1050,6 +1068,10 @@ static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
   */
   enc_options.kmin = configure->lossless ? 9 : 3;
   enc_options.kmax = configure->lossless ? 17 : 5;
+  /*
+    Permit a mix of lossy and lossless frames, whichever suits each frame best.
+  */
+  SetBooleanOption(image_info,"webp:allow-mixed",&enc_options.allow_mixed);
   enc=WebPAnimEncoderNew((int) image->columns,(int) image->rows,&enc_options);
   if (enc == (WebPAnimEncoder*) NULL)
     {
@@ -1226,24 +1248,6 @@ static MagickBooleanType WriteWEBPImageProfile(Image *image,
   return(MagickTrue);
 }
 #endif
-
-static inline void SetBooleanOption(const ImageInfo *image_info,
-  const char *option,int *setting)
-{
-  const char
-    *value;
-
-  ssize_t
-    option_value;
-
-  value=GetImageOption(image_info,option);
-  if (value != (char *) NULL)
-    {
-      option_value=ParseCommandOption(MagickBooleanOptions,MagickFalse,value);
-      if (option_value >= 0)
-        *setting=(int) option_value;
-    }
-}
 
 static inline void SetIntegerOption(const ImageInfo *image_info,
   const char *option,int *setting)

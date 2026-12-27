@@ -11,7 +11,7 @@ if ! ${MAGICK} -list format | grep 'WEBP\*.* rw+' > /dev/null; then
   exit 0
 fi
 
-echo "1..4"
+echo "1..7"
 
 # print 1 if the expression is true for the second frame
 second() {
@@ -42,4 +42,23 @@ ${MAGICK} -dispose None -size 16x16 'xc:rgba(255,0,0,0.5)' \
   \( 'xc:rgba(255,0,0,0.5)' -fill blue -draw 'rectangle 0,0 7,7' \) \
   -define webp:lossless=true webp_anim_soft_out.webp
 second webp_anim_soft_out.webp 'abs(p{12,12}.a-0.5)<0.01'
+
+# print the kinds of frame compression used by an animation
+compression() {
+  kinds=""
+  LC_ALL=C grep 'VP8 ' "$1" > /dev/null && kinds="lossy"
+  LC_ALL=C grep 'VP8L' "$1" > /dev/null && kinds="${kinds}lossless"
+  test "X$kinds" = "X$2" && echo "ok" || echo "not ok # $1: $kinds"
+}
+
+# a many-colored frame followed by a flat one, without and with mixed frames
+for mixed in unset false true; do
+  define=""
+  expect=lossy
+  test $mixed = unset || define="-define webp:allow-mixed=$mixed"
+  test $mixed = true && expect=lossylossless
+  ${MAGICK} -seed 1 -size 64x64 plasma:red-blue xc:white $define \
+    webp_anim_mixed_out.webp
+  compression webp_anim_mixed_out.webp $expect
+done
 :
