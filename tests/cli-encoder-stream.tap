@@ -39,6 +39,12 @@ has()
   return 1
 }
 
+# reads_and_writes FORMAT: ImageMagick is built with a decoder and an encoder
+reads_and_writes()
+{
+  echo "$formats" | grep -i "^ *$1[* ].* rw[-+] " >/dev/null
+}
+
 # describe FILE: the size and the pixels of the image, or the error
 describe()
 {
@@ -50,13 +56,10 @@ check()
 {
   pass=1
   for fmt in ase dcx ico jp2 palm pcx pict psd sf3 tiff wpg; do
+    reads_and_writes "$fmt" || continue
     rm -f stream_out.*
     LC_ALL=C ${MAGICK} stream_in_out.miff "$fmt:stream_out.$fmt" 2>/dev/null
     expected=`describe "$fmt:stream_out.$fmt"`
-    case "$expected" in
-      60x40*) ;;
-      *) continue ;;  # the format is not built in
-    esac
     "$1" "$fmt" 2>/dev/null
     got=`describe "$fmt:stream_out.copy"`
     if [ "X$got" != "X$expected" ]; then
@@ -84,6 +87,7 @@ write_pipe()
     cat > stream_out.copy
 }
 
+formats=`LC_ALL=C ${MAGICK} -list format`
 gzip=
 has zlib && command -v gzip >/dev/null 2>&1 && gzip=yes
 bzip2=
