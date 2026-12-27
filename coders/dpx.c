@@ -1963,6 +1963,8 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
   component_type=dpx.image.image_element[0].descriptor;
   switch (component_type)
   {
+    case LumaComponentType:
+      break;
     case CbYCrY422ComponentType:
     {
       samples_per_pixel=2;
