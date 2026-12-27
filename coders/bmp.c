@@ -1132,7 +1132,19 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;
-    if ((image->columns > (8*GetBlobSize(image))) ||
+    if ((bmp_info.compression == BI_RGB) ||
+      (bmp_info.compression == BI_BITFIELDS) ||
+      (bmp_info.compression == BI_ALPHABITFIELDS))
+    {
+      MagickSizeType available;
+      size_t row_extent;
+
+      row_extent=4*((image->columns*bmp_info.bits_per_pixel+31)/32);
+      if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+          (image->rows > (available/row_extent)))
+        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    }
+  if ((image->columns > (8*GetBlobSize(image))) ||
         (image->rows > (8*GetBlobSize(image))))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
     status=SetImageExtent(image,image->columns,image->rows,exception);
