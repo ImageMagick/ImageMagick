@@ -2955,12 +2955,20 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
           index=(int) ConstrainColormapIndex(image,(ssize_t) index,exception);
           if (first_segment != MagickFalse)
             SetPixelIndex(image,(Quantum) index,q);
-          else if (endian == LSBEndian)
-            SetPixelIndex(image,(Quantum) (((size_t) index) |
-              (((size_t) GetPixelIndex(image,q)) << 8)),q);
           else
-            SetPixelIndex(image,(Quantum) ((((size_t) index) << 8) |
-              (size_t) GetPixelIndex(image,q)),q);
+            {
+              ssize_t
+                combined_index;
+
+              if (endian == LSBEndian)
+                combined_index=((ssize_t) index) |
+                  (((ssize_t) GetPixelIndex(image,q)) << 8);
+              else
+                combined_index=(((ssize_t) index) << 8) |
+                  (ssize_t) GetPixelIndex(image,q);
+              index=(int) ConstrainColormapIndex(image,combined_index,exception);
+              SetPixelIndex(image,(Quantum) index,q);
+            }
           pixel.red=(unsigned int) image->colormap[index].red;
           pixel.green=(unsigned int) image->colormap[index].green;
           pixel.blue=(unsigned int) image->colormap[index].blue;

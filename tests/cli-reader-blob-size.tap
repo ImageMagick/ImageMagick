@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..27"
+echo "1..33"
 
 zeros()
 {
@@ -389,6 +389,94 @@ if [ "X$cut_dec" = "X600x20" ] && [ "X$xbm_dec" = "X600x20" ] && \
 else
   echo "not ok 27 - CUT, XBM, and XPM decode and ping cleanly"
   echo "# cut='$cut_dec' xbm='$xbm_dec' xpm='$xpm_dec' cut_ping='$cut_big_ping' xbm_ping='$xbm_big_ping' xpm_ping='$xpm_big_ping'"
+fi
+
+# 28. SGI verbatim: 4096x4096x3 header with 66000 data bytes (the rows need 50 MB).
+{
+  printf '\001\332\000\001\000\003\020\000\020\000\000\003\000\000\000\000\000\000\000\377'
+  zeros 492
+  zeros 66000
+} > reader_blob_size_out.sgi
+check_reject 28 "SGI verbatim impossible dimensions rejected before pixel cache" \
+  sgi:reader_blob_size_out.sgi
+
+# 29. PCX: 4096x4096 header, 3 planes of 4096 bytes per line, in a 66000-byte file.
+{
+  printf '\012\005\001\010\000\000\000\000\377\017\377\017\110\000\110\000'
+  zeros 48
+  printf '\000\003\000\020\001\000'
+  zeros 58
+  zeros 65872
+} > reader_blob_size_out.pcx
+check_reject 29 "PCX impossible dimensions rejected before pixel cache" \
+  pcx:reader_blob_size_out.pcx
+
+# 30. RLA: 740-byte header claiming 4096x4096, no scanline offset table.
+{
+  printf '\000\000\017\377\000\000\017\377\000\000\017\377\000\000\017\377'
+  printf '\000\000\000\000\000\003'
+  zeros 718
+} > reader_blob_size_out.rla
+check_reject 30 "RLA impossible dimensions rejected before pixel cache" \
+  rla:reader_blob_size_out.rla
+
+# 31. SGI verbatim and RLE files of each channel count and sample size decode to the same pixels.
+sgi_ok=1
+for spec in "gray:8" "gray:16" "srgb:8" "srgb:16"; do
+  space=`echo "$spec" | cut -d: -f1`
+  depth=`echo "$spec" | cut -d: -f2`
+  for alpha in off on; do
+    ${MAGICK} -size 13x9 gradient: -colorspace $space -alpha $alpha -depth $depth \
+      -compress None sgi:reader_blob_size_ok_out.sgi
+    ${MAGICK} -size 13x9 gradient: -colorspace $space -alpha $alpha -depth $depth \
+      -compress RLE sgi:reader_blob_size_ok_rle_out.sgi
+    sgi_none=`LC_ALL=C ${MAGICK} sgi:reader_blob_size_ok_out.sgi -format '%wx%h %#' info:- 2>&1`
+    sgi_rle=`LC_ALL=C ${MAGICK} sgi:reader_blob_size_ok_rle_out.sgi -format '%wx%h %#' info:- 2>&1`
+    case "$sgi_none" in "13x9 "*) ;; *) sgi_ok=0 ;; esac
+    if [ "X$sgi_rle" != "X$sgi_none" ]; then
+      sgi_ok=0
+      echo "# $space depth=$depth alpha=$alpha none='$sgi_none' rle='$sgi_rle'"
+    fi
+  done
+done
+[ "$sgi_ok" = 1 ] && echo "ok 31 - SGI verbatim and RLE files decode cleanly" \
+  || echo "not ok 31 - SGI verbatim and RLE files decode cleanly"
+
+# 32. PCX truecolor, palette and bilevel files keep their size and storage class.
+${MAGICK} -size 37x5 gradient: -colorspace sRGB -type TrueColor pcx:reader_blob_size_ok_out.pcx
+${MAGICK} -size 37x5 gradient: -colors 16 pcx:reader_blob_size_ok_pal_out.pcx
+${MAGICK} -size 37x5 gradient: -monochrome pcx:reader_blob_size_ok_mono_out.pcx
+pcx_rgb=`LC_ALL=C ${MAGICK} pcx:reader_blob_size_ok_out.pcx -format '%wx%h %r' info:- 2>&1`
+pcx_pal=`LC_ALL=C ${MAGICK} pcx:reader_blob_size_ok_pal_out.pcx -format '%wx%h %r' info:- 2>&1`
+pcx_mono=`LC_ALL=C ${MAGICK} pcx:reader_blob_size_ok_mono_out.pcx -format '%wx%h %r' info:- 2>&1`
+if [ "X$pcx_rgb" = "X37x5 DirectClass sRGB " ] && \
+   [ "X$pcx_pal" = "X37x5 PseudoClass sRGB " ] && \
+   [ "X$pcx_mono" = "X37x5 PseudoClass sRGB " ]; then
+  echo "ok 32 - PCX files decode cleanly"
+else
+  echo "not ok 32 - PCX files decode cleanly"
+  echo "# rgb='$pcx_rgb' pal='$pcx_pal' mono='$pcx_mono'"
+fi
+
+# 33. A complete RLA file with the smallest offset table decodes, and the large header pings.
+{
+  printf '\000\000\000\001\000\000\000\001\000\000\000\001\000\000\000\001'
+  printf '\000\000\000\000\000\003'
+  zeros 718
+  printf '\000\000\002\354\000\000\002\370'
+  printf '\000\002\001\100\000\002\001\200\000\002\001\300'
+  printf '\000\002\001\100\000\002\001\200\000\002\001\300'
+} > reader_blob_size_ok_out.rla
+rla_dec=`LC_ALL=C ${MAGICK} rla:reader_blob_size_ok_out.rla \
+  -format '%wx%h %[pixel:p{0,0}] %[pixel:p{1,1}]' info:- 2>&1`
+rla_big_ping=`LC_ALL=C ${MAGICK} $LIMITS -ping rla:reader_blob_size_out.rla \
+  -format '%wx%h' info:- 2>/dev/null`
+if [ "X$rla_dec" = "X2x2 srgb(64,128,192) srgb(64,128,192)" ] && \
+   [ "X$rla_big_ping" = "X4096x4096" ]; then
+  echo "ok 33 - RLA decodes and pings cleanly"
+else
+  echo "not ok 33 - RLA decodes and pings cleanly"
+  echo "# rla='$rla_dec' rla_ping='$rla_big_ping'"
 fi
 
 rm -f reader_blob_size_*out.*

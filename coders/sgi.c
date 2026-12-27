@@ -373,6 +373,22 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
         break;
     if ((MagickSizeType) (image->columns*image->rows/255) > GetBlobSize(image))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    if ((int) iris_info.storage != 0x01)
+      {
+        MagickSizeType
+          available,
+          row_extent;
+
+        /*
+          Verbatim rows are not compressed, so the data size is exact.
+        */
+        row_extent=(MagickSizeType) iris_info.columns*iris_info.depth*
+          iris_info.bytes_per_pixel;
+        if ((row_extent != 0) &&
+            (GetBlobRemainingSize(image,&available) != MagickFalse) &&
+            ((MagickSizeType) iris_info.rows > (available/row_extent)))
+          ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+      }
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status != MagickFalse)
       status=ResetImagePixels(image,exception);

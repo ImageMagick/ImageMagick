@@ -60,6 +60,7 @@ TESTS_TESTS = \
   tests/cli-dpx.tap \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
+  tests/cli-exr.tap \
   tests/cli-fx.tap \
   tests/cli-gif.tap \
   tests/cli-heic.tap \
@@ -72,6 +73,7 @@ TESTS_TESTS = \
   tests/cli-png.tap \
   tests/cli-policy.tap \
   tests/cli-property.tap \
+  tests/cli-psd.tap \
   tests/cli-reader-blob-size.tap \
   tests/cli-reader-size-overflows.tap \
   tests/cli-svg.tap \

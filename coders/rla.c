@@ -274,6 +274,17 @@ static Image *ReadRLAImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
+  {
+    MagickSizeType
+      available;
+
+    /*
+      The scanline offset table takes four bytes for each row.
+    */
+    if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+        ((MagickSizeType) image->rows > (available/4)))
+      ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
