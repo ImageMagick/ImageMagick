@@ -450,7 +450,8 @@ do \
     if (i < (ssize_t) argc)
       option=argv[i];
     else
-      if (image != (Image *) NULL)
+      if ((image != (Image *) NULL) ||
+          ((resource_info.window_id != (char *) NULL) && (image_number > 0)))
         break;
       else
         if (isatty(STDIN_FILENO) != MagickFalse || (nostdin != MagickFalse))
@@ -527,8 +528,6 @@ do \
                   state|=RetainColorsState;
                   status=MagickFalse;
                 }
-              if (GetNextImageInList(display_image) == (Image *) NULL)
-                state|=ExitState;
             }
           else
             do
@@ -624,7 +623,8 @@ do \
                 break;
             image_number--;
           }
-        if ((i == (ssize_t) argc) && ((state & ExitState) == 0))
+        if ((i == (ssize_t) argc) && ((state & ExitState) == 0) &&
+            (resource_info.window_id == (char *) NULL))
           i=0;
         if ((state & ExitState) != 0)
           break;
@@ -644,13 +644,20 @@ do \
             continue;
           }
         if (resource_info.window_id != (char *) NULL)
-          state|=ExitState;
-        if (iterations != 0)
           {
-            if (++iteration == (ssize_t) iterations)
+            /*
+              Display each image once, then exit.
+            */
+            if (i >= ((ssize_t) argc-1))
               state|=ExitState;
-            i=0;
           }
+        else
+          if (iterations != 0)
+            {
+              if (++iteration == (ssize_t) iterations)
+                state|=ExitState;
+              i=0;
+            }
         if (LocaleCompare(filename,"-") == 0)
           state|=ExitState;
         RemoveAllImageStack();

@@ -4448,9 +4448,9 @@ static MagickBooleanType XConfigureImage(Display *display,
     {
       mask|=CWX | CWY;
       window_changes.x=((XDisplayWidth(display,windows->image.screen)/2)-
-        ((int) width/2));
+        (window_changes.width/2));
       window_changes.y=((XDisplayHeight(display,windows->image.screen)/2)-
-        ((int) height/2));
+        (window_changes.height/2));
     }
   (void) XReconfigureWMWindow(display,windows->image.id,windows->image.screen,
     (unsigned int) mask,&window_changes);
@@ -13835,6 +13835,9 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
     status,
     width;
 
+  MagickBooleanType
+    dynamic_colormap;
+
   RectangleInfo
     geometry_info;
 
@@ -13930,9 +13933,13 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
       window_info.matte_pixmap=(Pixmap) NULL;
     }
   /*
-    Free previous root colors.
+    Free previous root colors.  If the colormap is read-only, there are no
+    colors to reclaim so retain the previous image until its successor is ready.
   */
-  if (window_info.id == root_window)
+  dynamic_colormap=(visual_info->klass == GrayScale) ||
+    (visual_info->klass == PseudoColor) ||
+    (visual_info->klass == DirectColor) ? MagickTrue : MagickFalse;
+  if ((window_info.id == root_window) && (dynamic_colormap != MagickFalse))
     (void) XDestroyWindowColors(display,root_window);
   /*
     Initialize Standard Colormap.
@@ -13945,6 +13952,8 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
   */
   context_values.background=pixel.foreground_color.pixel;
   context_values.foreground=pixel.background_color.pixel;
+  if (pixel.annotate_context != (GC) NULL)
+    (void) XFreeGC(display,pixel.annotate_context);
   pixel.annotate_context=XCreateGC(display,window_info.id,
     (size_t) (GCBackground | GCForeground),&context_values);
   if (pixel.annotate_context == (GC) NULL)
@@ -14046,6 +14055,8 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
   /*
     Create the X pixmap.
   */
+  if (window_info.pixmap != (Pixmap) NULL)
+    (void) XFreePixmap(display,window_info.pixmap);
   window_info.pixmap=XCreatePixmap(display,window_info.id,(unsigned int) width,
     (unsigned int) height,window_info.depth);
   if (window_info.pixmap == (Pixmap) NULL)
@@ -14064,6 +14075,8 @@ MagickExport MagickBooleanType XDisplayBackgroundImage(Display *display,
     window_info.width,(unsigned int) window_info.height);
   (void) XSetWindowBackgroundPixmap(display,window_info.id,window_info.pixmap);
   (void) XClearWindow(display,window_info.id);
+  if ((window_info.id == root_window) && (dynamic_colormap == MagickFalse))
+    (void) XDestroyWindowColors(display,root_window);
   delay=1000*image->delay/(size_t) MagickMax(image->ticks_per_second,1L);
   XDelay(display,delay == 0UL ? 10UL : delay);
   (void) XSync(display,MagickFalse);
@@ -14523,6 +14536,7 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
     warning_handler;
 
   Window
+    retired_window,
     root_window;
 
   XClassHint
@@ -14792,6 +14806,7 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
     ButtonReleaseMask | EnterWindowMask | ExposureMask | KeyPressMask |
     KeyReleaseMask | LeaveWindowMask | OwnerGrabButtonMask |
     PropertyChangeMask | StructureNotifyMask | SubstructureNotifyMask;
+  retired_window=(Window) NULL;
   XGetWindowInfo(display,visual_info,map_info,pixel,font_info,
     resource_info,&windows->backdrop);
   if ((resource_info->backdrop) || (windows->backdrop.id != (Window) NULL))
@@ -14825,11 +14840,11 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
           "Window id: 0x%lx (backdrop)",windows->backdrop.id);
       (void) XMapWindow(display,windows->backdrop.id);
       (void) XClearWindow(display,windows->backdrop.id);
-      if (windows->image.id != (Window) NULL)
-        {
-          (void) XDestroyWindow(display,windows->image.id);
-          windows->image.id=(Window) NULL;
-        }
+      /*
+        Leave the previous image on the screen until its successor is ready.
+      */
+      retired_window=windows->image.id;
+      windows->image.id=(Window) NULL;
       /*
         Position image in the center the backdrop.
       */
@@ -14856,6 +14871,13 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
         (void) LogMagickEvent(X11Event,GetMagickModule(),
           "Window id: 0x%lx (group leader)",windows->group_leader.id);
     }
+  if (windows->image.id != (Window) NULL)
+    {
+      /*
+        Retain the previous image if the window is resized.
+      */
+      windows->image.attributes.bit_gravity=NorthWestGravity;
+    }
   XMakeWindow(display,
     (Window) (resource_info->backdrop ? windows->backdrop.id : root_window),
     argv,argc,class_hints,manager_hints,&windows->image);
@@ -14872,6 +14894,8 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
   */
   XGetWindowInfo(display,visual_info,map_info,pixel,font_info,resource_info,
     &windows->info);
+  if (retired_window != (Window) NULL)
+    windows->info.id=(Window) NULL;  /* destroyed with its retired parent */
   (void) CloneString(&windows->info.name,"Info");
   (void) CloneString(&windows->info.icon_name,"Info");
   windows->info.border_width=1;
@@ -15058,8 +15082,9 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
   (void) XSetTransientForHint(display,windows->pan.id,windows->image.id);
   if (windows->info.mapped != MagickFalse)
     (void) XWithdrawWindow(display,windows->info.id,windows->info.screen);
-  if ((windows->image.mapped == MagickFalse) ||
-      (windows->backdrop.id != (Window) NULL))
+  if ((retired_window == (Window) NULL) &&
+      ((windows->image.mapped == MagickFalse) ||
+       (windows->backdrop.id != (Window) NULL)))
     (void) XMapWindow(display,windows->image.id);
   /*
     Set our progress monitor and warning handlers.
@@ -15099,6 +15124,27 @@ MagickExport Image *XDisplayImage(Display *display,XResourceInfo *resource_info,
   windows->image.window_changes.width=(int) display_image->columns;
   windows->image.window_changes.height=(int) display_image->rows;
   (void) XConfigureImage(display,resource_info,windows,display_image,exception);
+  if (retired_window != (Window) NULL)
+    {
+      /*
+        Map the rendered image over the previous image, then discard the latter.
+      */
+      if ((windows->image.pixmap != (Pixmap) NULL) &&
+          (windows->image.depth > 1))
+        (void) XSetWindowBackgroundPixmap(display,windows->image.id,
+          windows->image.pixmap);
+      (void) XMapWindow(display,windows->image.id);
+      XRefreshWindow(display,&windows->image,(XEvent *) NULL);
+      (void) XSetWindowBackground(display,windows->image.id,
+        windows->image.attributes.background_pixel);
+      (void) XDestroyWindow(display,retired_window);
+    }
+  if (windows->image.attributes.bit_gravity != ForgetGravity)
+    {
+      windows->image.attributes.bit_gravity=ForgetGravity;
+      (void) XChangeWindowAttributes(display,windows->image.id,CWBitGravity,
+        &windows->image.attributes);
+    }
   (void) XWithdrawWindow(display,windows->info.id,windows->info.screen);
   (void) XSync(display,MagickFalse);
   /*
