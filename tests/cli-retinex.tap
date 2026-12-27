@@ -18,16 +18,30 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..21"
 
 ok() { if [ "X$1" = "X$2" ]; then echo "ok"; else echo "not ok"; fi; }
-signature=`${MAGICK} rose: -retinex 300x100 -format '%#' info:-`
+signature=`${MAGICK} rose: -retinex 240x3+1.2+0 -format '%#' info:-`
 
-# The brightness defaults to 100 and the percent sign is ignored.
-result=`${MAGICK} rose: -retinex 300 -format '%#' info:-`
+# The number of scales defaults to 3, the dynamic to 1.2, and the level to 0.
+result=`${MAGICK} rose: -retinex 240 -format '%#' info:-`
 ok "$result" "$signature"
-result=`${MAGICK} rose: -retinex 300x100% -format '%#' info:-`
+result=`${MAGICK} rose: -retinex 240x3 -format '%#' info:-`
 ok "$result" "$signature"
+result=`${MAGICK} rose: -retinex 240x3+1.2 -format '%#' info:-`
+ok "$result" "$signature"
+
+# Each setting has an effect.
+for geometry in 60x3+1.2+0 240x5+1.2+0 240x3+0.6+0 240x3+1.2+1 240x3+1.2+2; do
+  result=`${MAGICK} rose: -retinex $geometry -format '%#' info:-`
+  if [ "X$result" != "X$signature" ]; then echo "ok"; else echo "not ok"; fi
+done
+
+# The scale is 16 to 250, the number of scales 1 to 8, the dynamic 0 to 4, and the level 0 to 2.
+for geometry in 300x3 10x3 240x9 240x0 240x3+5 240x3-1 240x3+1.2+3; do
+  result=`${MAGICK} rose: -retinex $geometry null: 2>&1 | grep -c InvalidArgument`
+  ok "$result" "1"
+done
 
 # The argument is required.
 if ${MAGICK} rose: -retinex cli-retinex_out.miff 2>/dev/null; then echo "not ok"; else echo "ok"; fi
@@ -35,22 +49,22 @@ if ${MAGICK} rose: -retinex -flip cli-retinex_out.miff 2>/dev/null; then echo "n
 
 # Retinex is supported by mogrify.
 ${MAGICK} rose: cli-retinex_out.miff
-${MAGICK} mogrify -retinex 300x100 -resize 35x23! cli-retinex_out.miff
+${MAGICK} mogrify -retinex 240x3+1.2 -resize 35x23! cli-retinex_out.miff
 result=`${MAGICK} cli-retinex_out.miff -format '%wx%h' info:-`
 ok "$result" "35x23"
 rm -f cli-retinex_out.miff
 
 # A dark image is brightened.
-result=`${MAGICK} rose: -evaluate multiply 0.2 -retinex 300x100 -format '%[fx:mean>0.35]' info:-`
+result=`${MAGICK} rose: -evaluate multiply 0.2 -retinex 240x3+1.2 -format '%[fx:mean>0.35]' info:-`
 ok "$result" "1"
 
 # A featureless image is unchanged.
-result=`${MAGICK} -size 20x20 'xc:rgb(200,10,30)' -retinex 300x100 \
+result=`${MAGICK} -size 20x20 'xc:rgb(200,10,30)' -retinex 240x3+1.2 \
   -format '%[pixel:p{5,5}]' info:-`
 ok "$result" "srgb(200,10,30)"
 
 # Transparency is unchanged.
-result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 300x100 \
+result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 240x3+1.2 \
   -alpha extract -format '%[fx:abs(mean-0.5)<0.005]' info:-`
 ok "$result" "1"
 :

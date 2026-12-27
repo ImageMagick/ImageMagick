@@ -45,7 +45,7 @@ extern MagickExport MagickBooleanType
   ModulateImage(Image *,const char *,ExceptionInfo *),
   NegateImage(Image *,const MagickBooleanType,ExceptionInfo *),
   NormalizeImage(Image *,ExceptionInfo *),
-  RetinexImage(Image *,const double,const double,ExceptionInfo *),
+  RetinexImage(Image *,const double,const size_t,const double,const size_t,ExceptionInfo *),
   SigmoidalContrastImage(Image *,const MagickBooleanType,const double,const double,
     ExceptionInfo *),
   WhiteBalanceImage(Image *,ExceptionInfo *);

@@ -698,6 +698,7 @@
           <option value="#reshape">-reshape</option>
           <option value="#resize">-resize</option>
           <option value="#respect-parentheses">-respect-parentheses</option>
+          <option value="#retinex">-retinex</option>
           <option value="#reverse">-reverse</option>
           <option value="#roll">-roll</option>
           <option value="#rotate">-rotate</option>
@@ -7574,6 +7575,41 @@ correction, apply the transform, then restore it like this:</p>
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick -respect-parentheses \( a.png -fill red -colorize 50% \) \( b.png -colorize 50% \) +append out.png</samp></pre>
 
 <p>In this example the second <code>-colorize</code> uses the default fill, not red. Place <code>-respect-parentheses</code> at the start of the command so it applies everywhere.</p>
+
+<div class="option-heading">
+  <h2><a class="anchor" id="retinex"></a>-retinex <var>scale</var>{x<var>number-scales</var>}{+<var>dynamic</var>}{+<var>level</var>}</h2>
+</div>
+
+<p class="lead">Enhance the color, contrast, and shadow detail of an RGB or grayscale image, especially a dark, hazy, or low contrast image.</p>
+
+<p>This option is a multiscale retinex with color restoration, as developed at NASA (see D. J. Jobson, Z. Rahman, and G. A. Woodell, <em>A Multiscale Retinex for Bridging the Gap Between Color Images and the Human Observation of Scenes</em>, IEEE Transactions on Image Processing, 1997). Each color channel, or the single channel of a grayscale image, is compared to its blurred surroundings at several scales, the color is restored, and the result is stretched to the full range of brightness.</p>
+
+<dl class="row">
+    <dt class="col-md-4">scale</dt>
+    <dd class="col-md-8">the largest scale, in pixels, at which the image is compared to its surroundings, from 16 to 250. Smaller values bring out local detail and larger values preserve the overall light and dark areas. 240 is a good beginning value.</dd>
+    <dt class="col-md-4">number-scales</dt>
+    <dd class="col-md-8">the number of scales, from 1 to 8. The default is 3.</dd>
+    <dt class="col-md-4">dynamic</dt>
+    <dd class="col-md-8">adjusts the contrast and, for color images, the saturation, from 0 to 4. Smaller values increase them and larger values decrease them. The default is 1.2.</dd>
+    <dt class="col-md-4">level</dt>
+    <dd class="col-md-8">how the scales are distributed: 0 (uniform) spaces them evenly, 1 (low) favors small scales, which lightens shadows and brings out local detail, and 2 (high) favors large scales, which preserves more of the overall light and dark areas. The default is 0. It has no effect with fewer than 3 scales.</dd>
+</dl>
+
+<p><var>scale</var> and <var>dynamic</var> are integers or floats; <var>number-scales</var> and <var>level</var> are integers. A value outside its range is an error.</p>
+
+<p>A good beginning argument is <code>240x3+1.2</code>:</p>
+
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 240x3+1.2 butterfly-retinex.jpg</samp></pre>
+
+<p>From there, adjust <var>dynamic</var> first, then <var>level</var>. For example, use <code>240x3+0.8</code> for more contrast and color, <code>240x3+2</code> for a softer image, or <code>240x3+1.2+1</code> for lighter shadows and more local detail.</p>
+
+<p>Internally, <var>dynamic</var> is the number of standard deviations below and above the mean that are stretched to black and white. With the default <var>level</var>, the Gaussian sigmas are evenly spaced from 2 pixels in steps of <var>scale</var>/<var>number-scales</var>: 2, 82, and 162 for <code>240x3</code>. One scale uses half of <var>scale</var>, and two scales use half of <var>scale</var> and <var>scale</var>.</p>
+
+<p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray. An image of a single color is unchanged, and so is the alpha channel. Otherwise, no values leave the image unchanged.</p>
+
+<p>An image in another colorspace, such as CMYK, is converted to sRGB for processing and then back to its original colorspace, so you do not need to convert it first. A grayscale image remains grayscale.</p>
+
+<p>Also see <a href="#clahe">-clahe</a>, <a href="#contrast-stretch">-contrast-stretch</a>, <a href="#normalize">-normalize</a>, and <a href="#sigmoidal-contrast">-sigmoidal-contrast</a>.</p>
 
 <div class="option-heading">
   <h2><a class="anchor" id="reverse"></a>-reverse</h2>

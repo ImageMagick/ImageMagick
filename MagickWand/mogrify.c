@@ -2781,10 +2781,13 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
             (void) SyncImageSettings(mogrify_info,*image,exception);
             flags=ParseGeometry(argv[i+1],&geometry_info);
             if ((flags & RhoValue) == 0)
-              geometry_info.rho=300.0;
+              geometry_info.rho=240.0;
             if ((flags & SigmaValue) == 0)
-              geometry_info.sigma=100.0;
-            (void) RetinexImage(*image,geometry_info.rho,geometry_info.sigma,exception);
+              geometry_info.sigma=3.0;
+            if ((flags & XiValue) == 0)
+              geometry_info.xi=1.2;
+            (void) RetinexImage(*image,geometry_info.rho,CastDoubleToSizeT(geometry_info.sigma),
+              geometry_info.xi,CastDoubleToSizeT(geometry_info.psi),exception);
             break;
           }
         if (LocaleCompare("roll",option+1) == 0)
