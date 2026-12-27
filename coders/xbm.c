@@ -315,7 +315,9 @@ static Image *ReadXBMImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  (void) SeekBlob(image,offset+(MagickOffsetType) ((char *) p-buffer)+1,SEEK_SET);
+  p=(unsigned char *) strrchr(buffer,'{');
+  if (p != (unsigned char *) NULL)
+    (void) SeekBlob(image,offset+((char *) p-buffer)+1,SEEK_SET);
   {
     MagickSizeType
       available,
