@@ -31,13 +31,18 @@ check "opaque Associate raw alpha" "255" "$actual"
 
 # The alpha of an image with a colormap is also changed in its colormap.
 ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0)' 'xc:rgba(0,0,255,0.6)' +append \
-  PNG8:alpha_out.png
-for format in PNG TGA; do
+  -type PaletteAlpha alpha_out.tga
+png="$(${MAGICK} -list format | grep '^ *PNG[* ]')"
+for format in TGA PNG; do
   for option in "opaque 255" "transparent 0" "off,set 255"; do
     set -- $option
+    if [ $format = PNG ] && [ -z "$png" ]; then
+      echo "ok # skip no PNG delegate"
+      continue
+    fi
     case $1 in
-      off,set) ${MAGICK} alpha_out.png -alpha off -alpha set $format:alpha_out.img;;
-      *) ${MAGICK} alpha_out.png -alpha $1 $format:alpha_out.img;;
+      off,set) ${MAGICK} alpha_out.tga -alpha off -alpha set $format:alpha_out.img;;
+      *) ${MAGICK} alpha_out.tga -alpha $1 $format:alpha_out.img;;
     esac
     actual="$(${MAGICK} $format:alpha_out.img -depth 8 RGBA:- | \
       od -An -v -tu1 | tr -s ' ' '\n' | sed '/^$/d' | \
@@ -46,5 +51,5 @@ for format in PNG TGA; do
   done
 done
 
-rm -f alpha_out.png alpha_out.img
+rm -f alpha_out.tga alpha_out.img
 :
