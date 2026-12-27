@@ -1,0 +1,47 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the SUN coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..17"
+
+# Scanlines are padded to an even number of bytes, images of any size should
+# round-trip.
+for size in 1x1 1x2 2x1 3x3 3x4 4x3 7x10 8x10; do
+  ${MAGICK} -size $size gradient:red-blue -depth 8 sun_color_out.ppm
+  ${MAGICK} sun_color_out.ppm sun_color_out.sun
+  actual=`${MAGICK} compare -metric AE sun_color_out.ppm sun_color_out.sun \
+    null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # color $size: $actual"
+
+  # The length in the header is the size of the padded scanlines.
+  expected=`tail -c +33 sun_color_out.sun | wc -c | tr -d ' '`
+  actual=`od -An -v -tu1 -j16 -N4 sun_color_out.sun | \
+    awk '{ print (($1*256+$2)*256+$3)*256+$4 }'`
+  [ "X$actual" = "X$expected" ] && echo "ok" || \
+    echo "not ok # length $size: $actual, not $expected"
+done
+
+# The next frame starts after the length of the frame before it.
+${MAGICK} -size 3x4 xc:red xc:lime xc:blue sun_frames_out.sun
+actual=`${MAGICK} sun_frames_out.sun -format '%[fx:p{2,3}.r]%[fx:p{2,3}.g]%[fx:p{2,3}.b] ' info: 2>&1`
+[ "X$actual" = "X100 010 001 " ] && echo "ok" || \
+  echo "not ok # frames: $actual"
+
+rm -f sun_color_out.ppm sun_color_out.sun sun_frames_out.sun
+:
