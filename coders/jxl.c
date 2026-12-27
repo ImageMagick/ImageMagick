@@ -1290,6 +1290,145 @@ static inline MagickBooleanType JXLMatchICCProfile(const Image *image,
   return(memcmp(datum+16,"RGB ",4) == 0 ? MagickTrue : MagickFalse);
 }
 
+static MagickBooleanType JXLIsNativeProfile(const Image *image,
+  const StringInfo *icc_profile)
+{
+  const unsigned char
+    pixel[3] = { 0, 0, 0 };
+
+  JxlBasicInfo
+    basic_info;
+
+  JxlColorEncoding
+    data,
+    original;
+
+  JxlDecoder
+    *decoder;
+
+  JxlEncoder
+    *encoder;
+
+  JxlEncoderFrameSettings
+    *frame_settings;
+
+  JxlEncoderStatus
+    jxl_status;
+
+  JxlPixelFormat
+    pixel_format;
+
+  MagickBooleanType
+    status;
+
+  size_t
+    extent,
+    length;
+
+  unsigned char
+    *codestream;
+
+  /*
+    Do decoders return the pixels of a XYB image in the color space of the ICC
+    profile?  They do if libjxl has a native color encoding for it, e.g. sRGB,
+    Display P3, or Adobe RGB.  There is no direct query, encode a single pixel
+    and inspect its header.  Assume they do if the query itself fails.
+  */
+  status=MagickTrue;
+  encoder=JxlEncoderCreate((const JxlMemoryManager *) NULL);
+  if (encoder == (JxlEncoder *) NULL)
+    return(status);
+  (void) memset(&pixel_format,0,sizeof(pixel_format));
+  pixel_format.num_channels=IsGrayColorspace(image->colorspace) != MagickFalse ?
+    1U : 3U;
+  pixel_format.data_type=JXL_TYPE_UINT8;
+  JxlEncoderInitBasicInfo(&basic_info);
+  basic_info.xsize=1;
+  basic_info.ysize=1;
+  basic_info.num_color_channels=pixel_format.num_channels;
+  basic_info.uses_original_profile=JXL_FALSE;
+  codestream=(unsigned char *) NULL;
+  length=0;
+  jxl_status=JxlEncoderSetBasicInfo(encoder,&basic_info);
+  if (jxl_status == JXL_ENC_SUCCESS)
+    jxl_status=JxlEncoderSetICCProfile(encoder,(const uint8_t *)
+      GetStringInfoDatum(icc_profile),GetStringInfoLength(icc_profile));
+  if (jxl_status == JXL_ENC_SUCCESS)
+    {
+      jxl_status=JXL_ENC_ERROR;
+      frame_settings=JxlEncoderFrameSettingsCreate(encoder,
+        (JxlEncoderFrameSettings *) NULL);
+      if (frame_settings != (JxlEncoderFrameSettings *) NULL)
+        jxl_status=JxlEncoderAddImageFrame(frame_settings,&pixel_format,pixel,
+          pixel_format.num_channels*sizeof(*pixel));
+    }
+  if (jxl_status == JXL_ENC_SUCCESS)
+    {
+      JxlEncoderCloseInput(encoder);
+      extent=GetStringInfoLength(icc_profile)+MagickPathExtent;
+      codestream=(unsigned char *) AcquireQuantumMemory(extent,
+        sizeof(*codestream));
+      jxl_status=JXL_ENC_NEED_MORE_OUTPUT;
+      while ((codestream != (unsigned char *) NULL) &&
+             (jxl_status == JXL_ENC_NEED_MORE_OUTPUT))
+      {
+        size_t
+          available;
+
+        unsigned char
+          *p;
+
+        p=codestream+length;
+        available=extent-length;
+        jxl_status=JxlEncoderProcessOutput(encoder,&p,&available);
+        length=extent-available;
+        if (jxl_status == JXL_ENC_NEED_MORE_OUTPUT)
+          {
+            extent*=2;
+            codestream=(unsigned char *) ResizeQuantumMemory(codestream,extent,
+              sizeof(*codestream));
+          }
+      }
+    }
+  JxlEncoderDestroy(encoder);
+  if (codestream == (unsigned char *) NULL)
+    return(status);
+  decoder=JxlDecoderCreate((const JxlMemoryManager *) NULL);
+  if (decoder != (JxlDecoder *) NULL)
+    {
+      if ((jxl_status == JXL_ENC_SUCCESS) &&
+          (JxlDecoderSubscribeEvents(decoder,JXL_DEC_COLOR_ENCODING) ==
+           JXL_DEC_SUCCESS) &&
+          (JxlDecoderSetInput(decoder,codestream,length) == JXL_DEC_SUCCESS) &&
+          (JxlDecoderProcessInput(decoder) == JXL_DEC_COLOR_ENCODING))
+        {
+          (void) memset(&original,0,sizeof(original));
+          (void) memset(&data,0,sizeof(data));
+#if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0,9,0)
+          if ((JxlDecoderGetColorAsEncodedProfile(decoder,
+                JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) !=
+               JXL_DEC_SUCCESS) ||
+              (JxlDecoderGetColorAsEncodedProfile(decoder,
+                JXL_COLOR_PROFILE_TARGET_DATA,&data) != JXL_DEC_SUCCESS) ||
+#else
+          if ((JxlDecoderGetColorAsEncodedProfile(decoder,&pixel_format,
+                JXL_COLOR_PROFILE_TARGET_ORIGINAL,&original) !=
+               JXL_DEC_SUCCESS) ||
+              (JxlDecoderGetColorAsEncodedProfile(decoder,&pixel_format,
+                JXL_COLOR_PROFILE_TARGET_DATA,&data) != JXL_DEC_SUCCESS) ||
+#endif
+              (original.color_space != data.color_space) ||
+              (original.white_point != data.white_point) ||
+              (original.primaries != data.primaries) ||
+              (original.transfer_function != data.transfer_function))
+            status=MagickFalse;
+        }
+      JxlDecoderDestroy(decoder);
+    }
+  codestream=(unsigned char *) RelinquishMagickMemory(codestream);
+  return(status);
+}
+
 static JxlEncoderStatus JXLWriteMetadata(const Image *image,
   JxlEncoder *jxl_info, const StringInfo *icc_profile,ExceptionInfo *exception)
 {
@@ -1540,6 +1679,20 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
   if (distance == 0.0)
     basic_info.uses_original_profile=JXL_TRUE;
   icc_profile=GetImageProfile(image,"icc");
+  if ((distance != 0.0) && (icc_profile != (const StringInfo *) NULL) &&
+      (image->colorspace != RGBColorspace) &&
+      (image->colorspace != LinearGRAYColorspace) &&
+      (JXLMatchICCProfile(image,icc_profile) != MagickFalse) &&
+      (JXLIsNativeProfile(image,icc_profile) == MagickFalse))
+    {
+      /*
+        Decoders return the pixels of a XYB image as sRGB when its ICC profile
+        has no native color encoding, e.g. a scanner profile, and the profile
+        is lost.  Keep the pixels in the color space of the profile instead.
+        Linear images remain XYB, their shadows quantize poorly otherwise.
+      */
+      basic_info.uses_original_profile=JXL_TRUE;
+    }
   if ((image_info->adjoin != MagickFalse) &&
       (GetNextImageInList(image) != (Image *) NULL))
     {
@@ -1571,8 +1724,18 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
       (void) JxlEncoderSetFrameLossless(frame_settings,JXL_TRUE);
     }
   else
-    if (distance > 0.0)
-      (void) JxlEncoderSetFrameDistance(frame_settings,(float) distance);
+    {
+      if (distance > 0.0)
+        (void) JxlEncoderSetFrameDistance(frame_settings,(float) distance);
+      if (basic_info.uses_original_profile != JXL_FALSE)
+        {
+          /*
+            VarDCT is tuned for XYB, use lossy modular for any other colors.
+          */
+          (void) JxlEncoderFrameSettingsSetOption(frame_settings,
+            JXL_ENC_FRAME_SETTING_MODULAR,1);
+        }
+    }
   option=GetImageOption(image_info,"jxl:effort");
   if (option != (const char *) NULL)
     {
