@@ -863,7 +863,7 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
         sun_info.depth=(image->alpha_trait != UndefinedPixelTrait) ? 32U : 24U;
         length_bytes=(MagickSizeType) ((image->alpha_trait !=
           UndefinedPixelTrait) ? 4 : 3)*number_pixels;
-        if ((length_bytes & 0x01) != 0)
+        if ((((sun_info.depth/8)*image->columns) & 0x01) != 0)
           length_bytes+=image->rows;
         if (length_bytes > 0xffffffffUL)
           ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");

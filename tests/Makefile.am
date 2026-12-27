@@ -82,6 +82,7 @@ TESTS_TESTS = \
   tests/cli-retinex.tap \
   tests/cli-similarity.tap \
   tests/cli-statistic.tap \
+  tests/cli-sun.tap \
   tests/cli-tiff.tap \
   tests/cli-uhdr.tap \
   tests/cli-uhdr-encoder.tap \
