@@ -65,8 +65,8 @@ done
 ok $pass 1 "gzip-compressed images decode"
 
 # 2. GIMP itself writes .xcf.gz.
-gzip -c "${srcdir}/tests/input_rgb_opacity.xcf" > gzip_out.xcf.gz
-expected=`describe "${srcdir}/tests/input_rgb_opacity.xcf"`
+gzip -c "${SRCDIR}/input_rgb_opacity.xcf" > gzip_out.xcf.gz
+expected=`describe "${SRCDIR}/input_rgb_opacity.xcf"`
 got=`describe gzip_out.xcf.gz`
 pass=0
 [ "X$got" = "X$expected" ] && pass=1 || echo "# got '$got'"
