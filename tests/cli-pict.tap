@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the PICT coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..13"
+
+# Images of any width should round-trip, a scanline of less than 8 bytes is
+# not packed.
+for width in 1 2 3 7 8 70; do
+  ${MAGICK} -size ${width}x9 gradient:red-blue -depth 8 pict_color_out.ppm
+  ${MAGICK} pict_color_out.ppm pict_color_out.pict
+  actual=`${MAGICK} compare -metric AE pict_color_out.ppm pict_color_out.pict \
+    null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # color $width: $actual"
+
+  ${MAGICK} pict_color_out.ppm -type palette pict_palette_out.gif
+  ${MAGICK} pict_palette_out.gif pict_palette_out.pict
+  actual=`${MAGICK} compare -metric AE pict_palette_out.gif \
+    pict_palette_out.pict null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # palette $width: $actual"
+done
+
+# The length of a packed scanline is a short when the row bytes, 4 for each
+# pixel, are more than 250.
+${MAGICK} -size 70x1 xc:red pict_length_out.pict
+actual=`tail -c 11 pict_length_out.pict | od -An -tx1 | tr -d ' \n'`
+[ "X$actual" = "X400006bbfff500810000ff" ] && echo "ok" || \
+  echo "not ok # length: $actual"
+:
