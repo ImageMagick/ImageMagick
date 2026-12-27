@@ -4143,6 +4143,7 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
   else
     if ((image_info->type != TrueColorType) &&
         (image_info->type != TrueColorAlphaType) &&
+        (image->alpha_trait == UndefinedPixelTrait) &&
         (image->storage_class == PseudoClass) && (image->colors <= 256))
       num_channels=1;
     else

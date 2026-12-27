@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..26"
+echo "1..30"
 
 # Compare image $1 with frame $3 of PSD $2.
 same() {
@@ -52,6 +52,15 @@ ${MAGICK} -size 9x8 xc:lime -fill yellow -draw 'rectangle 2,2 5,5' \
 ${MAGICK} psd_color8_out.pnm psd_palette1_out.gif
 ${MAGICK} psd_palette1_out.gif psd_palette_out.gif psd_layers_out.psd
 same psd_palette_out.gif psd_layers_out.psd 1
+
+# A colormap has no transparency.
+${MAGICK} -size 9x8 xc:none -fill red -draw 'rectangle 2,2 5,5' \
+  -fill blue -draw 'rectangle 6,2 7,5' psd_transparent_out.gif
+for format in psd psb; do
+  ${MAGICK} psd_transparent_out.gif psd_transparent_out.$format
+  same psd_transparent_out.gif psd_transparent_out.$format 0
+  same psd_transparent_out.gif psd_transparent_out.$format 1
+done
 
 # A depth of less than 8 is not supported, except for bitmaps.
 ${MAGICK} psd_color8_out.pnm -depth 4 psd_depth4_out.psd
