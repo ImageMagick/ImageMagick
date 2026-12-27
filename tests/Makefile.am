@@ -126,15 +126,15 @@ TESTS_EXTRA_DIST = \
   tests/common.shi \
   tests/input/rose.pnm \
   tests/input/cli-uhdr-iptc.jpg \
-  tests/input/input_svg_font_shorthand.svg \
-  tests/input/input_svg_gradient_transform.svg \
-  tests/input/input_svg_inline_style.svg \
-  tests/input/input_256c.miff \
-  tests/input/input_bilevel.miff \
-  tests/input/input_gray.miff \
-  tests/input/input_gray_opacity.xcf \
-  tests/input/input_rgb_opacity.xcf \
-  tests/input/input_truecolor.miff \
+  tests/input/svg_font_shorthand.svg \
+  tests/input/svg_gradient_transform.svg \
+  tests/input/svg_inline_style.svg \
+  tests/input/256c.miff \
+  tests/input/bilevel.miff \
+  tests/input/gray.miff \
+  tests/input/gray_opacity.xcf \
+  tests/input/rgb_opacity.xcf \
+  tests/input/truecolor.miff \
   tests/input/sequence.miff \
   tests/input/resize-filter-pixels.q16.txt \
   $(TESTS_TESTS)

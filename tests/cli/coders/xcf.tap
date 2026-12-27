@@ -19,8 +19,8 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-rgb="${SRCDIR}/input_rgb_opacity.xcf"
-gray="${SRCDIR}/input_gray_opacity.xcf"
+rgb="${SRCDIR}/rgb_opacity.xcf"
+gray="${SRCDIR}/gray_opacity.xcf"
 alphas='%[fx:round(255*p{0,0}.a)] %[fx:round(255*p{1,0}.a)] %[fx:round(255*p{2,0}.a)]'
 
 check_pixels()
