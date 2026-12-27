@@ -776,6 +776,7 @@ static MagickBooleanType WritePDBImage(const ImageInfo *image_info,Image *image,
     bits_per_pixel,
     count,
     literal,
+    offset,
     packets,
     packet_size,
     repeat;
@@ -978,10 +979,11 @@ static MagickBooleanType WritePDBImage(const ImageInfo *image_info,Image *image,
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   quantum_info=DestroyQuantumInfo(quantum_info);
   /*
-    Write the Image record header.
+    Write the Image record header.  The image follows the database header (78
+    bytes) and the record headers (8 bytes each).
   */
-  (void) WriteBlobMSBLong(image,(unsigned int)
-    (TellBlob(image)+8*pdb_info.number_records));
+  offset=78+8*(size_t) pdb_info.number_records;
+  (void) WriteBlobMSBLong(image,(unsigned int) offset);
   (void) WriteBlobByte(image,0x40);
   (void) WriteBlobByte(image,0x6f);
   (void) WriteBlobByte(image,0x80);
@@ -989,10 +991,11 @@ static MagickBooleanType WritePDBImage(const ImageInfo *image_info,Image *image,
   if (pdb_info.number_records > 1)
     {
       /*
-        Write the comment record header.
+        Write the comment record header.  The comment follows the image header
+        (58 bytes) and the pixels.
       */
-      (void) WriteBlobMSBLong(image,(unsigned int) (TellBlob(image)+8+58+q-
-        runlength));
+      (void) WriteBlobMSBLong(image,(unsigned int) (offset+58+(size_t)
+        (q-runlength)));
       (void) WriteBlobByte(image,0x40);
       (void) WriteBlobByte(image,0x6f);
       (void) WriteBlobByte(image,0x80);

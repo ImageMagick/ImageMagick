@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..34"
+echo "1..36"
 
 ${MAGICK} pnm:- null:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
 ${MAGICK} pnm:- info:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
@@ -227,4 +227,27 @@ if [ "X$sample" = 'Xffffffffffff' ]; then
 else
   echo "not ok 34 - RLA pixels without channel data are initialized: $sample"
 fi
+
+# FITS padding and PDB record offsets depend on the position in the file.
+# Standard output has no position, but must get the same image as a file.
+pipe_seek_file=cli-pipe-seek-file_out.img
+pipe_seek_stdout=cli-pipe-seek-stdout_out.img
+test_number=35
+for format in FITS PDB; do
+  rm -f "$pipe_seek_file" "$pipe_seek_stdout"
+  LC_ALL=C ${MAGICK} ${SRCDIR}/rose.pnm "$format:$pipe_seek_file" 2>/dev/null
+  LC_ALL=C ${MAGICK} ${SRCDIR}/rose.pnm "$format:-" 2>/dev/null |
+    cat >"$pipe_seek_stdout"
+  expected=`LC_ALL=C ${MAGICK} "$format:$pipe_seek_file" \
+    -format '%wx%h %#' info:- 2>/dev/null`
+  actual=`LC_ALL=C ${MAGICK} "$format:$pipe_seek_stdout" \
+    -format '%wx%h %#' info:- 2>&1`
+  if [ "X$expected" != X ] && [ "X$actual" = "X$expected" ]; then
+    echo "ok $test_number - $format written to standard output"
+  else
+    echo "not ok $test_number - $format written to standard output: $actual"
+  fi
+  test_number=$((test_number+1))
+done
+rm -f "$pipe_seek_file" "$pipe_seek_stdout"
 :

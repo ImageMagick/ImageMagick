@@ -1014,9 +1014,14 @@ static MagickBooleanType WriteFITSImage(const ImageInfo *image_info,
     quantum_info=DestroyQuantumInfo(quantum_info);
     if (status == MagickFalse)
       break;
-    length=(size_t) (FITSBlocksize-TellBlob(image) % FITSBlocksize);
-    if (length != FITSBlocksize)
+    /*
+      Pad the pixels to a whole number of blocks.
+    */
+    length=(size_t) (((MagickSizeType) (is_gray != MagickFalse ? 1 : 3)*
+      image->rows*length) % FITSBlocksize);
+    if (length != 0)
       {
+        length=FITSBlocksize-length;
         (void) memset(fits_info,0,length*sizeof(*fits_info));
         (void) WriteBlob(image,length,(unsigned char *) fits_info);
       }
