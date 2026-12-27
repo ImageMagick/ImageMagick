@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the PSD coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..26"
+
+# Compare image $1 with frame $3 of PSD $2.
+same() {
+  actual=`${MAGICK} compare -metric AE "$1" "$2[$3]" null: 2>&1`
+  case "$actual" in
+    "0 (0)") echo "ok" ;;
+    *) echo "not ok # $1 $2[$3]: $actual" ;;
+  esac
+}
+
+${MAGICK} -size 9x8 xc:red -fill blue -draw 'rectangle 2,2 5,5' \
+  -depth 8 psd_color8_out.pnm
+${MAGICK} -size 9x8 gradient:red-blue -depth 16 psd_color16_out.pnm
+${MAGICK} -size 9x8 xc:black -fill white -draw 'rectangle 2,2 5,5' \
+  -colorspace Gray -depth 8 psd_gray8_out.pnm
+${MAGICK} -size 9x8 gradient: -colorspace Gray -depth 16 psd_gray16_out.pnm
+
+# The layers can have another depth and color mode than the first image.
+for first in color8 color16 gray8 gray16; do
+  for second in color8 color16 gray8 gray16; do
+    [ $first = $second ] && continue
+    ${MAGICK} psd_${first}_out.pnm psd_${second}_out.pnm psd_layers_out.psd
+    same psd_${first}_out.pnm psd_layers_out.psd 0
+    same psd_${second}_out.pnm psd_layers_out.psd 1
+  done
+done
+
+# The images can have different colormaps.
+${MAGICK} -size 9x8 xc:lime -fill yellow -draw 'rectangle 2,2 5,5' \
+  psd_palette_out.gif
+${MAGICK} psd_color8_out.pnm psd_palette1_out.gif
+${MAGICK} psd_palette1_out.gif psd_palette_out.gif psd_layers_out.psd
+same psd_palette_out.gif psd_layers_out.psd 1
+
+# A depth of less than 8 is not supported, except for bitmaps.
+${MAGICK} psd_color8_out.pnm -depth 4 psd_depth4_out.psd
+same psd_color8_out.pnm psd_depth4_out.psd 0
+:
