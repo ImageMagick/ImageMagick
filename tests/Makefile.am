@@ -93,6 +93,7 @@ TESTS_TESTS = \
   tests/cli-retinex.tap \
   tests/cli-rla.tap \
   tests/cli-similarity.tap \
+  tests/cli-sixel.tap \
   tests/cli-statistic.tap \
   tests/cli-sun.tap \
   tests/cli-tiff.tap \
