@@ -9446,7 +9446,7 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  MagickRetinexImage() enhances the color, contrast, and shadow detail of an image with a
-%  multiscale retinex with color restoration.
+%  multiscale retinex with a color boost.
 %
 %  The format of the MagickRetinexImage method is:
 %
@@ -9462,10 +9462,10 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
 %
-%    o dynamic: the number of standard deviations about the mean to stretch to the full range, from
-%      0 to 4.  Smaller values increase the contrast and color saturation.  1.2 is a good default.
+%    o dynamic: the range of values to stretch to the full range, from 0 to 4.  Smaller values
+%      increase the contrast and color saturation.  1.2 is a good default.
 %
-%    o level: the distribution of the scales: 0 is uniform, 1 favors small scales, which lightens
+%    o level: the distribution of the scales: 0 is balanced, 1 favors small scales, which lightens
 %      shadows and emphasizes local detail, and 2 favors large scales, which preserves more of the
 %      overall tone.  It has no effect with fewer than 3 scales.  0 is a good default.
 %

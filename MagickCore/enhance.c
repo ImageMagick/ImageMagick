@@ -4186,25 +4186,20 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %  RetinexImage() enhances the color, contrast, and shadow detail of an RGB or grayscale image,
 %  especially a dark, hazy, or low contrast image.  An image in another colorspace is converted to
-%  sRGB for processing, then back.  It is a multiscale retinex with color restoration (MSRCR):
+%  sRGB for processing, then back.  It is a multiscale retinex with a color boost, and follows Fred
+%  Weinhaus' retinex script:
 %
-%    D. J. Jobson, Z. Rahman, and G. A. Woodell, "A Multiscale Retinex for Bridging the Gap Between
-%    Color Images and the Human Observation of Scenes," IEEE Transactions on Image Processing,
-%    6(7), 1997.
+%    reflectance = normalize(mean(log(I/surround+1))), for a surround of each scale
+%    boost = log(I/gray+1)
+%    result = contrast-stretch(reflectance*boost)
 %
-%  For channel values I in the range 1 to 256:
+%  where normalize clips the darkest 2% and brightest 1% of the pixels, and contrast-stretch the
+%  darkest 3% and brightest 1%.  Both use the pixel intensity, so the color channels are stretched
+%  alike.  The surrounds are Gaussian, computed with a recursive filter whose cost does not depend
+%  on sigma:
 %
-%    reflectance = mean(log(I)-log(surround)), for a surround of each scale
-%    restoration = log(128*I)-log(red+green+blue)
-%    retinex = restoration*reflectance
-%    result = (retinex-black)/(white-black)
-%
-%  where black and white are dynamic standard deviations below and above the mean of the retinex of
-%  all the color channels.  The surrounds are Gaussian, computed with a recursive filter whose cost
-%  does not depend on sigma:
-%
-%    I. T. Young and L. J. van Vliet, "Recursive Implementation of the Gaussian Filter," Signal
-%    Processing, 44(2), 1995.
+%    L. J. van Vliet, I. T. Young, and P. W. Verbeek, "Recursive Gaussian Derivative Filters,"
+%    Proceedings of the 14th International Conference on Pattern Recognition, 1998.
 %
 %  The format of the RetinexImage method is:
 %
@@ -4220,17 +4215,20 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
 %
-%    o dynamic: the number of standard deviations about the mean to stretch to the full range, from
-%      0 to 4.  Smaller values increase the contrast and color saturation.  1.2 is a good default.
+%    o dynamic: the range of values to stretch to the full range, from 0 to 4.  1.2 is the range
+%      left by the contrast stretch.  Smaller values increase the contrast and color saturation,
+%      larger values decrease them.  1.2 is a good default.
 %
-%    o level: the distribution of the scales: 0 is uniform, 1 favors small scales, which lightens
-%      shadows and emphasizes local detail, and 2 favors large scales, which preserves more of the
-%      overall tone.  It has no effect with fewer than 3 scales.  0 is a good default.
+%    o level: the distribution of the scales: 0 is balanced (5, 20, and 240 for a scale of 240 and 3
+%      surrounds), 1 favors small scales, which lightens shadows and emphasizes local detail, and 2
+%      favors large scales, which preserves more of the overall tone.  It has no effect with fewer
+%      than 3 scales.  0 is a good default.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
 
+#define MaxRetinexBins  65536
 #define MaxRetinexChannels  3
 #define MaxRetinexDynamic  4.0
 #define MaxRetinexLevel  2
@@ -4238,36 +4236,105 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 #define MaxRetinexScale  250.0
 #define MaxRetinexScales  8
 #define MinRetinexScale  16.0
+#define MinRetinexSigma  0.5
+#define RetinexDynamic  1.2
 #define RetinexImageTag  "Retinex/Image"
 
 typedef struct _RetinexFilter
 {
   double
+    boundary[3][3],
     feedback[3],
     gain;
 } RetinexFilter;
 
-static void GetRetinexFilter(const double sigma,RetinexFilter *filter)
+static double GetRetinexPoles(const double q,double *magnitude,double *angle,double *real)
 {
   double
-    normalize,
-    q;
+    denominator,
+    x,
+    y;
 
   /*
-    Young and van Vliet recursive Gaussian coefficients; requires sigma >= 0.5.
+    Scale the poles of the third-order filter: a complex pair and a real pole.  Return the variance.
   */
-  if (sigma >= 2.5)
-    q=0.98711*sigma-0.96330;
-  else
-    q=3.97156-4.14554*sqrt(1.0-0.26891*sigma);
-  normalize=1.0/(1.57825+q*(2.44413+q*(1.4281+q*0.422205)));
-  filter->feedback[0]=normalize*q*(2.44413+q*(2.85619+q*1.26661));
-  filter->feedback[1]=(-normalize)*q*q*(1.4281+q*1.26661);
-  filter->feedback[2]=normalize*q*q*q*0.422205;
+  *magnitude=pow(1.738712,(-1.0/q));  /* |1.41650+1.00829i| */
+  *angle=0.618613/q;
+  *real=pow(1.86543,(-1.0/q));
+  x=(*magnitude)*cos(*angle);
+  y=(*magnitude)*sin(*angle);
+  denominator=(1.0-x)*(1.0-x)+y*y;
+  return(4.0*(x*((1.0-x)*(1.0-x)-y*y)-2.0*y*y*(1.0-x))/(denominator*denominator)+
+    2.0*(*real)/((1.0-(*real))*(1.0-(*real))));
+}
+
+static MagickBooleanType GetRetinexFilter(const double sigma,RetinexFilter *filter)
+{
+  double
+    angle,
+    magnitude,
+    maximum,
+    minimum,
+    real,
+    *tail;
+
+  size_t
+    length;
+
+  ssize_t
+    i;
+
   /*
-    The published coefficients are rounded: derive the gain from them so a constant is preserved.
+    Recursive Gaussian coefficients: find the pole scale whose variance is sigma squared.
+  */
+  minimum=0.1;
+  maximum=sigma+1.0;
+  for (i=0; i < 60; i++)
+  {
+    const double
+      q = 0.5*(minimum+maximum);
+
+    if (GetRetinexPoles(q,&magnitude,&angle,&real) < (sigma*sigma))
+      minimum=q;
+    else
+      maximum=q;
+  }
+  (void) GetRetinexPoles(0.5*(minimum+maximum),&magnitude,&angle,&real);
+  filter->feedback[0]=real+2.0*magnitude*cos(angle);
+  filter->feedback[1]=(-magnitude)*(magnitude+2.0*real*cos(angle));
+  filter->feedback[2]=magnitude*magnitude*real;
+  /*
+    Derive the gain from the coefficients so a constant is preserved.
   */
   filter->gain=1.0-filter->feedback[0]-filter->feedback[1]-filter->feedback[2];
+  /*
+    The causal filter does not settle by the end of a line.  Let each of its 3 states decay past the
+    end, where the edge pixel is extended, to get the initial state of the anti-causal filter.
+  */
+  length=(size_t) (20.0*sigma+64.0);
+  tail=(double *) AcquireQuantumMemory(length+6,sizeof(*tail));
+  if (tail == (double *) NULL)
+    return(MagickFalse);
+  for (i=0; i < 3; i++)
+  {
+    ssize_t
+      j;
+
+    for (j=0; j < 3; j++)
+      tail[j]=j == (2-i) ? 1.0 : 0.0;
+    for ( ; j < (ssize_t) (length+3); j++)
+      tail[j]=filter->feedback[0]*tail[j-1]+filter->feedback[1]*tail[j-2]+
+        filter->feedback[2]*tail[j-3];
+    for ( ; j < (ssize_t) (length+6); j++)
+      tail[j]=0.0;
+    for (j=(ssize_t) length+2; j >= 3; j--)
+      tail[j]=filter->gain*tail[j]+filter->feedback[0]*tail[j+1]+filter->feedback[1]*tail[j+2]+
+        filter->feedback[2]*tail[j+3];
+    for (j=0; j < 3; j++)
+      filter->boundary[j][i]=tail[j+3];
+  }
+  tail=(double *) RelinquishMagickMemory(tail);
+  return(MagickTrue);
 }
 
 static void GetRetinexScales(const double scale,const size_t number_scales,const size_t level,
@@ -4302,12 +4369,17 @@ static void GetRetinexScales(const double scale,const size_t number_scales,const
         sigma[i]=scale-pow(scale-2.0,fraction);
         break;
       }
-      default:  /* uniform */
+      default:  /* balanced */
       {
-        sigma[i]=2.0+fraction*scale;
+        /*
+          From scale/48 to scale; the exponent places the median at scale/12: 5, 20, and 240.
+        */
+        sigma[i]=scale*pow(48.0,pow((double) i/(double) (number_scales-1),
+          log(log(48.0)/log(4.0))/log(2.0))-1.0);
         break;
       }
     }
+    sigma[i]=MagickMax(sigma[i],MinRetinexSigma);
   }
 }
 
@@ -4346,9 +4418,18 @@ static MagickBooleanType RetinexSurroundLines(const RetinexFilter *filter,const 
       q[j]=filter->gain*(double) p[j]+filter->feedback[0]*q1[j]+filter->feedback[1]*q2[j]+
         filter->feedback[2]*q3[j];
   }
-  for (j=0; j < (ssize_t) (3*number_lines); j++)
-    lines[(length+3)*number_lines+(size_t) j]=
-      lines[(length+2)*number_lines+(size_t) j % number_lines];
+  for (j=0; j < (ssize_t) number_lines; j++)
+  {
+    const double
+      edge = (double) source[(length-1)*stride+(size_t) j],
+      *q = lines+length*number_lines+(size_t) j;
+
+    for (i=0; i < 3; i++)
+      lines[(length+3+(size_t) i)*number_lines+(size_t) j]=edge+
+        filter->boundary[i][0]*(q[2*number_lines]-edge)+
+        filter->boundary[i][1]*(q[number_lines]-edge)+
+        filter->boundary[i][2]*(q[0]-edge);
+  }
   for (i=(ssize_t) length-1; i >= 0; i--)
   {
     double
@@ -4373,7 +4454,7 @@ static MagickBooleanType RetinexSurroundLines(const RetinexFilter *filter,const 
   return(MagickTrue);
 }
 
-static MagickBooleanType RetinexSurround(const Image *image,const double sigma,float *plane,
+static MagickBooleanType RetinexSurround(const Image *image,const double sigma,const float *channel,
   float *surround)
 {
   MagickBooleanType
@@ -4387,23 +4468,24 @@ static MagickBooleanType RetinexSurround(const Image *image,const double sigma,f
     y;
 
   /*
-    Blur the rows in place, then the columns.  The rows of each scale are blurred on top of those
-    of the previous scale.
+    Blur the rows, then the columns in place.
   */
-  status=MagickTrue;
-  GetRetinexFilter(sigma,&filter);
+  status=GetRetinexFilter(sigma,&filter);
+  if (status == MagickFalse)
+    return(MagickFalse);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
     magick_number_threads(image,image,image->rows,1)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    float
-      *row = plane+y*(ssize_t) image->columns;
+    const ssize_t
+      offset = y*(ssize_t) image->columns;
 
     if (status == MagickFalse)
       continue;
-    if (RetinexSurroundLines(&filter,row,row,image->columns,1,1) == MagickFalse)
+    if (RetinexSurroundLines(&filter,channel+offset,surround+offset,image->columns,1,1) ==
+        MagickFalse)
       status=MagickFalse;
   }
   if (status == MagickFalse)
@@ -4416,11 +4498,30 @@ static MagickBooleanType RetinexSurround(const Image *image,const double sigma,f
   {
     if (status == MagickFalse)
       continue;
-    if (RetinexSurroundLines(&filter,plane+x,surround+x,image->rows,image->columns,
+    if (RetinexSurroundLines(&filter,surround+x,surround+x,image->rows,image->columns,
         MagickMin((size_t) MaxRetinexLines,image->columns-(size_t) x)) == MagickFalse)
       status=MagickFalse;
   }
   return(status);
+}
+
+static inline double RetinexIntensity(const float *pixels,const size_t number_channels,
+  const size_t number_pixels,const size_t offset)
+{
+  if (number_channels == 1)
+    return((double) pixels[offset]);
+  return(0.212656*(double) pixels[offset]+0.715158*(double) pixels[offset+number_pixels]+
+    0.072186*(double) pixels[offset+2*number_pixels]);
+}
+
+static inline double RetinexLogRatio(const double numerator,const double denominator)
+{
+#define RetinexEpsilon  1.0e-6
+
+  /*
+    Log of a ratio, offset by one so the result is never negative.
+  */
+  return(log(numerator/MagickMax(denominator,RetinexEpsilon)+1.0));
 }
 
 static inline double RetinexValue(const Quantum pixel)
@@ -4429,22 +4530,89 @@ static inline double RetinexValue(const Quantum pixel)
     value;
 
   /*
-    Channel value in the range 1 to 256; NaN is treated as black.
+    Channel value in the range 0 to 1; NaN is treated as black.
   */
   value=QuantumScale*(double) pixel;
   if (!(value > 0.0))
-    return(1.0);
-  return(255.0*MagickMin(value,1.0)+1.0);
+    return(0.0);
+  return(MagickMin(value,1.0));
+}
+
+static double GetRetinexLevels(const float *pixels,const size_t number_channels,
+  const size_t number_pixels,const double black_point,const double white_point,double *histogram,
+  double *black)
+{
+  double
+    count,
+    maximum,
+    minimum,
+    scale,
+    white;
+
+  ssize_t
+    i,
+    j;
+
+  /*
+    Set the levels to clip a fraction of the darkest and brightest pixels, by intensity.
+  */
+  *black=0.0;
+  minimum=RetinexIntensity(pixels,number_channels,number_pixels,0);
+  maximum=minimum;
+  for (i=1; i < (ssize_t) number_pixels; i++)
+  {
+    const double
+      intensity = RetinexIntensity(pixels,number_channels,number_pixels,(size_t) i);
+
+    if (intensity < minimum)
+      minimum=intensity;
+    if (intensity > maximum)
+      maximum=intensity;
+  }
+  if ((maximum-minimum) < 1.0e-5)
+    return(0.0);  /* featureless */
+  scale=(MaxRetinexBins-1)/(maximum-minimum);
+  (void) memset(histogram,0,MaxRetinexBins*sizeof(*histogram));
+  for (i=0; i < (ssize_t) number_pixels; i++)
+    histogram[(ssize_t) (scale*(RetinexIntensity(pixels,number_channels,number_pixels,(size_t) i)-
+      minimum)+0.5)]++;
+  count=0.0;
+  for (i=0; i < (MaxRetinexBins-1); i++)
+  {
+    count+=histogram[i];
+    if (count > (black_point*(double) number_pixels))
+      break;
+  }
+  count=0.0;
+  for (j=MaxRetinexBins-1; j > 0; j--)
+  {
+    count+=histogram[j];
+    if (count > (white_point*(double) number_pixels))
+      break;
+  }
+  *black=minimum+(double) i/scale;
+  white=minimum+(double) j/scale;
+  if ((white-(*black)) < 1.0e-5)
+    {
+      /*
+        Nearly all the pixels are the same: do not clip.
+      */
+      *black=minimum;
+      white=maximum;
+    }
+  return(1.0/(white-(*black)));
 }
 
 static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   const size_t number_scales,const size_t level,const size_t number_channels,float *pixels,
-  float *plane,float *surround,ExceptionInfo *exception)
+  float *reflectance,float *surround,double *histogram,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
 
   double
+    black,
+    gamma,
     sigma[MaxRetinexScales];
 
   MagickBooleanType
@@ -4502,38 +4670,24 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   }
   image_view=DestroyCacheView(image_view);
   /*
-    Sum the color channels for the color restoration; a gray image counts as three equal channels.
-  */
-  if (status != MagickFalse)
-    {
-      float
-        *sum = surround+number_pixels;
-
-      for (i=0; i < (ssize_t) number_pixels; i++)
-        sum[i]=number_channels > 1 ? pixels[i]+pixels[(size_t) i+number_pixels]+
-          pixels[(size_t) i+2*number_pixels] : 3.0f*pixels[i];
-    }
-  /*
-    Multiscale reflectance times the color restoration.
+    Multiscale reflectance of each color channel.
   */
   progress=0;
+  (void) memset(reflectance,0,number_channels*number_pixels*sizeof(*reflectance));
   for (i=0; (i < (ssize_t) number_channels) && (status != MagickFalse); i++)
   {
     const float
-      *sum = surround+number_pixels;
+      *channel = pixels+(size_t) i*number_pixels;
 
     float
-      *channel = pixels+(size_t) i*number_pixels,
-      *reflectance = surround+2*number_pixels;
+      *r = reflectance+(size_t) i*number_pixels;
 
     ssize_t
       j;
 
-    (void) memcpy(plane,channel,number_pixels*sizeof(*plane));
-    (void) memset(reflectance,0,number_pixels*sizeof(*reflectance));
     for (j=0; j < (ssize_t) number_scales; j++)
     {
-      status=RetinexSurround(image,sigma[j],plane,surround);
+      status=RetinexSurround(image,sigma[j],channel,surround);
       if (status == MagickFalse)
         {
           (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
@@ -4553,7 +4707,7 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
           end = k+(ssize_t) image->columns;
 
         for ( ; k < end; k++)
-          reflectance[k]+=(float) (log((double) channel[k]/(double) surround[k])/
+          r[k]+=(float) (RetinexLogRatio((double) channel[k],(double) surround[k])/
             (double) number_scales);
       }
       if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -4567,76 +4721,39 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
             }
         }
     }
-    if (status == MagickFalse)
-      break;
+  }
+  if (status == MagickFalse)
+    return(MagickFalse);
+  /*
+    Normalize the reflectance, then multiply by the color boost.
+  */
+  gamma=GetRetinexLevels(reflectance,number_channels,number_pixels,0.02,0.01,histogram,&black);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-    #pragma omp parallel for schedule(static) \
-      magick_number_threads(image,image,image->rows,1)
+  #pragma omp parallel for schedule(static) \
+    magick_number_threads(image,image,image->rows,1)
 #endif
-    for (y=0; y < (ssize_t) image->rows; y++)
-    {
-      ssize_t
-        k = y*(ssize_t) image->columns;
-
-      const ssize_t
-        end = k+(ssize_t) image->columns;
-
-      for ( ; k < end; k++)
-        channel[k]=(float) (log(128.0*(double) channel[k]/(double) sum[k])*
-          (double) reflectance[k]);
-    }
-  }
-  return(status);
-}
-
-static double GetRetinexLevels(const float *pixels,const size_t number_values,
-  const MagickBooleanType alpha,const double dynamic,double *black)
-{
-  double
-    mean,
-    range,
-    standard_deviation,
-    sum,
-    sum_squared;
-
-  ssize_t
-    i;
-
-  /*
-    Set the levels from the retinex statistics of all the color channels.
-  */
-  sum=0.0;
-  sum_squared=0.0;
-  for (i=0; i < (ssize_t) number_values; i++)
+  for (y=0; y < (ssize_t) image->rows; y++)
   {
-    const double
-      value = (double) pixels[i];
+    size_t
+      k = (size_t) y*image->columns;
 
-    sum+=value;
-    sum_squared+=value*value;
-  }
-  mean=sum/(double) number_values;
-  sum_squared/=(double) number_values;
-  *black=0.0;
-  if (sqrt(MagickMax(sum_squared-mean*mean,0.0)) < 1.0e-5)
-    return(0.0);  /* featureless */
-  if (alpha != MagickFalse)
+    const size_t
+      end = k+image->columns;
+
+    for ( ; k < end; k++)
     {
-      /*
-        Divide by the number of samples, alpha included, rather than just the color samples.
-      */
-      mean*=0.75;
-      sum_squared*=0.75;
+      const double
+        gray = RetinexIntensity(pixels,number_channels,number_pixels,k);
+
+      size_t
+        j;
+
+      for (j=k; j < number_channels*number_pixels; j+=number_pixels)
+        reflectance[j]=(float) (MagickMin(MagickMax(gamma*((double) reflectance[j]-black),0.0),1.0)*
+          RetinexLogRatio((double) pixels[j],gray));
     }
-  standard_deviation=sqrt(MagickMax(sum_squared-mean*mean,0.0));
-  /*
-    Without a range use 1.
-  */
-  *black=mean-dynamic*standard_deviation;
-  range=2.0*dynamic*standard_deviation;
-  if (range < MagickEpsilon)
-    range=1.0;
-  return(1.0/range);
+  }
+  return(MagickTrue);
 }
 
 MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
@@ -4650,10 +4767,12 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
 
   double
     black,
-    gamma;
+    gamma,
+    *histogram;
 
   float
-    *pixels;
+    *pixels,
+    *reflectance;
 
   MagickBooleanType
     status;
@@ -4696,7 +4815,7 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
         return(MagickFalse);
     }
   /*
-    Acquire the color channels and 4 work planes: row blur, surround, channel sum, and reflectance.
+    Acquire the color channels, their reflectance, and the surround.
   */
   number_channels=MaxRetinexChannels;
   if ((IsGrayColorspace(image->colorspace) != MagickFalse) ||
@@ -4705,11 +4824,15 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
     number_channels=1;
   pixel_info=(MemoryInfo *) NULL;
   number_pixels=0;
-  if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&number_pixels) == MagickFalse) &&
+  histogram=(double *) AcquireQuantumMemory(MaxRetinexBins,sizeof(*histogram));
+  if ((histogram != (double *) NULL) &&
+      (HeapOverflowSanityCheckGetSize(image->columns,image->rows,&number_pixels) == MagickFalse) &&
       (HeapOverflowSanityCheckGetSize(number_pixels,sizeof(*pixels),&extent) == MagickFalse))
-    pixel_info=AcquireVirtualMemory(extent,number_channels+4);
+    pixel_info=AcquireVirtualMemory(extent,2*number_channels+1);
   if (pixel_info == (MemoryInfo *) NULL)
     {
+      if (histogram != (double *) NULL)
+        histogram=(double *) RelinquishMagickMemory(histogram);
       (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
         "MemoryAllocationFailed","`%s'",image->filename);
       if (image->colorspace != colorspace)
@@ -4717,13 +4840,27 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
       return(MagickFalse);
     }
   pixels=(float *) GetVirtualMemoryBlob(pixel_info);
+  reflectance=pixels+number_channels*number_pixels;
   black=0.0;
   gamma=0.0;
-  status=GetRetinexPixels(image,scale,number_scales,level,number_channels,pixels,pixels+
-    number_channels*number_pixels,pixels+(number_channels+1)*number_pixels,exception);
+  status=GetRetinexPixels(image,scale,number_scales,level,number_channels,pixels,reflectance,
+    reflectance+number_channels*number_pixels,histogram,exception);
   if (status != MagickFalse)
-    gamma=GetRetinexLevels(pixels,number_channels*number_pixels,image->alpha_trait !=
-      UndefinedPixelTrait ? MagickTrue : MagickFalse,dynamic,&black);
+    gamma=GetRetinexLevels(reflectance,number_channels,number_pixels,0.03,0.01,histogram,&black);
+  histogram=(double *) RelinquishMagickMemory(histogram);
+  if (gamma > 0.0)
+    {
+      /*
+        Narrow or widen the levels about their midpoint; without a range use 1.
+      */
+      const double
+        midpoint = black+0.5/gamma;
+
+      gamma=dynamic < MagickEpsilon ? 1.0 : gamma*RetinexDynamic/dynamic;
+      black=midpoint-0.5/gamma;
+      if (dynamic < MagickEpsilon)
+        black=midpoint;
+    }
   /*
     Stretch the retinex pixels; a featureless image has nothing to stretch.
   */
@@ -4737,7 +4874,7 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double scale,
       for (y=0; y < (ssize_t) image->rows; y++)
       {
         const float
-          *p = pixels+y*(ssize_t) image->columns;
+          *p = reflectance+y*(ssize_t) image->columns;
 
         Quantum
           *magick_restrict q;

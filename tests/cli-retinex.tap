@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..21"
+echo "1..22"
 
 ok() { if [ "X$1" = "X$2" ]; then echo "ok"; else echo "not ok"; fi; }
 signature=`${MAGICK} rose: -retinex 240x3+1.2+0 -format '%#' info:-`
@@ -66,5 +66,17 @@ ok "$result" "srgb(200,10,30)"
 # Transparency is unchanged.
 result=`${MAGICK} rose: -alpha set -channel A -evaluate multiply 0.5 +channel -retinex 240x3+1.2 \
   -alpha extract -format '%[fx:abs(mean-0.5)<0.005]' info:-`
+ok "$result" "1"
+
+# The default matches the retinex script, https://www.fmwconcepts.com/imagemagick/retinex/.
+result=`${MAGICK} rose: -write mpr:in +delete \
+  \( mpr:in \( +clone -blur 0x5 \) -fx 'log(u/max(v,1e-6)+1)' \) \
+  \( mpr:in \( +clone -blur 0x20 \) -fx 'log(u/max(v,1e-6)+1)' \) \
+  \( mpr:in \( +clone -blur 0x240 \) -fx 'log(u/max(v,1e-6)+1)' \) \
+  -evaluate-sequence mean -normalize \
+  \( mpr:in \( +clone -colorspace gray \) -fx 'log(u/max(v,1e-6)+1)' \) \
+  -compose multiply -composite -contrast-stretch 3x1% \
+  \( mpr:in -retinex 240x3+1.2 \) -metric rmse -compare \
+  -format '%[fx:%[distortion]<0.02]' info:-`
 ok "$result" "1"
 :
