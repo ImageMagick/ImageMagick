@@ -3895,7 +3895,15 @@ static void ComputePrincipleComponent(const float *covariance,
   row2.z = covariance[5];
   row2.w = 0.0f;
 
-  VectorInit(v,1.0f);
+  /*
+    Start from the row with the largest variance, a fixed vector can be
+    perpendicular to the principle component.
+  */
+  v=row0;
+  if (row1.y > row0.x)
+    v=row1;
+  if (row2.z > MagickMax(row0.x,row1.y))
+    v=row2;
 
   for (i=0; i < 8; i++)
   {
