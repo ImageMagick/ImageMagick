@@ -71,6 +71,7 @@ TESTS_TESTS = \
   tests/cli-jpeg.tap \
   tests/cli-mogrify.tap \
   tests/cli-morphology.tap \
+  tests/cli-palm.tap \
   tests/cli-pcx.tap \
   tests/cli-pdb.tap \
   tests/cli-pict.tap \
