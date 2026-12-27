@@ -677,9 +677,9 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (image_info->page != (char *) NULL)
     (void) ParseAbsoluteGeometry(image_info->page,&page);
   resolution=image->resolution;
-  page.width=CastDoubleToSizeT(((double) (page.width*resolution.x/
+  page.width=CastDoubleToSizeT(ceil((double) (page.width*resolution.x/
     delta.x)-0.5));
-  page.height=CastDoubleToSizeT(((double) (page.height*resolution.y/
+  page.height=CastDoubleToSizeT(ceil((double) (page.height*resolution.y/
     delta.y)-0.5));
   /*
     Determine page geometry from the Postscript bounding box.
@@ -695,9 +695,9 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) FormatImageProperty(image,"ps:HiResBoundingBox",
         "%gx%g%+.15g%+.15g",info.bounds.x2-info.bounds.x1,info.bounds.y2-
         info.bounds.y1,info.bounds.x1,info.bounds.y1);
-      page.width=CastDoubleToSizeT(((double) ((info.bounds.x2-
+      page.width=CastDoubleToSizeT(ceil((double) ((info.bounds.x2-
         info.bounds.x1)*resolution.x/delta.x)-0.5));
-      page.height=CastDoubleToSizeT(((double) ((info.bounds.y2-
+      page.height=CastDoubleToSizeT(ceil((double) ((info.bounds.y2-
         info.bounds.y1)*resolution.y/delta.y)-0.5));
     }
   fitPage=MagickFalse;
@@ -719,9 +719,9 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
           image=DestroyImage(image);
           return((Image *) NULL);
         }
-      page.width=CastDoubleToSizeT(((double) (page.width*
+      page.width=CastDoubleToSizeT(ceil((double) (page.width*
         image->resolution.x/delta.x)-0.5));
-      page.height=CastDoubleToSizeT(((double) (page.height*
+      page.height=CastDoubleToSizeT(ceil((double) (page.height*
         image->resolution.y/delta.y) -0.5));
       fitPage=MagickTrue;
     }
@@ -1676,7 +1676,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
         bounds.y2=(double) geometry.y+(scale.y+text_size);
         if ((image_info->adjoin != MagickFalse) &&
             (GetNextImageInList(image) != (Image *) NULL))
-          (void) CopyMagickString(buffer,"%%%%BoundingBox: (atend)\n",
+          (void) CopyMagickString(buffer,"%%BoundingBox: (atend)\n",
             MagickPathExtent);
         else
           {
@@ -1847,13 +1847,13 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
       bounds.x1=(double) geometry.x;
     if ((double) geometry.y < bounds.y1)
       bounds.y1=(double) geometry.y;
-    if ((double) (geometry.x+(ssize_t) geometry.width-1) > bounds.x2)
-      bounds.x2=(double) geometry.x+geometry.width-1;
-    if ((double) (geometry.y+((ssize_t) geometry.height+(ssize_t) text_size)-1) > bounds.y2)
-      bounds.y2=(double) geometry.y+(geometry.height+text_size)-1;
+    if ((double) (geometry.x+scale.x) > bounds.x2)
+      bounds.x2=(double) geometry.x+scale.x;
+    if ((double) (geometry.y+scale.y+text_size) > bounds.y2)
+      bounds.y2=(double) geometry.y+scale.y+text_size;
     value=GetImageProperty(image,"label",exception);
     if (value != (const char *) NULL)
-      (void) WriteBlobString(image,"%%%%PageResources: font Times-Roman\n");
+      (void) WriteBlobString(image,"%%PageResources: font Times-Roman\n");
     if (LocaleCompare(image_info->magick,"PS") != 0)
       (void) WriteBlobString(image,"userdict begin\n");
     (void) WriteBlobString(image,"DisplayImage\n");
@@ -2279,7 +2279,7 @@ static MagickBooleanType WritePSImage(const ImageInfo *image_info,Image *image,
     {
       (void) FormatLocaleString(buffer,MagickPathExtent,
         "%%%%BoundingBox: %.17g %.17g %.17g %.17g\n",ceil(bounds.x1-0.5),
-        ceil(bounds.y1-0.5),floor(bounds.x2-0.5),floor(bounds.y2-0.5));
+        ceil(bounds.y1-0.5),floor(bounds.x2+0.5),floor(bounds.y2+0.5));
       (void) WriteBlobString(image,buffer);
       (void) FormatLocaleString(buffer,MagickPathExtent,
         "%%%%HiResBoundingBox: %g %g %g %g\n",bounds.x1,bounds.y1,bounds.x2,

@@ -490,9 +490,9 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   (void) ParseAbsoluteGeometry(PSPageGeometry,&page);
   if (image_info->page != (char *) NULL)
     (void) ParseAbsoluteGeometry(image_info->page,&page);
-  page.width=CastDoubleToSizeT(((double) (page.width*
+  page.width=CastDoubleToSizeT(ceil((double) (page.width*
     image->resolution.x/delta.x)-0.5));
-  page.height=CastDoubleToSizeT(((double) (page.height*
+  page.height=CastDoubleToSizeT(ceil((double) (page.height*
     image->resolution.y/delta.y)-0.5));
   /*
     Determine page geometry from the PDF media box.
@@ -533,9 +533,9 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
           image=DestroyImage(image);
           return((Image *) NULL);
         }
-      page.width=CastDoubleToSizeT(((double) (page.width*
+      page.width=CastDoubleToSizeT(ceil((double) (page.width*
         image->resolution.x/delta.x)-0.5));
-      page.height=CastDoubleToSizeT(((double) (page.height*
+      page.height=CastDoubleToSizeT(ceil((double) (page.height*
         image->resolution.y/delta.y)-0.5));
       fitPage=MagickTrue;
     }
