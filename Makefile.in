@@ -6352,61 +6352,61 @@ tests_guided_filter_LDFLAGS = $(LDFLAGS)
 tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 TESTS_TESTS = \
-  tests/cli-ase.tap \
+  tests/cli/coders/ase.tap \
   tests/cli-alpha-export.tap \
-  tests/cli-bgr.tap \
-  tests/cli-bmp.tap \
+  tests/cli/coders/bgr.tap \
+  tests/cli/coders/bmp.tap \
   tests/cli-colors.tap \
   tests/cli-colorspace.tap \
   tests/cli-compose-formulas.tap \
   tests/cli-distort.tap \
-  tests/cli-djvu.tap \
-  tests/cli-dpx.tap \
+  tests/cli/coders/djvu.tap \
+  tests/cli/coders/dpx.tap \
   tests/cli-encoder-stream.tap \
   tests/cli-exif.tap \
   tests/cli-exif-color.tap \
-  tests/cli-exr.tap \
+  tests/cli/coders/exr.tap \
   tests/cli-fx.tap \
-  tests/cli-gif.tap \
+  tests/cli/coders/gif.tap \
   tests/cli-gzip.tap \
-  tests/cli-gray.tap \
-  tests/cli-hdr.tap \
-  tests/cli-heic.tap \
-  tests/cli-icon.tap \
-  tests/cli-jpeg.tap \
+  tests/cli/coders/gray.tap \
+  tests/cli/coders/hdr.tap \
+  tests/cli/coders/heic.tap \
+  tests/cli/coders/icon.tap \
+  tests/cli/coders/jpeg.tap \
   tests/cli-mogrify.tap \
   tests/cli-morphology.tap \
-  tests/cli-miff.tap \
-  tests/cli-palm.tap \
-  tests/cli-pam.tap \
-  tests/cli-pcx.tap \
-  tests/cli-pdb.tap \
-  tests/cli-pict.tap \
+  tests/cli/coders/miff.tap \
+  tests/cli/coders/palm.tap \
+  tests/cli/coders/pam.tap \
+  tests/cli/coders/pcx.tap \
+  tests/cli/coders/pdb.tap \
+  tests/cli/coders/pict.tap \
   tests/cli-pipe.tap \
-  tests/cli-pnm.tap \
-  tests/cli-png.tap \
+  tests/cli/coders/pnm.tap \
+  tests/cli/coders/png.tap \
   tests/cli-policy.tap \
   tests/cli-property.tap \
-  tests/cli-ps.tap \
-  tests/cli-psd.tap \
+  tests/cli/coders/ps.tap \
+  tests/cli/coders/psd.tap \
   tests/cli-reader-blob-size.tap \
   tests/cli-reader-size-overflows.tap \
-  tests/cli-svg.tap \
+  tests/cli/coders/svg.tap \
   tests/cli-retinex.tap \
-  tests/cli-rla.tap \
+  tests/cli/coders/rla.tap \
   tests/cli-similarity.tap \
-  tests/cli-sixel.tap \
+  tests/cli/coders/sixel.tap \
   tests/cli-statistic.tap \
-  tests/cli-sun.tap \
-  tests/cli-tiff.tap \
-  tests/cli-uhdr.tap \
-  tests/cli-uhdr-encoder.tap \
-  tests/cli-uhdr-resize-filter.tap \
-  tests/cli-webp-animation.tap \
-  tests/cli-webp.tap \
-  tests/cli-xcf.tap \
+  tests/cli/coders/sun.tap \
+  tests/cli/coders/tiff.tap \
+  tests/cli/coders/uhdr.tap \
+  tests/cli/coders/uhdr-encoder.tap \
+  tests/cli/coders/uhdr-resize-filter.tap \
+  tests/cli/coders/webp-animation.tap \
+  tests/cli/coders/webp.tap \
+  tests/cli/coders/xcf.tap \
   tests/cli-xmp.tap \
-  tests/cli-video.tap \
+  tests/cli/coders/video.tap \
   tests/validate-colorspace.tap \
   tests/validate-compare.tap \
   tests/validate-composite.tap \
