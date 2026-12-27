@@ -370,10 +370,6 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         break;
     if (((MagickSizeType) image->columns*image->rows/255) > GetBlobSize(image))
       ThrowPCXException(CorruptImageError,"InsufficientImageDataInFile");
-    status=SetImageExtent(image,image->columns,image->rows,exception);
-    if (status == MagickFalse)
-      ThrowPCXException(exception->severity,exception->reason);
-    (void) SetImageBackgroundColor(image,exception);
     (void) memset(pcx_colormap,0,sizeof(pcx_colormap));
     count=ReadBlob(image,3*image->colors,pcx_colormap);
     if (count != (ssize_t) (3*image->colors))
@@ -389,6 +385,36 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowPCXException(CorruptImageError,"ImproperImageHeader");
     if ((pcx_info.bits_per_pixel*pcx_info.planes) >= 64)
       ThrowPCXException(CorruptImageError,"ImproperImageHeader");
+    pcx_info.bytes_per_line=ReadBlobLSBShort(image);
+    pcx_info.palette_info=ReadBlobLSBShort(image);
+    pcx_info.horizontal_screensize=ReadBlobLSBShort(image);
+    pcx_info.vertical_screensize=ReadBlobLSBShort(image);
+    for (i=0; i < 54; i++)
+      (void) ReadBlobByte(image);
+    /*
+      Validate the image data size before the pixel cache is allocated.
+    */
+    if (HeapOverflowSanityCheckGetSize(image->rows,(size_t) pcx_info.bytes_per_line,&pcx_packets) != MagickFalse)
+      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
+    if (HeapOverflowSanityCheckGetSize(pcx_packets,(size_t) pcx_info.planes,&pcx_packets) != MagickFalse)
+      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
+    if ((size_t) (pcx_info.bits_per_pixel*pcx_info.planes*image->columns) > (pcx_packets*8U))
+      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
+    if ((MagickSizeType) (pcx_packets/32+128) > GetBlobSize(image))
+      ThrowPCXException(CorruptImageError,"InsufficientImageDataInFile");
+    {
+      size_t bytes_per_line = image->columns*pcx_info.bits_per_pixel;
+      if (bytes_per_line != 0)
+        bytes_per_line+=7U;
+      if (bytes_per_line != 0)
+        bytes_per_line/=8U;
+      if ((bytes_per_line == 0) || (pcx_info.bytes_per_line < bytes_per_line))
+        ThrowPCXException(CorruptImageError,"ImproperImageHeader");
+    }
+    status=SetImageExtent(image,image->columns,image->rows,exception);
+    if (status == MagickFalse)
+      ThrowPCXException(exception->severity,exception->reason);
+    (void) SetImageBackgroundColor(image,exception);
     one=1;
     if ((pcx_info.bits_per_pixel != 8) || (pcx_info.planes == 1))
       if ((pcx_info.version == 3) || (pcx_info.version == 5) ||
@@ -406,32 +432,9 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->colormap[i].green=ScaleCharToQuantum(*p++);
       image->colormap[i].blue=ScaleCharToQuantum(*p++);
     }
-    pcx_info.bytes_per_line=ReadBlobLSBShort(image);
-    pcx_info.palette_info=ReadBlobLSBShort(image);
-    pcx_info.horizontal_screensize=ReadBlobLSBShort(image);
-    pcx_info.vertical_screensize=ReadBlobLSBShort(image);
-    for (i=0; i < 54; i++)
-      (void) ReadBlobByte(image);
     /*
       Read image data.
     */
-    if (HeapOverflowSanityCheckGetSize(image->rows,(size_t) pcx_info.bytes_per_line,&pcx_packets) != MagickFalse)
-      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    if (HeapOverflowSanityCheckGetSize(pcx_packets,(size_t) pcx_info.planes,&pcx_packets) != MagickFalse)
-      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    if ((size_t) (pcx_info.bits_per_pixel*pcx_info.planes*image->columns) > (pcx_packets*8U))
-      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    if ((MagickSizeType) (pcx_packets/32+128) > GetBlobSize(image))
-      ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    {
-      size_t bytes_per_line = image->columns*pcx_info.bits_per_pixel;
-      if (bytes_per_line != 0)
-        bytes_per_line+=7U;
-      if (bytes_per_line != 0)
-        bytes_per_line/=8U;
-      if ((bytes_per_line == 0) || (pcx_info.bytes_per_line < bytes_per_line))
-        ThrowPCXException(CorruptImageError,"ImproperImageHeader");
-    }
     scanline=(unsigned char *) AcquireQuantumMemory(MagickMax(image->columns,
       pcx_info.bytes_per_line),MagickMax(pcx_info.planes,8)*sizeof(*scanline));
     pixel_info=AcquireVirtualMemory(pcx_packets,2*sizeof(*pixels));
