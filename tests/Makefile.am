@@ -22,7 +22,7 @@ TESTS_CHECK_PGRMS = \
   tests/resize-filter-pixels \
   tests/guided-filter
 
-tests_validate_SOURCES  = tests/validate.c tests/validate.h
+tests_validate_SOURCES  = tests/validation/validate.c tests/validation/validate.h
 tests_validate_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_validate_LDFLAGS  = $(LDFLAGS)
 tests_validate_LDADD    = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
@@ -110,18 +110,18 @@ TESTS_TESTS = \
   tests/cli/coders/xcf.tap \
   tests/cli/profiles/xmp.tap \
   tests/cli/coders/video.tap \
-  tests/validate-colorspace.tap \
-  tests/validate-compare.tap \
-  tests/validate-composite.tap \
-  tests/validate-convert.tap \
-  tests/validate-formats-disk.tap \
-  tests/validate-formats-map.tap \
-  tests/validate-formats-memory.tap \
-  tests/validate-identify.tap \
-  tests/validate-import.tap \
-  tests/validate-magick.tap \
-  tests/validate-montage.tap \
-  tests/validate-stream.tap \
+  tests/validation/validate-colorspace.tap \
+  tests/validation/validate-compare.tap \
+  tests/validation/validate-composite.tap \
+  tests/validation/validate-convert.tap \
+  tests/validation/validate-formats-disk.tap \
+  tests/validation/validate-formats-map.tap \
+  tests/validation/validate-formats-memory.tap \
+  tests/validation/validate-identify.tap \
+  tests/validation/validate-import.tap \
+  tests/validation/validate-magick.tap \
+  tests/validation/validate-montage.tap \
+  tests/validation/validate-stream.tap \
   tests/drawtest.tap \
   tests/guided-filter.tap \
   tests/resize-filter-pixels.tap \

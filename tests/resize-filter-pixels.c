@@ -38,7 +38,7 @@
   case, the write mask of the mask case, and the channels outside the
   channel mask of the red-only and cyan-only cases.
 
-  tests/validate.c cannot express this contract. It round-trips image
+  tests/validation/validate.c cannot express this contract. It round-trips image
   formats and compares them with root-mean-square error, accepting a
   normalized error of 0.003. At Q16 that is an RMSE of about 197 quanta,
   so both a one-quantum boundary and a missed exact sample stay inside

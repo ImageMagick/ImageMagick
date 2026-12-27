@@ -2204,7 +2204,8 @@ tests_resize_filter_pixels_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
 	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
 	$(AM_CFLAGS) $(CFLAGS) $(tests_resize_filter_pixels_LDFLAGS) \
 	$(LDFLAGS) -o $@
-am_tests_validate_OBJECTS = tests/validate-validate.$(OBJEXT)
+am_tests_validate_OBJECTS =  \
+	tests/validation/validate-validate.$(OBJEXT)
 tests_validate_OBJECTS = $(am_tests_validate_OBJECTS)
 tests_validate_DEPENDENCIES = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) \
 	$(am__DEPENDENCIES_1)
@@ -2701,8 +2702,8 @@ am__depfiles_remade = ./$(DEPDIR)/dummy.Po \
 	tests/$(DEPDIR)/drawtest-drawtest.Po \
 	tests/$(DEPDIR)/guided_filter-guided-filter.Po \
 	tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po \
-	tests/$(DEPDIR)/validate-validate.Po \
 	tests/$(DEPDIR)/wandtest-wandtest.Po \
+	tests/validation/$(DEPDIR)/validate-validate.Po \
 	utilities/$(DEPDIR)/magick.Po
 am__mv = mv -f
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
@@ -6330,7 +6331,7 @@ TESTS_CHECK_PGRMS = \
   tests/resize-filter-pixels \
   tests/guided-filter
 
-tests_validate_SOURCES = tests/validate.c tests/validate.h
+tests_validate_SOURCES = tests/validation/validate.c tests/validation/validate.h
 tests_validate_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_validate_LDFLAGS = $(LDFLAGS)
 tests_validate_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
@@ -6353,72 +6354,77 @@ tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 TESTS_TESTS = \
   tests/cli/coders/ase.tap \
-  tests/cli-alpha-export.tap \
+  tests/cli/options/alpha.tap \
   tests/cli/coders/bgr.tap \
   tests/cli/coders/bmp.tap \
-  tests/cli-colors.tap \
-  tests/cli-colorspace.tap \
-  tests/cli-compose-formulas.tap \
-  tests/cli-distort.tap \
+  tests/cli/options/colors.tap \
+  tests/cli/options/colorspace.tap \
+  tests/cli/options/compose-formulas.tap \
+  tests/cli/options/distort.tap \
+  tests/cli/coders/dds.tap \
   tests/cli/coders/djvu.tap \
   tests/cli/coders/dpx.tap \
-  tests/cli-encoder-stream.tap \
-  tests/cli-exif.tap \
-  tests/cli-exif-color.tap \
+  tests/cli/encoder-stream.tap \
+  tests/cli/profiles/exif.tap \
+  tests/cli/profiles/exif-color.tap \
   tests/cli/coders/exr.tap \
-  tests/cli-fx.tap \
+  tests/cli/coders/fl32.tap \
+  tests/cli/fx.tap \
   tests/cli/coders/gif.tap \
-  tests/cli-gzip.tap \
+  tests/cli/gzip.tap \
   tests/cli/coders/gray.tap \
   tests/cli/coders/hdr.tap \
   tests/cli/coders/heic.tap \
   tests/cli/coders/icon.tap \
+  tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
-  tests/cli-mogrify.tap \
-  tests/cli-morphology.tap \
+  tests/cli/mogrify.tap \
+  tests/cli/options/morphology.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/palm.tap \
   tests/cli/coders/pam.tap \
   tests/cli/coders/pcx.tap \
   tests/cli/coders/pdb.tap \
   tests/cli/coders/pict.tap \
-  tests/cli-pipe.tap \
+  tests/cli/pipe.tap \
   tests/cli/coders/pnm.tap \
   tests/cli/coders/png.tap \
-  tests/cli-policy.tap \
-  tests/cli-property.tap \
+  tests/cli/policy.tap \
+  tests/cli/property.tap \
   tests/cli/coders/ps.tap \
   tests/cli/coders/psd.tap \
-  tests/cli-reader-blob-size.tap \
-  tests/cli-reader-size-overflows.tap \
+  tests/cli/reader-blob-size.tap \
+  tests/cli/options/read-write.tap \
   tests/cli/coders/svg.tap \
-  tests/cli-retinex.tap \
+  tests/cli/options/retinex.tap \
   tests/cli/coders/rla.tap \
-  tests/cli-similarity.tap \
+  tests/cli/similarity.tap \
   tests/cli/coders/sixel.tap \
-  tests/cli-statistic.tap \
+  tests/cli/coders/sct.tap \
+  tests/cli/options/statistic.tap \
   tests/cli/coders/sun.tap \
   tests/cli/coders/tiff.tap \
+  tests/cli/coders/txt.tap \
   tests/cli/coders/uhdr.tap \
   tests/cli/coders/uhdr-encoder.tap \
   tests/cli/coders/uhdr-resize-filter.tap \
   tests/cli/coders/webp-animation.tap \
   tests/cli/coders/webp.tap \
   tests/cli/coders/xcf.tap \
-  tests/cli-xmp.tap \
+  tests/cli/profiles/xmp.tap \
   tests/cli/coders/video.tap \
-  tests/validate-colorspace.tap \
-  tests/validate-compare.tap \
-  tests/validate-composite.tap \
-  tests/validate-convert.tap \
-  tests/validate-formats-disk.tap \
-  tests/validate-formats-map.tap \
-  tests/validate-formats-memory.tap \
-  tests/validate-identify.tap \
-  tests/validate-import.tap \
-  tests/validate-magick.tap \
-  tests/validate-montage.tap \
-  tests/validate-stream.tap \
+  tests/validation/validate-colorspace.tap \
+  tests/validation/validate-compare.tap \
+  tests/validation/validate-composite.tap \
+  tests/validation/validate-convert.tap \
+  tests/validation/validate-formats-disk.tap \
+  tests/validation/validate-formats-map.tap \
+  tests/validation/validate-formats-memory.tap \
+  tests/validation/validate-identify.tap \
+  tests/validation/validate-import.tap \
+  tests/validation/validate-magick.tap \
+  tests/validation/validate-montage.tap \
+  tests/validation/validate-stream.tap \
   tests/drawtest.tap \
   tests/guided-filter.tap \
   tests/resize-filter-pixels.tap \
@@ -6428,15 +6434,15 @@ TESTS_EXTRA_DIST = \
   tests/common.shi \
   tests/input/rose.pnm \
   tests/input/cli-uhdr-iptc.jpg \
-  tests/input/input_svg_font_shorthand.svg \
-  tests/input/input_svg_gradient_transform.svg \
-  tests/input/input_svg_inline_style.svg \
-  tests/input/input_256c.miff \
-  tests/input/input_bilevel.miff \
-  tests/input/input_gray.miff \
-  tests/input/input_gray_opacity.xcf \
-  tests/input/input_rgb_opacity.xcf \
-  tests/input/input_truecolor.miff \
+  tests/input/svg_font_shorthand.svg \
+  tests/input/svg_gradient_transform.svg \
+  tests/input/svg_inline_style.svg \
+  tests/input/256c.miff \
+  tests/input/bilevel.miff \
+  tests/input/gray.miff \
+  tests/input/gray_opacity.xcf \
+  tests/input/rgb_opacity.xcf \
+  tests/input/truecolor.miff \
   tests/input/sequence.miff \
   tests/input/resize-filter-pixels.q16.txt \
   $(TESTS_TESTS)
@@ -8502,8 +8508,15 @@ tests/resize_filter_pixels-resize-filter-pixels.$(OBJEXT):  \
 tests/resize-filter-pixels$(EXEEXT): $(tests_resize_filter_pixels_OBJECTS) $(tests_resize_filter_pixels_DEPENDENCIES) $(EXTRA_tests_resize_filter_pixels_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/resize-filter-pixels$(EXEEXT)
 	$(AM_V_CCLD)$(tests_resize_filter_pixels_LINK) $(tests_resize_filter_pixels_OBJECTS) $(tests_resize_filter_pixels_LDADD) $(LIBS)
-tests/validate-validate.$(OBJEXT): tests/$(am__dirstamp) \
-	tests/$(DEPDIR)/$(am__dirstamp)
+tests/validation/$(am__dirstamp):
+	@$(MKDIR_P) tests/validation
+	@: >>tests/validation/$(am__dirstamp)
+tests/validation/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) tests/validation/$(DEPDIR)
+	@: >>tests/validation/$(DEPDIR)/$(am__dirstamp)
+tests/validation/validate-validate.$(OBJEXT):  \
+	tests/validation/$(am__dirstamp) \
+	tests/validation/$(DEPDIR)/$(am__dirstamp)
 
 tests/validate$(EXEEXT): $(tests_validate_OBJECTS) $(tests_validate_DEPENDENCIES) $(EXTRA_tests_validate_DEPENDENCIES) tests/$(am__dirstamp)
 	@rm -f tests/validate$(EXEEXT)
@@ -8577,6 +8590,7 @@ mostlyclean-compile:
 	-rm -f filters/*.$(OBJEXT)
 	-rm -f filters/*.lo
 	-rm -f tests/*.$(OBJEXT)
+	-rm -f tests/validation/*.$(OBJEXT)
 	-rm -f utilities/*.$(OBJEXT)
 
 distclean-compile:
@@ -9041,8 +9055,8 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/drawtest-drawtest.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/guided_filter-guided-filter.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/validate-validate.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/wandtest-wandtest.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/validation/$(DEPDIR)/validate-validate.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@utilities/$(DEPDIR)/magick.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
@@ -12008,19 +12022,19 @@ tests/resize_filter_pixels-resize-filter-pixels.obj: tests/resize-filter-pixels.
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_resize_filter_pixels_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/resize_filter_pixels-resize-filter-pixels.obj `if test -f 'tests/resize-filter-pixels.c'; then $(CYGPATH_W) 'tests/resize-filter-pixels.c'; else $(CYGPATH_W) '$(srcdir)/tests/resize-filter-pixels.c'; fi`
 
-tests/validate-validate.o: tests/validate.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/validate-validate.o -MD -MP -MF tests/$(DEPDIR)/validate-validate.Tpo -c -o tests/validate-validate.o `test -f 'tests/validate.c' || echo '$(srcdir)/'`tests/validate.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/validate-validate.Tpo tests/$(DEPDIR)/validate-validate.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/validate.c' object='tests/validate-validate.o' libtool=no @AMDEPBACKSLASH@
+tests/validation/validate-validate.o: tests/validation/validate.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/validation/validate-validate.o -MD -MP -MF tests/validation/$(DEPDIR)/validate-validate.Tpo -c -o tests/validation/validate-validate.o `test -f 'tests/validation/validate.c' || echo '$(srcdir)/'`tests/validation/validate.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/validation/$(DEPDIR)/validate-validate.Tpo tests/validation/$(DEPDIR)/validate-validate.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/validation/validate.c' object='tests/validation/validate-validate.o' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/validate-validate.o `test -f 'tests/validate.c' || echo '$(srcdir)/'`tests/validate.c
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/validation/validate-validate.o `test -f 'tests/validation/validate.c' || echo '$(srcdir)/'`tests/validation/validate.c
 
-tests/validate-validate.obj: tests/validate.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/validate-validate.obj -MD -MP -MF tests/$(DEPDIR)/validate-validate.Tpo -c -o tests/validate-validate.obj `if test -f 'tests/validate.c'; then $(CYGPATH_W) 'tests/validate.c'; else $(CYGPATH_W) '$(srcdir)/tests/validate.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/validate-validate.Tpo tests/$(DEPDIR)/validate-validate.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/validate.c' object='tests/validate-validate.obj' libtool=no @AMDEPBACKSLASH@
+tests/validation/validate-validate.obj: tests/validation/validate.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/validation/validate-validate.obj -MD -MP -MF tests/validation/$(DEPDIR)/validate-validate.Tpo -c -o tests/validation/validate-validate.obj `if test -f 'tests/validation/validate.c'; then $(CYGPATH_W) 'tests/validation/validate.c'; else $(CYGPATH_W) '$(srcdir)/tests/validation/validate.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/validation/$(DEPDIR)/validate-validate.Tpo tests/validation/$(DEPDIR)/validate-validate.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/validation/validate.c' object='tests/validation/validate-validate.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/validate-validate.obj `if test -f 'tests/validate.c'; then $(CYGPATH_W) 'tests/validate.c'; else $(CYGPATH_W) '$(srcdir)/tests/validate.c'; fi`
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_validate_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o tests/validation/validate-validate.obj `if test -f 'tests/validation/validate.c'; then $(CYGPATH_W) 'tests/validation/validate.c'; else $(CYGPATH_W) '$(srcdir)/tests/validation/validate.c'; fi`
 
 tests/wandtest-wandtest.o: tests/wandtest.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(tests_wandtest_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT tests/wandtest-wandtest.o -MD -MP -MF tests/$(DEPDIR)/wandtest-wandtest.Tpo -c -o tests/wandtest-wandtest.o `test -f 'tests/wandtest.c' || echo '$(srcdir)/'`tests/wandtest.c
@@ -13333,6 +13347,8 @@ distclean-generic:
 	-$(am__rm_f) filters/$(am__dirstamp)
 	-$(am__rm_f) tests/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) tests/$(am__dirstamp)
+	-$(am__rm_f) tests/validation/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) tests/validation/$(am__dirstamp)
 	-$(am__rm_f) utilities/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) utilities/$(am__dirstamp)
 
@@ -13808,8 +13824,8 @@ distclean: distclean-am
 	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
 	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
 	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-	-rm -f tests/$(DEPDIR)/validate-validate.Po
 	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po
+	-rm -f tests/validation/$(DEPDIR)/validate-validate.Po
 	-rm -f utilities/$(DEPDIR)/magick.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
@@ -14325,8 +14341,8 @@ maintainer-clean: maintainer-clean-am
 	-rm -f tests/$(DEPDIR)/drawtest-drawtest.Po
 	-rm -f tests/$(DEPDIR)/guided_filter-guided-filter.Po
 	-rm -f tests/$(DEPDIR)/resize_filter_pixels-resize-filter-pixels.Po
-	-rm -f tests/$(DEPDIR)/validate-validate.Po
 	-rm -f tests/$(DEPDIR)/wandtest-wandtest.Po
+	-rm -f tests/validation/$(DEPDIR)/validate-validate.Po
 	-rm -f utilities/$(DEPDIR)/magick.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic \
