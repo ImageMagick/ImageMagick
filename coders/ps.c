@@ -1098,7 +1098,7 @@ static inline unsigned char *PopHexPixel(const char hex_digits[][3],
   const char
     *hex;
 
-  hex=hex_digits[pixel];
+  hex=hex_digits[pixel < 256 ? pixel : 0];
   *pixels++=(unsigned char) (*hex++ & 0xff);
   *pixels++=(unsigned char) (*hex & 0xff);
   return(pixels);
