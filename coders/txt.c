@@ -755,9 +755,6 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
     QuantumAny
       range = 0;
 
-    size_t
-      channels;
-
     ssize_t
       y;
 
@@ -766,14 +763,6 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
     LocaleLower(colorspace);
     image->depth=GetImageQuantumDepth(image,MagickTrue);
     range=GetQuantumRange(image->depth);
-    channels=((image->colorspace == LinearGRAYColorspace) ||
-      (image->colorspace == GRAYColorspace)) ? 1 : 3;
-    if (image->colorspace == CMYKColorspace)
-      channels++;
-    if ((image->alpha_trait != UndefinedPixelTrait) &&
-        (GetPixelAlphaTraits(image) != UndefinedPixelTrait))
-      channels++;
-    channels+=image->number_meta_channels;
     if (image->alpha_trait != UndefinedPixelTrait)
       (void) ConcatenateMagickString(colorspace,"a",MagickPathExtent);
     if (sparse_color == MagickFalse)
@@ -808,6 +797,9 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
         char
           tuple[MagickPathExtent];
 
+        const char
+          *separator;
+
         ssize_t
           i;
 
@@ -835,21 +827,25 @@ static MagickBooleanType WriteTXTImage(const ImageInfo *image_info,Image *image,
           }
         (void) FormatLocaleString(buffer,MagickPathExtent,"%.17g,%.17g: (",
           (double) x,(double) y);
-        for (i=0; i < (ssize_t) channels; i++)
+        /*
+          Write the stored value of each color, alpha, and meta channel, even
+          those the channel mask excludes, so the tuple agrees with the hex
+          value.  The index and mask channels are not part of the tuple.
+        */
+        separator="";
+        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
         {
-          PixelChannel pixel_channel = GetPixelChannelChannel(image,i);
-          QuantumAny channel = 0;
+          PixelChannel channel = GetPixelChannelChannel(image,i);
 
-          if (((GetPixelChannelTraits(image,pixel_channel) &
-              UpdatePixelTrait) != 0) ||
-              ((pixel_channel == AlphaPixelChannel) &&
-              (image->alpha_trait != UndefinedPixelTrait)))
-            channel=ScaleQuantumToAny(p[i],range);
-          (void) FormatLocaleString(tuple,MagickPathExtent,"%.17g",
-            (double) channel);
+          if ((channel >= IndexPixelChannel) && (channel < MetaPixelChannels))
+            continue;
+          if ((channel == AlphaPixelChannel) &&
+              (image->alpha_trait == UndefinedPixelTrait))
+            continue;
+          (void) FormatLocaleString(tuple,MagickPathExtent,"%s%.17g",separator,
+            (double) ScaleQuantumToAny(p[i],range));
           (void) ConcatenateMagickString(buffer,tuple,MagickPathExtent);
-          if ((i+1) < (ssize_t) channels)
-            (void) ConcatenateMagickString(buffer,",",MagickPathExtent);
+          separator=",";
         }
         (void) ConcatenateMagickString(buffer,")  ",MagickPathExtent);
         GetColorTuple(&pixel,MagickTrue,tuple);

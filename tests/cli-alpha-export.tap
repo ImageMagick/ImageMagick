@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..40"
+echo "1..50"
 
 # First pixel alpha, read back at depth 8.
 read_alpha() {
@@ -38,6 +38,11 @@ fl32_header() {
 # Number of components in the first pixel tuple of a TXT file.
 txt_tuple() {
   sed -n '2p' "$1" | cut -d'(' -f2 | cut -d')' -f1 | awk -F, '{print NF}'
+}
+
+# First pixel tuple of a TXT file.
+txt_pixel() {
+  sed -n '2p' "$1" | cut -d'(' -f2 | cut -d')' -f1
 }
 
 # Component N of the first pixel tuple of a TXT file.
@@ -85,7 +90,7 @@ actual=$(${MAGICK} identify -format '%C' dds:alpha_dds_out.dds)
 [ "$actual" = "DXT1" ] && echo "ok" || echo "not ok # dxt1 option: $actual"
 
 # A channel mask that excludes a color channel before alpha must not shift the
-# FL32 channel count or leak excluded TXT channels.
+# FL32 channel count.  TXT writes the stored value of the excluded channels.
 for mask in RG RB GB; do
   for pre in "" "-alpha Associate"; do
     ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' $pre -channel ${mask} \
@@ -96,26 +101,53 @@ for mask in RG RB GB; do
 done
 
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel R txt:alpha_txt_out.txt
-check "TXT -channel R" "255 0 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+check "TXT -channel R" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG txt:alpha_txt_out.txt
-check "TXT -channel RG" "255 128 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+check "TXT -channel RG" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
   -channel R txt:alpha_txt_out.txt
-check "TXT -alpha Associate -channel R" "64 0 0 64" \
+check "TXT -alpha Associate -channel R" "64 32 16 64" \
   "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
   -channel RG txt:alpha_txt_out.txt
-check "TXT -alpha Associate -channel RG" "64 32 0 64" \
+check "TXT -alpha Associate -channel RG" "64 32 16 64" \
   "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel A txt:alpha_txt_out.txt
-check "TXT -channel A" "0 0 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+check "TXT -channel A" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
 
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG \
   miff:alpha_mask.miff
 ${MAGICK} miff:alpha_mask.miff fl32:alpha_fl32_out.fl32
 check "MIFF mask RG FL32" "64" "$(read_alpha fl32 alpha_fl32_out.fl32)"
 ${MAGICK} miff:alpha_mask.miff txt:alpha_txt_out.txt
-check "MIFF mask RG TXT" "255 128 0 64" "$(read_rgba txt alpha_txt_out.txt)"
+check "MIFF mask RG TXT" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
+
+# An active channel mask must not make the TXT tuple disagree with the hex value.
+for mask in R G B RG; do
+  ${MAGICK} -size 1x1 'xc:rgb(200,128,64)' -depth 8 -channel ${mask} \
+    txt:alpha_txt_out.txt
+  check "TXT opaque -channel ${mask}" "200,128,64" \
+    "$(txt_pixel alpha_txt_out.txt)"
+done
+actual=$(${MAGICK} -size 1x1 'xc:rgb(200,128,64)' -depth 8 -channel R \
+  -evaluate multiply 0.5 txt:- | sed -n '2p' | cut -d' ' -f2-4)
+check "TXT -channel R -evaluate" "(100,128,64)  #648040" "$actual"
+${MAGICK} -size 1x1 'xc:cmyk(10,20,30,40)' -depth 8 -channel C \
+  txt:alpha_txt_out.txt
+check "TXT CMYK -channel C" "10,20,30,40" "$(txt_pixel alpha_txt_out.txt)"
+
+# Meta channels are written, but the index and mask channels stored in front of
+# them are not.
+printf '0,0:80%%,60%%,40%%,20%%,100%%\n' > alpha_meta.txt
+write_meta() {
+  ${MAGICK} -size 1x1 -depth 8 -colorspace sRGB -define ftxt:nummeta=2 \
+    ftxt:alpha_meta.txt "$@" txt:alpha_txt_out.txt
+  check "TXT meta $*" "204,153,102,51,255" "$(txt_pixel alpha_txt_out.txt)"
+}
+write_meta
+write_meta -channel R
+write_meta -type Palette
+write_meta -write-mask xc:gray50
 
 printf '0,0:65535,32768,16384,16384,8192\n1,0:65535,32768,16384,16384,8192\n' \
   > alpha_meta.txt
@@ -132,10 +164,10 @@ ${MAGICK} -size 2x1 'xc:rgba(64,32,16,0.25)' -colorspace CMYK -alpha Associate \
 actual="$(fl32_header alpha_fl32_out.fl32) $(read_alpha fl32 alpha_fl32_out.fl32)"
 check "CMYK channel RGB Associate FL32" "04000000 64" "$actual"
 ${MAGICK} -size 2x1 'xc:rgba(64,32,16,0.25)' -colorspace CMYK -alpha Associate \
-  -channel RGB txt:alpha_txt_out.txt
+  -channel RGB -depth 8 txt:alpha_txt_out.txt
 check "CMYK channel RGB Associate TXT components" "5" \
   "$(txt_tuple alpha_txt_out.txt)"
-check "CMYK channel RGB Associate TXT K" "0" \
+check "CMYK channel RGB Associate TXT K" "48" \
   "$(txt_value alpha_txt_out.txt 4)"
 check "CMYK channel RGB Associate TXT alpha" "64" \
   "$(read_alpha txt alpha_txt_out.txt)"
