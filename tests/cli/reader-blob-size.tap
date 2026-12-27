@@ -526,7 +526,7 @@ check_reject 36 "OTB impossible dimensions rejected before pixel cache" \
 { printf '\000\000\000\000\000\100\000\000\000\100\000\000\000\000\000\000\001\000\000\000x'; zeros 20000; } > reader_blob_size_out.mat
 check_reject 37 "MAT v4 impossible dimensions rejected before pixel cache" \
   mat:reader_blob_size_out.mat
-{ printf 'BM\152\117\000\000\000\000\000\000\066\000\000\000\050\000\000\000\000\100\000\000\000\100\000\000\001\000\030\000'; zeros 24; zeros 20000; } > reader_blob_size_out.bmp
+{ printf 'BM\126\116\000\000\000\000\000\000\066\000\000\000\050\000\000\000\000\100\000\000\000\100\000\000\001\000\030\000'; zeros 24; zeros 20000; } > reader_blob_size_out.bmp
 check_reject 38 "BMP impossible dimensions rejected before pixel cache" \
   bmp:reader_blob_size_out.bmp
 # 39. Complete small OTB (from a pipe), MAT v4 and BMP files decode.
