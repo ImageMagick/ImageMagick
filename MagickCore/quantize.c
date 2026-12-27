@@ -3499,9 +3499,8 @@ MagickExport MagickBooleanType QuantizeImage(const QuantizeInfo *quantize_info,I
     There is nothing to dither if the colormap can hold all colors of the image.
   */
   if ((cube_info->quantize_info->dither_method != NoDitherMethod) &&
-      (IdentifyPaletteImage(image,exception) != MagickFalse) &&
-      ((maximum_colors >= 256) ||
-       (GetNumberColors(image,(FILE *) NULL,exception) <= maximum_colors)))
+      (IdentifyPaletteImage(image,exception) != MagickFalse) && ((maximum_colors >= 256) ||
+      (GetNumberColors(image,(FILE *) NULL,exception) <= maximum_colors)))
     cube_info->quantize_info->dither_method=NoDitherMethod;
   status=ClassifyImageColors(cube_info,image,exception);
   if (status != MagickFalse)
