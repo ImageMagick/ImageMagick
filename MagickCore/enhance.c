@@ -1014,6 +1014,25 @@ MagickExport MagickBooleanType ClutImage(Image *image,const Image *clut_image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline void ApplyColorDecisionList(const PixelInfo *cdl_map,
+  const double saturation,double *red,double *green,double *blue)
+{
+  double
+    luma;
+
+  /*
+    The saturation is applied to the result of the slope, offset, and power.
+  */
+  *red=cdl_map[ScaleQuantumToMap(ClampToQuantum(*red))].red;
+  *green=cdl_map[ScaleQuantumToMap(ClampToQuantum(*green))].green;
+  *blue=cdl_map[ScaleQuantumToMap(ClampToQuantum(*blue))].blue;
+  luma=0.21267*(*red)+0.71526*(*green)+0.07217*(*blue);
+  *red=(double) ClampToQuantum(luma+saturation*(*red-luma));
+  *green=(double) ClampToQuantum(luma+saturation*(*green-luma));
+  *blue=(double) ClampToQuantum(luma+saturation*(*blue-luma));
+}
+
 MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
   const char *color_correction_collection,ExceptionInfo *exception)
 {
@@ -1099,7 +1118,7 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
   color_correction.blue.slope=1.0;
   color_correction.blue.offset=0.0;
   color_correction.blue.power=1.0;
-  color_correction.saturation=0.0;
+  color_correction.saturation=1.0;
   sop=GetXMLTreeChild(cc,"SOPNode");
   if (sop != (XMLTreeInfo *) NULL)
     {
@@ -1206,7 +1225,9 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
           }
         }
     }
-  sat=GetXMLTreeChild(cc,"SATNode");
+  sat=GetXMLTreeChild(cc,"SatNode");
+  if (sat == (XMLTreeInfo *) NULL)
+    sat=GetXMLTreeChild(cc,"SATNode");
   if (sat != (XMLTreeInfo *) NULL)
     {
       XMLTreeInfo
@@ -1263,26 +1284,17 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
       (MaxMap*(pow(color_correction.blue.slope*i/MaxMap+
       color_correction.blue.offset,color_correction.blue.power))));
   }
+  if (IsGrayColorspace(image->colorspace) != MagickFalse)
+    (void) SetImageColorspace(image,sRGBColorspace,exception);
   if (image->storage_class == PseudoClass)
     {
+      /*
+        Apply transfer function to colormap.
+      */
       for (i=0; i < (ssize_t) image->colors; i++)
-      {
-        /*
-          Apply transfer function to colormap.
-        */
-        double
-          luma;
-
-        luma=0.21267*image->colormap[i].red+0.71526*image->colormap[i].green+
-          0.07217*image->colormap[i].blue;
-        image->colormap[i].red=luma+color_correction.saturation*cdl_map[
-          ScaleQuantumToMap(ClampToQuantum(image->colormap[i].red))].red-luma;
-        image->colormap[i].green=luma+color_correction.saturation*cdl_map[
-          ScaleQuantumToMap(ClampToQuantum(image->colormap[i].green))].green-
-          luma;
-        image->colormap[i].blue=luma+color_correction.saturation*cdl_map[
-          ScaleQuantumToMap(ClampToQuantum(image->colormap[i].blue))].blue-luma;
-      }
+        ApplyColorDecisionList(cdl_map,color_correction.saturation,
+          &image->colormap[i].red,&image->colormap[i].green,
+          &image->colormap[i].blue);
       cdl_map=(PixelInfo *) RelinquishMagickMemory(cdl_map);
       (void) SyncImage(image, exception);
       return(MagickTrue);
@@ -1300,7 +1312,9 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
   for (y=0; y < (ssize_t) image->rows; y++)
   {
     double
-      luma;
+      blue,
+      green,
+      red;
 
     Quantum
       *magick_restrict q;
@@ -1318,14 +1332,14 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      luma=0.21267*(double) GetPixelRed(image,q)+0.71526*(double)
-        GetPixelGreen(image,q)+0.07217*(double) GetPixelBlue(image,q);
-      SetPixelRed(image,ClampToQuantum(luma+color_correction.saturation*
-        (cdl_map[ScaleQuantumToMap(GetPixelRed(image,q))].red-luma)),q);
-      SetPixelGreen(image,ClampToQuantum(luma+color_correction.saturation*
-        (cdl_map[ScaleQuantumToMap(GetPixelGreen(image,q))].green-luma)),q);
-      SetPixelBlue(image,ClampToQuantum(luma+color_correction.saturation*
-        (cdl_map[ScaleQuantumToMap(GetPixelBlue(image,q))].blue-luma)),q);
+      red=(double) GetPixelRed(image,q);
+      green=(double) GetPixelGreen(image,q);
+      blue=(double) GetPixelBlue(image,q);
+      ApplyColorDecisionList(cdl_map,color_correction.saturation,&red,&green,
+        &blue);
+      SetPixelRed(image,(Quantum) red,q);
+      SetPixelGreen(image,(Quantum) green,q);
+      SetPixelBlue(image,(Quantum) blue,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
