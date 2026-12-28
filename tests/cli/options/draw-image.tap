@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for -draw image across the edges of the canvas.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..9"
+
+${MAGICK} -size 70x46 gradient:red-blue -depth 8 MIFF:draw_image_in.miff
+
+# Draw on a 200x200 canvas, and compare the result with the same drawing on a
+# canvas with a border of 200 pixels that is cropped to 200x200 afterwards.
+check() {
+  if ! ${MAGICK} -size 200x200 xc:white -draw "$2" -depth 8 \
+    MIFF:draw_image_out.miff; then
+    echo "not ok # $1: draw failed"
+    return
+  fi
+  ${MAGICK} -size 600x600 xc:white -draw "translate 200,200 $2" \
+    -crop 200x200+200+200 +repage -depth 8 MIFF:draw_image_expect.miff
+  ${MAGICK} compare -metric AE -fuzz 1% MIFF:draw_image_out.miff \
+    MIFF:draw_image_expect.miff null: >/dev/null 2>&1 && echo "ok" || \
+    echo "not ok # $1: pixels differ"
+}
+
+image="70,46 'draw_image_in.miff'"
+
+# The image is completely outside of the canvas.
+check "right" "image Over 200,50 $image"
+check "far right" "image Over 300,50 $image"
+check "left" "image Over -100,50 $image"
+check "above" "image Over 50,-100 $image"
+check "below" "image Over 50,200 $image"
+
+# Some rows of a visible image are outside of the canvas.
+check "rotated right" "translate 180,100 rotate 5 image Over -35,-23 $image"
+check "rotated left" "translate 20,100 rotate 5 image Over -35,-23 $image"
+check "skewed right" "translate 220,100 skewX 40 image Over -35,-23 $image"
+
+# The image is inside of the canvas.
+check "inside" "translate 100,100 rotate 5 image Over -35,-23 $image"
+
+rm -f draw_image_in.miff draw_image_out.miff draw_image_expect.miff
+:

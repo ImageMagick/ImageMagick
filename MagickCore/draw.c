@@ -1365,6 +1365,8 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,
       inverse_edge.x1=0.0;
     if (inverse_edge.x2 > ((double) image->columns-1.0))
       inverse_edge.x2=(double) image->columns-1.0;
+    if (floor(inverse_edge.x2+0.5) < ceil(inverse_edge.x1-0.5))
+      continue;  /* row is left or right of the canvas */
     q=GetCacheViewAuthenticPixels(image_view,CastDoubleToSsizeT(
       ceil(inverse_edge.x1-0.5)),y,(size_t) CastDoubleToSsizeT(floor(
       inverse_edge.x2+0.5)-ceil(inverse_edge.x1-0.5)+1),1,exception);

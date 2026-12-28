@@ -61,6 +61,7 @@ TESTS_TESTS = \
   tests/cli/options/compose-formulas.tap \
   tests/cli/options/cycle.tap \
   tests/cli/options/distort.tap \
+  tests/cli/options/draw-image.tap \
   tests/cli/coders/dds.tap \
   tests/cli/coders/djvu.tap \
   tests/cli/coders/dpx.tap \
