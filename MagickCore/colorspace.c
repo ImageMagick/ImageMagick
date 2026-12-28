@@ -1722,6 +1722,8 @@ MagickExport MagickBooleanType SetImageColorspace(Image *image,
   image->gamma=1.000/2.200;
   (void) memset(&image->chromaticity,0,sizeof(image->chromaticity));
   type=image->type;
+  if (IsGrayImageType(type) != MagickFalse)
+    type=UndefinedType;  /* the pixels can have any color now */
   if (IsGrayColorspace(colorspace) != MagickFalse)
     {
       if (colorspace == LinearGRAYColorspace)
