@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..3"
+echo "1..16"
 
 zeros()
 {
@@ -88,4 +88,190 @@ else
 fi
 
 rm -f reader_overflow_ipl_*out.*
+
+ipl_header_hex()
+{
+  od -An -v -tx1 -N44 "$1" | tr -d ' \t\n'
+}
+
+# 32-bit floating-point writes byteType=4 and round-trips accurately.
+LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 32 \
+  -define quantum:format=floating-point ipl:ipl_f32_out.ipl &&
+  bt=`ipl_header_hex ipl_f32_out.ipl | cut -c81-88` &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_f32_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
+if [ "X$bt:$px" = "X04000000:srgb(16,32,48)" ]; then
+  echo "ok - 32-bit floating-point IPL round-trip"
+else
+  echo "not ok - 32-bit floating-point IPL round-trip"
+  echo "# got='$bt:$px'"
+fi
+
+# 32-bit signed integer writes byteType=3 and round-trips accurately.
+LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 32 \
+  -define quantum:format=signed ipl:ipl_s32_out.ipl &&
+  bt=`ipl_header_hex ipl_s32_out.ipl | cut -c81-88` &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_s32_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
+if [ "X$bt:$px" = "X03000000:srgb(16,32,48)" ]; then
+  echo "ok - 32-bit signed integer IPL round-trip"
+else
+  echo "not ok - 32-bit signed integer IPL round-trip"
+  echo "# got='$bt:$px'"
+fi
+
+# 16-bit unsigned writes byteType=2 and 16-bit signed writes byteType=1.
+LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 16 ipl:ipl_u16_out.ipl &&
+  bt_u=`ipl_header_hex ipl_u16_out.ipl | cut -c81-88` &&
+  LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 16 \
+    -define quantum:format=signed ipl:ipl_s16_out.ipl &&
+  bt_s=`ipl_header_hex ipl_s16_out.ipl | cut -c81-88`
+if [ "X$bt_u:$bt_s" = "X02000000:01000000" ]; then
+  echo "ok - 16-bit unsigned and signed IPL byteType tags"
+else
+  echo "not ok - 16-bit unsigned and signed IPL byteType tags"
+  echo "# got='$bt_u:$bt_s'"
+fi
+
+# 16-bit floating-point promotes to 32-bit float (byteType=4) and round-trips.
+LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 16 \
+  -define quantum:format=floating-point ipl:ipl_f16_out.ipl &&
+  bt=`ipl_header_hex ipl_f16_out.ipl | cut -c81-88` &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_f16_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
+if [ "X$bt:$px" = "X04000000:srgb(16,32,48)" ]; then
+  echo "ok - 16-bit floating-point promoted to 32-bit float IPL"
+else
+  echo "not ok - 16-bit floating-point promoted to 32-bit float IPL"
+  echo "# got='$bt:$px'"
+fi
+
+# 64-bit depth defaults to floating-point matching byteType=10.
+LC_ALL=C ${MAGICK} -size 2x2 xc:'#102030' -depth 64 ipl:ipl_f64_out.ipl &&
+  bt=`ipl_header_hex ipl_f64_out.ipl | cut -c81-88` &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_f64_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
+if [ "X$bt:$px" = "X0a000000:srgb(16,32,48)" ]; then
+  echo "ok - 64-bit IPL round-trip"
+else
+  echo "not ok - 64-bit IPL round-trip"
+  echo "# got='$bt:$px'"
+fi
+
+# Unsupported depths (such as 1-bit) promote cleanly to 16-bit unsigned.
+LC_ALL=C ${MAGICK} -size 4x3 xc:white -depth 1 ipl:ipl_d1_out.ipl &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_d1_out.ipl -depth 8 -format '%wx%h:%[pixel:p{0,0}]' info:- 2>&1`
+if [ "X$px" = "X4x3:srgb(255,255,255)" ]; then
+  echo "ok - 1-bit image promoted cleanly on IPL write"
+else
+  echo "not ok - 1-bit image promoted cleanly on IPL write"
+  echo "# got='$px'"
+fi
+
+# Converting an MSB 16-bit IPL to default LSB keeps pixel byte order aligned.
+{
+  printf 'mmmm'
+  zeros 8
+  printf 'data'
+  printf '\000\000\000\042\000\000\000\001\000\000\000\001\000\000\000\003'
+  printf '\000\000\000\001\000\000\000\001\000\000\000\002'
+  printf '\020\000\040\000\060\000'
+} > ipl_msb16_out.ipl
+LC_ALL=C ${MAGICK} ipl:ipl_msb16_out.ipl -depth 16 ipl:ipl_msb_to_lsb_out.ipl &&
+  magic=`ipl_header_hex ipl_msb_to_lsb_out.ipl | cut -c1-8` &&
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_msb_to_lsb_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
+if [ "X$magic:$px" = "X69696969:srgb(16,32,48)" ]; then
+  echo "ok - MSB 16-bit IPL converted to LSB without byte swap"
+else
+  echo "not ok - MSB 16-bit IPL converted to LSB without byte swap"
+  echo "# got='$magic:$px'"
+fi
+
+# Disk-backed pixel cache preserves Red and Green planes on RGB decode.
+LC_ALL=C ${MAGICK} -size 64x64 gradient:'#102030-#d0e0f0' -depth 8 ipl:ipl_disk_out.ipl &&
+  px=`LC_ALL=C ${MAGICK} -limit area 1B -limit memory 1B -limit map 1B \
+    ipl:ipl_disk_out.ipl -format '%[pixel:p{0,0}] %[pixel:p{0,63}]' info:-`
+if [ "X$px" = "Xsrgb(16,32,48) srgb(208,224,240)" ]; then
+  echo "ok - disk-backed pixel cache RGB IPL decode"
+else
+  echo "not ok - disk-backed pixel cache RGB IPL decode"
+  echo "# got='$px'"
+fi
+
+# Multi-scene grayscale stack writes colors=1 and preserves Gray on every scene.
+LC_ALL=C ${MAGICK} -size 4x3 'xc:gray(64)' -size 4x3 'xc:gray(128)' -depth 8 \
+  ipl:ipl_gray2_out.ipl &&
+  cols=`ipl_header_hex ipl_gray2_out.ipl | cut -c57-64` &&
+  got=`LC_ALL=C ${MAGICK} ipl:ipl_gray2_out.ipl \
+    -format '%[colorspace]:%[pixel:p{0,0}] ' info:-`
+if [ "X$cols:$got" = "X01000000:Gray:gray(64) Gray:gray(128) " ]; then
+  echo "ok - multi-scene grayscale IPL round-trip"
+else
+  echo "not ok - multi-scene grayscale IPL round-trip"
+  echo "# got='$cols:$got'"
+fi
+
+# Invalid colors field (neither 1 nor 3) is rejected.
+{
+  printf 'iiii'
+  zeros 8
+  printf 'data'
+  printf '\050\000\000\000\002\000\000\000\002\000\000\000\002\000\000\000'
+  printf '\001\000\000\000\001\000\000\000\000\000\000\000'
+  zeros 12
+} > ipl_bad_colors_out.ipl
+error=`LC_ALL=C ${MAGICK} ipl:ipl_bad_colors_out.ipl null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - reject invalid IPL colors field"
+    echo "# unexpectedly succeeded"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok - reject invalid IPL colors field"
+    ;;
+  *)
+    echo "not ok - reject invalid IPL colors field"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# Multi-scene write rejects mismatched frame dimensions cleanly.
+error=`LC_ALL=C ${MAGICK} -size 4x3 xc:'#102030' -size 2x2 xc:'#405060' \
+  ipl:ipl_mismatch_out.ipl 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - reject mismatched multi-scene IPL dimensions"
+    echo "# unexpectedly succeeded"
+    ;;
+  *ImageSizeDiffers*|*"image size differs"*)
+    echo "ok - reject mismatched multi-scene IPL dimensions"
+    ;;
+  *)
+    echo "not ok - reject mismatched multi-scene IPL dimensions"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# Writing with +adjoin records single-frame data size matching z=1.
+LC_ALL=C ${MAGICK} -size 4x3 xc:'#102030' -size 4x3 xc:'#405060' -depth 8 \
+  +adjoin ipl:ipl_noadjoin_%d_out.ipl &&
+  sz=`ipl_header_hex ipl_noadjoin_0_out.ipl | cut -c33-40` &&
+  zval=`ipl_header_hex ipl_noadjoin_0_out.ipl | cut -c65-72`
+if [ "X$sz:$zval" = "X40000000:01000000" ]; then
+  echo "ok - IPL +adjoin header size matches single frame"
+else
+  echo "not ok - IPL +adjoin header size matches single frame"
+  echo "# got='$sz:$zval'"
+fi
+
+# Reading an 8-bit IPL with quantum:format=floating-point restores 8-bit depth.
+LC_ALL=C ${MAGICK} -size 4x3 xc:'#102030' -depth 8 ipl:ipl_u8_fp_out.ipl &&
+  px=`LC_ALL=C ${MAGICK} -define quantum:format=floating-point \
+    ipl:ipl_u8_fp_out.ipl -format '%z:%[pixel:p{0,0}]' info:- 2>&1`
+if [ "X$px" = "X8:srgb(16,32,48)" ]; then
+  echo "ok - read 8-bit IPL with quantum:format=floating-point"
+else
+  echo "not ok - read 8-bit IPL with quantum:format=floating-point"
+  echo "# got='$px'"
+fi
+
+rm -f ipl_*_out.ipl
 :

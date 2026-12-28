@@ -161,12 +161,56 @@ static MagickBooleanType IsIPL(const unsigned char *magick,const size_t length)
  %
  */
 
-static void SetHeaderFromIPL(Image *image, IPLInfo *ipl){
-  image->columns = ipl->width;
-  image->rows = ipl->height;
-  image->depth = ipl->depth;
-  image->resolution.x = 1;
-  image->resolution.y = 1;
+static void SetHeaderFromIPL(Image *image,const IPLInfo *ipl)
+{
+  image->columns=ipl->width;
+  image->rows=ipl->height;
+  image->depth=ipl->depth;
+  image->resolution.x=1;
+  image->resolution.y=1;
+  image->colorspace=(ipl->colors == 1UL) ? GRAYColorspace : sRGBColorspace;
+}
+
+static MagickBooleanType ReadIPLPlane(Image *image,QuantumInfo *quantum_info,
+  const QuantumType quantum_type,const MagickBooleanType queue_pixels,
+  ExceptionInfo *exception)
+{
+  Quantum
+    *q;
+
+  size_t
+    extent;
+
+  ssize_t
+    count,
+    y;
+
+  unsigned char
+    *pixels;
+
+  extent=GetQuantumExtent(image,quantum_info,quantum_type);
+  pixels=(unsigned char *) GetQuantumPixels(quantum_info);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    count=ReadBlob(image,extent,pixels);
+    if (count != (ssize_t) extent)
+      {
+        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+          image->filename);
+        return(MagickFalse);
+      }
+    if (queue_pixels != MagickFalse)
+      q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+    else
+      q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
+    if (q == (Quantum *) NULL)
+      return(MagickFalse);
+    (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
+      quantum_type,pixels,exception);
+    if (SyncAuthenticPixels(image,exception) == MagickFalse)
+      return(MagickFalse);
+  }
+  return(MagickTrue);
 }
 
 
@@ -179,12 +223,9 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
   Image *image;
 
   MagickBooleanType status;
-  Quantum *q;
-  unsigned char magick[12], *pixels;
+  unsigned char magick[12];
   ssize_t count;
-  ssize_t y;
   size_t t_count=0;
-  size_t length;
   IPLInfo
     ipl_info;
   QuantumFormatType
@@ -242,29 +283,29 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   }
   /* Skip o'er the next 8 bytes (garbage) */
-  count=ReadBlob(image, 8, magick); 
+  count=ReadBlob(image,8,magick);
+  if (count != 8)
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   /*
    Excellent, now we read the header unimpeded.
    */
   count=ReadBlob(image,4,magick); 
   if((count != 4) || (LocaleNCompare((char *) magick,"data",4) != 0))
     ThrowReaderException(CorruptImageError, "ImproperImageHeader");
+  (void) memset(&ipl_info,0,sizeof(ipl_info));
   ipl_info.size=ReadBlobLong(image); 
   ipl_info.width=ReadBlobLong(image); 
   ipl_info.height=ReadBlobLong(image); 
-  if((ipl_info.width == 0UL) || (ipl_info.height == 0UL))
-    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   ipl_info.colors=ReadBlobLong(image); 
-  if (ipl_info.colors == 3)
-    {
-      if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)      
-        SetImageColorspace(image,sRGBColorspace,exception);
-    }
-  else
-    image->colorspace = GRAYColorspace;
   ipl_info.z=ReadBlobLong(image); 
   ipl_info.time=ReadBlobLong(image); 
   ipl_info.byteType=ReadBlobLong(image); 
+  if (EOFBlob(image) != MagickFalse)
+    ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+  if ((ipl_info.width == 0UL) || (ipl_info.height == 0UL) ||
+      ((ipl_info.colors != 1UL) && (ipl_info.colors != 3UL)) ||
+      (ipl_info.z == 0UL))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
 
   /* Initialize Quantum Info */
 
@@ -305,9 +346,7 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       quantum_format = UnsignedQuantumFormat;
       break;
   }
-  if (ipl_info.z == 0UL)
-    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  channels=(ipl_info.colors == 1UL) ? 1UL : 3UL;
+  channels=(size_t) ipl_info.colors;
   if (ipl_info.time > 0UL)
     {
       if (HeapOverflowSanityCheckGetSize((size_t) ipl_info.z,
@@ -339,104 +378,71 @@ static Image *ReadIPLImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  length=image->columns;
   quantum_type=GetQuantumType(image,exception);
- do
+  do
   {
-    SetHeaderFromIPL(image, &ipl_info);
-
-    if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
-      if (image->scene >= (image_info->scene+image_info->number_scenes-1))
-        break;
+    SetHeaderFromIPL(image,&ipl_info);
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
-     quantum_info=AcquireQuantumInfo(image_info,image);
-     if (quantum_info == (QuantumInfo *) NULL)
-       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-     status=SetQuantumFormat(image,quantum_info,quantum_format);
-     if (status == MagickFalse)
-       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-     pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-
-    /* 
-    Covert IPL binary to pixel packets
-     */
-    
-  if(ipl_info.colors == 1){
-      for(y = 0; y < (ssize_t) image->rows; y++){
-        (void) ReadBlob(image, length*image->depth/8, pixels);
-        q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-        if (q == (Quantum *) NULL)
-                break;
-        (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-          GrayQuantum,pixels,exception);
-        if (SyncAuthenticPixels(image,exception) == MagickFalse)
-          break;
-    }
-  }
-  else{
-      for(y = 0; y < (ssize_t) image->rows; y++){
-        (void) ReadBlob(image, length*image->depth/8, pixels);
-        q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-        if (q == (Quantum *) NULL)
-                break;
-        (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-          RedQuantum,pixels,exception);  
-        if (SyncAuthenticPixels(image,exception) == MagickFalse)
-          break;
+    quantum_info=AcquireQuantumInfo(image_info,image);
+    if (quantum_info == (QuantumInfo *) NULL)
+      ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+    status=SetQuantumFormat(image,quantum_info,quantum_format);
+    if (status != MagickFalse)
+      status=SetQuantumDepth(image,quantum_info,image->depth);
+    if (status == MagickFalse)
+      {
+        quantum_info=DestroyQuantumInfo(quantum_info);
+        ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
       }
-      for(y = 0; y < (ssize_t) image->rows; y++){
-        (void) ReadBlob(image, length*image->depth/8, pixels);
-        q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-        if (q == (Quantum *) NULL)
-          break;
-        (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-          GreenQuantum,pixels,exception);
-        if (SyncAuthenticPixels(image,exception) == MagickFalse)
-          break;
+    /*
+      Convert IPL binary planes to pixel packets.
+    */
+    if (ipl_info.colors == 1UL)
+      status=ReadIPLPlane(image,quantum_info,GrayQuantum,MagickTrue,exception);
+    else
+      {
+        status=ReadIPLPlane(image,quantum_info,RedQuantum,MagickTrue,exception);
+        if (status != MagickFalse)
+          status=ReadIPLPlane(image,quantum_info,GreenQuantum,MagickFalse,
+            exception);
+        if (status != MagickFalse)
+          status=ReadIPLPlane(image,quantum_info,BlueQuantum,MagickFalse,
+            exception);
       }
-      for(y = 0; y < (ssize_t) image->rows; y++){
-        (void) ReadBlob(image, length*image->depth/8, pixels);
-        q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-        if (q == (Quantum *) NULL)
-          break;
-        (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-          BlueQuantum,pixels,exception);
-        if (SyncAuthenticPixels(image,exception) == MagickFalse)
-          break;
-      }
-   }
-   SetQuantumImageType(image,quantum_type);
- 
-    t_count++;
-  quantum_info = DestroyQuantumInfo(quantum_info);
-
-    if (EOFBlob(image) != MagickFalse)
-    {
-      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-                 image->filename);
+    quantum_info=DestroyQuantumInfo(quantum_info);
+    if (status == MagickFalse)
       break;
-    }
-   if (t_count < frames)
-     {
-      /*
-       Proceed to next image.
-       */
-      AcquireNextImage(image_info,image,exception);
-      if (GetNextImageInList(image) == (Image *) NULL)
-        {
-          status=MagickFalse;
-          break;
-        }
-      image=SyncNextImageInList(image); 
-      status=SetImageProgress(image,LoadImagesTag,TellBlob(image),
-        GetBlobSize(image));
-      if (status == MagickFalse)
+    SetQuantumImageType(image,quantum_type);
+    t_count++;
+    if (EOFBlob(image) != MagickFalse)
+      {
+        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+          image->filename);
+        status=MagickFalse;
         break;
-    }
+      }
+    if (t_count < frames)
+      {
+        /*
+          Proceed to next image.
+        */
+        AcquireNextImage(image_info,image,exception);
+        if (GetNextImageInList(image) == (Image *) NULL)
+          {
+            status=MagickFalse;
+            break;
+          }
+        image=SyncNextImageInList(image);
+        status=SetImageProgress(image,LoadImagesTag,TellBlob(image),
+          GetBlobSize(image));
+        if (status == MagickFalse)
+          break;
+      }
   } while (t_count < frames);
-  CloseBlob(image);
+  if (CloseBlob(image) == MagickFalse)
+    status=MagickFalse;
   if (status == MagickFalse)
     return(DestroyImageList(image));
   return(GetFirstImageInList(image));
@@ -525,7 +531,7 @@ ModuleExport void UnregisterIPLImage(void)
 %
 */
 static MagickBooleanType WriteIPLFrame(Image *image,QuantumInfo *quantum_info,
-  const QuantumType quantum_type,const size_t rows,ExceptionInfo *exception)
+  const QuantumType quantum_type,ExceptionInfo *exception)
 {
   const Quantum
     *p;
@@ -540,17 +546,17 @@ static MagickBooleanType WriteIPLFrame(Image *image,QuantumInfo *quantum_info,
     *pixels;
 
   pixels=(unsigned char *) GetQuantumPixels(quantum_info);
-  for (y=0; y < (ssize_t) rows; y++)
+  for (y=0; y < (ssize_t) image->rows; y++)
   {
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
-    (void) ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
+      return(MagickFalse);
+    length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
       quantum_type,pixels,exception);
-    length=image->columns*quantum_info->depth/8;
     if (WriteBlob(image,length,pixels) != (ssize_t) length)
       return(MagickFalse);
-    if ((quantum_type == BlueQuantum) && (image->previous == (Image *) NULL))
+    if (((quantum_type == GrayQuantum) || (quantum_type == BlueQuantum)) &&
+        (image->previous == (Image *) NULL))
       {
         if (SetImageProgress(image,SaveImageTag,(MagickOffsetType) y,
             image->rows) == MagickFalse)
@@ -563,10 +569,18 @@ static MagickBooleanType WriteIPLFrame(Image *image,QuantumInfo *quantum_info,
 static MagickBooleanType WriteIPLImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
+  EndianType
+    endian;
+
+  Image
+    *next;
+
   IPLInfo
     ipl_info;
 
   MagickBooleanType
+    all_gray,
+    has_hdri,
     status;
 
   MagickOffsetType
@@ -576,7 +590,8 @@ static MagickBooleanType WriteIPLImage(const ImageInfo *image_info,Image *image,
     *quantum_info;
 
   size_t
-    number_scenes;
+    extent,
+    frames;
 
   /*
     Open output image file.
@@ -592,57 +607,111 @@ static MagickBooleanType WriteIPLImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  scene=0;
-
+  if (((MagickSizeType) image->columns > 0xffffffffUL) ||
+      ((MagickSizeType) image->rows > 0xffffffffUL))
+    ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+  all_gray=MagickTrue;
+  has_hdri=MagickFalse;
+  frames=0;
+  for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
+  {
+    if ((next->columns != image->columns) || (next->rows != image->rows))
+      ThrowWriterException(ImageError,"ImageSizeDiffers");
+    if (IsGrayColorspace(next->colorspace) == MagickFalse)
+      all_gray=MagickFalse;
+    if (IsHighDynamicRangeImage(next,exception) != MagickFalse)
+      has_hdri=MagickTrue;
+    frames++;
+    if (image_info->adjoin == MagickFalse)
+      break;
+  }
+  if ((MagickSizeType) frames > 0xffffffffUL)
+    ThrowWriterException(ResourceLimitError,"ListLengthExceedsLimit");
   quantum_info=AcquireQuantumInfo(image_info,image);
   if (quantum_info == (QuantumInfo *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+  (void) memset(&ipl_info,0,sizeof(ipl_info));
   if ((quantum_info->format == UndefinedQuantumFormat) &&
-      (IsHighDynamicRangeImage(image,exception) != MagickFalse))
-    SetQuantumFormat(image,quantum_info,FloatingPointQuantumFormat);
-  switch (quantum_info->depth)
-  {
-    case 8:
-      ipl_info.byteType=0;
-      break;
-
-    case 16:
-      if (quantum_info->format == SignedQuantumFormat)
-        ipl_info.byteType=2;
-      else
-        ipl_info.byteType=1;
-      break;
-
-    case 32:
+      (has_hdri != MagickFalse))
+    status=SetQuantumFormat(image,quantum_info,FloatingPointQuantumFormat);
+  if (status != MagickFalse)
+    {
       if (quantum_info->format == FloatingPointQuantumFormat)
-        ipl_info.byteType=3;
+        {
+          if (quantum_info->depth <= 32)
+            {
+              status=SetQuantumDepth(image,quantum_info,32);
+              ipl_info.byteType=4;
+            }
+          else
+            {
+              status=SetQuantumDepth(image,quantum_info,64);
+              ipl_info.byteType=10;
+            }
+        }
       else
-        ipl_info.byteType=4;
-      break;
+        switch (quantum_info->depth)
+        {
+          case 8:
+            status=SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat);
+            ipl_info.byteType=0;
+            break;
 
-    case 64:
-      ipl_info.byteType=10;
-      break;
+          case 16:
+            if (quantum_info->format == SignedQuantumFormat)
+              ipl_info.byteType=1;
+            else
+              {
+                status=SetQuantumFormat(image,quantum_info,
+                  UnsignedQuantumFormat);
+                ipl_info.byteType=2;
+              }
+            break;
 
-    default:
-      ipl_info.byteType=2;
-      break;
-  }
-  number_scenes=GetImageListLength(image);
-  ipl_info.z=(unsigned int) number_scenes;
+          case 32:
+            status=SetQuantumFormat(image,quantum_info,SignedQuantumFormat);
+            ipl_info.byteType=3;
+            break;
+
+          case 64:
+            status=SetQuantumFormat(image,quantum_info,
+              FloatingPointQuantumFormat);
+            ipl_info.byteType=10;
+            break;
+
+          default:
+            status=SetQuantumDepth(image,quantum_info,16);
+            if (status != MagickFalse)
+              status=SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat);
+            ipl_info.byteType=2;
+            break;
+        }
+    }
+  endian=(image_info->endian == MSBEndian) ? MSBEndian : LSBEndian;
+  image->endian=endian;
+  if (status != MagickFalse)
+    status=SetQuantumEndian(image,quantum_info,endian);
+  if (status == MagickFalse)
+    {
+      quantum_info=DestroyQuantumInfo(quantum_info);
+      ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  ipl_info.z=(unsigned int) frames;
   /* There is no current method for detecting whether we have T or Z stacks */
   ipl_info.time=1;
   ipl_info.width=(unsigned int) image->columns;
   ipl_info.height=(unsigned int) image->rows;
-  if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) TransformImageColorspace(image,sRGBColorspace,exception);
-  if (IssRGBCompatibleColorspace(image->colorspace) != MagickFalse)
-    ipl_info.colors=3;
-  else
-    ipl_info.colors=1;
-
-  ipl_info.size=(unsigned int) (28+
-    ((image->depth)/8)*ipl_info.height*ipl_info.width*ipl_info.colors*ipl_info.z);
+  ipl_info.colors=(all_gray != MagickFalse) ? 1U : 3U;
+  if ((HeapOverflowSanityCheckGetSize(image->columns,image->rows,&extent) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(extent,(size_t) ipl_info.colors,&extent) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(extent,frames,&extent) != MagickFalse) ||
+      (HeapOverflowSanityCheckGetSize(extent,quantum_info->depth/8,&extent) != MagickFalse) ||
+      (extent > (size_t) (0xffffffffUL-28UL)))
+    {
+      quantum_info=DestroyQuantumInfo(quantum_info);
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    }
+  ipl_info.size=(unsigned int) (28UL+extent);
 
   /*
     Write IPL header.
@@ -653,79 +722,77 @@ static MagickBooleanType WriteIPLImage(const ImageInfo *image_info,Image *image,
     reasons, I will leave the code in here, but it is all but useless if you want
     to use IPLab.
   */
-
-  if (image_info->endian == MSBEndian)
-    (void) WriteBlob(image,4,(const unsigned char *) "mmmm");
-  else
+  if ((WriteBlob(image,4,(const unsigned char *)
+        (endian == MSBEndian ? "mmmm" : "iiii")) != 4) ||
+      (WriteBlobLong(image,4) != 4) ||
+      (WriteBlob(image,4,(const unsigned char *) "100f") != 4) ||
+      (WriteBlob(image,4,(const unsigned char *) "data") != 4) ||
+      (WriteBlobLong(image,ipl_info.size) != 4) ||
+      (WriteBlobLong(image,ipl_info.width) != 4) ||
+      (WriteBlobLong(image,ipl_info.height) != 4) ||
+      (WriteBlobLong(image,ipl_info.colors) != 4) ||
+      (WriteBlobLong(image,ipl_info.z) != 4) ||
+      (WriteBlobLong(image,ipl_info.time) != 4) ||
+      (WriteBlobLong(image,ipl_info.byteType) != 4))
+    status=MagickFalse;
+  scene=0;
+  if (status != MagickFalse)
+    do
     {
-      image->endian=LSBEndian;
-      (void) WriteBlob(image,4,(const unsigned char *) "iiii");
-    }
-  (void) WriteBlobLong(image,4);
-  (void) WriteBlob(image,4,(const unsigned char *) "100f");
-  (void) WriteBlob(image,4,(const unsigned char *) "data");
-  (void) WriteBlobLong(image,ipl_info.size);
-  (void) WriteBlobLong(image,ipl_info.width);
-  (void) WriteBlobLong(image,ipl_info.height);
-  (void) WriteBlobLong(image,ipl_info.colors);
-  if (image_info->adjoin == MagickFalse)
-    (void) WriteBlobLong(image,1);
-  else
-    (void) WriteBlobLong(image,ipl_info.z);
-  (void) WriteBlobLong(image,ipl_info.time);
-  (void) WriteBlobLong(image,ipl_info.byteType);
-
-  do
-  {
-    /*
-      Convert MIFF to IPL raster pixels.
-    */
-    if (SetQuantumExtent(image,quantum_info) == MagickFalse)
-      {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          CorruptImageError,"AnErrorHasOccurredWritingToFile","`%s'",
-          image->filename);
+      /*
+        Convert MIFF to IPL raster pixels.
+      */
+      if ((ipl_info.colors == 3U) &&
+          (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse))
+        (void) TransformImageColorspace(image,sRGBColorspace,exception);
+      if (SetQuantumExtent(image,quantum_info) == MagickFalse)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            CorruptImageError,"AnErrorHasOccurredWritingToFile","`%s'",
+            image->filename);
+          status=MagickFalse;
+          break;
+        }
+      if (ipl_info.colors == 1U)
+        {
+          status=WriteIPLFrame(image,quantum_info,GrayQuantum,exception);
+          if (status == MagickFalse)
+            break;
+        }
+      else
+        {
+          /* Red frame */
+          status=WriteIPLFrame(image,quantum_info,RedQuantum,exception);
+          if (status == MagickFalse)
+            break;
+          /* Green frame */
+          status=WriteIPLFrame(image,quantum_info,GreenQuantum,exception);
+          if (status == MagickFalse)
+            break;
+          /* Blue frame */
+          status=WriteIPLFrame(image,quantum_info,BlueQuantum,exception);
+          if (status == MagickFalse)
+            break;
+        }
+      if ((image_info->adjoin == MagickFalse) ||
+          (GetNextImageInList(image) == (Image *) NULL))
         break;
-      }
-    if (ipl_info.colors == 1)
-      {
-        status=WriteIPLFrame(image,quantum_info,GrayQuantum,ipl_info.height,
-          exception);
-        if (status == MagickFalse)
-          break;
-      }
-    if (ipl_info.colors == 3)
-      {
-        /* Red frame */
-        status=WriteIPLFrame(image,quantum_info,RedQuantum,ipl_info.height,
-          exception);
-        if (status == MagickFalse)
-          break;
-        /* Green frame */
-        status=WriteIPLFrame(image,quantum_info,GreenQuantum,ipl_info.height,
-          exception);
-        if (status == MagickFalse)
-          break;
-        /* Blue frame */
-        status=WriteIPLFrame(image,quantum_info,BlueQuantum,ipl_info.height,
-          exception);
-        if (status == MagickFalse)
-          break;
-      }
-    if (GetNextImageInList(image) == (Image *) NULL)
-      break;
-    image=SyncNextImageInList(image);
-    status=SetImageProgress(image,SaveImagesTag,scene++,number_scenes);
-    if (status == MagickFalse)
-      break;
-  } while (image_info->adjoin != MagickFalse);
+      image=SyncNextImageInList(image);
+      status=SetImageProgress(image,SaveImagesTag,scene++,frames);
+      if (status == MagickFalse)
+        break;
+    } while (image_info->adjoin != MagickFalse);
   quantum_info=DestroyQuantumInfo(quantum_info);
   if (status != MagickFalse)
     {
-      (void) WriteBlob(image,4,(const unsigned char *) "fini");
-      (void) WriteBlobLong(image,0);
+      image->endian=endian;
+      if ((WriteBlob(image,4,(const unsigned char *) "fini") != 4) ||
+          (WriteBlobLong(image,0) != 4))
+        status=MagickFalse;
     }
   if (CloseBlob(image) == MagickFalse)
+    status=MagickFalse;
+  if (GetBlobError(image) != MagickFalse)
     status=MagickFalse;
   return(status);
 }
