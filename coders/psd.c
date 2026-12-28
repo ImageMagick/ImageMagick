@@ -972,9 +972,10 @@ static inline void SetPSDPixel(Image *image,const PixelChannel channel,
 
       if (channel == GrayPixelChannel)
         {
-          index=(ssize_t) pixel;
-          if (packet_size == 1)
-            index=(ssize_t) ScaleQuantumToChar((Quantum) index);
+          if ((packet_size == 2) && (image->colors > 256))
+            index=(ssize_t) ScaleQuantumToShort(pixel);
+          else
+            index=(ssize_t) ScaleQuantumToChar(pixel);
           index=ConstrainColormapIndex(image,index,exception);
           SetPixelIndex(image,(Quantum) index,q);
         }
