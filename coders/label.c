@@ -326,9 +326,12 @@ static Image *ReadLABELImage(const ImageInfo *image_info,
      (draw_info->gravity == NorthWestGravity) ||
      (draw_info->gravity == WestGravity) ||
      (draw_info->gravity == SouthWestGravity)) ? MagickTrue : MagickFalse;
+  if ((draw_info->direction == RightToLeftDirection) &&
+      (draw_info->gravity == UndefinedGravity))
+    draw_info->align=RightAlign;
   (void) FormatLocaleString(geometry,MagickPathExtent,"%+g%+g",
-    (draw_info->direction == RightToLeftDirection ? (double) image->columns-
-    (draw_info->gravity == UndefinedGravity ? metrics.bounds.x2 : 0.0) :
+    (draw_info->align == RightAlign ? (double) image->columns-
+    metrics.bounds.x1 :
     (left_bearing != MagickFalse ? metrics.bounds.x1 : 0.0)),
     (draw_info->gravity == UndefinedGravity ?
     MagickMax(metrics.ascent,metrics.bounds.y2) : 0.0));
