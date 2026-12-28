@@ -130,6 +130,19 @@ static unsigned int IsPGX(const unsigned char *magick,const size_t length)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline size_t GetPGXSampleSize(const size_t depth)
+{
+  size_t
+    sample_size;
+
+  /*
+    A sample is stored in 1, 2, 4, or 8 bytes; there is no other padding.
+  */
+  for (sample_size=1; (8*sample_size) < depth; sample_size*=2) ;
+  return(sample_size);
+}
+
 static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   char
@@ -146,17 +159,19 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     precision,
     width;
 
-  QuantumInfo
-    *quantum_info;
-
   MagickBooleanType
+    is_signed,
     status;
 
   MagickSizeType
     available;
 
+  QuantumAny
+    range;
+
   size_t
-    length;
+    length,
+    sample_size;
 
   ssize_t
     count,
@@ -191,8 +206,7 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((width <= 0) || (height <= 0) || (precision <= 0) || (precision > 64))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   image->depth=(size_t) precision;
-  if (LocaleCompare(endian,"ML") == 0)
-    image->endian=MSBEndian;
+  image->endian=LocaleCompare(endian,"ML") == 0 ? MSBEndian : LSBEndian;
   image->columns=(size_t) width;
   image->rows=(size_t) height;
   if (image_info->ping != MagickFalse)
@@ -200,10 +214,12 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
       (void) CloseBlob(image);
       return(GetFirstImageInList(image));
     }
-  length=(size_t) (((MagickSizeType) image->columns*image->depth+7)/8);
+  sample_size=GetPGXSampleSize(image->depth);
   if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
-      ((MagickSizeType) image->rows > (available/length)))
+      ((MagickSizeType) image->rows > (available/((MagickSizeType)
+       image->columns*sample_size))))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  length=image->columns*sample_size;
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
@@ -211,34 +227,54 @@ static Image *ReadPGXImage(const ImageInfo *image_info,ExceptionInfo *exception)
     Convert PGX image.
   */
   (void) SetImageColorspace(image,GRAYColorspace,exception);
-  quantum_info=AcquireQuantumInfo(image_info,image);
-  if (quantum_info == (QuantumInfo *) NULL)
+  is_signed=strchr(sign,'-') != (char *) NULL ? MagickTrue : MagickFalse;
+  range=GetQuantumRange(image->depth);
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,sample_size*
+    sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
     ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-  length=GetQuantumExtent(image,quantum_info,GrayQuantum);
-  pixels=GetQuantumPixels(quantum_info);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    const void
-      *stream;
+    const unsigned char
+      *p;
 
     Quantum
       *magick_restrict q;
 
+    ssize_t
+      x;
+
     q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       break;
-    stream=ReadBlobStream(image,length,pixels,&count);
+    p=(const unsigned char *) ReadBlobStream(image,length,pixels,&count);
     if (count != (ssize_t) length)
       break;
-    (void) ImportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-      GrayQuantum,(unsigned char *) stream,exception);
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      QuantumAny
+        pixel;
+
+      ssize_t
+        i;
+
+      pixel=0;
+      for (i=0; i < (ssize_t) sample_size; i++)
+        pixel=(pixel << 8) | p[image->endian == LSBEndian ?
+          (ssize_t) sample_size-i-1 : i];
+      if (is_signed != MagickFalse)
+        pixel=(pixel+range/2+1) & range;
+      SetPixelGray(image,ScaleAnyToQuantum(pixel,range),q);
+      p+=(ptrdiff_t) sample_size;
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
       break;
     if (SetImageProgress(image,LoadImageTag,(MagickOffsetType) y,image->rows) == MagickFalse)
       break;
   }
   SetQuantumImageType(image,GrayQuantum);
-  quantum_info=DestroyQuantumInfo(quantum_info);
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (EOFBlob(image) != MagickFalse)
     {
       ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
@@ -350,14 +386,16 @@ static MagickBooleanType WritePGXImage(const ImageInfo *image_info,Image *image,
   MagickBooleanType
     status;
 
-  QuantumInfo
-    *quantum_info;
+  QuantumAny
+    range;
 
   const Quantum
     *p;
 
   size_t
-    length;
+    depth,
+    length,
+    sample_size;
 
   ssize_t
     count,
@@ -380,30 +418,47 @@ static MagickBooleanType WritePGXImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  (void) FormatLocaleString(buffer,MagickPathExtent,"PG ML + %g %g %g\n",
-    (double) image->depth,(double) image->columns,(double) image->rows);
+  depth=MagickMin(image->depth,64);
+  (void) FormatLocaleString(buffer,MagickPathExtent,
+    "PG ML + %.20g %.20g %.20g\n",(double) depth,(double) image->columns,
+    (double) image->rows);
   (void) WriteBlob(image,strlen(buffer),(unsigned char *) buffer);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
-  quantum_info=AcquireQuantumInfo(image_info,image);
-  if (quantum_info == (QuantumInfo *) NULL)
+  range=GetQuantumRange(depth);
+  sample_size=GetPGXSampleSize(depth);
+  length=image->columns*sample_size;
+  pixels=(unsigned char *) AcquireQuantumMemory(image->columns,sample_size*
+    sizeof(*pixels));
+  if (pixels == (unsigned char *) NULL)
     ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
-  pixels=(unsigned char *) GetQuantumPixels(quantum_info);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    ssize_t
+      x;
+
+    unsigned char
+      *q;
+
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
       break;
-    length=ExportQuantumPixels(image,(CacheView *) NULL,quantum_info,
-      GrayQuantum,pixels,exception);
+    q=pixels;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      QuantumAny
+        pixel;
+
+      ssize_t
+        i;
+
+      pixel=ScaleQuantumToAny(ClampToQuantum(GetPixelLuma(image,p)),range);
+      for (i=(ssize_t) sample_size-1; i >= 0; i--)
+        *q++=(unsigned char) (pixel >> (8*i));
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
     count=WriteBlob(image,length,pixels);
     if (count != (ssize_t) length)
-      {
-        status=MagickFalse;
-        break;
-      }
-    count=WriteBlob(image,(size_t) (-(ssize_t) length) & 0x01,pixels);
-    if (count != (ssize_t) (-(ssize_t) length & 0x01))
       {
         status=MagickFalse;
         break;
@@ -413,7 +468,7 @@ static MagickBooleanType WritePGXImage(const ImageInfo *image_info,Image *image,
     if (status == MagickFalse)
       break;
   }
-  quantum_info=DestroyQuantumInfo(quantum_info);
+  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
   return(status);

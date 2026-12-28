@@ -1,0 +1,79 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the PGX coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..15"
+
+# Compare the output of a command in decimal bytes.
+check() {
+  actual=`od -An -v -tu1 pgx_out.bin | tr -s ' \n' ' ' | sed 's/^ //;s/ $//'`
+  [ "X$actual" = "X$2" ] && echo "ok" || echo "not ok # $1: $actual, not $2"
+}
+
+# Every sample is stored in 1, 2, or 4 bytes, without any other padding.  The
+# header of a 3x2 image is 13 bytes and the digits of the depth.
+write_pgx() {
+  ${MAGICK} -size 3x2 gradient: -colorspace Gray -depth $1 pgx_out.pgx
+  tail -c +$((${#1}+14)) pgx_out.pgx > pgx_out.bin
+}
+write_pgx 1
+check "write 1 bit" "1 1 1 0 0 0"
+write_pgx 8
+check "write 8 bits" "255 255 255 0 0 0"
+write_pgx 12
+check "write 12 bits" "15 255 15 255 15 255 0 0 0 0 0 0"
+write_pgx 16
+check "write 16 bits" "255 255 255 255 255 255 0 0 0 0 0 0"
+write_pgx 32
+check "write 32 bits" \
+  "255 255 255 255 255 255 255 255 255 255 255 255 0 0 0 0 0 0 0 0 0 0 0 0"
+
+read_pgx() {
+  printf "$1" > pgx_out.pgx
+  ${MAGICK} PGX:pgx_out.pgx -depth 8 GRAY:pgx_out.bin
+}
+read_pgx 'PG ML + 1 3 2\n\001\000\001\000\001\000'
+check "read 1 bit" "255 0 255 0 255 0"
+read_pgx 'PG ML + 4 3 2\n\017\000\003\014\001\002'
+check "read 4 bits" "255 0 51 204 17 34"
+read_pgx 'PG ML + 8 3 2\n\377\000\063\314\021\042'
+check "read 8 bits" "255 0 51 204 17 34"
+read_pgx 'PG ML + 12 3 2\n\017\377\000\000\003\063\014\314\001\021\002\042'
+check "read 12 bits" "255 0 51 204 17 34"
+read_pgx 'PG LM + 12 3 2\n\377\017\000\000\063\003\314\014\021\001\042\002'
+check "read 12 bits, LM" "255 0 51 204 17 34"
+read_pgx 'PG ML + 16 3 2\n\377\377\000\000\063\063\314\314\021\021\042\042'
+check "read 16 bits" "255 0 51 204 17 34"
+read_pgx 'PG LM + 16 3 1\n\377\377\000\000\314\314'
+check "read 16 bits, LM" "255 0 204"
+read_pgx 'PG ML - 8 3 2\n\177\200\263\114\221\242'
+check "read 8 bits, signed" "255 0 51 204 17 34"
+read_pgx 'PG ML - 12 3 1\n\007\377\370\000\373\063'
+check "read 12 bits, signed" "255 0 51"
+
+# The size of the image.
+for size in 1x1 1x2 2x1 3x3 5x4 8x3; do
+  ${MAGICK} -size $size gradient: -colorspace Gray -depth 8 pgx_out.pgm
+  ${MAGICK} pgx_out.pgm pgx_out.pgx
+  ${MAGICK} compare -metric AE pgx_out.pgm pgx_out.pgx null: 2>&1
+  echo
+done | grep -v '^0 (0)$' > pgx_out.bin
+[ -s pgx_out.bin ] && echo "not ok # size: `cat pgx_out.bin`" || echo "ok"
+rm -f pgx_out.pgm pgx_out.pgx pgx_out.bin
+:

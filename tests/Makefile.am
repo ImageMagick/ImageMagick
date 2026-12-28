@@ -89,6 +89,7 @@ TESTS_TESTS = \
   tests/cli/coders/pam.tap \
   tests/cli/coders/pcx.tap \
   tests/cli/coders/pdb.tap \
+  tests/cli/coders/pgx.tap \
   tests/cli/coders/pict.tap \
   tests/cli/pipe.tap \
   tests/cli/coders/pnm.tap \
