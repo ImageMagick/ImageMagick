@@ -54,7 +54,7 @@ check() {
 write_alpha() {
   label=$1
   shift
-  ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0.25)' "$@" txt:alpha_txt_out.txt
+  ${MAGICK} -size 2x1 'xc:rgba(255,0,0,0.25)' "$@" -depth 16 txt:alpha_txt_out.txt
   actual="$(txt_tuple alpha_txt_out.txt) $(read_alpha txt alpha_txt_out.txt)"
   [ "$actual" = "4 64" ] && echo "ok" || echo "not ok # $label TXT: $actual"
 }
@@ -64,19 +64,19 @@ write_alpha associate -alpha Associate
 write_alpha deactivate -alpha Deactivate
 write_alpha activate -alpha Associate -alpha Activate
 
-${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel R txt:alpha_txt_out.txt
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel R -depth 16 txt:alpha_txt_out.txt
 check "TXT -channel R" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
-${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG txt:alpha_txt_out.txt
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG -depth 16 txt:alpha_txt_out.txt
 check "TXT -channel RG" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
-  -channel R txt:alpha_txt_out.txt
+  -channel R -depth 16 txt:alpha_txt_out.txt
 check "TXT -alpha Associate -channel R" "64 32 16 64" \
   "$(read_rgba txt alpha_txt_out.txt)"
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -alpha Associate \
-  -channel RG txt:alpha_txt_out.txt
+  -channel RG -depth 16 txt:alpha_txt_out.txt
 check "TXT -alpha Associate -channel RG" "64 32 16 64" \
   "$(read_rgba txt alpha_txt_out.txt)"
-${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel A txt:alpha_txt_out.txt
+${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel A -depth 16 txt:alpha_txt_out.txt
 check "TXT -channel A" "255 128 64 64" "$(read_rgba txt alpha_txt_out.txt)"
 
 ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG \
@@ -120,7 +120,7 @@ check "CMYK channel RGB Associate TXT K" "48" \
 check "CMYK channel RGB Associate TXT alpha" "64" \
   "$(read_alpha txt alpha_txt_out.txt)"
 
-${MAGICK} -size 2x1 xc:red -alpha Associate txt:alpha_txt_out.txt
+${MAGICK} -size 2x1 xc:red -alpha Associate -depth 16 txt:alpha_txt_out.txt
 actual="$(txt_tuple alpha_txt_out.txt) $(read_alpha txt alpha_txt_out.txt)"
 check "opaque Associate TXT" "4 255" "$actual"
 

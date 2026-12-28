@@ -29,10 +29,16 @@ export MALLOC_PERTURB_
 search="-limit thread 1 -size 32x24 gradient:white-black -colorspace Gray \
   ( +clone -crop 8x8+0+0 +repage )"
 
-# The match is found, and it is in the map.
+# Every column of the gradient is identical, so any valid x is a match.
 result=`${MAGICK} ${search} -metric SSIM -subimage \
   -format '%[subimage:x]%[subimage:y],%[fx:p{0,0}.r>0.99]' info:-`
-[ "X$result" = "X+0+0,1" ] && echo "ok" || echo "not ok"
+x=${result%%+0,1}
+case "$result" in
+  +*+0,1)
+    [ "$x" -ge 0 ] && [ "$x" -le 24 ] && echo "ok" || echo "not ok # $result"
+    ;;
+  *) echo "not ok # $result" ;;
+esac
 
 # The rows skipped once the threshold is met are zero.
 result=`${MAGICK} ${search} -metric SSIM -subimage -crop 32x23+0+1 +repage \

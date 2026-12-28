@@ -291,7 +291,7 @@ check_reject 20 "PALM scanline impossible dimensions rejected before pixel cache
   palm:reader_blob_size_scan_out.palm
 
 # 21. DPX: valid 4x4 file whose header is changed to claim 16384x16384.
-${MAGICK} -size 4x4 xc:red -endian MSB dpx:reader_blob_size_ok_out.dpx
+${MAGICK} -size 4x4 xc:red -depth 16 -endian MSB dpx:reader_blob_size_ok_out.dpx
 cp reader_blob_size_ok_out.dpx reader_blob_size_out.dpx
 printf '\000\000\100\000\000\000\100\000' | \
   dd of=reader_blob_size_out.dpx bs=1 seek=772 conv=notrunc 2>/dev/null

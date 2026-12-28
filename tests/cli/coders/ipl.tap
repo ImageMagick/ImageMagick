@@ -186,7 +186,7 @@ fi
 # Disk-backed pixel cache preserves Red and Green planes on RGB decode.
 LC_ALL=C ${MAGICK} -size 64x64 gradient:'#102030-#d0e0f0' -depth 8 ipl:ipl_disk_out.ipl &&
   px=`LC_ALL=C ${MAGICK} -limit area 1B -limit memory 1B -limit map 1B \
-    ipl:ipl_disk_out.ipl -format '%[pixel:p{0,0}] %[pixel:p{0,63}]' info:-`
+    ipl:ipl_disk_out.ipl -depth 8 -format '%[pixel:p{0,0}] %[pixel:p{0,63}]' info:-`
 if [ "X$px" = "Xsrgb(16,32,48) srgb(208,224,240)" ]; then
   echo "ok - disk-backed pixel cache RGB IPL decode"
 else
