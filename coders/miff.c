@@ -2216,8 +2216,9 @@ static MagickBooleanType WriteMIFFImage(const ImageInfo *image_info,
     /*
       Allocate image pixels.
     */
-    if ((image->storage_class == PseudoClass) &&
-        (image->colors > (size_t) (GetQuantumRange(image->depth)+1)))
+    /* Compare the highest index to avoid overflowing the 64-bit range. */
+    if ((image->storage_class == PseudoClass) && (image->colors != 0) &&
+        ((MagickSizeType) (image->colors-1) > GetQuantumRange(image->depth)))
       (void) SetImageStorageClass(image,DirectClass,exception);
     image->depth=image->depth <= 8 ? 8UL : image->depth <= 16 ? 16UL : 32UL;
     quantum_info=AcquireQuantumInfo(image_info,image);

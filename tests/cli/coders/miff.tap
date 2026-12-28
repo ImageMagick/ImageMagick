@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..5"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -68,6 +68,18 @@ else
     echo "not ok"
   fi
 fi
+
+# A 64-bit input depth can represent every colormap index.
+${MAGICK} -size 2x1 xc:black -fill white -draw 'point 1,0' -type Palette \
+  -depth 64 miff:miff_palette64_out.miff
+palette=`${MAGICK} miff:miff_palette64_out.miff -depth 8 \
+  -format '%r|%[hex:u.p{0,0}] %[hex:u.p{1,0}]' info:-`
+case "$palette" in
+  "PseudoClass "*"|000000 FFFFFF") echo "ok" ;;
+  *) echo "not ok # depth 64 palette: $palette" ;;
+esac
+rm -f miff_palette64_out.miff
+
 rm -f "$pipe_direct_output" "$pipe_stdout_output" \
   "$pipe_direct_error" "$pipe_stdout_error"
 :
