@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..38"
+echo "1..43"
 
 # Compare image $1 with frame $3 of PSD $2.
 same() {
@@ -101,4 +101,27 @@ for i in 1 2 3; do
   ${MAGICK} psd_profile${i}_out.miff \( +clone -flip \) psd_profile_out.psd
   same psd_profile${i}_out.miff psd_profile_out.psd 0
 done
+
+# The merged image of a PSD file with transparency is blended with white.
+blend() {
+  ${MAGICK} psd_blend_out.miff -compress None psd_blend_out.psd
+  actual=`tail -c $1 psd_blend_out.psd | od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $2 " ] && echo "ok" || echo "not ok # merged: $actual"
+}
+unblend() {
+  actual=`${MAGICK} psd_blend_out.psd[0] "$@" MIFF:- | \
+    ${MAGICK} compare -fuzz 1% -metric AE psd_blend_out.miff - null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $*: $actual"
+}
+${MAGICK} -size 1x1 'xc:rgba(161,196,71,0.6)' 'xc:rgba(10,20,30,0.8)' \
+  'xc:rgba(10,20,30,1)' +append -depth 8 psd_blend_out.miff
+blend 12 "199 59 10 220 67 20 145 75 30 153 204 255"
+unblend -noop
+
+# Pixels with the same gray level can have a different alpha.
+${MAGICK} -size 1x1 'xc:graya(99,0.6)' 'xc:graya(99,0.8)' 'xc:graya(10,1)' \
+  +append -colorspace Gray -depth 8 psd_blend_out.miff
+blend 6 "161 130 10 153 204 255"
+unblend -noop
+unblend -colorspace sRGB
 :
