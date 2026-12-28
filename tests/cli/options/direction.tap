@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for captions and labels with -direction right-to-left.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+case "`LC_ALL=C ${MAGICK} -version 2>/dev/null`" in
+  *freetype*) ;;
+  *) echo "1..0 # SKIP freetype delegate unavailable"; exit 0 ;;
+esac
+echo "1..10"
+
+check() {
+  [ "X$2" = "X$3" ] && echo "ok" || echo "not ok # $1: $2, expected $3"
+}
+
+# render FORMAT ARGUMENTS: draw the text on 200x100, and describe what is left
+# after the empty border is removed.
+render() {
+  format=$1
+  shift
+  ${MAGICK} -font "${MAGICK_FONT}" -pointsize 24 -size 200x100 "$@" -trim \
+    -format "$format" info: 2>/dev/null
+}
+
+for coder in caption label; do
+  # The gravity decides where the text is, the direction does not move it.
+  for gravity in West Center East; do
+    expected=`render '%wx%h%O %#' -gravity $gravity "$coder:Hello"`
+    actual=`render '%wx%h%O %#' -gravity $gravity -direction right-to-left \
+      "$coder:Hello"`
+    check "$coder $gravity" "$actual" "$expected"
+  done
+
+  # Without a gravity every line starts at the right edge.
+  expected=`render '%wx%h %#' -gravity NorthEast "$coder:Hello\nHi"`
+  actual=`render '%wx%h %#' -direction right-to-left "$coder:Hello\nHi"`
+  check "$coder lines" "$actual" "$expected"
+
+  actual=`render '%[fx:page.width-page.x-w<5]' -direction right-to-left \
+    "$coder:Hello\nHi"`
+  check "$coder right edge" "$actual" "1"
+done
+
+:
