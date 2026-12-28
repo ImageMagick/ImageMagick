@@ -1536,6 +1536,58 @@ ModuleExport void UnregisterGIFImage(void)
 %    o exception: return any errors or warnings in this structure.
 %
 */
+static MagickBooleanType HasSingleTransparentIndex(const Image *image,
+  ExceptionInfo *exception)
+{
+  MagickBooleanType
+    opaque[256],
+    status;
+
+  ssize_t
+    index,
+    transparent,
+    x,
+    y;
+
+  /*
+    A GIF frame has one transparent colormap index: check that the transparent
+    pixels, and only these, share the same one.
+  */
+  (void) memset(opaque,0,sizeof(opaque));
+  transparent=(-1);
+  status=MagickTrue;
+  for (y=0; (y < (ssize_t) image->rows) && (status != MagickFalse); y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      break;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      index=(ssize_t) GetPixelIndex(image,p);
+      if ((index < 0) || (index >= 256))
+        status=MagickFalse;
+      else
+        if (GetPixelAlpha(image,p) == OpaqueAlpha)
+          opaque[index]=MagickTrue;
+        else
+          if (transparent < 0)
+            transparent=index;
+          else
+            if (index != transparent)
+              status=MagickFalse;
+      if (status == MagickFalse)
+        break;
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  if ((transparent >= 0) && (opaque[transparent] != MagickFalse))
+    status=MagickFalse;
+  return(status);
+}
+
 static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -1662,7 +1714,8 @@ static MagickBooleanType WriteGIFImage(const ImageInfo *image_info,Image *image,
         /*
           Identify transparent colormap index.
         */
-        if ((image->storage_class == DirectClass) || (image->colors > 256))
+        if ((image->storage_class == DirectClass) || (image->colors > 256) ||
+            (HasSingleTransparentIndex(image,exception) == MagickFalse))
           (void) SetImageType(image,PaletteBilevelAlphaType,exception);
         for (i=0; i < (ssize_t) image->colors; i++)
           if (image->colormap[i].alpha != (double) OpaqueAlpha)

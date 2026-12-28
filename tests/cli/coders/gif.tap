@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..8"
 
 # Frame delays are rounded to the nearest 1/100 second.
 delays=`${MAGICK} -size 1x1 -delay 17x1000 xc:red -delay 1x60 xc:lime \
@@ -59,4 +59,21 @@ for start in black red; do
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $start gif: $actual"
 done
 rm -f gif_colors_out.ppm gif_colors_out.gif
+
+# Every transparent pixel of a palette image stays transparent, whatever its
+# colormap entry is.
+gif_alpha() {
+  ${MAGICK} -size 1x1 'xc:#c8283c' 'xc:#1e5adc' 'xc:#5ac814' 'xc:#0a141e' \
+    +append -type Palette "$@" gif_alpha_out.gif && \
+    ${MAGICK} gif_alpha_out.gif -alpha extract -depth 8 GRAY:- | \
+    od -An -v -tu1 | tr -s ' \n' ' '
+}
+
+actual="$(gif_alpha -alpha transparent)"
+[ "X$actual" = "X 0 0 0 0 " ] && echo "ok" || echo "not ok # $actual"
+actual="$(gif_alpha -transparent '#c8283c' -transparent '#5ac814')"
+[ "X$actual" = "X 0 255 0 255 " ] && echo "ok" || echo "not ok # $actual"
+actual="$(gif_alpha -transparent '#c8283c')"
+[ "X$actual" = "X 0 255 255 255 " ] && echo "ok" || echo "not ok # $actual"
+rm -f gif_alpha_out.gif
 :
