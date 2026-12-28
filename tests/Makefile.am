@@ -57,6 +57,7 @@ TESTS_TESTS = \
   tests/cli/options/chop-splice.tap \
   tests/cli/options/colors.tap \
   tests/cli/options/colorspace.tap \
+  tests/cli/options/colormap.tap \
   tests/cli/options/compose-formulas.tap \
   tests/cli/options/distort.tap \
   tests/cli/coders/dds.tap \

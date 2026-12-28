@@ -1,0 +1,47 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the colormap of -negate and -solarize.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+pixels() {
+  ${MAGICK} "$@" -depth 8 RGBA:- | od -An -v -tu1 | tr -s ' \n' ' '
+}
+
+# The same pixels with and without a colormap.
+${MAGICK} -size 1x1 'xc:rgba(200,40,60,1)' 'xc:rgba(30,90,220,0.6)' \
+  'xc:rgba(90,200,20,0.2)' +append -depth 8 PAM:colormap_out.pam
+${MAGICK} colormap_out.pam -type PaletteAlpha TGA:colormap_out.tga
+
+for option in "-negate" "-solarize 50%"; do
+  for channel in All RGB G A; do
+    expect="$(pixels PAM:colormap_out.pam -channel $channel $option)"
+    ${MAGICK} TGA:colormap_out.tga -channel $channel $option \
+      TGA:colormap_out.img
+    actual="$(pixels TGA:colormap_out.img)"
+    if [ -n "$expect" ] && [ "$actual" = "$expect" ]; then
+      echo "ok"
+    else
+      echo "not ok # $option $channel: $actual, expected $expect"
+    fi
+  done
+done
+
+rm -f colormap_out.pam colormap_out.tga colormap_out.img
+:

@@ -2388,6 +2388,9 @@ MagickExport MagickBooleanType SolarizeImage(Image *image,
     progress;
 
   ssize_t
+    i;
+
+  ssize_t
     y;
 
   assert(image != (Image *) NULL);
@@ -2397,24 +2400,23 @@ MagickExport MagickBooleanType SolarizeImage(Image *image,
   if (IsGrayColorspace(image->colorspace) != MagickFalse)
     (void) SetImageColorspace(image,sRGBColorspace,exception);
   if (image->storage_class == PseudoClass)
+    for (i=0; i < (ssize_t) image->colors; i++)
     {
-      ssize_t
-        i;
-
       /*
         Solarize colormap.
       */
-      for (i=0; i < (ssize_t) image->colors; i++)
-      {
-        if ((double) image->colormap[i].red > threshold)
-          image->colormap[i].red=(double) QuantumRange-image->colormap[i].red;
-        if ((double) image->colormap[i].green > threshold)
-          image->colormap[i].green=(double) QuantumRange-
-            image->colormap[i].green;
-        if ((double) image->colormap[i].blue > threshold)
-          image->colormap[i].blue=(double) QuantumRange-image->colormap[i].blue;
-      }
-      return(SyncImage(image,exception));
+      if (((GetPixelRedTraits(image) & UpdatePixelTrait) != 0) &&
+          ((double) image->colormap[i].red > threshold))
+        image->colormap[i].red=(double) QuantumRange-image->colormap[i].red;
+      if (((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0) &&
+          ((double) image->colormap[i].green > threshold))
+        image->colormap[i].green=(double) QuantumRange-image->colormap[i].green;
+      if (((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0) &&
+          ((double) image->colormap[i].blue > threshold))
+        image->colormap[i].blue=(double) QuantumRange-image->colormap[i].blue;
+      if (((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0) &&
+          ((double) image->colormap[i].alpha > threshold))
+        image->colormap[i].alpha=(double) QuantumRange-image->colormap[i].alpha;
     }
   /*
     Solarize image.
@@ -2445,16 +2447,16 @@ MagickExport MagickBooleanType SolarizeImage(Image *image,
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       ssize_t
-        i;
+        j;
 
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
       {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
+        PixelChannel channel = GetPixelChannelChannel(image,j);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        if ((double) q[i] > threshold)
-          q[i]=QuantumRange-q[i];
+        if ((double) q[j] > threshold)
+          q[j]=QuantumRange-q[j];
       }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
