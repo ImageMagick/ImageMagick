@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..27"
+echo "1..29"
 
 policy_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-cli-policy.XXXXXX"` || exit 1
 trap 'rm -rf "$policy_dir"' EXIT
@@ -232,4 +232,26 @@ expect denied 26 "current directory policy can lower a limit" \
   -size 80x1 xc:red null:
 expect allowed 27 "limit lowered by the current directory policy is usable" \
   -size 40x1 xc:red null:
+
+# Delegates are commands, so they are not loaded from the current directory.
+rm -f "$cwd_dir/policy.xml"
+set_policy "$system_dir" ''
+cat > "$cwd_dir/delegates.xml" <<EOF
+<delegatemap>
+  <delegate decode="cwdpoc" command="touch $policy_dir/cwd-delegate-ran"/>
+</delegatemap>
+EOF
+run "cwdpoc:x" null:
+if test -f "$policy_dir/cwd-delegate-ran"; then
+  echo "not ok 28 - delegates are not loaded from the current directory"
+else
+  echo "ok 28 - delegates are not loaded from the current directory"
+fi
+mv "$cwd_dir/delegates.xml" "$system_dir/delegates.xml" || exit 1
+run "cwdpoc:x" null:
+if test -f "$policy_dir/cwd-delegate-ran"; then
+  echo "ok 29 - delegates are loaded from an explicit configure path"
+else
+  echo "not ok 29 - delegates are loaded from an explicit configure path"
+fi
 :
