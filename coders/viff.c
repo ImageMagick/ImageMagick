@@ -404,15 +404,10 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
         if (viff_info.number_data_bands < 3)
           {
             /*
-              Create linear color ramp.
+              Create linear color ramp, samples are converted to bytes.
             */
-            if (viff_info.data_storage_type == VFF_TYP_BIT)
-              image->colors=2;
-            else
-              if (viff_info.data_storage_type == VFF_TYP_1_BYTE)
-                image->colors=256UL;
-              else
-                image->colors=image->depth <= 8 ? 256UL : 65536UL;
+            image->colors=viff_info.data_storage_type == VFF_TYP_BIT ? 2UL :
+              256UL;
             status=AcquireImageColormap(image,image->colors,exception);
             if (status == MagickFalse)
               ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
@@ -640,14 +635,14 @@ static Image *ReadVIFFImage(const ImageInfo *image_info,ExceptionInfo *exception
         else
           if (min_value == max_value)
             {
-              scale_factor=(double) QuantumRange/min_value;
+              scale_factor=255.0/min_value;
               min_value=0;
             }
           else
-            scale_factor=(double) QuantumRange/(max_value-min_value);
+            scale_factor=255.0/(max_value-min_value);
       }
     /*
-      Convert pixels to Quantum size.
+      Convert pixels to bytes.
     */
     p=(unsigned char *) pixels;
     for (i=0; i < (ssize_t) max_packets; i++)
@@ -1293,7 +1288,7 @@ static MagickBooleanType WriteVIFFImage(const ImageInfo *image_info,
                 break;
               for (x=0; x < (ssize_t) image->columns; x++)
               {
-                *q++=CastDoubleToUChar(ClampToQuantum(GetPixelLuma(image,p)));
+                *q++=ScaleQuantumToChar(ClampToQuantum(GetPixelLuma(image,p)));
                 p+=(ptrdiff_t) GetPixelChannels(image);
               }
               if (image->previous == (Image *) NULL)
