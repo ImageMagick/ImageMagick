@@ -1,0 +1,102 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the DCM coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..6"
+
+zeros() {
+  dd if=/dev/zero bs=1 count=$1 2>/dev/null
+}
+
+# Write an unsigned short element of group 0028.
+short() {
+  printf "\\050\\000\\$1\\$2US\\002\\000\\$3\\000"
+}
+
+# The header of a RLE file with 3x2 pixels: samples, planar configuration,
+# bits (octal), and frames.
+header() {
+  zeros 128
+  printf 'DICM\002\000\020\000UI\024\0001.2.840.10008.1.2.5\000'
+  short 002 000 $1
+  short 006 000 $2
+  printf '\050\000\010\000IS\002\000%s ' $4
+  short 020 000 002
+  short 021 000 003
+  short 000 001 $3
+  short 001 001 $3
+  short 003 001 000
+  printf '\340\177\020\000OB\000\000\377\377\377\377'
+  printf '\376\377\000\340\000\000\000\000'
+}
+
+# Write an unsigned long.
+long() {
+  printf "\\$(printf '%03o' $1)\\000\\000\\000"
+}
+
+# Write a frame, each argument is a segment of 8 bytes.
+frame() {
+  printf '\376\377\000\340'
+  long $((64+8*$#))
+  long $#
+  for i in 0 1 2; do
+    [ $i -lt $# ] && long $((64+8*$i)) || long 0
+  done
+  zeros 48
+  for segment; do
+    printf "$segment"
+  done
+}
+
+quantum=`${MAGICK} -version | sed -n 's/.* Q\([0-9]*\).*/\1/p' | head -n 1`
+
+check() {
+  cat > dcm_out.dcm
+  if [ $2 -gt $quantum ]; then
+    echo "ok # SKIP $1: Q$quantum has not enough colors"
+    return
+  fi
+  printf '\376\377\335\340\000\000\000\000' >> dcm_out.dcm
+  actual=`${MAGICK} DCM:dcm_out.dcm -depth $2 -endian MSB $3:- 2>&1 | \
+    od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $4 " ] && echo "ok" || \
+    echo "not ok # $1: $actual, expected $4"
+}
+
+# Segments of 6 pixels: a literal, and a run of 5 with a literal.
+literal='\005\001\002\003\004\005\006\000'
+run='\374\011\000\007\200\200\200\200'
+
+{ header 001 000 010 1; frame "$literal"; } | \
+  check "8 bits" 8 GRAY "1 2 3 4 5 6"
+{ header 001 000 010 2; frame "$literal"; frame "$run"; } | \
+  check "8 bits, 2 frames" 8 GRAY "1 2 3 4 5 6 9 9 9 9 9 7"
+{ header 001 000 020 1; frame "$literal" "$run"; } | \
+  check "16 bits" 16 GRAY "1 9 2 9 3 9 4 9 5 9 6 7"
+{ header 001 000 020 2; frame "$literal" "$run"; frame "$run" "$literal"; } | \
+  check "16 bits, 2 frames" 16 GRAY \
+    "1 9 2 9 3 9 4 9 5 9 6 7 9 1 9 2 9 3 9 4 9 5 7 6"
+for planar in 000 001; do
+  { header 003 $planar 010 1; frame "$literal" "$run" "$literal"; } | \
+    check "color, planar configuration $planar" 8 RGB \
+      "1 9 1 2 9 2 3 9 3 4 9 4 5 9 5 6 7 6"
+done
+rm -f dcm_out.dcm
+:
