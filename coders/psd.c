@@ -3227,7 +3227,8 @@ static size_t WritePSDChannel(const PSDInfo *psd_info,
     }
   monochrome=IsImageMonochrome(image) && (image->depth == 1) ?
     MagickTrue : MagickFalse;
-  layer->depth=monochrome != MagickFalse ? 1 : image->depth > 8 ? 16 : 8;
+  layer->depth=monochrome != MagickFalse ? 1 : (image->depth > 8) &&
+    (quantum_type != IndexQuantum) ? 16 : 8;
   quantum_info=AcquireQuantumInfo(image_info,layer);
   if (quantum_info == (QuantumInfo *) NULL)
     return(0);
@@ -4029,6 +4030,19 @@ ModuleExport MagickBooleanType WritePSDLayers(Image * image,
     exception);
 }
 
+static MagickBooleanType IsPSDImageGray(const Image *image,
+  ExceptionInfo *exception)
+{
+  /*
+    A color image with an ICC profile won't be converted to grayscale.
+  */
+  if ((GetImageProfile(image,"icc") != (StringInfo *) NULL) &&
+      (IsGrayColorspace(image->colorspace) == MagickFalse))
+    return(MagickFalse);
+  return(IdentifyImageGray(image,exception) != UndefinedType ? MagickTrue :
+    MagickFalse);
+}
+
 static MagickBooleanType SyncPSDLayers(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
@@ -4053,7 +4067,7 @@ static MagickBooleanType SyncPSDLayers(const ImageInfo *image_info,
   {
     if (next->depth > 8)
       depth=16;
-    if (IdentifyImageGray(next,exception) == UndefinedType)
+    if (IsPSDImageGray(next,exception) == MagickFalse)
       gray=MagickFalse;
   }
   colorspace=sRGBColorspace;
@@ -4136,9 +4150,14 @@ static MagickBooleanType WritePSDImage(const ImageInfo *image_info,
           return(MagickFalse);
         }
     }
-  if ((GetImageProfile(image,"icc") == (StringInfo *) NULL) &&
-      (layered != MagickFalse ? IsImageGray(image) :
-       SetImageGray(image,exception)) != MagickFalse)
+  if (layered == MagickFalse)
+    {
+      if (IsPSDImageGray(image,exception) != MagickFalse)
+        (void) SetImageGray(image,exception);
+      else
+        image->type=UndefinedType;
+    }
+  if (IsImageGray(image) != MagickFalse)
     num_channels=1;
   else
     if ((image_info->type != TrueColorType) &&
