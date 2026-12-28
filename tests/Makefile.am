@@ -59,6 +59,7 @@ TESTS_TESTS = \
   tests/cli/options/colorspace.tap \
   tests/cli/options/colormap.tap \
   tests/cli/options/compose-formulas.tap \
+  tests/cli/options/cycle.tap \
   tests/cli/options/distort.tap \
   tests/cli/coders/dds.tap \
   tests/cli/coders/djvu.tap \

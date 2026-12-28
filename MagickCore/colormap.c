@@ -215,7 +215,8 @@ MagickExport MagickBooleanType CycleColormapImage(Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (image->storage_class == DirectClass)
-    if (SetImageType(image,PaletteType,exception) == MagickFalse)
+    if (SetImageType(image,(image->alpha_trait & BlendPixelTrait) != 0 ?
+        PaletteAlphaType : PaletteType,exception) == MagickFalse)
       return(MagickFalse);
   if ((image->storage_class != PseudoClass) ||
       (image->colormap == (PixelInfo *) NULL) || (image->colors == 0))
