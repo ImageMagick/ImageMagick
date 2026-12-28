@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the virtual canvas of -trim.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..7"
+
+# A 4x3 rectangle at +6+7 in a 12x12 image.
+check() {
+  expected=$1
+  shift
+  actual=`${MAGICK} -size 12x12 xc:white -fill red \
+    -draw 'rectangle 6,7 9,9' "$@" -format '%wx%h %g' info: 2>/dev/null`
+  [ "X$actual" = "X$expected" ] && echo "ok" || \
+    echo "not ok # $*: $actual, expected $expected"
+}
+
+# The canvas is the size of the image, unless the image has one already.
+check "4x3 12x12+6+7" -trim
+check "4x3 20x30+8+10" -repage 20x30+2+3 -trim
+check "4x3 20x30+4+10" -repage 20x30-2+3 -trim
+check "4x3 12x12+6+7" -crop 8x8+4+4 -trim
+check "8x6 20x30+6+9" -repage 20x30+2+3 -gravity center \
+  -define trim:minSize=8x6 -trim
+
+# So does an image without anything to keep.
+check "1x1 12x12-1-1" -fill white -colorize 100 -trim
+check "1x1 20x30-1-1" -repage 20x30+2+3 -fill white -colorize 100 -trim
+:

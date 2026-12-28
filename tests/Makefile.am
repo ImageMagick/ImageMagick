@@ -108,6 +108,7 @@ TESTS_TESTS = \
   tests/cli/options/statistic.tap \
   tests/cli/coders/sun.tap \
   tests/cli/coders/tiff.tap \
+  tests/cli/options/trim.tap \
   tests/cli/coders/txt.tap \
   tests/cli/coders/uhdr.tap \
   tests/cli/coders/uhdr-encoder.tap \
