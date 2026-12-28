@@ -3339,6 +3339,8 @@ MagickExport MagickBooleanType SetImageMask(Image *image,const PixelMask type,
         }
         case WritePixelMask:
         {
+          if ((image->channels & WriteMaskChannel) != 0)
+            image->storage_class=DirectClass;
           image->channels=(ChannelType) ((unsigned int) image->channels &
             (unsigned int) ~WriteMaskChannel);
           magick_fallthrough;
@@ -3361,6 +3363,10 @@ MagickExport MagickBooleanType SetImageMask(Image *image,const PixelMask type,
     }
     case WritePixelMask:
     {
+      /*
+        The mask protects the pixels but not the colormap.
+      */
+      image->storage_class=DirectClass;
       image->channels=(ChannelType) (image->channels | WriteMaskChannel);
       break;
     }
@@ -3499,6 +3505,8 @@ MagickExport MagickBooleanType SetImageRegionMask(Image *image,
         }
         case WritePixelMask:
         {
+          if ((image->channels & WriteMaskChannel) != 0)
+            image->storage_class=DirectClass;
           image->channels=(ChannelType) ((unsigned int) image->channels &
             (unsigned int) ~WriteMaskChannel);
           break;
@@ -3521,6 +3529,10 @@ MagickExport MagickBooleanType SetImageRegionMask(Image *image,
     }
     case WritePixelMask:
     {
+      /*
+        The mask protects the pixels but not the colormap.
+      */
+      image->storage_class=DirectClass;
       image->channels=(ChannelType) (image->channels | WriteMaskChannel);
       break;
     }
