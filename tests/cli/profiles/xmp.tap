@@ -38,7 +38,7 @@ check_invalid()
   fi
 }
 
-echo '1..8'
+echo '1..9'
 write_profile '<rdf:Seq><rdf:li><i:Item i:Mime="image/jpeg"/></rdf:li></rdf:Seq>'
 check_valid 'slash in skipped attribute'
 write_profile "<rdf:Bag><rdf:li><i:Item i:Value='a>b/c'/></rdf:li></rdf:Bag>"
@@ -47,6 +47,8 @@ write_profile '<rdf:Seq><rdf:li><i:Item i:Value="a>b"/></rdf:li></rdf:Seq>'
 check_valid 'greater than in skipped attribute'
 write_profile '<rdf:Seq><rdf:li rdf:resource="urn:example/a"/></rdf:Seq>'
 check_valid 'slash in skipped RDF attribute'
+write_profile '<rdf:Seq><rdf:li rdf:resource="urn:example/a"></rdf:li></rdf:Seq>'
+check_valid 'slash in skipped RDF attribute with a separate closing tag'
 write_profile '<rdf:Bag><rdf:li><i:Item i:Value="a>b">text</i:Item></rdf:li></rdf:Bag>'
 check_valid 'greater than in skipped opening tag'
 write_profile '<i:Item i:Mime="image/jpeg"/>'
