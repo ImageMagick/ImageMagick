@@ -7577,47 +7577,51 @@ correction, apply the transform, then restore it like this:</p>
 <p>In this example the second <code>-colorize</code> uses the default fill, not red. Place <code>-respect-parentheses</code> at the start of the command so it applies everywhere.</p>
 
 <div class="option-heading">
-  <h2><a class="anchor" id="retinex"></a>-retinex <var>contrast</var>{x<var>scale</var>}{+<var>number-scales</var>}{+<var>level</var>}</h2>
+  <h2><a class="anchor" id="retinex"></a>-retinex <var>contrast</var>{x<var>brightness</var>}{+<var>max-blur</var>}{+<var>number-blurs</var>}</h2>
 </div>
 
 <p class="lead">Enhance the color, contrast, and shadow detail of an RGB or grayscale image, especially a dark, hazy, or low contrast image.</p>
 
-<p>This option is a multiscale retinex with a color boost, and follows Fred Weinhaus' <a href="https://www.fmwconcepts.com/imagemagick/retinex/index.php">retinex</a> script. Each color channel, or the single channel of a grayscale image, is compared to its blurred surroundings at several scales, the color is boosted, and the result is stretched to the full range of brightness.</p>
+<p>This option is a multiscale retinex with a color boost, and follows Fred Weinhaus' <a href="https://www.fmwconcepts.com/imagemagick/retinex/index.php">retinex</a> script. Each color channel, or the single channel of a grayscale image, is compared to its surroundings, blurred by several amounts, the color is boosted, and the result is stretched to the full range of brightness.</p>
 
 <dl class="row">
     <dt class="col-md-4">contrast</dt>
     <dd class="col-md-8">the contrast gain, up to 10. Larger values increase the contrast and, for color images, the saturation, and smaller values decrease them. The default is 1, no additional gain. 0 is special: it turns off the final clipping, and stretches the entire range of values.</dd>
-    <dt class="col-md-4">scale</dt>
-    <dd class="col-md-8">the largest scale, in pixels, at which the image is compared to its surroundings, from 16 to 250. With the default <var>level</var> and at least two scales, this is the sigma of the largest Gaussian blur. Smaller values bring out local detail and larger values preserve the overall light and dark areas. The default is 240.</dd>
-    <dt class="col-md-4">number-scales</dt>
-    <dd class="col-md-8">the number of scales, from 1 to 8. The default is 3.</dd>
-    <dt class="col-md-4">level</dt>
-    <dd class="col-md-8">how the scales are distributed: 0 (balanced) mixes small, medium, and large scales, 1 (low) favors small scales, which lightens shadows and brings out local detail, and 2 (high) favors large scales, which preserves more of the overall light and dark areas. The default is 0. It has no effect with fewer than 3 scales.</dd>
+    <dt class="col-md-4">brightness</dt>
+    <dd class="col-md-8">the brightness, greater than 0 and up to 10. Larger values increase the brightness and smaller values decrease it. The default is 1, no change.</dd>
+    <dt class="col-md-4">max-blur</dt>
+    <dd class="col-md-8">the largest blur, in pixels, of the surroundings the image is compared to, from 16 to 250. With at least two blurs and the default level spread, this is the sigma of the largest Gaussian blur. Smaller values bring out local detail and larger values preserve the overall light and dark areas. The default is 240.</dd>
+    <dt class="col-md-4">number-blurs</dt>
+    <dd class="col-md-8">the number of blurs, from 1 to 8. The default is 3.</dd>
 </dl>
 
-<p><var>contrast</var> and <var>scale</var> are integers or floats; <var>number-scales</var> and <var>level</var> are integers. A value outside its range is an error.</p>
+<p><var>contrast</var>, <var>brightness</var>, and <var>max-blur</var> are integers or floats; <var>number-blurs</var> is an integer. A value outside its range is an error. To skip <var>brightness</var> but set <var>max-blur</var>, keep the <code>x</code>: <code>1x+120</code>.</p>
 
-<p>A good beginning argument is <code>1x240+3</code>, which is the same as <code>1</code>:</p>
+<p>A good beginning argument is <code>1x1+240+3</code>, which is the same as <code>1</code>:</p>
 
-<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 1x240+3 butterfly-retinex.jpg</samp></pre>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 1x1+240+3 butterfly-retinex.jpg</samp></pre>
 
-<p>From there, adjust <var>contrast</var> first, then <var>level</var>. For example, use <code>1.5</code> for more contrast and color, <code>0.6</code> for a softer image, or <code>1x240+3+1</code> for lighter shadows and more local detail.</p>
+<p>From there, adjust <var>contrast</var> first, then <var>brightness</var>. For example, use <code>1.5</code> for more contrast and color, <code>0.6</code> for a softer image, or <code>1x1.5</code> for a brighter image.</p>
 
-<p>Internally, the log ratios of the image to its surroundings are averaged and normalized, multiplied by the log ratio of each channel to the pixel intensity, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. The <var>contrast</var> multiplies the result about the midpoint of that range, and a <var>contrast</var> of 0 stretches the darkest value to black and the brightest to white instead.</p>
+<p>Use <a href="#define">-define</a> <code>retinex:level-spread=</code><var>type</var> to choose how the blurs are distributed: <code>balanced</code> mixes small, medium, and large blurs, <code>low</code> favors small blurs, which lightens shadows and brings out local detail, and <code>high</code> favors large blurs, which preserves more of the overall light and dark areas. The default is <code>balanced</code>. It has no effect with fewer than 3 blurs. Set it before <code>-retinex</code>:</p>
 
-<p>The scales are the sigmas of the Gaussian blurs. They are computed from <var>scale</var>, <var>number-scales</var>, and <var>level</var>. For three scales and a <var>scale</var> of 240, they are:</p>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -define retinex:level-spread=low -retinex 1x1+240+3 butterfly-retinex.jpg</samp></pre>
+
+<p>Internally, the log ratios of the image to its surroundings are averaged and normalized, multiplied by the log ratio of each channel to the pixel intensity, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. The <var>contrast</var> multiplies the result about the midpoint of that range, and a <var>contrast</var> of 0 stretches the darkest value to black and the brightest to white instead. Finally, the <var>brightness</var> is applied as a gamma, as with <a href="#gamma">-gamma</a>, so it changes the midtones the most, and black and white not at all.</p>
+
+<p>The sigmas of the Gaussian blurs are computed from <var>max-blur</var>, <var>number-blurs</var>, and the level spread. For three blurs and a <var>max-blur</var> of 240, they are:</p>
 
 <ul>
-  <li><var>level</var> 0 (balanced): 5, 20, and 240. In general, <var>scale</var>/48, <var>scale</var>/12, and <var>scale</var>.</li>
-  <li><var>level</var> 1 (low): 3, 8.2, and 40.4.</li>
-  <li><var>level</var> 2 (high): 201.6, 233.8, and 239.</li>
+  <li><code>balanced</code>: 5, 20, and 240. In general, <var>max-blur</var>/48, <var>max-blur</var>/12, and <var>max-blur</var>.</li>
+  <li><code>low</code>: 3, 8.2, and 40.4.</li>
+  <li><code>high</code>: 201.6, 233.8, and 239.</li>
 </ul>
 
-<p>Change <var>scale</var> to adjust them together: <code>1x120+3</code> uses 2.5, 10, and 120. With more scales, <var>level</var> 0 still ranges from <var>scale</var>/48 to <var>scale</var>, with the others in between. One scale uses half of <var>scale</var>, rounded down, and two scales use that and <var>scale</var>.</p>
+<p>Change <var>max-blur</var> to adjust them together: <code>1x1+120+3</code> uses 2.5, 10, and 120. With more blurs, <code>balanced</code> still ranges from <var>max-blur</var>/48 to <var>max-blur</var>, with the others in between. One blur uses half of <var>max-blur</var>, rounded down, and two blurs use that and <var>max-blur</var>.</p>
 
 <p>To choose how many pixels are stretched to black and white, use a <var>contrast</var> of 0 to turn off the final clipping, and follow with <a href="#contrast-stretch">-contrast-stretch</a>. The more dark pixels, the greater the contrast, and the more bright pixels, the brighter the image:</p>
 
-<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 0x240+3 -contrast-stretch 5x2% butterfly-retinex.jpg</samp></pre>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 0x1+240+3 -contrast-stretch 5x2% butterfly-retinex.jpg</samp></pre>
 
 <p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray, or toward black if there is little else in the image, so this option is best suited to photos. An image of a single color is unchanged, and so is the alpha channel. Otherwise, no values leave the image unchanged.</p>
 

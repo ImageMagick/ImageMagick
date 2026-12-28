@@ -2776,18 +2776,20 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
         if (LocaleCompare("retinex",option+1) == 0)
           {
             /*
-              Multiscale retinex with color restoration.
+              Multiscale retinex with a color boost.
             */
             (void) SyncImageSettings(mogrify_info,*image,exception);
             flags=ParseGeometry(argv[i+1],&geometry_info);
             if ((flags & RhoValue) == 0)
               geometry_info.rho=1.0;
             if ((flags & SigmaValue) == 0)
-              geometry_info.sigma=240.0;
+              geometry_info.sigma=1.0;
             if ((flags & XiValue) == 0)
-              geometry_info.xi=3.0;
-            (void) RetinexImage(*image,geometry_info.rho,geometry_info.sigma,
-              CastDoubleToSizeT(geometry_info.xi),CastDoubleToSizeT(geometry_info.psi),exception);
+              geometry_info.xi=240.0;
+            if ((flags & PsiValue) == 0)
+              geometry_info.psi=3.0;
+            (void) RetinexImage(*image,geometry_info.rho,geometry_info.sigma,geometry_info.xi,
+              CastDoubleToSizeT(geometry_info.psi),exception);
             break;
           }
         if (LocaleCompare("roll",option+1) == 0)

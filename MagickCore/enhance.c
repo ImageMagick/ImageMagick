@@ -4188,9 +4188,9 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %  especially a dark, hazy, or low contrast image.  An image in another colorspace is converted to
 %  sRGB for processing, then back.  It is a multiscale retinex with a color boost:
 %
-%    reflectance = normalize(mean(log(I/surround+1))), for a surround of each scale
+%    reflectance = normalize(mean(log(I/surround+1))), for a surround of each blur
 %    boost = log(I/gray+1)
-%    result = contrast-stretch(reflectance*boost)
+%    result = contrast-stretch(reflectance*boost)^(1/brightness)
 %
 %  where normalize clips the darkest 2% and brightest 1% of the pixels, and contrast-stretch the
 %  darkest 3% and brightest 1%.  Both use the pixel intensity, so the color channels are stretched
@@ -4202,42 +4202,54 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %
 %  The format of the RetinexImage method is:
 %
-%      MagickBooleanType RetinexImage(Image *image,const double contrast,const double scale,
-%        const size_t number_scales,const size_t level,ExceptionInfo *exception)
+%      MagickBooleanType RetinexImage(Image *image,const double contrast,const double brightness,
+%        const double max_blur,const size_t number_blurs,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
-%    o contrast: the gain about the midpoint of the contrast stretch, up to 10.  1 leaves the stretch
-%      as is.  Larger values increase the contrast and color saturation, smaller values decrease
-%      them.  0 is special: it turns off the clipping of the contrast stretch, and the entire range
-%      is stretched.  1 is a good default.
+%    o contrast: the gain about the midpoint of the contrast stretch, up to 10.  1 leaves the
+%      stretch as is.  Larger values increase the contrast and color saturation, smaller values
+%      decrease them.  0 is special: it turns off the clipping of the contrast stretch, and the
+%      entire range is stretched.  1 is a good default.
 %
-%    o scale: the largest scale of the surrounds, in pixels, from 16 to 250.  Smaller values
-%      emphasize local detail, larger values preserve the overall tone.  240 is a good default.
+%    o brightness: the gamma applied after the contrast stretch, greater than 0 and up to 10.  1
+%      leaves the brightness as is.  Larger values brighten the image, smaller values darken it.
+%      Black and white do not change, so no additional pixels are clipped.  1 is a good default.
 %
-%    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
+%    o max_blur: the sigma of the largest blur of the surrounds, in pixels, from 16 to 250.
+%      Smaller values emphasize local detail, larger values preserve the overall tone.  240 is a
+%      good default.
 %
-%    o level: the distribution of the scales: 0 is balanced (5, 20, and 240 for a scale of 240 and 3
-%      surrounds), 1 favors small scales, which lightens shadows and emphasizes local detail, and 2
-%      favors large scales, which preserves more of the overall tone.  It has no effect with fewer
-%      than 3 scales.  0 is a good default.
+%    o number_blurs: the number of blurs, one for each surround, from 1 to 8.  3 is a good default.
 %
 %    o exception: return any errors or warnings in this structure.
+%
+%  Set the retinex:level-spread image artifact to choose the distribution of the blurs: balanced (5,
+%  20, and 240 for a max_blur of 240 and 3 blurs), low favors small blurs, which lightens shadows and
+%  emphasizes local detail, and high favors large blurs, which preserves more of the overall tone.
+%  It has no effect with fewer than 3 blurs.  The default is balanced.
 %
 */
 
 #define MaxRetinexBins  65536
+#define MaxRetinexBlur  250.0
+#define MaxRetinexBlurs  8
+#define MaxRetinexBrightness  10.0
 #define MaxRetinexChannels  3
 #define MaxRetinexContrast  10.0
-#define MaxRetinexLevel  2
 #define MaxRetinexLines  16
-#define MaxRetinexScale  250.0
-#define MaxRetinexScales  8
-#define MinRetinexScale  16.0
+#define MinRetinexBlur  16.0
 #define MinRetinexSigma  0.5
 #define RetinexImageTag  "Retinex/Image"
+
+typedef enum
+{
+  BalancedRetinexSpread,
+  LowRetinexSpread,
+  HighRetinexSpread
+} RetinexLevelSpread;
 
 typedef struct _RetinexFilter
 {
@@ -4336,44 +4348,46 @@ static MagickBooleanType GetRetinexFilter(const double sigma,RetinexFilter *filt
   return(MagickTrue);
 }
 
-static void GetRetinexScales(const double scale,const size_t number_scales,const size_t level,
-  double *sigma)
+static void GetRetinexBlurs(const double max_blur,const size_t number_blurs,
+  const RetinexLevelSpread level_spread,double *sigma)
 {
   ssize_t
     i;
 
   /*
-    One or two scales use the median and largest scale.
+    One or two blurs use half of the largest blur, and the largest blur.
   */
-  if (number_scales < 3)
+  if (number_blurs < 3)
     {
-      sigma[0]=floor(0.5*scale);
-      sigma[1]=scale;
+      sigma[0]=floor(0.5*max_blur);
+      sigma[1]=max_blur;
       return;
     }
-  for (i=0; i < (ssize_t) number_scales; i++)
+  for (i=0; i < (ssize_t) number_blurs; i++)
   {
     const double
-      fraction = (double) i/(double) number_scales;
+      fraction = (double) i/(double) number_blurs;
 
-    switch (level)
+    switch (level_spread)
     {
-      case 1:  /* low */
+      case LowRetinexSpread:
       {
-        sigma[i]=2.0+pow(scale-2.0,fraction);
+        sigma[i]=2.0+pow(max_blur-2.0,fraction);
         break;
       }
-      case 2:  /* high */
+      case HighRetinexSpread:
       {
-        sigma[i]=scale-pow(scale-2.0,fraction);
+        sigma[i]=max_blur-pow(max_blur-2.0,fraction);
         break;
       }
-      default:  /* balanced */
+      case BalancedRetinexSpread:
+      default:
       {
         /*
-          From scale/48 to scale; the exponent places the median at scale/12: 5, 20, and 240.
+          From max_blur/48 to max_blur; the exponent places the median at max_blur/12: 5, 20, and
+          240.
         */
-        sigma[i]=scale*pow(48.0,pow((double) i/(double) (number_scales-1),
+        sigma[i]=max_blur*pow(48.0,pow((double) i/(double) (number_blurs-1),
           log(log(48.0)/log(4.0))/log(2.0))-1.0);
         break;
       }
@@ -4497,8 +4511,7 @@ static MagickBooleanType RetinexSurround(const Image *image,const double sigma,c
   {
     if (status == MagickFalse)
       continue;
-    if (RetinexSurroundLines(&filter,surround+x,surround+x,image->rows,image->columns,
-        MagickMin((size_t) MaxRetinexLines,image->columns-(size_t) x)) == MagickFalse)
+    if (RetinexSurroundLines(&filter,surround+x,surround+x,image->rows,image->columns,MagickMin((size_t) MaxRetinexLines,image->columns-(size_t) x)) == MagickFalse)
       status=MagickFalse;
   }
   return(status);
@@ -4629,9 +4642,9 @@ static double GetRetinexRange(const float *pixels,const size_t number_values,dou
   return(1.0/(maximum-minimum));
 }
 
-static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
-  const size_t number_scales,const size_t level,const size_t number_channels,float *pixels,
-  float *reflectance,float *surround,double *histogram,ExceptionInfo *exception)
+static MagickBooleanType GetRetinexPixels(const Image *image,const double max_blur,
+  const size_t number_blurs,const RetinexLevelSpread level_spread,const size_t number_channels,
+  float *pixels,float *reflectance,float *surround,double *histogram,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
@@ -4639,7 +4652,7 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   double
     black,
     gamma,
-    sigma[MaxRetinexScales];
+    sigma[MaxRetinexBlurs];
 
   MagickBooleanType
     status;
@@ -4657,7 +4670,7 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
   /*
     Get the color channels.
   */
-  GetRetinexScales(scale,number_scales,level,sigma);
+  GetRetinexBlurs(max_blur,number_blurs,level_spread,sigma);
   status=MagickTrue;
   image_view=AcquireVirtualCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -4711,7 +4724,7 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
     ssize_t
       j;
 
-    for (j=0; j < (ssize_t) number_scales; j++)
+    for (j=0; j < (ssize_t) number_blurs; j++)
     {
       status=RetinexSurround(image,sigma[j],channel,surround);
       if (status == MagickFalse)
@@ -4734,12 +4747,12 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
 
         for ( ; k < end; k++)
           r[k]+=(float) (RetinexLogRatio((double) channel[k],(double) surround[k])/
-            (double) number_scales);
+            (double) number_blurs);
       }
       if (image->progress_monitor != (MagickProgressMonitor) NULL)
         {
           progress++;
-          if (SetImageProgress(image,RetinexImageTag,progress,number_channels*number_scales) ==
+          if (SetImageProgress(image,RetinexImageTag,progress,number_channels*number_blurs) ==
               MagickFalse)
             {
               status=MagickFalse;
@@ -4783,13 +4796,16 @@ static MagickBooleanType GetRetinexPixels(const Image *image,const double scale,
 }
 
 MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
-  const double scale,const size_t number_scales,const size_t level,ExceptionInfo *exception)
+  const double brightness,const double max_blur,const size_t number_blurs,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
 
   ColorspaceType
     colorspace;
+
+  const char
+    *artifact;
 
   double
     black,
@@ -4806,6 +4822,9 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   MemoryInfo
     *pixel_info;
 
+  RetinexLevelSpread
+    level_spread;
+
   size_t
     extent,
     number_channels,
@@ -4821,12 +4840,32 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (!((contrast >= 0.0) && (contrast <= MaxRetinexContrast)) ||
-      !((scale >= MinRetinexScale) && (scale <= MaxRetinexScale)) || (number_scales < 1) ||
-      (number_scales > MaxRetinexScales) || (level > MaxRetinexLevel))
+      !((brightness > 0.0) && (brightness <= MaxRetinexBrightness)) ||
+      !((max_blur >= MinRetinexBlur) && (max_blur <= MaxRetinexBlur)) || (number_blurs < 1) ||
+      (number_blurs > MaxRetinexBlurs))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidArgument",
-        "`%gx%g+%.20g+%.20g'",contrast,scale,(double) number_scales,(double) level);
+        "`%gx%g+%.20g+%.20g'",contrast,brightness,max_blur,(double) number_blurs);
       return(MagickFalse);
+    }
+  level_spread=BalancedRetinexSpread;
+  artifact=GetImageArtifact(image,"retinex:level-spread");
+  if (artifact != (const char *) NULL)
+    {
+      if (LocaleCompare(artifact,"balanced") == 0)
+        level_spread=BalancedRetinexSpread;
+      else
+        if (LocaleCompare(artifact,"low") == 0)
+          level_spread=LowRetinexSpread;
+        else
+          if (LocaleCompare(artifact,"high") == 0)
+            level_spread=HighRetinexSpread;
+          else
+            {
+              (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+                "InvalidArgument","`retinex:level-spread=%s'",artifact);
+              return(MagickFalse);
+            }
     }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
@@ -4869,8 +4908,8 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   reflectance=pixels+number_channels*number_pixels;
   black=0.0;
   gamma=0.0;
-  status=GetRetinexPixels(image,scale,number_scales,level,number_channels,pixels,reflectance,
-    reflectance+number_channels*number_pixels,histogram,exception);
+  status=GetRetinexPixels(image,max_blur,number_blurs,level_spread,number_channels,pixels,
+    reflectance,reflectance+number_channels*number_pixels,histogram,exception);
   if (status != MagickFalse)
     {
       if (contrast < MagickEpsilon)
@@ -4892,7 +4931,7 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
       black=midpoint-0.5/gamma;
     }
   /*
-    Stretch the retinex pixels; a featureless image has nothing to stretch.
+    Stretch the retinex pixels, then adjust the brightness; a featureless image has nothing to stretch.
   */
   if ((status != MagickFalse) && (gamma > 0.0))
     {
@@ -4948,7 +4987,10 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
                 else
                   continue;
             value=gamma*((double) p[(size_t) x+plane*number_pixels]-black);
-            q[i]=ClampToQuantum((double) QuantumRange*MagickMin(MagickMax(value,0.0),1.0));
+            value=MagickMin(MagickMax(value,0.0),1.0);
+            if (brightness != 1.0)
+              value=pow(value,1.0/brightness);
+            q[i]=ClampToQuantum((double) QuantumRange*value);
           }
           q+=(ptrdiff_t) GetPixelChannels(image);
         }

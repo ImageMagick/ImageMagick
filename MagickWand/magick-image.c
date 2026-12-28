@@ -9451,7 +9451,7 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %  The format of the MagickRetinexImage method is:
 %
 %      MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
-%        const double scale,const size_t number_scales,const size_t level)
+%        const double brightness,const double max_blur,const size_t number_blurs)
 %
 %  A description of each parameter follows:
 %
@@ -9461,18 +9461,23 @@ WandExport MagickBooleanType MagickResizeImage(MagickWand *wand,
 %      contrast and color saturation, smaller values decrease them.  0 is special: it turns off the
 %      clipping, and the entire range is stretched.  1 is a good default.
 %
-%    o scale: the largest scale of the surrounds, in pixels, from 16 to 250.  Smaller values
-%      emphasize local detail, larger values preserve the overall tone.  240 is a good default.
+%    o brightness: the brightness, greater than 0 and up to 10.  1 is no change.  Larger values
+%      brighten the image, smaller values darken it.  1 is a good default.
 %
-%    o number_scales: the number of surrounds, from 1 to 8.  3 is a good default.
+%    o max_blur: the sigma of the largest blur of the surrounds, in pixels, from 16 to 250.  Smaller
+%      values emphasize local detail, larger values preserve the overall tone.  240 is a good
+%      default.
 %
-%    o level: the distribution of the scales: 0 is balanced, 1 favors small scales, which lightens
-%      shadows and emphasizes local detail, and 2 favors large scales, which preserves more of the
-%      overall tone.  It has no effect with fewer than 3 scales.  0 is a good default.
+%    o number_blurs: the number of blurs, from 1 to 8.  3 is a good default.
+%
+%  To choose the distribution of the blurs, set the retinex:level-spread artifact to balanced, low,
+%  or high with MagickSetImageArtifact().  Low favors small blurs, which lightens shadows and
+%  emphasizes local detail, and high favors large blurs, which preserves more of the overall tone.
+%  It has no effect with fewer than 3 blurs.  The default is balanced.
 %
 */
 WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double contrast,
-  const double scale,const size_t number_scales,const size_t level)
+  const double brightness,const double max_blur,const size_t number_blurs)
 {
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
@@ -9480,7 +9485,7 @@ WandExport MagickBooleanType MagickRetinexImage(MagickWand *wand,const double co
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   if (wand->images == (Image *) NULL)
     ThrowWandException(WandError,"ContainsNoImages",wand->name);
-  return(RetinexImage(wand->images,contrast,scale,number_scales,level,wand->exception));
+  return(RetinexImage(wand->images,contrast,brightness,max_blur,number_blurs,wand->exception));
 }
 
 /*

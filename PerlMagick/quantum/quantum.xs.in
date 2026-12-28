@@ -593,8 +593,8 @@ static struct
       {"subsampling", IntegerReference}, {"guide", ImageReference},
       {"mode", StringReference}, {"channel", MagickChannelOptions} } },
     { "Retinex", { {"geometry", StringReference}, {"contrast", RealReference},
-      {"scale", RealReference}, {"number-scales", IntegerReference},
-      {"level", IntegerReference}, {"channel", MagickChannelOptions} } },
+      {"brightness", RealReference}, {"max-blur", RealReference},
+      {"number-blurs", IntegerReference}, {"channel", MagickChannelOptions} } },
   };
 
 static SplayTreeInfo
@@ -11915,28 +11915,28 @@ Mogrify(ref,...)
         case 157:  /* Retinex */
         {
           flags=NoValue;
-          geometry_info.psi=0.0;
           if (attribute_flag[0] != 0)
             flags=ParseGeometry(argument_list[0].string_reference,&geometry_info);
           if ((flags & RhoValue) == 0)
             geometry_info.rho=1.0;
           if ((flags & SigmaValue) == 0)
-            geometry_info.sigma=240.0;
+            geometry_info.sigma=1.0;
           if ((flags & XiValue) == 0)
-            geometry_info.xi=3.0;
+            geometry_info.xi=240.0;
+          if ((flags & PsiValue) == 0)
+            geometry_info.psi=3.0;
           if (attribute_flag[1] != 0)
             geometry_info.rho=argument_list[1].real_reference;
           if (attribute_flag[2] != 0)
             geometry_info.sigma=argument_list[2].real_reference;
           if (attribute_flag[3] != 0)
-            geometry_info.xi=(double) argument_list[3].integer_reference;
+            geometry_info.xi=argument_list[3].real_reference;
           if (attribute_flag[4] != 0)
             geometry_info.psi=(double) argument_list[4].integer_reference;
           if (attribute_flag[5] != 0)
             channel=(ChannelType) argument_list[5].integer_reference;
           channel_mask=SetImageChannelMask(image,channel);
-          (void) RetinexImage(image,geometry_info.rho,geometry_info.sigma,
-            geometry_info.xi > 0.0 ? (size_t) geometry_info.xi : 0,
+          (void) RetinexImage(image,geometry_info.rho,geometry_info.sigma,geometry_info.xi,
             geometry_info.psi > 0.0 ? (size_t) geometry_info.psi : 0,exception);
           (void) SetImageChannelMask(image,channel_mask);
           break;
