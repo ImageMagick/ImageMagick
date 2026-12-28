@@ -1511,6 +1511,8 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
           (vertical_factor != 2) && (vertical_factor != 4))
         ThrowWriterException(CorruptImageError,"UnexpectedSamplingFactor");
     }
+  if (image->colorspace == CMYKColorspace)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   if ((IsYCbCrCompatibleColorspace(image->colorspace) != MagickFalse) &&
       ((horizontal_factor == 2) || (vertical_factor == 2)))
     if ((image->columns % 2) != 0)

@@ -55,6 +55,7 @@ TESTS_TESTS = \
   tests/cli/coders/bgr.tap \
   tests/cli/coders/bmp.tap \
   tests/cli/options/chop-splice.tap \
+  tests/cli/coders/cmyk.tap \
   tests/cli/options/colors.tap \
   tests/cli/options/colorspace.tap \
   tests/cli/options/colormap.tap \

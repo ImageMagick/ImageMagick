@@ -1053,6 +1053,8 @@ static MagickBooleanType WriteEXRImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
+  if (image->colorspace == CMYKColorspace)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   (void) SetImageColorspace(image,RGBColorspace,exception);
   write_info=CloneImageInfo(image_info);
   (void) AcquireUniqueFilename(write_info->filename);
