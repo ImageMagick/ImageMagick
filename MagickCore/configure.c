@@ -1121,8 +1121,9 @@ static MagickBooleanType IsConfigureCacheInstantiated(ExceptionInfo *exception)
 %
 %  IsUserConfigureFile() returns MagickTrue if the path, as returned by
 %  GetConfigureOptions(), names a configuration file in one of the per-user
-%  configuration directories (e.g. $HOME/.config/ImageMagick).  These files are
-%  under the control of the user rather than the administrator.
+%  configuration directories (e.g. $HOME/.config/ImageMagick) or in the current
+%  directory.  These files are under the control of the user, or of whoever can
+%  write to the current directory, rather than the administrator.
 %
 %  The format of the IsUserConfigureFile method is:
 %
@@ -1153,6 +1154,14 @@ MagickPrivate MagickBooleanType IsUserConfigureFile(const char *path,
 
   if ((path == (const char *) NULL) || (filename == (const char *) NULL))
     return(MagickFalse);
+  /*
+    A bare filename was found by searching the current directory: uninstalled
+    builds always search it, and any build does if $MAGICK_CONFIGURE_PATH has an
+    empty element.  (An embedded Windows resource also has a bare filename, but
+    is only consulted if there is no other file for it to relax.)
+  */
+  if (strcmp(path,filename) == 0)
+    return(MagickTrue);
   paths=NewLinkedList(0);
   AppendUserConfigurePaths(paths);
   status=MagickFalse;

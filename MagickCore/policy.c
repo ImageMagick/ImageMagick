@@ -81,7 +81,7 @@
 typedef enum
 {
   SystemPolicyOrigin,   /* administrator, e.g. /etc/ImageMagick-7/policy.xml */
-  UserPolicyOrigin,     /* e.g. $HOME/.config/ImageMagick/policy.xml */
+  UserPolicyOrigin,     /* e.g. $HOME/.config/ImageMagick/policy.xml or ./policy.xml */
   RuntimePolicyOrigin,  /* SetMagickSecurityPolicy() */
   NumberPolicyOrigins
 } PolicyOrigin;
@@ -256,9 +256,10 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,ExceptionInfo *ex
       *options;
 
     /*
-      Load the system policies first, then the per-user policies.  The latter
-      are under the control of the user: they may restrict what the system
-      policies permit, but never grant what they deny.
+      Load the system policies first, then the per-user policies, including any
+      in the current directory.  The latter are not under the control of the
+      administrator: they may restrict what the system policies permit, but
+      never grant what they deny.
     */
     options=GetConfigureOptions(filename,exception);
     option=(const StringInfo *) GetNextValueInLinkedList(options);
