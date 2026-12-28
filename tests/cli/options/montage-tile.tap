@@ -24,13 +24,22 @@ check() {
   [ "X$2" = "X$3" ] && echo "ok" || echo "not ok # $1: $2, expected $3"
 }
 
+# Limit the run time where possible; macOS does not provide timeout.
+if command -v timeout >/dev/null 2>&1; then
+  limit="timeout 30"
+elif command -v gtimeout >/dev/null 2>&1; then
+  limit="gtimeout 30"
+else
+  limit=""
+fi
+
 # A tile count that overflows is reported instead of dividing by zero.
-timeout 30 ${MONTAGE} rose: -tile 4294967296x4294967296 null: \
+${limit} ${MONTAGE} rose: -tile 4294967296x4294967296 null: \
   >/dev/null 2>&1
 check "overflowing tile count" "$?" "1"
 
 # A huge tile count finishes instead of looping over every empty row.
-timeout 30 ${MONTAGE} rose: -tile 1000000000x1000000000 null: \
+${limit} ${MONTAGE} rose: -tile 1000000000x1000000000 null: \
   >/dev/null 2>&1
 check "huge tile count" "$?" "0"
 
