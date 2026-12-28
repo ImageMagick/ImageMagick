@@ -19,7 +19,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..15"
 
 # Write a 1x1 DIB-backed icon: $1=bits per pixel (octal escape), $2=biClrUsed
 # (octal escape), $3=color table, raster, and mask bytes (octal escapes).
@@ -63,4 +63,151 @@ write_icon '\040' '\060' \
   '\104\125\146\000\104\125\146\000\060\061\062\200\000\000\000\000' \
   > icon_truncated_out.ico
 ${MAGICK} icon_truncated_out.ico null: 2>/dev/null && echo "not ok" || echo "ok"
+
+# Writing a multi-image list with +adjoin must record idCount=1 in each file.
+${MAGICK} -size 4x4 xc:red xc:blue +adjoin ico:icon_adjoin_out-%d.ico
+hdr=`od -An -v -tx1 -N6 icon_adjoin_out-0.ico | tr -d ' \n'`
+p0=`${MAGICK} ico:icon_adjoin_out-0.ico -depth 8 -format '%[hex:u.p{0,0}]' info:- 2>/dev/null`
+p1=`${MAGICK} ico:icon_adjoin_out-1.ico -depth 8 -format '%[hex:u.p{0,0}]' info:- 2>/dev/null`
+[ "X$hdr $p0 $p1" = "X000001000100 FF0000FF 0000FFFF" ] && echo "ok" || \
+  echo "not ok # +adjoin ico: $hdr $p0 $p1"
+
+# Non-adjoin formats such as CUR must also record idCount=1 per output file.
+${MAGICK} -size 4x4 xc:red xc:blue cur:icon_cur_out-%d.cur
+hdr=`od -An -v -tx1 -N6 icon_cur_out-0.cur | tr -d ' \n'`
+p0=`${MAGICK} cur:icon_cur_out-0.cur -depth 8 -format '%[hex:u.p{0,0}]' info:- 2>/dev/null`
+p1=`${MAGICK} cur:icon_cur_out-1.cur -depth 8 -format '%[hex:u.p{0,0}]' info:- 2>/dev/null`
+[ "X$hdr $p0 $p1" = "X000001000100 FF0000FF 0000FFFF" ] && echo "ok" || \
+  echo "not ok # cur multi: $hdr $p0 $p1"
+
+# Multi-scene adjoined ICO still writes idCount=2 and pings every scene.
+${MAGICK} -size 4x4 xc:red -size 6x6 xc:blue ico:icon_multi_out.ico
+hdr=`od -An -v -tx1 -N6 icon_multi_out.ico | tr -d ' \n'`
+dims=`${MAGICK} identify -ping -format '%wx%h ' ico:icon_multi_out.ico 2>/dev/null`
+[ "X$hdr $dims" = "X000001000200 4x4 6x6 " ] && echo "ok" || \
+  echo "not ok # multi ico: $hdr '$dims'"
+
+# Colormapped inputs with partial alpha must be promoted to 32-bit BGRA so
+# semi-transparent pixels are not collapsed to a 1-bit AND mask.
+${MAGICK} -size 4x2 'xc:rgba(255,0,0,0.5)' -type PaletteAlpha \
+  miff:icon_partial_out.miff
+${MAGICK} miff:icon_partial_out.miff ico:icon_partial_out.ico
+color=`${MAGICK} ico:icon_partial_out.ico -depth 8 -format '%[hex:u.p{0,0}]' info:-`
+[ "X$color" = "XFF000080" ] && echo "ok" || echo "not ok # partial alpha: $color"
+
+# Colormapped inputs with only binary alpha stay palettized and lossless.
+${MAGICK} -size 4x2 xc:none -fill red -draw 'rectangle 0,0 1,1' \
+  -type PaletteBilevelAlpha miff:icon_bilevel_out.miff
+${MAGICK} miff:icon_bilevel_out.miff ico:icon_bilevel_out.ico
+bpp=`od -An -v -tx1 -N38 icon_bilevel_out.ico | tr -d ' \n' | cut -c73-76`
+pixels=`${MAGICK} ico:icon_bilevel_out.ico -depth 8 \
+  -format '%[hex:u.p{0,0}] %[hex:u.p{3,1}]' info:-`
+[ "X$bpp $pixels" = "X0100 FF0000FF 00000000" ] && echo "ok" || \
+  echo "not ok # bilevel alpha: $bpp $pixels"
+
+# Grayscale colormapped inputs with partial alpha must preserve alpha across
+# colorspace transformation to sRGB.
+${MAGICK} -size 8x4 'xc:rgba(128,128,128,0.5)' -colorspace Gray \
+  -type PaletteAlpha miff:icon_gray_partial_out.miff
+${MAGICK} miff:icon_gray_partial_out.miff ico:icon_gray_partial_out.ico
+color=`${MAGICK} ico:icon_gray_partial_out.ico -depth 8 -format '%[hex:u.p{0,0}]' info:-`
+[ "X$color" = "X80808080" ] && echo "ok" || echo "not ok # gray partial alpha: $color"
+
+# 32-bit ICO AND mask bits must match quantized 8-bit alpha (including after
+# HDRI resampling filters such as Lanczos that can produce negative alpha).
+${MAGICK} -size 32x32 xc:none -fill red -draw 'rectangle 8,8 23,23' \
+  -filter Lanczos -resize 16x16 ico:icon_lanczos_out.ico
+mismatches=`od -An -v -tu1 icon_lanczos_out.ico | awk '
+  BEGIN { n=0; p[0]=128; p[1]=64; p[2]=32; p[3]=16; p[4]=8; p[5]=4; p[6]=2; p[7]=1 }
+  { for (i=1; i<=NF; i++) b[++n]=$i }
+  END {
+    if (n != 1150) { print -1; exit }
+    bad=0
+    for (r=0; r<16; r++)
+      for (c=0; c<16; c++) {
+        a=b[66 + (r*16 + c)*4]
+        m=int(b[1087 + r*4 + int(c/8)] / p[c%8]) % 2
+        if ((a == 0) != (m == 1)) bad++
+      }
+    print bad
+  }'`
+[ "X$mismatches" = "X0" ] && echo "ok" || echo "not ok # lanczos mask: $mismatches"
+
+# Windows 1.0 icons must preserve the AND mask when the pixel cache is on disk.
+{
+  printf '\001\000\000\000\000\000\040\000\040\000\004\000\000\000'
+  printf '\377\377\377\377'
+  dd if=/dev/zero bs=124 count=1 2>/dev/null
+  dd if=/dev/zero bs=128 count=1 2>/dev/null | LC_ALL=C tr '\000' '\377'
+} > icon_win1x_out.ico
+mem=`${MAGICK} ico:icon_win1x_out.ico -depth 8 \
+  -format '%[hex:u.p{0,0}] %[hex:u.p{0,31}]' info:-`
+disk=`${MAGICK} -limit memory 1 -limit map 1 ico:icon_win1x_out.ico -depth 8 \
+  -format '%[hex:u.p{0,0}] %[hex:u.p{0,31}]' info:-`
+[ "X$mem" = "X00000000 FFFFFFFF" ] && [ "X$disk" = "X$mem" ] && echo "ok" || \
+  echo "not ok # win1x disk: mem='$mem' disk='$disk'"
+
+# Zero-entry ICON headers are rejected as corrupt rather than OOM.
+printf '\000\000\001\000\000\000' > icon_zero_out.ico
+error=`LC_ALL=C ${MAGICK} ico:icon_zero_out.ico null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*) echo "not ok # zero count accepted" ;;
+  *ImproperImageHeader*|*"improper image header"*) echo "ok" ;;
+  *) echo "not ok # zero count: $status $error" ;;
+esac
+
+# Negative DIB dimensions and unsupported bpp are rejected before cache allocation.
+{
+  printf '\000\000\001\000\001\000\001\001\000\000\001\000\040\000'
+  printf '\060\000\000\000\026\000\000\000'
+  printf '\050\000\000\000\377\377\377\377\002\000\000\000\001\000\040\000'
+  dd if=/dev/zero bs=32 count=1 2>/dev/null
+} > icon_neg_out.ico
+{
+  printf '\000\000\001\000\001\000\001\001\000\000\001\000\017\000'
+  printf '\060\000\000\000\026\000\000\000'
+  printf '\050\000\000\000\000\100\000\000\000\200\000\000\001\000\017\000'
+  dd if=/dev/zero bs=16 count=1 2>/dev/null
+  printf '\001\000\000\000\000\000\000\000'
+  dd if=/dev/zero bs=8 count=1 2>/dev/null
+} > icon_bpp15_out.ico
+err1=`LC_ALL=C ${MAGICK} identify -ping ico:icon_neg_out.ico 2>&1`
+rc1=$?
+err2=`LC_ALL=C ${MAGICK} -limit memory 8MiB -limit map 8MiB -limit disk 8MiB \
+  ico:icon_bpp15_out.ico null: 2>&1`
+rc2=$?
+case "$rc1:$err1|$rc2:$err2" in
+  0:*|*"|0:"*) echo "not ok # neg/bpp15 accepted" ;;
+  *"improper image header"*"|"*"improper image header"*) echo "ok" ;;
+  *) echo "not ok # neg/bpp15: '$rc1:$err1' '$rc2:$err2'" ;;
+esac
+
+# Impossible DIB dimensions are rejected before pixel cache allocation, while
+# -ping still reports the header dimensions without allocating the cache.
+{
+  printf '\000\000\001\000\001\000\000\000\000\000\001\000\040\000'
+  printf '\050\000\000\000\026\000\000\000'
+  printf '\050\000\000\000\000\100\000\000\000\200\000\000\001\000\040\000'
+  dd if=/dev/zero bs=24 count=1 2>/dev/null
+} > icon_huge_out.ico
+err=`LC_ALL=C ${MAGICK} -limit memory 8MiB -limit map 8MiB -limit disk 8MiB \
+  ico:icon_huge_out.ico null: 2>&1`
+rc=$?
+ping=`LC_ALL=C ${MAGICK} identify -limit memory 8MiB -limit map 8MiB \
+  -limit disk 8MiB -ping -format '%wx%h' ico:icon_huge_out.ico 2>&1`
+ping_rc=$?
+case "$rc:$err|$ping_rc:$ping" in
+  0:*|*PixelCache*|*CacheResources*)
+    echo "not ok # huge dib: rc=$rc err='$err'"
+    ;;
+  *"insufficient image data"*"|0:16384x16384")
+    echo "ok"
+    ;;
+  *)
+    echo "not ok # huge dib: rc=$rc err='$err' ping_rc=$ping_rc ping='$ping'"
+    ;;
+esac
+
+rm -f icon_*_out.*
 :
