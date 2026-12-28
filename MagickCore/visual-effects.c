@@ -639,15 +639,14 @@ MagickExport Image *ColorizeImage(const Image *image,const char *blend,
 
       for (i=0; i < (ssize_t) GetPixelChannels(colorize_image); i++)
       {
-        PixelTrait traits = GetPixelChannelTraits(colorize_image,
-          (PixelChannel) i);
+        PixelChannel channel = GetPixelChannelChannel(colorize_image,i);
+        PixelTrait traits = GetPixelChannelTraits(colorize_image,channel);
         if (traits == UndefinedPixelTrait)
           continue;
         if ((traits & CopyPixelTrait) != 0)
           continue;
-        SetPixelChannel(colorize_image,(PixelChannel) i,ClampToQuantum(
-          Colorize(q[i],GetPixelInfoChannel(&blend_percentage,(PixelChannel) i),
-          GetPixelInfoChannel(colorize,(PixelChannel) i))),q);
+        q[i]=ClampToQuantum(Colorize(q[i],GetPixelInfoChannel(
+          &blend_percentage,channel),GetPixelInfoChannel(colorize,channel)));
       }
       q+=(ptrdiff_t) GetPixelChannels(colorize_image);
     }
