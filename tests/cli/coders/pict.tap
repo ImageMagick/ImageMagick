@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..13"
+echo "1..16"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -42,4 +42,15 @@ ${MAGICK} -size 70x1 xc:red pict_length_out.pict
 actual=`tail -c 11 pict_length_out.pict | od -An -tx1 | tr -d ' \n'`
 [ "X$actual" = "X400006bbfff500810000ff" ] && echo "ok" || \
   echo "not ok # length: $actual"
+
+# The packed data of a uniform image is much smaller than its pixels.
+for size in 300x300 1032x20 1200x900; do
+  ${MAGICK} -size $size xc:red -depth 8 pict_uniform_out.pict
+  actual=`${MAGICK} pict_uniform_out.pict -format '%wx%h %[pixel:p{0,0}] %k' \
+    info: 2>&1`
+  case "$actual" in
+    "$size red 1"|"$size srgb(255,0,0) 1") echo "ok" ;;
+    *) echo "not ok # uniform $size: $actual" ;;
+  esac
+done
 :

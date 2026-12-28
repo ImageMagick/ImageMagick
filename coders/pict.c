@@ -1300,7 +1300,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                   if (ReadBlobByte(image) == EOF)
                     break;
               }
-            if (((MagickSizeType) tile_image->rows*tile_image->columns/8) > GetBlobSize(image))
+            /*
+              A packed row has a length of at least one byte, and at most 129
+              bytes of 8 bi-level pixels are packed into two bytes.
+            */
+            if ((tile_image->rows*((MagickSizeType) tile_image->columns/516+1)) >
+                GetBlobSize(image))
               ThrowPICTException(CorruptImageError,
                 "InsufficientImageDataInFile");
             if ((code != 0x9a) && (code != 0x9b) &&
