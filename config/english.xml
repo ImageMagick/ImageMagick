@@ -217,6 +217,9 @@
         <message name="ExifProfileSizeExceedsLimit">
           exif profile size exceeds limit and will be truncated
         </message>
+        <message name="GainMapOmittedAfterDimensionChange">
+          gain map omitted because the image dimensions changed
+        </message>
         <message name="LosslessToLossyJPEGConversion">
           lossless to lossy JPEG conversion
         </message>
