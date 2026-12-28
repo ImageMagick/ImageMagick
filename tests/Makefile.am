@@ -78,6 +78,7 @@ TESTS_TESTS = \
   tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
   tests/cli/mogrify.tap \
+  tests/cli/options/montage-tile.tap \
   tests/cli/options/morphology.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/palm.tap \

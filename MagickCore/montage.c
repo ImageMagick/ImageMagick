@@ -592,9 +592,28 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
       clone_info=DestroyImageInfo(clone_info);
       return((Image *) NULL);
     }
+  if (HeapOverflowSanityCheckGetSize(tiles_per_row,tiles_per_column,
+      &tiles_per_page) != MagickFalse)
+    {
+      for (tile=0; tile < (ssize_t) number_images; tile++)
+        if (image_list[tile] != (Image *) NULL)
+          image_list[tile]=DestroyImage(image_list[tile]);
+      if (texture != (Image *) NULL)
+        texture=DestroyImage(texture);
+      if (title != (char *) NULL)
+        title=DestroyString(title);
+      primary_list=(Image **) RelinquishMagickMemory(primary_list);
+      draw_info=DestroyDrawInfo(draw_info);
+      clone_info=DestroyImageInfo(clone_info);
+      montage=DestroyImage(montage);
+      tile_image=DestroyImage(tile_image);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",montage_info->filename);
+      return((Image *) NULL);
+    }
   montage->background_color=montage_info->background_color;
   montage->scene=0;
-  images_per_page=(number_images-1)/(tiles_per_row*tiles_per_column)+1;
+  images_per_page=(number_images-1)/tiles_per_page+1;
   tiles=0;
   total_tiles=(size_t) number_images;
   for (i=0; i < (ssize_t) images_per_page; i++)
@@ -639,6 +658,30 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
           if (y_offset > (ssize_t) bounds.height)
             bounds.height=(size_t) y_offset;
           max_height=0;
+          if (tile >= (ssize_t) number_images)
+            {
+              size_t
+                rows;
+
+              ssize_t
+                row_height;
+
+              rows=((size_t) (tiles_per_page-(size_t) tile-1))/
+                tiles_per_row;
+              if (rows != 0)
+                {
+                  row_height=(ssize_t) ((concatenate != MagickFalse ? 0 :
+                    (ssize_t) extract_info.height)+(extract_info.y+
+                    (ssize_t) border_width)*2+(metrics.ascent-
+                    metrics.descent+4)*(ssize_t) number_lines+
+                    (montage_info->shadow != MagickFalse ? 4 : 0));
+                  y_offset+=(ssize_t) rows*row_height;
+                  if (y_offset > (ssize_t) bounds.height)
+                    bounds.height=(size_t) y_offset;
+                  tile+=(ssize_t) rows*(ssize_t) tiles_per_row;
+                }
+              break;
+            }
         }
     }
     if (montage_info->shadow != MagickFalse)
