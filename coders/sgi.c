@@ -365,8 +365,14 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
       MAGICKCORE_QUANTUM_DEPTH);
     if (iris_info.depth < 3)
       {
-        image->storage_class=PseudoClass;
         image->colors=(size_t) (iris_info.bytes_per_pixel > 1 ? 65536 : 256);
+        if (image->colors <= MaxColormapSize)
+          image->storage_class=PseudoClass;
+        else
+          {
+            image->storage_class=DirectClass;
+            image->colors=0;
+          }
       }
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
@@ -632,7 +638,44 @@ static Image *ReadSGIImage(const ImageInfo *image_info,ExceptionInfo *exception)
         /*
           Convert SGI image to DirectClass pixel packets.
         */
-        if (bytes_per_pixel == 2)
+        if (iris_info.depth < 3)
+          {
+            for (y=0; y < (ssize_t) image->rows; y++)
+            {
+              p=pixels+((ssize_t) image->rows-y-1)*4*(ssize_t)
+                bytes_per_pixel*image->columns;
+              q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+              if (q == (Quantum *) NULL)
+                break;
+              for (x=0; x < (ssize_t) image->columns; x++)
+              {
+                Quantum
+                  gray;
+
+                if (bytes_per_pixel == 2)
+                  gray=ScaleShortToQuantum((unsigned short) ((p[0] << 8) |
+                    p[1]));
+                else
+                  gray=ScaleCharToQuantum(*p);
+                SetPixelRed(image,gray,q);
+                SetPixelGreen(image,gray,q);
+                SetPixelBlue(image,gray,q);
+                SetPixelAlpha(image,OpaqueAlpha,q);
+                p+=(ptrdiff_t) 4*bytes_per_pixel;
+                q+=(ptrdiff_t) GetPixelChannels(image);
+              }
+              if (SyncAuthenticPixels(image,exception) == MagickFalse)
+                break;
+              if (image->previous == (Image *) NULL)
+                {
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) y,image->rows);
+                  if (status == MagickFalse)
+                    break;
+                }
+            }
+          }
+        else if (bytes_per_pixel == 2)
           {
             for (y=0; y < (ssize_t) image->rows; y++)
             {
