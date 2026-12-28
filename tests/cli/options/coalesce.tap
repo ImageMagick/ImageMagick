@@ -1,0 +1,50 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the transparency of -coalesce.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..5"
+
+# Print the alpha of every pixel of the coalesced frames.
+check() {
+  expected=$1
+  shift
+  actual=`${MAGICK} "$@" -coalesce -alpha extract -depth 8 GRAY:- | \
+    od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $expected " ] && echo "ok" || \
+    echo "not ok # $*: $actual, expected $expected"
+}
+
+# The canvas is transparent around the first frame.
+check "0 255 0 0 0 255 255 0" -size 1x1 \
+  \( xc:red -repage 4x1+1+0 \) \( xc:blue -repage 4x1+2+0 \)
+check "0 255 0 0 0 255" -size 1x1 \
+  \( -dispose Background xc:red -repage 3x1+1+0 \) \
+  \( xc:blue -repage 3x1+2+0 \)
+
+# It is still transparent if the first frame covers it and is disposed.
+for dispose in Previous Background; do
+  check "255 255 0 255" -size 2x1 \( -dispose $dispose xc:red \) \
+    \( -size 1x1 xc:none xc:blue +append \)
+done
+
+# Opaque frames that cover the canvas do not get an alpha channel.
+actual=`${MAGICK} -size 2x1 xc:red xc:blue -coalesce -format '%A ' info:`
+[ "X$actual" = "XUndefined Undefined " ] && echo "ok" || \
+  echo "not ok # alpha: $actual"
+:

@@ -290,7 +290,6 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
   coalesce_image->background_color.alpha_trait=BlendPixelTrait;
   coalesce_image->background_color.alpha=(MagickRealType) TransparentAlpha;
   (void) SetImageBackgroundColor(coalesce_image,exception);
-  coalesce_image->alpha_trait=next->alpha_trait;
   coalesce_image->page=bounds;
   coalesce_image->dispose=NoneDispose;
   /*
@@ -303,6 +302,13 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
       return((Image *) NULL);
     }
   dispose_image->background_color.alpha_trait=BlendPixelTrait;
+  /*
+    The canvas is transparent where the first image does not cover it.
+  */
+  if ((next->page.x <= 0) && (next->page.y <= 0) &&
+      ((next->page.x+(ssize_t) next->columns) >= (ssize_t) bounds.width) &&
+      ((next->page.y+(ssize_t) next->rows) >= (ssize_t) bounds.height))
+    coalesce_image->alpha_trait=next->alpha_trait;
   (void) CompositeImage(coalesce_image,next,CopyCompositeOp,MagickTrue,
     next->page.x,next->page.y,exception);
   next=GetNextImageInList(next);
