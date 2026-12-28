@@ -186,8 +186,15 @@ static IconDirectory *AcquireIconDirectory(size_t count)
 %
 */
 
-static Image *Read1XImage(Image *image,ExceptionInfo *exception)
+static Image *Read1XImage(const ImageInfo *image_info,Image *image,
+  ExceptionInfo *exception)
 {
+  MagickBooleanType
+    status;
+
+  MagickSizeType
+    available;
+
   size_t
     columns,
     rows;
@@ -203,21 +210,34 @@ static Image *Read1XImage(Image *image,ExceptionInfo *exception)
   rows=(size_t) (ReadBlobLSBShort(image));
   (void) ReadBlobLSBShort(image);  /* width of bitmap in bytes */
   (void) ReadBlobLSBShort(image);  /* cursor color */
-  if (((rows != 32) && (rows != 64)) || ((columns != 32) && (columns != 64)))
+  if ((EOFBlob(image) != MagickFalse) ||
+      ((rows != 32) && (rows != 64)) || ((columns != 32) && (columns != 64)))
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  image->columns=columns;
+  image->rows=rows;
+  image->alpha_trait=BlendPixelTrait;
+  if (image_info->ping != MagickFalse)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
-        "ImproperImageHeader","`%s'",image->filename);
-      return(DestroyImageList(image));
+      (void) CloseBlob(image);
+      return(GetFirstImageInList(image));
     }
+  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+      ((MagickSizeType) (2*(columns/8)*rows) > available))
+    ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
   /*
     Convert bitmap scanline.
   */
-  if (SetImageExtent(image,columns,rows,exception) == MagickFalse)
-    return(DestroyImageList(image));
-  image->alpha_trait=BlendPixelTrait;
   if (AcquireImageColormap(image,3,exception) == MagickFalse)
-    return(DestroyImageList(image));
+    ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
   image->colormap[1].alpha=TransparentAlpha;
+  status=SetImageExtent(image,columns,rows,exception);
+  if (status != MagickFalse)
+    status=ResetImagePixels(image,exception);
+  if (status == MagickFalse)
+    {
+      (void) CloseBlob(image);
+      return(DestroyImageList(image));
+    }
   for (i=0; i < 2; i++)
   {
     ssize_t
@@ -231,15 +251,19 @@ static Image *Read1XImage(Image *image,ExceptionInfo *exception)
       ssize_t
         x;
 
-      q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
+      q=i == 0 ? QueueAuthenticPixels(image,0,y,image->columns,1,exception) :
+        GetAuthenticPixels(image,0,y,image->columns,1,exception);
       if (q == (Quantum *) NULL)
-        break;
-      for (x=0; x < (ssize_t) (image->columns-7); x+=8)
+        {
+          status=MagickFalse;
+          break;
+        }
+      for (x=0; x < ((ssize_t) image->columns-7); x+=8)
       {
         size_t
           bit,
           byte;
- 
+
         byte=(size_t) ReadBlobByte(image);
         for (bit=0; bit < 8; bit++)
         {
@@ -256,14 +280,24 @@ static Image *Read1XImage(Image *image,ExceptionInfo *exception)
         }
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
-        break;
+        {
+          status=MagickFalse;
+          break;
+        }
       if (EOFBlob(image) != MagickFalse)
         break;
     }
+    if ((status == MagickFalse) || (EOFBlob(image) != MagickFalse))
+      break;
   }
-  if (SyncImage(image,exception) == MagickFalse)
-    return(DestroyImageList(image));
+  if (EOFBlob(image) != MagickFalse)
+    ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+      image->filename);
+  if ((status != MagickFalse) && (SyncImage(image,exception) == MagickFalse))
+    status=MagickFalse;
   if (CloseBlob(image) == MagickFalse)
+    status=MagickFalse;
+  if (status == MagickFalse)
     return(DestroyImageList(image));
   return(image);
 }
@@ -295,6 +329,9 @@ static Image *ReadICONImage(const ImageInfo *image_info,
   MagickBooleanType
     status;
 
+  MagickOffsetType
+    offset;
+
   MagickSizeType
     extent;
 
@@ -314,7 +351,6 @@ static Image *ReadICONImage(const ImageInfo *image_info,
 
   ssize_t
     i,
-    offset,
     x,
     y;
 
@@ -340,12 +376,14 @@ static Image *ReadICONImage(const ImageInfo *image_info,
       return((Image *) NULL);
     }
   reserved=(short) ReadBlobLSBShort(image);
-  if ((reserved == 0x0001) || (reserved == 0x0101) || (reserved == 0x0201))
-    return(Read1XImage(image,exception));
+  if ((EOFBlob(image) == MagickFalse) &&
+      ((reserved == 0x0001) || (reserved == 0x0101) || (reserved == 0x0201)))
+    return(Read1XImage(image_info,image,exception));
   resource_type=(short) ReadBlobLSBShort(image);
   icon_count=ReadBlobLSBShort(image);
-  if ((reserved != 0) || ((resource_type != 1) && (resource_type != 2)) ||
-      (icon_count > MaxIcons))
+  if ((EOFBlob(image) != MagickFalse) || (reserved != 0) ||
+      ((resource_type != 1) && (resource_type != 2)) ||
+      (icon_count == 0) || (icon_count > MaxIcons))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   directory=AcquireIconDirectory((size_t) icon_count);
   if (directory == (IconDirectory *) NULL)
@@ -371,12 +409,16 @@ static Image *ReadICONImage(const ImageInfo *image_info,
   one=1;
   for (i=0; i < (ssize_t) directory->count; i++)
   {
+    MagickSizeType
+      available;
+
     size_t
       size;
 
     ssize_t
       count,
       height,
+      raw_height,
       width;
 
     unsigned short
@@ -386,23 +428,21 @@ static Image *ReadICONImage(const ImageInfo *image_info,
     /*
       Verify Icon identifier.
     */
-    offset=(ssize_t) SeekBlob(image,(MagickOffsetType)
-      directory->icons[i]->offset,SEEK_SET);
-    if (offset < 0)
+    offset=SeekBlob(image,(MagickOffsetType) directory->icons[i]->offset,
+      SEEK_SET);
+    if ((offset < 0) ||
+        (offset != (MagickOffsetType) directory->icons[i]->offset))
       ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
     size=ReadBlobLSBLong(image);
     width=ReadBlobLSBSignedLong(image);
-    height=(ReadBlobLSBSignedLong(image)/2);
+    raw_height=ReadBlobLSBSignedLong(image);
+    height=raw_height/2;
     planes=ReadBlobLSBShort(image);
     bits_per_pixel=ReadBlobLSBShort(image);
     if (EOFBlob(image) != MagickFalse)
-      {
-        ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-          image->filename);
-        break;
-      }
-    if (((planes == 18505) && (bits_per_pixel == 21060)) || 
-        (size == 0x474e5089))
+      ThrowICONReaderException(CorruptImageError,"UnexpectedEndOfFile");
+    if (((planes == 18505) && (bits_per_pixel == 21060)) ||
+        (size == 0x474e5089UL))
       {
         Image
           *icon_image;
@@ -422,6 +462,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
         length=directory->icons[i]->size;
         if ((length < 16) || (~length < 16))
           ThrowICONReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+            ((MagickSizeType) (length-16) > available))
+          ThrowICONReaderException(CorruptImageError,
+            "InsufficientImageDataInFile");
         png=(unsigned char *) AcquireQuantumMemory(length,sizeof(*png));
         if (png == (unsigned char *) NULL)
           ThrowICONReaderException(ResourceLimitError,"MemoryAllocationFailed");
@@ -445,6 +489,7 @@ static Image *ReadICONImage(const ImageInfo *image_info,
         if (icon_image == (Image *) NULL)
           {
             directory=RelinquishIconDirectory(directory);
+            (void) CloseBlob(image);
             return(DestroyImageList(image));
           }
         DestroyBlob(icon_image);
@@ -455,19 +500,23 @@ static Image *ReadICONImage(const ImageInfo *image_info,
     else
       {
         size_t
-          number_colors;
+          number_colors,
+          row_bits;
 
-        if (bits_per_pixel > 32)
-          ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
         (void) ReadBlobLSBLong(image); /* compression */
         (void) ReadBlobLSBLong(image); /* image_size */
         (void) ReadBlobLSBLong(image); /* x_pixels */
         (void) ReadBlobLSBLong(image); /* y_pixels */
         number_colors=ReadBlobLSBLong(image);
-        if (number_colors > GetBlobSize(image))
-          ThrowICONReaderException(CorruptImageError,
-            "InsufficientImageDataInFile");
         (void) ReadBlobLSBLong(image); /* colors_important */
+        if (EOFBlob(image) != MagickFalse)
+          ThrowICONReaderException(CorruptImageError,"UnexpectedEndOfFile");
+        if ((width < 0) || (raw_height < 0))
+          ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
+        if ((bits_per_pixel != 1) && (bits_per_pixel != 4) &&
+            (bits_per_pixel != 8) && (bits_per_pixel != 16) &&
+            (bits_per_pixel != 24) && (bits_per_pixel != 32))
+          ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
         image->alpha_trait=BlendPixelTrait;
         image->columns=(size_t) GetICONSize(directory->icons[i]->width,
           (size_t) width);
@@ -493,6 +542,12 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             (void) LogMagickEvent(CoderEvent,GetMagickModule(),
               "   bpp    = %.17g",(double) bits_per_pixel);
           }
+        if ((HeapOverflowSanityCheckGetSize(image->columns,
+              (size_t) bits_per_pixel,&row_bits) != MagickFalse) ||
+            (row_bits > (MAGICK_SIZE_MAX-31U)))
+          ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
+        bytes_per_line=((row_bits+31U) & ~((size_t) 31U)) >> 3;
+        scanline_pad=(((row_bits+31U) & ~((size_t) 31U))-row_bits) >> 3;
       /*
         Only palettized rasters (<= 16 bpp) carry per-pixel colormap indexes.
       */
@@ -508,11 +563,13 @@ static Image *ReadICONImage(const ImageInfo *image_info,
       else
         if (number_colors != 0)
           {
-            if ((4*number_colors) > GetBlobSize(image))
+            if (((MagickSizeType) number_colors > (MAGICK_SIZE_MAX/4)) ||
+                ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+                 ((MagickSizeType) number_colors > (available/4))))
               ThrowICONReaderException(CorruptImageError,
                 "InsufficientImageDataInFile");
-            if (DiscardBlobBytes(image,(MagickSizeType) (4*number_colors)) ==
-                MagickFalse)
+            if (DiscardBlobBytes(image,(MagickSizeType) 4*
+                  (MagickSizeType) number_colors) == MagickFalse)
               ThrowICONReaderException(CorruptImageError,
                 "InsufficientImageDataInFile");
           }
@@ -527,7 +584,8 @@ static Image *ReadICONImage(const ImageInfo *image_info,
           /*
             Read Icon raster colormap.
           */
-          if (image->colors > GetBlobSize(image))
+          if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+              ((MagickSizeType) image->colors > (available/4)))
             ThrowICONReaderException(CorruptImageError,
               "InsufficientImageDataInFile");
           if (AcquireImageColormap(image,image->colors,exception) == MagickFalse)
@@ -556,23 +614,31 @@ static Image *ReadICONImage(const ImageInfo *image_info,
           }
           icon_colormap=(unsigned char *) RelinquishMagickMemory(icon_colormap);
         }
+        if (image_info->ping != MagickFalse)
+          {
+            if (bits_per_pixel != 32)
+              image->storage_class=DirectClass;
+            goto next_icon;
+          }
         /*
-          Convert Icon raster image to pixel packets.
+          Validate the XOR raster size before allocating the pixel cache.
         */
-        if ((image_info->ping != MagickFalse) &&
-            (image_info->number_scenes != 0))
-          if (image->scene >= (image_info->scene+image_info->number_scenes-1))
-            break;
+        if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+            ((MagickSizeType) image->rows > (available/bytes_per_line)))
+          ThrowICONReaderException(CorruptImageError,
+            "InsufficientImageDataInFile");
         status=SetImageExtent(image,image->columns,image->rows,exception);
+        if (status != MagickFalse)
+          status=ResetImagePixels(image,exception);
         if (status == MagickFalse)
           {
             directory=RelinquishIconDirectory(directory);
+            (void) CloseBlob(image);
             return(DestroyImageList(image));
           }
-        bytes_per_line=(((image->columns*bits_per_pixel)+31U) & ~31U) >> 3;
-        (void) bytes_per_line;
-        scanline_pad=((((image->columns*bits_per_pixel)+31U) & ~31U)-
-          (image->columns*bits_per_pixel)) >> 3;
+        /*
+          Convert Icon raster image to pixel packets.
+        */
         switch (bits_per_pixel)
         {
           case 1:
@@ -584,8 +650,11 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
-              for (x=0; x < (ssize_t) (image->columns-7); x+=8)
+                {
+                  status=MagickFalse;
+                  break;
+                }
+              for (x=0; x < ((ssize_t) image->columns-7); x+=8)
               {
                 byte=(size_t) ReadBlobByte(image);
                 for (bit=0; bit < 8; bit++)
@@ -608,13 +677,17 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               for (x=0; x < (ssize_t) scanline_pad; x++)
                 (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
               if (image->previous == (Image *) NULL)
                 {
-                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
-                    image->rows-y-1,(MagickSizeType) image->rows);
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) image->rows-y-1,(MagickSizeType)
+                    image->rows);
                   if (status == MagickFalse)
                     break;
                 }
@@ -630,7 +703,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for (x=0; x < ((ssize_t) image->columns-1); x+=2)
               {
                 byte=(size_t) ReadBlobByte(image);
@@ -648,13 +724,17 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               for (x=0; x < (ssize_t) scanline_pad; x++)
                 (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
               if (image->previous == (Image *) NULL)
                 {
-                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
-                    image->rows-y-1,(MagickSizeType) image->rows);
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) image->rows-y-1,(MagickSizeType)
+                    image->rows);
                   if (status == MagickFalse)
                     break;
                 }
@@ -670,7 +750,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for (x=0; x < (ssize_t) image->columns; x++)
               {
                 byte=(size_t) ReadBlobByte(image);
@@ -680,13 +763,17 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               for (x=0; x < (ssize_t) scanline_pad; x++)
                 (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
               if (image->previous == (Image *) NULL)
                 {
-                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
-                    image->rows-y-1,(MagickSizeType) image->rows);
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) image->rows-y-1,(MagickSizeType)
+                    image->rows);
                   if (status == MagickFalse)
                     break;
                 }
@@ -702,7 +789,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for (x=0; x < (ssize_t) image->columns; x++)
               {
                 byte=(size_t) ReadBlobByte(image);
@@ -713,13 +803,17 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               for (x=0; x < (ssize_t) scanline_pad; x++)
                 (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
               if (image->previous == (Image *) NULL)
                 {
-                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
-                    image->rows-y-1,(MagickSizeType) image->rows);
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) image->rows-y-1,(MagickSizeType)
+                    image->rows);
                   if (status == MagickFalse)
                     break;
                 }
@@ -736,7 +830,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for (x=0; x < (ssize_t) image->columns; x++)
               {
                 SetPixelBlue(image,ScaleCharToQuantum((unsigned char)
@@ -754,13 +851,17 @@ static Image *ReadICONImage(const ImageInfo *image_info,
                 for (x=0; x < (ssize_t) scanline_pad; x++)
                   (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
               if (image->previous == (Image *) NULL)
                 {
-                  status=SetImageProgress(image,LoadImageTag,(MagickOffsetType)
-                    image->rows-y-1,(MagickSizeType) image->rows);
+                  status=SetImageProgress(image,LoadImageTag,
+                    (MagickOffsetType) image->rows-y-1,(MagickSizeType)
+                    image->rows);
                   if (status == MagickFalse)
                     break;
                 }
@@ -770,7 +871,15 @@ static Image *ReadICONImage(const ImageInfo *image_info,
           default:
             ThrowICONReaderException(CorruptImageError,"ImproperImageHeader");
         }
-        if ((image_info->ping == MagickFalse) && (bits_per_pixel <= 16))
+        if (status == MagickFalse)
+          break;
+        if (EOFBlob(image) != MagickFalse)
+          {
+            ThrowFileException(exception,CorruptImageError,
+              "UnexpectedEndOfFile",image->filename);
+            break;
+          }
+        if (bits_per_pixel <= 16)
           (void) SyncImage(image,exception);
         if (bits_per_pixel > 16)
           image->storage_class=DirectClass;  /* never export an unset index */
@@ -784,7 +893,10 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             {
               q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
               if (q == (Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               for (x=0; x < ((ssize_t) image->columns-7); x+=8)
               {
                 byte=(size_t) ReadBlobByte(image);
@@ -809,11 +921,16 @@ static Image *ReadICONImage(const ImageInfo *image_info,
                 for (x=0; x < (ssize_t) ((32-(image->columns % 32))/8); x++)
                   (void) ReadBlobByte(image);
               if (SyncAuthenticPixels(image,exception) == MagickFalse)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               if (EOFBlob(image) != MagickFalse)
                 break;
             }
           }
+        if (status == MagickFalse)
+          break;
         if (EOFBlob(image) != MagickFalse)
           {
             ThrowFileException(exception,CorruptImageError,
@@ -821,6 +938,7 @@ static Image *ReadICONImage(const ImageInfo *image_info,
             break;
           }
       }
+  next_icon:
     /*
       Proceed to next image.
     */
@@ -846,7 +964,8 @@ static Image *ReadICONImage(const ImageInfo *image_info,
       }
   }
   directory=RelinquishIconDirectory(directory);
-  (void) CloseBlob(image);
+  if (CloseBlob(image) == MagickFalse)
+    status=MagickFalse;
   if (status == MagickFalse)
     return(DestroyImageList(image));
   return(GetFirstImageInList(image));
@@ -933,6 +1052,7 @@ ModuleExport void UnregisterICONImage(void)
 {
   (void) UnregisterMagickInfo("CUR");
   (void) UnregisterMagickInfo("ICO");
+  (void) UnregisterMagickInfo("ICN");
   (void) UnregisterMagickInfo("ICON");
 }
 
@@ -1041,6 +1161,41 @@ static inline MagickBooleanType ShouldCompressAsPng(const Image* image,
   return(MagickFalse);
 }
 
+static MagickBooleanType HasICONPartialAlpha(const Image *image,
+  MagickBooleanType *partial_alpha,ExceptionInfo *exception)
+{
+  const Quantum
+    *p;
+
+  ssize_t
+    x,
+    y;
+
+  *partial_alpha=MagickFalse;
+  if (image->alpha_trait == UndefinedPixelTrait)
+    return(MagickTrue);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      return(MagickFalse);
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      unsigned char
+        alpha;
+
+      alpha=ScaleQuantumToChar(GetPixelAlpha(image,p));
+      if ((alpha != 0) && (alpha != 255))
+        {
+          *partial_alpha=MagickTrue;
+          return(MagickTrue);
+        }
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  return(MagickTrue);
+}
+
 static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
@@ -1064,7 +1219,7 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
   Image
     *images,
     *frame;
-  
+
   MagickBooleanType
     adjoin,
     status;
@@ -1077,7 +1232,8 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
     bytes_per_line,
     number_scenes,
     png_size,
-    scanline_pad;
+    scanline_pad,
+    written_scenes;
 
   ssize_t
     count,
@@ -1096,7 +1252,7 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
   assert(image_info->signature == MagickCoreSignature);
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
-    (void) LogMagickEvent(CoderEvent,GetMagickModule(),"%s",image->filename);
+  (void) LogMagickEvent(CoderEvent,GetMagickModule(),"%s",image->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
@@ -1121,43 +1277,59 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         if ((frame->columns > 512L) || (frame->rows > 512L))
           ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
         scene++;
+        if (scene > 65535)
+          ThrowWriterException(ResourceLimitError,"ListLengthExceedsLimit");
         frame=SyncNextImageInList(frame);
       } while ((frame != (Image *) NULL) && (adjoin != MagickFalse));
     }
   /*
     Dump out a ICON header template to be properly initialized later.
   */
-  (void) WriteBlobLSBShort(image,0);
-  (void) WriteBlobLSBShort(image,1);
-  (void) WriteBlobLSBShort(image,(unsigned char) scene);
+  if ((WriteBlobLSBShort(image,0) != 2) ||
+      (WriteBlobLSBShort(image,1) != 2) ||
+      (WriteBlobLSBShort(image,(unsigned short) scene) != 2))
+    {
+      if (images != (Image *) NULL)
+        images=DestroyImageList(images);
+      ThrowWriterException(BlobError,"UnableToWriteBlob");
+    }
   frame=(images != (Image *) NULL) ? images : image;
   number_scenes=0;
   do
   {
     number_scenes++;
-    (void) WriteBlobByte(image,0); /* width */
-    (void) WriteBlobByte(image,0); /* height */
-    (void) WriteBlobByte(image,0); /* colors */
-    (void) WriteBlobByte(image,0); /* reserved */
-    (void) WriteBlobLSBShort(image,0); /* planes */
-    (void) WriteBlobLSBShort(image,0); /* bits_per_pixel */
-    (void) WriteBlobLSBLong(image,0); /* size */
-    (void) WriteBlobLSBLong(image,0); /* offset */
+    if (WriteBlobPadding(image,16,'\0') != 16)
+      {
+        if (images != (Image *) NULL)
+          images=DestroyImageList(images);
+        ThrowWriterException(BlobError,"UnableToWriteBlob");
+      }
     frame=SyncNextImageInList(frame);
   } while ((frame != (Image *) NULL) && (adjoin != MagickFalse));
   scene=0;
+  written_scenes=0;
   frame=(images != (Image *) NULL) ? images : image;
   directory=AcquireIconDirectory(number_scenes);
   if (directory == (IconDirectory *) NULL)
     {
-      if (images != (Image *) NULL) 
+      if (images != (Image *) NULL)
         images=DestroyImageList(images);
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
     }
   png_size=0;
   option=GetImageOption(image_info,"icon:png-compression-size");
-  if (option != (const char*)NULL)
-    png_size=(size_t) StringToDouble(option,(char**) NULL);
+  if (option != (const char *) NULL)
+    {
+      double
+        value;
+
+      value=StringToDouble(option,(char **) NULL);
+      if (value > 512.0)
+        png_size=513;
+      else
+        if (value > 0.0)
+          png_size=(size_t) value;
+    }
   do
   {
     size_t
@@ -1184,9 +1356,8 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         write_image=CloneImage(frame,0,0,MagickTrue,exception);
         if (write_image == (Image *) NULL)
           {
-            directory=RelinquishIconDirectory(directory);
-            images=DestroyImageList(images);
-            return(MagickFalse);
+            status=MagickFalse;
+            break;
           }
         write_info=CloneImageInfo(image_info);
         length=0;
@@ -1205,9 +1376,15 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         write_info=DestroyImageInfo(write_info);
         if (png == (unsigned char *) NULL)
           {
-            directory=RelinquishIconDirectory(directory);
-            images=DestroyImageList(images);
-            return(MagickFalse);
+            status=MagickFalse;
+            break;
+          }
+        offset=TellBlob(image);
+        if ((offset < 0) || ((MagickSizeType) offset > 0xffffffffUL) ||
+            ((MagickSizeType) length > 0xffffffffUL))
+          {
+            png=(unsigned char *) RelinquishMagickMemory(png);
+            ThrowICONWriterException(BlobError,"UnableToWriteBlob");
           }
         /*
           Dimensions are stored in a single byte, 0 represents 256 (or larger).
@@ -1221,7 +1398,7 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         directory->icons[scene]->planes=1;
         directory->icons[scene]->bits_per_pixel=32;
         directory->icons[scene]->size=(size_t) length;
-        directory->icons[scene]->offset=(size_t) TellBlob(image);
+        directory->icons[scene]->offset=(size_t) offset;
         count=WriteBlob(image,(size_t) length,png);
         png=(unsigned char *) RelinquishMagickMemory(png);
         if (count != (ssize_t) length)
@@ -1242,9 +1419,31 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         /*
           Initialize ICON raster file header.
         */
+        if (frame->storage_class != DirectClass)
+          {
+            MagickBooleanType
+              partial_alpha;
+
+            partial_alpha=MagickFalse;
+            if (frame->colors <= 256)
+              {
+                status=HasICONPartialAlpha(frame,&partial_alpha,exception);
+                if (status == MagickFalse)
+                  break;
+              }
+            /*
+              Palettized DIB icons only have a 1-bit AND mask; promote images
+              with partial alpha (or > 256 colors) to 32-bit BGRA before
+              colorspace transformation so SyncImage() cannot flatten alpha.
+            */
+            if ((frame->colors > 256) || (partial_alpha != MagickFalse))
+              {
+                status=SetImageStorageClass(frame,DirectClass,exception);
+                if (status == MagickFalse)
+                  break;
+              }
+          }
         (void) TransformImageColorspace(frame,sRGBColorspace,exception);
-        if ((frame->storage_class != DirectClass) && (frame->colors > 256))
-          (void) SetImageStorageClass(frame,DirectClass,exception);
         if (frame->storage_class == DirectClass)
           {
             /*
@@ -1266,9 +1465,11 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             number_colors=(size_t) 1 << bits_per_pixel;
             if (number_colors < frame->colors)
               {
-                (void) SetImageStorageClass(frame,DirectClass,exception);
+                status=SetImageStorageClass(frame,DirectClass,exception);
+                if (status == MagickFalse)
+                  break;
                 number_colors=0;
-                bits_per_pixel=(unsigned short) 24;
+                bits_per_pixel=32;
               }
           }
         bytes_per_line=(((frame->columns*bits_per_pixel)+31U) &
@@ -1288,14 +1489,22 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
           case UndefinedResolution:
           case PixelsPerInchResolution:
           {
-            x_pixels=(size_t) (100.0*frame->resolution.x/2.54);
-            y_pixels=(size_t) (100.0*frame->resolution.y/2.54);
+            if ((frame->resolution.x > 0.0) &&
+                ((100.0*frame->resolution.x/2.54) <= (double) 0xffffffffUL))
+              x_pixels=(size_t) (100.0*frame->resolution.x/2.54);
+            if ((frame->resolution.y > 0.0) &&
+                ((100.0*frame->resolution.y/2.54) <= (double) 0xffffffffUL))
+              y_pixels=(size_t) (100.0*frame->resolution.y/2.54);
             break;
           }
           case PixelsPerCentimeterResolution:
           {
-            x_pixels=(size_t) (100.0*frame->resolution.x);
-            y_pixels=(size_t) (100.0*frame->resolution.y);
+            if ((frame->resolution.x > 0.0) &&
+                ((100.0*frame->resolution.x) <= (double) 0xffffffffUL))
+              x_pixels=(size_t) (100.0*frame->resolution.x);
+            if ((frame->resolution.y > 0.0) &&
+                ((100.0*frame->resolution.y) <= (double) 0xffffffffUL))
+              y_pixels=(size_t) (100.0*frame->resolution.y);
             break;
           }
         }
@@ -1322,7 +1531,10 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             {
               p=GetVirtualPixels(frame,0,y,frame->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               q=pixels+((ssize_t) frame->rows-y-1)*(ssize_t) bytes_per_line;
               bit=0;
               byte=0;
@@ -1363,7 +1575,10 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             {
               p=GetVirtualPixels(frame,0,y,frame->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               q=pixels+((ssize_t) frame->rows-y-1)*(ssize_t) bytes_per_line;
               nibble=0;
               byte=0;
@@ -1400,7 +1615,10 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             {
               p=GetVirtualPixels(frame,0,y,frame->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               q=pixels+((ssize_t) frame->rows-y-1)*(ssize_t) bytes_per_line;
               for (x=0; x < (ssize_t) frame->columns; x++)
               {
@@ -1426,17 +1644,23 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             {
               p=GetVirtualPixels(frame,0,y,frame->columns,1,exception);
               if (p == (const Quantum *) NULL)
-                break;
+                {
+                  status=MagickFalse;
+                  break;
+                }
               q=pixels+((ssize_t) frame->rows-y-1)*(ssize_t) bytes_per_line;
               for (x=0; x < (ssize_t) frame->columns; x++)
               {
                 *q++=ScaleQuantumToChar(GetPixelBlue(frame,p));
                 *q++=ScaleQuantumToChar(GetPixelGreen(frame,p));
                 *q++=ScaleQuantumToChar(GetPixelRed(frame,p));
-                if (frame->alpha_trait == UndefinedPixelTrait)
-                  *q++=ScaleQuantumToChar(QuantumRange);
-                else
-                  *q++=ScaleQuantumToChar(GetPixelAlpha(frame,p));
+                if (bits_per_pixel == 32)
+                  {
+                    if (frame->alpha_trait == UndefinedPixelTrait)
+                      *q++=ScaleQuantumToChar(QuantumRange);
+                    else
+                      *q++=ScaleQuantumToChar(GetPixelAlpha(frame,p));
+                  }
                 p+=(ptrdiff_t) GetPixelChannels(frame);
               }
               if (bits_per_pixel == 24)
@@ -1452,6 +1676,18 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             break;
           }
         }
+        if (status == MagickFalse)
+          {
+            pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+            break;
+          }
+        offset=TellBlob(image);
+        if ((offset < 0) || ((MagickSizeType) offset > 0xffffffffUL) ||
+            ((MagickSizeType) size > 0xffffffffUL))
+          {
+            pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+            ThrowICONWriterException(BlobError,"UnableToWriteBlob");
+          }
         /*
           Write 40-byte version 3+ bitmap header.
         */
@@ -1467,18 +1703,22 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
         directory->icons[scene]->planes=planes;
         directory->icons[scene]->bits_per_pixel=bits_per_pixel;
         directory->icons[scene]->size=size;
-        directory->icons[scene]->offset=(size_t) TellBlob(image);
-        (void) WriteBlobLSBLong(image,(unsigned int) 40);
-        (void) WriteBlobLSBLong(image,(unsigned int) width);
-        (void) WriteBlobLSBLong(image,(unsigned int) height*2);
-        (void) WriteBlobLSBShort(image,planes);
-        (void) WriteBlobLSBShort(image,bits_per_pixel);
-        (void) WriteBlobLSBLong(image,(unsigned int) IconRgbCompression);
-        (void) WriteBlobLSBLong(image,(unsigned int) image_size);
-        (void) WriteBlobLSBLong(image,(unsigned int) x_pixels);
-        (void) WriteBlobLSBLong(image,(unsigned int) y_pixels);
-        (void) WriteBlobLSBLong(image,(unsigned int) number_colors);
-        (void) WriteBlobLSBLong(image,(unsigned int) number_colors);
+        directory->icons[scene]->offset=(size_t) offset;
+        if ((WriteBlobLSBLong(image,(unsigned int) 40) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) width) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) height*2) != 4) ||
+            (WriteBlobLSBShort(image,planes) != 2) ||
+            (WriteBlobLSBShort(image,bits_per_pixel) != 2) ||
+            (WriteBlobLSBLong(image,(unsigned int) IconRgbCompression) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) image_size) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) x_pixels) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) y_pixels) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) number_colors) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int) number_colors) != 4))
+          {
+            pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+            ThrowICONWriterException(BlobError,"UnableToWriteBlob");
+          }
         if (frame->storage_class == PseudoClass)
           {
             unsigned char
@@ -1498,9 +1738,9 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
             q=icon_colormap;
             for (i=0; i < (ssize_t) frame->colors; i++)
             {
-              *q++=ScaleQuantumToChar((Quantum) frame->colormap[i].blue);
-              *q++=ScaleQuantumToChar((Quantum) frame->colormap[i].green);
-              *q++=ScaleQuantumToChar((Quantum) frame->colormap[i].red);
+              *q++=ScaleQuantumToChar(ClampToQuantum(frame->colormap[i].blue));
+              *q++=ScaleQuantumToChar(ClampToQuantum(frame->colormap[i].green));
+              *q++=ScaleQuantumToChar(ClampToQuantum(frame->colormap[i].red));
               *q++=(unsigned char) 0x00;
             }
             for ( ; i < (ssize_t) 1UL << bits_per_pixel; i++)
@@ -1510,10 +1750,15 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
               *q++=(unsigned char) 0x00;
               *q++=(unsigned char) 0x00;
             }
-            (void) WriteBlob(image,(size_t) (4UL*(1UL << bits_per_pixel)),
+            count=WriteBlob(image,(size_t) (4UL*(1UL << bits_per_pixel)),
               icon_colormap);
             icon_colormap=(unsigned char *) RelinquishMagickMemory(
               icon_colormap);
+            if (count != (ssize_t) (4UL*(1UL << bits_per_pixel)))
+              {
+                pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+                ThrowICONWriterException(BlobError,"UnableToWriteBlob");
+              }
           }
         count=WriteBlob(image,image_size,pixels);
         pixels=(unsigned char *) RelinquishMagickMemory(pixels);
@@ -1532,60 +1777,125 @@ static MagickBooleanType WriteICONImage(const ImageInfo *image_info,
 
           p=GetVirtualPixels(frame,0,y,frame->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           bit=0;
           byte=0;
           for (x=0; x < (ssize_t) frame->columns; x++)
           {
             byte<<=1;
             if ((frame->alpha_trait != UndefinedPixelTrait) &&
-                (GetPixelAlpha(frame,p) == (Quantum) TransparentAlpha))
+                (ScaleQuantumToChar(GetPixelAlpha(frame,p)) == 0))
               byte|=0x01;
             bit++;
             if (bit == 8)
               {
-                (void) WriteBlobByte(image,(unsigned char) byte);
+                if (WriteBlobByte(image,(unsigned char) byte) != 1)
+                  {
+                    ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+                      image->filename);
+                    status=MagickFalse;
+                    break;
+                  }
                 bit=0;
                 byte=0;
               }
             p+=(ptrdiff_t) GetPixelChannels(frame);
           }
-          if (bit != 0)
-            (void) WriteBlobByte(image,(unsigned char) (byte << (8-bit)));
-          (void) WriteBlobPadding(image,scanline_pad,'\0');
+          if (status == MagickFalse)
+            break;
+          if ((bit != 0) &&
+              (WriteBlobByte(image,(unsigned char) (byte << (8-bit))) != 1))
+            {
+              ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+                image->filename);
+              status=MagickFalse;
+              break;
+            }
+          if (WriteBlobPadding(image,scanline_pad,'\0') !=
+              (ssize_t) scanline_pad)
+            {
+              ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+                image->filename);
+              status=MagickFalse;
+              break;
+            }
         }
       }
-    if (GetNextImageInList(frame) == (Image *) NULL)
+    if (GetBlobError(image) != MagickFalse)
+      {
+        if (status != MagickFalse)
+          ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+            image->filename);
+        status=MagickFalse;
+      }
+    if (status == MagickFalse)
+      break;
+    written_scenes++;
+    if ((adjoin == MagickFalse) || (GetNextImageInList(frame) == (Image *) NULL))
       break;
     status=SetImageProgress(frame,SaveImagesTag,scene++,number_scenes);
     if (status == MagickFalse)
       break;
     frame=SyncNextImageInList(frame);
-  } while ((frame != (Image *) NULL) && (adjoin != MagickFalse));
-  offset=SeekBlob(image,0,SEEK_SET);
-  (void) offset;
-  (void) WriteBlobLSBShort(image,0);
-  (void) WriteBlobLSBShort(image,1);
-  (void) WriteBlobLSBShort(image,(unsigned short) (scene+1));
-  scene=0;
-  frame=(images != (Image *) NULL) ? images : image;
-  do
-  {
-    (void) WriteBlobByte(image,directory->icons[scene]->width);
-    (void) WriteBlobByte(image,directory->icons[scene]->height);
-    (void) WriteBlobByte(image,directory->icons[scene]->colors);
-    (void) WriteBlobByte(image,directory->icons[scene]->reserved);
-    (void) WriteBlobLSBShort(image,directory->icons[scene]->planes);
-    (void) WriteBlobLSBShort(image,directory->icons[scene]->bits_per_pixel);
-    (void) WriteBlobLSBLong(image,(unsigned int)
-      directory->icons[scene]->size);
-    (void) WriteBlobLSBLong(image,(unsigned int)
-      directory->icons[scene]->offset);
-    scene++;
-    frame=SyncNextImageInList(frame);
-  } while ((frame != (Image *) NULL) && (adjoin != MagickFalse));
+  } while (frame != (Image *) NULL);
+  if (status != MagickFalse)
+    {
+      offset=SeekBlob(image,0,SEEK_SET);
+      if (offset != 0)
+        {
+          ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+            image->filename);
+          status=MagickFalse;
+        }
+    }
+  if (status != MagickFalse)
+    {
+      if ((WriteBlobLSBShort(image,0) != 2) ||
+          (WriteBlobLSBShort(image,1) != 2) ||
+          (WriteBlobLSBShort(image,(unsigned short) written_scenes) != 2))
+        {
+          ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+            image->filename);
+          status=MagickFalse;
+        }
+      for (scene=0; (status != MagickFalse) &&
+           (scene < (MagickOffsetType) written_scenes); scene++)
+      {
+        if ((WriteBlobByte(image,directory->icons[scene]->width) != 1) ||
+            (WriteBlobByte(image,directory->icons[scene]->height) != 1) ||
+            (WriteBlobByte(image,directory->icons[scene]->colors) != 1) ||
+            (WriteBlobByte(image,directory->icons[scene]->reserved) != 1) ||
+            (WriteBlobLSBShort(image,directory->icons[scene]->planes) != 2) ||
+            (WriteBlobLSBShort(image,directory->icons[scene]->bits_per_pixel) != 2) ||
+            (WriteBlobLSBLong(image,(unsigned int)
+              directory->icons[scene]->size) != 4) ||
+            (WriteBlobLSBLong(image,(unsigned int)
+              directory->icons[scene]->offset) != 4))
+          {
+            ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+              image->filename);
+            status=MagickFalse;
+          }
+      }
+    }
   directory=RelinquishIconDirectory(directory);
-  (void) CloseBlob(image);
+  if (GetBlobError(image) != MagickFalse)
+    {
+      if (status != MagickFalse)
+        ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+          image->filename);
+      status=MagickFalse;
+    }
+  if (CloseBlob(image) == MagickFalse)
+    {
+      if (status != MagickFalse)
+        ThrowFileException(exception,BlobError,"UnableToWriteBlob",
+          image->filename);
+      status=MagickFalse;
+    }
   images=DestroyImageList(images);
-  return(MagickTrue);
+  return(status);
 }
