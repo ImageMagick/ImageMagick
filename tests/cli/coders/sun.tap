@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..21"
+echo "1..28"
 
 # Scanlines are padded to an even number of bytes, images of any size should
 # round-trip.
@@ -124,4 +124,147 @@ else
 fi
 
 rm -f reader_overflow_sun_*out.*
+
+# 8-bit RT_ENCODED with odd width decodes all 16-bit padded scanlines.
+{
+  printf '\131\246\152\225\000\000\000\003\000\000\000\004\000\000\000\010'
+  printf '\000\000\000\007\000\000\000\002\000\000\000\001\000\000\000\006'
+  printf '\000\377\000\000\000\000\200\013\000\200\002\001\000'
+} > sun_rle8_out.sun
+actual=`LC_ALL=C ${MAGICK} sun:sun_rle8_out.sun \
+  -format '%[pixel:p{0,0}] %[pixel:p{0,3}] %[pixel:p{2,3}]' info:- 2>&1`
+if [ "X$actual" = "Xsrgb(0,0,0) srgb(255,0,0) srgb(255,0,0)" ]; then
+  echo "ok - SUN 8-bit RT_ENCODED odd width 3x4"
+else
+  echo "not ok - SUN 8-bit RT_ENCODED odd width 3x4"
+  echo "# got '$actual'"
+fi
+
+# 24-bit RT_ENCODED with odd width decodes all 16-bit padded scanlines.
+{
+  printf '\131\246\152\225\000\000\000\003\000\000\000\004\000\000\000\030'
+  printf '\000\000\000\007\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\200\035\000\200\010\377\000'
+} > sun_rle24_out.sun
+actual=`LC_ALL=C ${MAGICK} sun:sun_rle24_out.sun \
+  -format '%[pixel:p{0,0}] %[pixel:p{0,3}] %[pixel:p{2,3}]' info:- 2>&1`
+if [ "X$actual" = "Xsrgb(0,0,0) srgb(255,255,255) srgb(255,255,255)" ]; then
+  echo "ok - SUN 24-bit RT_ENCODED odd width 3x4"
+else
+  echo "not ok - SUN 24-bit RT_ENCODED odd width 3x4"
+  echo "# got '$actual'"
+fi
+
+# 1-bit RT_ENCODED with width % 16 == 9 uses 2-byte padded rows (not 3).
+{
+  printf '\131\246\152\225\000\000\000\011\000\000\000\002\000\000\000\001'
+  printf '\000\000\000\005\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\000\000\377\200\000'
+} > sun_rle1_9x2_out.sun
+actual=`LC_ALL=C ${MAGICK} sun:sun_rle1_9x2_out.sun \
+  -format '%[pixel:p{8,0}] %[pixel:p{8,1}]' info:- 2>&1`
+if [ "X$actual" = "Xsrgb(255,255,255) srgb(0,0,0)" ]; then
+  echo "ok - SUN 1-bit RT_ENCODED width 9x2"
+else
+  echo "not ok - SUN 1-bit RT_ENCODED width 9x2"
+  echo "# got '$actual'"
+fi
+
+# 1-bit RT_ENCODED with width % 16 == 0 uses 2-byte padded rows (not 3).
+{
+  printf '\131\246\152\225\000\000\000\020\000\000\000\002\000\000\000\001'
+  printf '\000\000\000\006\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\200\001\000\200\001\377'
+} > sun_rle1_16x2_out.sun
+actual=`LC_ALL=C ${MAGICK} sun:sun_rle1_16x2_out.sun \
+  -format '%[pixel:p{15,0}] %[pixel:p{15,1}]' info:- 2>&1`
+if [ "X$actual" = "Xsrgb(255,255,255) srgb(0,0,0)" ]; then
+  echo "ok - SUN 1-bit RT_ENCODED width 16x2"
+else
+  echo "not ok - SUN 1-bit RT_ENCODED width 16x2"
+  echo "# got '$actual'"
+fi
+
+# Monochrome 1-bit (9x2, 16x2, 17x2) and colormapped 8-bit (3x4) round-trip
+# cleanly with exact 16-bit-aligned header lengths.
+LC_ALL=C ${MAGICK} -size 9x1 xc:white -size 9x1 xc:black -append -monochrome \
+  sun:sun_mono9_out.sun &&
+  mono9=`LC_ALL=C ${MAGICK} sun:sun_mono9_out.sun \
+    -format '%[pixel:p{8,0}] %[pixel:p{8,1}]' info:-` &&
+  mono9_len=`od -An -v -tu1 -j16 -N4 sun_mono9_out.sun | \
+    awk 'NF { print (($1*256+$2)*256+$3)*256+$4 }'` &&
+  LC_ALL=C ${MAGICK} -size 16x1 xc:white -size 16x1 xc:black -append -monochrome \
+    sun:sun_mono16_out.sun &&
+  mono16=`LC_ALL=C ${MAGICK} sun:sun_mono16_out.sun \
+    -format '%[pixel:p{15,0}] %[pixel:p{15,1}]' info:-` &&
+  mono16_len=`od -An -v -tu1 -j16 -N4 sun_mono16_out.sun | \
+    awk 'NF { print (($1*256+$2)*256+$3)*256+$4 }'` &&
+  LC_ALL=C ${MAGICK} -size 17x1 xc:white -size 17x1 xc:black -append -monochrome \
+    sun:sun_mono17_out.sun &&
+  mono17=`LC_ALL=C ${MAGICK} sun:sun_mono17_out.sun \
+    -format '%[pixel:p{16,0}] %[pixel:p{16,1}]' info:-` &&
+  mono17_len=`od -An -v -tu1 -j16 -N4 sun_mono17_out.sun | \
+    awk 'NF { print (($1*256+$2)*256+$3)*256+$4 }'` &&
+  LC_ALL=C ${MAGICK} -size 3x4 xc:red -type Palette sun:sun_pal_out.sun &&
+  pal=`LC_ALL=C ${MAGICK} sun:sun_pal_out.sun \
+    -format '%[pixel:p{0,0}] %[pixel:p{2,3}]' info:-` &&
+  pal_len=`od -An -v -tu1 -j16 -N4 sun_pal_out.sun | \
+    awk 'NF { print (($1*256+$2)*256+$3)*256+$4 }'`
+if [ "X$mono9" = "Xsrgb(255,255,255) srgb(0,0,0)" ] && [ "X$mono9_len" = "X4" ] &&
+   [ "X$mono16" = "Xsrgb(255,255,255) srgb(0,0,0)" ] && [ "X$mono16_len" = "X4" ] &&
+   [ "X$mono17" = "Xsrgb(255,255,255) srgb(0,0,0)" ] && [ "X$mono17_len" = "X8" ] &&
+   [ "X$pal" = "Xsrgb(255,0,0) srgb(255,0,0)" ] && [ "X$pal_len" = "X16" ]; then
+  echo "ok - SUN 1-bit and 8-bit round-trip and header length"
+else
+  echo "not ok - SUN 1-bit and 8-bit round-trip and header length"
+  echo "# mono9='$mono9'($mono9_len) mono16='$mono16'($mono16_len) mono17='$mono17'($mono17_len) pal='$pal'($pal_len)"
+fi
+
+# Truncated RT_ENCODED stream via stdin pipe is rejected cleanly.
+error=`{
+  printf '\131\246\152\225\000\000\000\002\000\000\000\002\000\000\000\010'
+  printf '\000\000\000\012\000\000\000\002\000\000\000\000\000\000\000\000'
+  printf '\377'
+} | LC_ALL=C ${MAGICK} sun:- null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - SUN truncated RT_ENCODED stream via stdin pipe"
+    echo "# unexpectedly succeeded"
+    ;;
+  *InsufficientImageDataInFile*|*"insufficient image data"*|*UnableToReadImageData*|*"unable to read image data"*)
+    echo "ok - SUN truncated RT_ENCODED stream via stdin pipe"
+    ;;
+  *)
+    echo "not ok - SUN truncated RT_ENCODED stream via stdin pipe"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+# Uncompressed SUN whose length exceeds exact 16-bit-aligned pixels_length is
+# rejected as an improper image header.
+{
+  printf '\131\246\152\225\000\000\000\001\000\000\000\001\000\000\000\001'
+  printf '\000\000\000\003\000\000\000\001\000\000\000\000\000\000\000\000'
+  printf '\000\000\000'
+} > sun_oversized_raw_out.sun
+error=`LC_ALL=C ${MAGICK} sun:sun_oversized_raw_out.sun null: 2>&1`
+status=$?
+case "$status:$error" in
+  0:*)
+    echo "not ok - SUN uncompressed length exceeding aligned scanline size"
+    echo "# unexpectedly succeeded"
+    ;;
+  *ImproperImageHeader*|*"improper image header"*)
+    echo "ok - SUN uncompressed length exceeding aligned scanline size"
+    ;;
+  *)
+    echo "not ok - SUN uncompressed length exceeding aligned scanline size"
+    echo "# status=$status error=$error"
+    ;;
+esac
+
+rm -f sun_rle8_out.sun sun_rle24_out.sun sun_rle1_9x2_out.sun \
+  sun_rle1_16x2_out.sun sun_mono9_out.sun sun_mono16_out.sun \
+  sun_mono17_out.sun sun_pal_out.sun sun_oversized_raw_out.sun
 :

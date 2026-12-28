@@ -257,10 +257,8 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   size_t
     bytes_per_line,
-    extent,
     height,
-    pixels_length,
-    quantum;
+    pixels_length;
 
   ssize_t
     count,
@@ -317,7 +315,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
         (sun_info.maplength > available))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
-    if (HeapOverflowSanityCheckGetSize(sun_info.width,sun_info.height,&extent) != MagickFalse)
+    if (HeapOverflowSanityCheck(sun_info.width,sun_info.height) != MagickFalse)
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     if ((sun_info.type != RT_STANDARD) && (sun_info.type != RT_ENCODED) &&
         (sun_info.type != RT_FORMAT_RGB))
@@ -451,22 +449,18 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
     if ((height == 0) || (sun_info.width == 0) || (sun_info.depth == 0) ||
         ((bytes_per_line/sun_info.depth) != sun_info.width))
       ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-    quantum=sun_info.depth == 1 ? 15 : 7;
-    if (bytes_per_line > (MAGICK_SIZE_MAX-quantum))
+    if (bytes_per_line > (MAGICK_SIZE_MAX-15))
       ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-    bytes_per_line+=quantum;
-    bytes_per_line<<=1;
-    if ((bytes_per_line >> 1) != ((size_t) sun_info.width*sun_info.depth+quantum))
-      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-    bytes_per_line>>=4;
+    bytes_per_line=((bytes_per_line+15) >> 4) << 1;
     if (HeapOverflowSanityCheckGetSize(height,bytes_per_line,
         &pixels_length) != MagickFalse)
-      ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-    if (image->rows > (MAGICK_SIZE_MAX-pixels_length))
       ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
     if ((sun_info.type == RT_ENCODED) &&
         ((MagickSizeType) pixels_length > ((MagickSizeType) 256*sun_info.length)))
       ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+    if ((sun_info.type != RT_ENCODED) &&
+        ((MagickSizeType) sun_info.length > (MagickSizeType) pixels_length))
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     status=SetImageExtent(image,image->columns,image->rows,exception);
     if (status == MagickFalse)
       return(DestroyImageList(image));
@@ -475,22 +469,23 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
     (void) memset(sun_data,0,sun_info.length*sizeof(*sun_data));
     count=(ssize_t) ReadBlob(image,sun_info.length,sun_data);
-    if ((sun_info.type != RT_ENCODED) && (count != (ssize_t) sun_info.length))
+    if ((count < 0) ||
+        ((sun_info.type != RT_ENCODED) && (count != (ssize_t) sun_info.length)))
       {
         sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
         ThrowReaderException(CorruptImageError,"UnableToReadImageData");
       }
-    sun_pixels=(unsigned char *) AcquireQuantumMemory(pixels_length+image->rows,
+    sun_pixels=(unsigned char *) AcquireQuantumMemory(pixels_length,
       sizeof(*sun_pixels));
     if (sun_pixels == (unsigned char *) NULL)
       {
         sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
         ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
       }
-    (void) memset(sun_pixels,0,(pixels_length+image->rows)*sizeof(*sun_pixels));
+    (void) memset(sun_pixels,0,pixels_length*sizeof(*sun_pixels));
     if (sun_info.type == RT_ENCODED)
       {
-        status=DecodeImage(sun_data,sun_info.length,sun_pixels,pixels_length);
+        status=DecodeImage(sun_data,(size_t) count,sun_pixels,pixels_length);
         if (status == MagickFalse)
           {
             sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
@@ -499,15 +494,7 @@ static Image *ReadSUNImage(const ImageInfo *image_info,ExceptionInfo *exception)
           }
       }
     else
-      {
-        if (sun_info.length > (pixels_length+image->rows))
-          {
-            sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
-            sun_pixels=(unsigned char *) RelinquishMagickMemory(sun_pixels);
-            ThrowReaderException(ResourceLimitError,"ImproperImageHeader");
-          }
-        (void) memcpy(sun_pixels,sun_data,sun_info.length);
-      }
+      (void) memcpy(sun_pixels,sun_data,sun_info.length);
     sun_data=(unsigned char *) RelinquishMagickMemory(sun_data);
     /*
       Convert SUN raster image to pixel packets.
@@ -789,6 +776,7 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
     scene;
 
   MagickSizeType
+    bytes_per_line,
     length_bytes,
     number_pixels;
 
@@ -861,13 +849,6 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
           Full color SUN raster.
         */
         sun_info.depth=(image->alpha_trait != UndefinedPixelTrait) ? 32U : 24U;
-        length_bytes=(MagickSizeType) ((image->alpha_trait !=
-          UndefinedPixelTrait) ? 4 : 3)*number_pixels;
-        if ((((sun_info.depth/8)*image->columns) & 0x01) != 0)
-          length_bytes+=image->rows;
-        if (length_bytes > 0xffffffffUL)
-          ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
-        sun_info.length=(unsigned int) length_bytes;
       }
     else
       if ((monochrome=SetImageMonochrome(image,exception)) != MagickFalse)
@@ -876,9 +857,6 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             Monochrome SUN raster.
           */
           sun_info.depth=1;
-          sun_info.length=(unsigned int) (((image->columns+7) >> 3)*image->rows);
-          sun_info.length+=(unsigned int) (((image->columns/8)+(image->columns % 8 ? 1 : 0)) % 2 ?
-            image->rows : 0);
         }
       else
         {
@@ -886,11 +864,16 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
             Colormapped SUN raster.
           */
           sun_info.depth=8;
-          sun_info.length=(unsigned int) number_pixels;
-          sun_info.length+=(unsigned int) (image->columns & 0x01 ? image->rows : 0);
           sun_info.maptype=RMT_EQUAL_RGB;
           sun_info.maplength=(unsigned int) (3*image->colors);
         }
+    bytes_per_line=((((MagickSizeType) image->columns*sun_info.depth)+15) >>
+      4) << 1;
+    if ((image->rows != 0) &&
+        (bytes_per_line > ((MagickSizeType) 0xffffffffUL/image->rows)))
+      ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
+    length_bytes=bytes_per_line*image->rows;
+    sun_info.length=(unsigned int) length_bytes;
     /*
       Write SUN header.
     */
@@ -935,7 +918,10 @@ static MagickBooleanType WriteSUNImage(const ImageInfo *image_info,Image *image,
         {
           p=GetVirtualPixels(image,0,y,image->columns,1,exception);
           if (p == (const Quantum *) NULL)
-            break;
+            {
+              status=MagickFalse;
+              break;
+            }
           q=pixels;
           for (x=0; x < (ssize_t) image->columns; x++)
           {
