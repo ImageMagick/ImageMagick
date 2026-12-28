@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for a large -tile value.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+check() {
+  [ "X$2" = "X$3" ] && echo "ok" || echo "not ok # $1: $2, expected $3"
+}
+
+# A tile count that overflows is reported instead of dividing by zero.
+timeout 30 ${MONTAGE} rose: -tile 4294967296x4294967296 null: \
+  >/dev/null 2>&1
+check "overflowing tile count" "$?" "1"
+
+# A huge tile count finishes instead of looping over every empty row.
+timeout 30 ${MONTAGE} rose: -tile 1000000000x1000000000 null: \
+  >/dev/null 2>&1
+check "huge tile count" "$?" "0"
+
+# The grid still pads the last row and column as before.
+actual=`${MONTAGE} rose: -tile 3x2 -format '%wx%h' info: 2>&1`
+check "tile 3x2" "$actual" "384x252"
+
+actual=`${MONTAGE} rose: rose: -tile 4x4 -format '%wx%h' info: 2>&1`
+check "tile 4x4" "$actual" "512x504"
+
+:
