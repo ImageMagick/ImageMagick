@@ -63,7 +63,7 @@ ${MAGICK} -size 2x1 'xc:rgba(255,128,64,0.25)' -channel RG \
 ${MAGICK} miff:alpha_fl32_mask.miff fl32:alpha_fl32_out.fl32
 check "MIFF mask RG FL32" "64" "$(read_alpha fl32 alpha_fl32_out.fl32)"
 
-printf '0,0:65535,32768,16384,16384,8192\n1,0:65535,32768,16384,16384,8192\n' \
+printf '0,0:100%%,50%%,25%%,25%%,12.5%%\n1,0:100%%,50%%,25%%,25%%,12.5%%\n' \
   > alpha_fl32_meta.txt
 ${MAGICK} -size 2x1 -colorspace sRGB -define ftxt:hasalpha=true \
   -define ftxt:nummeta=1 ftxt:alpha_fl32_meta.txt -colorspace sRGB -alpha Associate \
