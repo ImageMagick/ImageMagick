@@ -1045,9 +1045,12 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                 break;
               }
             if (ReadRectangle(image,&frame) == MagickFalse)
-              ThrowPICTException(CorruptImageError,"ImproperImageHeader");
-            if (((frame.left & 0x8000) != 0) || ((frame.top & 0x8000) != 0))
-              break;
+              {
+                if ((EOFBlob(image) == MagickFalse) &&
+                    ((frame.left < 0) || (frame.top < 0)))
+                  break;  /* wide open region, keep the picture frame */
+                ThrowPICTException(CorruptImageError,"ImproperImageHeader");
+              }
             image->columns=(size_t) (frame.right-frame.left);
             image->rows=(size_t) (frame.bottom-frame.top);
             if (image_info->ping != MagickFalse)
