@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..30"
+echo "1..38"
 
 # Compare image $1 with frame $3 of PSD $2.
 same() {
@@ -65,4 +65,40 @@ done
 # A depth of less than 8 is not supported, except for bitmaps.
 ${MAGICK} psd_color8_out.pnm -depth 4 psd_depth4_out.psd
 same psd_color8_out.pnm psd_depth4_out.psd 0
+
+# Indexed color has a depth of 8.
+for layers in true false; do
+  ${MAGICK} psd_palette_out.gif -depth 16 -define psd:write-layers=$layers \
+    psd_depth16_out.psd
+  same psd_palette_out.gif psd_depth16_out.psd 0
+done
+
+# A color profile does not change the color mode of a gray image: the header
+# has as many channels as the image data.
+profile() {
+  printf 'id=ImageMagick class=%s colors=%d\n' $1 $2
+  printf 'columns=3 rows=2 depth=8 type=%s colorspace=%s\n' $3 $4
+  printf 'profile=icc\n\f\n:\032\000\000\000\004test'
+}
+{
+  profile DirectClass 0 Grayscale Gray
+  printf '\000\100\200\300\377\020'
+} > psd_profile1_out.miff
+{
+  profile PseudoClass 4 Undefined Gray
+  printf '\000\000\000\100\100\100\200\200\200\377\377\377'
+  printf '\000\001\002\003\002\001'
+} > psd_profile2_out.miff
+{
+  profile DirectClass 0 Undefined sRGB
+  printf '\000\000\000\100\100\100\200\200\200'
+  printf '\300\300\300\377\377\377\020\020\020'
+} > psd_profile3_out.miff
+for i in 1 2 3; do
+  ${MAGICK} psd_profile${i}_out.miff -define psd:write-layers=false \
+    psd_profile_out.psd
+  same psd_profile${i}_out.miff psd_profile_out.psd 0
+  ${MAGICK} psd_profile${i}_out.miff \( +clone -flip \) psd_profile_out.psd
+  same psd_profile${i}_out.miff psd_profile_out.psd 0
+done
 :
