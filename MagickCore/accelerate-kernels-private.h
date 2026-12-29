@@ -1938,7 +1938,7 @@ OPENCL_ENDIF()
       pixel.x = (float)bias.x;
       pixel.y = (float)bias.y;
       pixel.z = (float)bias.z;
-      pixel.w = (float)bias.w;
+      pixel.w = 0.0f;
 
       if (((channel & AlphaChannel) == 0) || (matte == 0)) {
 
@@ -1960,7 +1960,9 @@ OPENCL_ENDIF()
         outputPixel.x = ClampToQuantum(pixel.x);
         outputPixel.y = ClampToQuantum(pixel.y);
         outputPixel.z = ClampToQuantum(pixel.z);
-        outputPixel.w = ClampToQuantum(pixel.w);
+        outputPixel.w = (channel & AlphaChannel) == 0
+          ? input[currentPixel.y * imageWidth + currentPixel.x].w
+          : ClampToQuantum(pixel.w);
         output[currentPixel.y * imageWidth + currentPixel.x] = outputPixel;
       }
       else {
@@ -1981,7 +1983,7 @@ OPENCL_ENDIF()
           pixel.y = pixel.y + k * alpha * samplePixelValue.y;
           pixel.z = pixel.z + k * alpha * samplePixelValue.z;
 
-          pixel.w += k * alpha * samplePixelValue.w;
+          pixel.w += k * samplePixelValue.w;
 
           gamma+=k*alpha;
         }
