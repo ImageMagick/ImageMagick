@@ -1521,6 +1521,33 @@ static void MagickPNGErrorHandler(png_struct *ping,png_const_charp message)
   MagickPNGError(ping,CoderError,message);
 }
 
+#ifdef PNG_WRITE_iCCP_SUPPORTED
+static png_uint_32 GetPNGColorProfileLength(const StringInfo *profile)
+{
+  const unsigned char
+    *datum;
+
+  size_t
+    length;
+
+  /*
+    Some cameras pad the ICC profile, but libpng only writes a profile when its
+    length is the size in the profile header.  Return that size, or 0 if libpng
+    can't write the profile.
+  */
+  if (GetStringInfoLength(profile) < 132)
+    return(0);
+  datum=GetStringInfoDatum(profile);
+  length=((size_t) datum[0] << 24) | ((size_t) datum[1] << 16) |
+    ((size_t) datum[2] << 8) | (size_t) datum[3];
+  if ((length < 132) || (length > GetStringInfoLength(profile)))
+    return(0);
+  if ((datum[8] > 3) && ((length & 0x03) != 0))
+    return(0);
+  return((png_uint_32) length);
+}
+#endif
+
 static void MagickPNGWarningHandler(png_struct *ping,png_const_charp message)
 {
   ExceptionInfo
@@ -10743,16 +10770,25 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
                 ping_have_iCCP = MagickTrue;
                 if (ping_exclude_iCCP == MagickFalse)
                   {
+                    png_uint_32
+                      profile_length;
+
                     (void) LogMagickEvent(CoderEvent,GetMagickModule(),
                         "  Setting up iCCP chunk");
 
-                    png_set_iCCP(ping,ping_info,(png_charp) name,0,
+                    profile_length=GetPNGColorProfileLength(profile);
+                    if (profile_length == 0)
+                      (void) ThrowMagickException(exception,GetMagickModule(),
+                        CoderWarning,"CorruptImageProfile","`%s' (ICC)",
+                        image->filename);
+                    else
+                      png_set_iCCP(ping,ping_info,(png_charp) name,0,
 #if (PNG_LIBPNG_VER < 10500)
-                    (png_charp) GetStringInfoDatum(profile),
+                      (png_charp) GetStringInfoDatum(profile),
 #else
-                    (const png_byte *) GetStringInfoDatum(profile),
+                      (const png_byte *) GetStringInfoDatum(profile),
 #endif
-                    (png_uint_32) GetStringInfoLength(profile));
+                      profile_length);
                   }
                 else
                   {

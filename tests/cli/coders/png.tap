@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..9"
+echo "1..11"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -117,6 +117,27 @@ for start in black red; do
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $start png8: $actual"
 done
 rm -f png_colors_out.ppm png_colors_out.png
+
+# Bytes after the end of an ICC profile, as in the photos of some phones, do not
+# keep the profile out of the iCCP chunk.
+cat ${TOPSRCDIR}/config/sRGB.icm >png_profile.icc
+printf '\000\000' >>png_profile.icc
+actual=`${MAGICK} -size 1x1 xc:red -profile png_profile.icc \
+  png_profile_out.png 2>&1 &&
+  ${MAGICK} png_profile_out.png -format '%[png:iCCP]' info: 2>&1`
+[ "X$actual" = "Xchunk was found" ] && echo "ok" || echo "not ok # $actual"
+
+# An image with a damaged ICC profile is written with a warning.
+{
+  printf 'id=ImageMagick\nclass=DirectClass\ncolumns=1 rows=1 depth=8\n'
+  printf 'profile=icc\n\f\n:\032\000\000\000\004test\377\000\000'
+} >png_profile_out.miff
+rm -f png_profile_out.png
+${MAGICK} png_profile_out.miff png_profile_out.png 2>&1 |
+  grep CorruptImageProfile >/dev/null &&
+  actual=`${MAGICK} png_profile_out.png -format '%[pixel:p{0,0}]' info: 2>&1`
+[ "X$actual" = "Xsrgb(255,0,0)" ] && echo "ok" || echo "not ok # $actual"
+rm -f png_profile.icc png_profile_out.miff png_profile_out.png
 
 rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
   png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
