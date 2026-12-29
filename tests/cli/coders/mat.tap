@@ -1,0 +1,61 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the MAT coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..10"
+
+octal()
+{
+  printf "\\`printf %03o $1`"
+}
+
+# The name of a variable is stored in the tag if it has up to 4 characters,
+# a longer name is padded to a multiple of 8 bytes.
+for name in x mask image picture img_gray img_final photograph \
+  background12 calibration_grid calibration_target; do
+  length=${#name}
+  padded=0
+  [ $length -gt 4 ] && padded=`expr \( $length + 7 \) / 8 \* 8`
+  {
+    printf '%-124s\000\001IM' 'MATLAB 5.0 MAT-file'
+    printf '\016\000\000\000'
+    octal `expr 56 + $padded`
+    printf '\000\000\000'
+    # A uint8 matrix with 2 rows and 3 columns.
+    printf '\006\000\000\000\010\000\000\000\011\000\000\000\000\000\000\000'
+    printf '\005\000\000\000\010\000\000\000\002\000\000\000\003\000\000\000'
+    if [ $padded -eq 0 ]; then
+      printf '\001\000'
+      octal $length
+      printf '\000%s' "$name"
+      dd if=/dev/zero bs=1 count=`expr 4 - $length` 2>/dev/null
+    else
+      printf '\001\000\000\000'
+      octal $length
+      printf '\000\000\000%s' "$name"
+      dd if=/dev/zero bs=1 count=`expr $padded - $length` 2>/dev/null
+    fi
+    printf '\002\000\000\000\006\000\000\000ABCDEF\000\000'
+  } > mat_name_out.mat
+  actual=`${MAGICK} mat_name_out.mat -depth 8 GRAY:- 2>&1`
+  [ "X$actual" = "XACEBDF" ] && echo "ok" || echo "not ok # $name: $actual"
+done
+
+rm -f mat_name_out.mat
+:

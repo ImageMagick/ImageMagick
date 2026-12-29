@@ -1157,7 +1157,7 @@ MATLAB_KO:
     {
       case 0:
         size = ReadBlobXXXLong(image2);  /* Object name string size */
-        size = 4 * (((size_t) size + 3 + 1) / 4);
+        size = 8 * (((size_t) size + 7) / 8);  /* padded to 8 bytes */
         (void) SeekBlob(image2, (MagickOffsetType) size, SEEK_CUR);
         break;
       case 1:
