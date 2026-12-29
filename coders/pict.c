@@ -883,7 +883,8 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
     size;
 
   PICTRectangle
-    frame;
+    frame,
+    origin;
 
   PICTPixmap
     pixmap;
@@ -977,6 +978,7 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
       (frame.bottom < 0) || (frame.left >= frame.right) ||
       (frame.top >= frame.bottom))
     ThrowPICTException(CorruptImageError,"ImproperImageHeader");
+  origin=frame;
   /*
     Create black canvas.
   */
@@ -1051,6 +1053,7 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                   break;  /* wide open region, keep the picture frame */
                 ThrowPICTException(CorruptImageError,"ImproperImageHeader");
               }
+            origin=frame;
             image->columns=(size_t) (frame.right-frame.left);
             image->rows=(size_t) (frame.bottom-frame.top);
             if (image_info->ping != MagickFalse)
@@ -1432,8 +1435,8 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                       clone_image=DestroyImage(clone_image);
                   }
                 (void) CompositeImage(image,tile_image,CopyCompositeOp,
-                  MagickTrue,(ssize_t) destination.left,(ssize_t)
-                  destination.top,exception);
+                  MagickTrue,(ssize_t) destination.left-origin.left,(ssize_t)
+                  destination.top-origin.top,exception);
               }
             tile_image=DestroyImage(tile_image);
             break;

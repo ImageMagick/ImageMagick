@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..20"
+echo "1..22"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -112,4 +112,24 @@ actual=`${MAGICK} compare -metric AE pict_packed_out.pbm pict_packed_out.pict \
 actual=`${MAGICK} pict_scale_out.pict -format '%wx%h %[fx:p{2,4}] %[fx:p{29,4}]' \
   info: 2>&1`
 [ "X$actual" = "X32x8 0 1" ] && echo "ok" || echo "not ok # scale: $actual"
+
+# The same bitmap in a picture whose frame starts at 20,10.  The position of the
+# bitmap is relative to the same origin as the frame.
+origin()
+{
+  dd if=pict_bitmap_out.pict bs=514 count=1 2>/dev/null
+  printf '\000\012\000\024\000\016\000\054'
+  dd if=pict_bitmap_out.pict bs=1 skip=522 count=30 2>/dev/null
+  printf "$1"
+  dd if=pict_bitmap_out.pict bs=1 skip=552 count=20 2>/dev/null
+  printf '\000\012\000\034\000\016\000\054'
+  tail -c +581 pict_bitmap_out.pict
+}
+# Without a clipping region, and with one that is the same as the frame.
+for clip in '' '\000\001\000\012\000\012\000\024\000\016\000\054'; do
+  origin "$clip" > pict_origin_out.pict
+  actual=`${MAGICK} compare -metric AE pict_bitmap_out.pict \
+    pict_origin_out.pict null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # origin: $actual"
+done
 :
