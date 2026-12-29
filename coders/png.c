@@ -12414,6 +12414,10 @@ static MagickBooleanType WriteOneJNGImage(MngWriteInfo *mng_info,
   if ((image->columns > 65500U) || (image->rows > 65500U))
     ThrowWriterException(ImageError,"WidthOrHeightExceedsLimit");
 
+  /* JNG has no CMYK color type */
+  if (image->colorspace == CMYKColorspace)
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
+
   blob=(unsigned char *) NULL;
   jpeg_image=(Image *) NULL;
   jpeg_image_info=(ImageInfo *) NULL;

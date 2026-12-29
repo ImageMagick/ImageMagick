@@ -2900,6 +2900,8 @@ static MagickBooleanType WritePNMImage(const ImageInfo *image_info,Image *image,
         unsigned char
           *pixels;
 
+        if (image->colorspace == CMYKColorspace)
+          (void) TransformImageColorspace(image,sRGBColorspace,exception);
         (void) WriteBlobString(image,image->endian == LSBEndian ? "-1.0\n" :
           "1.0\n");
         image->depth=32;
@@ -2944,6 +2946,8 @@ static MagickBooleanType WritePNMImage(const ImageInfo *image_info,Image *image,
         unsigned char
           *pixels;
 
+        if (image->colorspace == CMYKColorspace)
+          (void) TransformImageColorspace(image,sRGBColorspace,exception);
         (void) WriteBlobString(image,image->endian == LSBEndian ? "-1.0\n" :
           "1.0\n");
         image->depth=16;
