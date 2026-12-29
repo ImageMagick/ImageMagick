@@ -2729,11 +2729,7 @@ typedef struct _DCMInfo
 typedef struct _DCMStreamInfo
 {
   size_t
-    remaining,
-    segment_count;
-
-  ssize_t
-    segments[15];
+    remaining;
 
   size_t
     offset_count;
@@ -2741,11 +2737,12 @@ typedef struct _DCMStreamInfo
   ssize_t
     *offsets;
 
-  ssize_t
-    count;
+  size_t
+    extent,
+    offset;
 
-  int
-    byte;
+  unsigned char
+    *pixels;
 } DCMStreamInfo;
 
 typedef struct _DCMMap
@@ -2759,72 +2756,27 @@ typedef struct _DCMMap
 
 static int ReadDCMByte(DCMStreamInfo *stream_info,Image *image)
 {
-  if (image->compression != RLECompression)
+  if (stream_info->pixels == (unsigned char *) NULL)
     return(ReadBlobByte(image));
-  if (stream_info->count == 0)
-    {
-      int
-        byte;
-
-      ssize_t
-        count;
-
-      if (stream_info->remaining <= 2)
-        stream_info->remaining=0;
-      else
-        stream_info->remaining-=2;
-      count=(ssize_t) ReadBlobByte(image);
-      byte=ReadBlobByte(image);
-      if (count == 128)
-        return(0);
-      else
-        if (count < 128)
-          {
-            /*
-              Literal bytes.
-            */
-            stream_info->count=count;
-            stream_info->byte=(-1);
-            return(byte);
-          }
-        else
-          {
-            /*
-              Repeated bytes.
-            */
-            stream_info->count=256-count;
-            stream_info->byte=byte;
-            return(byte);
-          }
-    }
-  stream_info->count--;
-  if (stream_info->byte >= 0)
-    return(stream_info->byte);
-  if (stream_info->remaining > 0)
-    stream_info->remaining--;
-  return(ReadBlobByte(image));
+  if (stream_info->offset >= stream_info->extent)
+    return(EOF);
+  return((int) stream_info->pixels[stream_info->offset++]);
 }
 
 static unsigned short ReadDCMShort(DCMStreamInfo *stream_info,Image *image)
 {
-  int
-    shift;
-
   unsigned short
     high,
-    low,
-    value;
+    low;
 
-  if (image->compression != RLECompression)
+  if (stream_info->pixels == (unsigned char *) NULL)
     return(ReadBlobLSBShort(image));
-  shift=image->depth < 16 ? 4 : 8;
   /*
     Operands of '|' are unsequenced in C: read the bytes in explicit order.
   */
-  high=(unsigned short) ReadDCMByte(stream_info,image);
   low=(unsigned short) ReadDCMByte(stream_info,image);
-  value=(unsigned short) ((high << shift) | low);
-  return(value);
+  high=(unsigned short) ReadDCMByte(stream_info,image);
+  return((unsigned short) ((high << 8) | low));
 }
 
 static signed short ReadDCMSignedShort(DCMStreamInfo *stream_info,Image *image)
@@ -2842,9 +2794,127 @@ static signed short ReadDCMSignedShort(DCMStreamInfo *stream_info,Image *image)
   return(quantum.signed_value);
 }
 
+static MagickBooleanType ReadDCMRLEPixels(Image *image,const DCMInfo *info,
+  DCMStreamInfo *stream_info,const EndianType endian,ExceptionInfo *exception)
+{
+  MagickBooleanType
+    status;
+
+  size_t
+    number_pixels,
+    stride;
+
+  ssize_t
+    count;
+
+  unsigned char
+    *data;
+
+  unsigned int
+    number_segments,
+    segment;
+
+  /*
+    Read a RLE frame.
+  */
+  if (stream_info->pixels != (unsigned char *) NULL)
+    stream_info->pixels=(unsigned char *) RelinquishMagickMemory(
+      stream_info->pixels);
+  data=(unsigned char *) AcquireQuantumMemory(stream_info->remaining,
+    sizeof(*data));
+  if (data == (unsigned char *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  count=ReadBlob(image,stream_info->remaining,data);
+  if (count != (ssize_t) stream_info->remaining)
+    {
+      data=(unsigned char *) RelinquishMagickMemory(data);
+      ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+    }
+  /*
+    Each byte of a sample has its own segment, the most significant byte is
+    first.  A run of 128 bytes takes 2 bytes.
+  */
+  stride=info->samples_per_pixel*info->bytes_per_pixel;
+  (void) PushLongPixel(LSBEndian,data,&number_segments);
+  if (((number_segments != stride) && (number_segments != 1)) ||
+      (HeapOverflowSanityCheckGetSize(image->columns,image->rows,
+        &number_pixels) != MagickFalse) ||
+      ((number_pixels/64) > stream_info->remaining))
+    {
+      data=(unsigned char *) RelinquishMagickMemory(data);
+      ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+        image->filename);
+    }
+  stream_info->pixels=(unsigned char *) AcquireQuantumMemory(number_pixels,
+    stride*sizeof(*stream_info->pixels));
+  if (stream_info->pixels == (unsigned char *) NULL)
+    {
+      data=(unsigned char *) RelinquishMagickMemory(data);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    }
+  stream_info->extent=number_pixels*stride;
+  stream_info->offset=0;
+  (void) memset(stream_info->pixels,0,stream_info->extent);
+  /*
+    Decode the segments to interleaved samples in little-endian order.
+  */
+  status=MagickTrue;
+  for (segment=0; segment < number_segments; segment++)
+  {
+    size_t
+      i,
+      step,
+      x;
+
+    unsigned int
+      offset;
+
+    (void) PushLongPixel(LSBEndian,data+4*(segment+1),&offset);
+    i=(size_t) offset;
+    step=number_segments == 1 ? 1 : stride;
+    x=(size_t) segment;
+    if ((number_segments != 1) && (endian == LSBEndian))
+      x=(x+info->bytes_per_pixel-1)-2*(x % info->bytes_per_pixel);
+    while ((x < stream_info->extent) && (i < stream_info->remaining))
+    {
+      size_t
+        length;
+
+      unsigned char
+        c;
+
+      c=data[i++];
+      if (c == 128)
+        continue;
+      length=(size_t) (c < 128 ? c+1 : 257-c);
+      for ( ; (length > 0) && (x < stream_info->extent); length--)
+      {
+        if (i >= stream_info->remaining)
+          break;
+        stream_info->pixels[x]=data[i];
+        x+=step;
+        if (c < 128)
+          i++;
+      }
+      if (c > 128)
+        i++;
+    }
+    if (x < stream_info->extent)
+      status=MagickFalse;
+  }
+  if (status == MagickFalse)
+    (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
+      "UnexpectedEndOfFile","`%s'",image->filename);
+  data=(unsigned char *) RelinquishMagickMemory(data);
+  stream_info->remaining=0;
+  return(MagickTrue);
+}
+
 static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
-  DCMStreamInfo *stream_info,MagickBooleanType first_segment,
-  EndianType endian,ExceptionInfo *exception)
+  DCMStreamInfo *stream_info,ExceptionInfo *exception)
 {
   int
     byte,
@@ -2875,10 +2945,7 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
   (void) memset(&pixel,0,sizeof(pixel));
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    if (first_segment != MagickFalse)
-      q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
-    else
-      q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
+    q=QueueAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
       break;
     for (x=0; x < (ssize_t) image->columns; x++)
@@ -2953,22 +3020,7 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
             }
           index&=(ssize_t) info->mask;
           index=(int) ConstrainColormapIndex(image,(ssize_t) index,exception);
-          if (first_segment != MagickFalse)
-            SetPixelIndex(image,(Quantum) index,q);
-          else
-            {
-              ssize_t
-                combined_index;
-
-              if (endian == LSBEndian)
-                combined_index=((ssize_t) index) |
-                  (((ssize_t) GetPixelIndex(image,q)) << 8);
-              else
-                combined_index=(((ssize_t) index) << 8) |
-                  (ssize_t) GetPixelIndex(image,q);
-              index=(int) ConstrainColormapIndex(image,combined_index,exception);
-              SetPixelIndex(image,(Quantum) index,q);
-            }
+          SetPixelIndex(image,(Quantum) index,q);
           pixel.red=(unsigned int) image->colormap[index].red;
           pixel.green=(unsigned int) image->colormap[index].green;
           pixel.blue=(unsigned int) image->colormap[index].blue;
@@ -3014,30 +3066,9 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
                 pixel.blue=(unsigned int) info->scale[pixel.blue];
             }
         }
-      if (first_segment != MagickFalse)
-        {
-          SetPixelRed(image,(Quantum) pixel.red,q);
-          SetPixelGreen(image,(Quantum) pixel.green,q);
-          SetPixelBlue(image,(Quantum) pixel.blue,q);
-        }
-      else if (endian == LSBEndian)
-        {
-          SetPixelRed(image,(Quantum) (((size_t) pixel.red) |
-            (((size_t) GetPixelRed(image,q)) << 8)),q);
-          SetPixelGreen(image,(Quantum) (((size_t) pixel.green) |
-            (((size_t) GetPixelGreen(image,q)) << 8)),q);
-          SetPixelBlue(image,(Quantum) (((size_t) pixel.blue) |
-            (((size_t) GetPixelBlue(image,q)) << 8)),q);
-        }
-      else
-        {
-          SetPixelRed(image,(Quantum) ((((size_t) pixel.red) << 8) |
-            (size_t) GetPixelRed(image,q)),q);
-          SetPixelGreen(image,(Quantum) ((((size_t) pixel.green) << 8) |
-            (size_t) GetPixelGreen(image,q)),q);
-          SetPixelBlue(image,(Quantum) ((((size_t) pixel.blue) << 8) |
-            (size_t) GetPixelBlue(image,q)),q);
-        }
+      SetPixelRed(image,(Quantum) pixel.red,q);
+      SetPixelGreen(image,(Quantum) pixel.green,q);
+      SetPixelBlue(image,(Quantum) pixel.blue,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
@@ -3082,6 +3113,9 @@ static inline void RelinquishDCMMemory(DCMInfo *info,DCMMap *map,
       if (stream_info->offsets != (ssize_t *) NULL)
         stream_info->offsets=(ssize_t *) RelinquishMagickMemory(
           stream_info->offsets);
+      if (stream_info->pixels != (unsigned char *) NULL)
+        stream_info->pixels=(unsigned char *) RelinquishMagickMemory(
+          stream_info->pixels);
       stream_info=(DCMStreamInfo *) RelinquishMagickMemory(stream_info);
     }
   if (stack != (LinkedListInfo *) NULL)
@@ -4195,7 +4229,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           Compute pixel scaling table.
         */
         length=(size_t) (GetQuantumRange(info.depth)+1);
-        if (length > (size_t) blob_size)
+        if (length > MagickMax((size_t) blob_size,65536))
           ThrowDCMException(CorruptImageError,"InsufficientImageDataInFile")
         if (info.scale != (Quantum *) NULL)
           info.scale=(Quantum *) RelinquishMagickMemory(info.scale);
@@ -4233,26 +4267,8 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         length=(size_t) ReadBlobLSBLong(image);
         if (length > (size_t) blob_size)
           ThrowDCMException(CorruptImageError,"InsufficientImageDataInFile")
-        stream_info->offset_count=length >> 2;
-        if (stream_info->offset_count != 0)
-          {
-            if (stream_info->offsets != (ssize_t *) NULL)
-              stream_info->offsets=(ssize_t *)
-                RelinquishMagickMemory(stream_info->offsets);
-            stream_info->offsets=(ssize_t *) AcquireQuantumMemory(
-              stream_info->offset_count,sizeof(*stream_info->offsets));
-            if (stream_info->offsets == (ssize_t *) NULL)
-              ThrowDCMException(ResourceLimitError,"MemoryAllocationFailed")
-            for (i=0; i < (ssize_t) stream_info->offset_count; i++)
-            {
-              stream_info->offsets[i]=(ssize_t) ReadBlobLSBSignedLong(image);
-              if (EOFBlob(image) != MagickFalse)
-                break;
-            }
-            offset=TellBlob(image);
-            for (i=0; i < (ssize_t) stream_info->offset_count; i++)
-              stream_info->offsets[i]+=(ssize_t) offset;
-          }
+        if (DiscardBlobBytes(image,length) == MagickFalse)
+          ThrowDCMException(CorruptImageError,"UnexpectedEndOfFile")
       }
     for (scene=0; scene < (ssize_t) number_scenes; scene++)
     {
@@ -4309,47 +4325,35 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         }
       if (image->compression == RLECompression)
         {
+          const char
+            *option;
+
           unsigned int
             tag;
 
           /*
-            Read RLE segment table.
+            Read RLE frame.
           */
-          for (i=0; i < (ssize_t) stream_info->remaining; i++)
-          {
-            int
-              c;
-
-            c=ReadBlobByte(image);
-            if (c == EOF)
-              break;
-          }
           tag=(((unsigned int) ReadBlobLSBShort(image) << 16)) |
             (unsigned int) ReadBlobLSBShort(image);
           stream_info->remaining=(size_t) ReadBlobLSBLong(image);
           if ((tag != 0xFFFEE000) || (stream_info->remaining <= 64) ||
+              (stream_info->remaining > (size_t) blob_size) ||
               (EOFBlob(image) != MagickFalse))
+            ThrowDCMException(CorruptImageError,"ImproperImageHeader")
+          option=GetImageOption(image_info,"dcm:fix-byte-order");
+          if (ReadDCMRLEPixels(image,&info,stream_info,
+                IsStringTrue(option) != MagickFalse ? MSBEndian : LSBEndian,
+                exception) == MagickFalse)
             {
-              if (stream_info->offsets != (ssize_t *) NULL)
-                stream_info->offsets=(ssize_t *)
-                  RelinquishMagickMemory(stream_info->offsets);
-              ThrowDCMException(CorruptImageError,"ImproperImageHeader")
-            }
-          stream_info->count=0;
-          stream_info->segment_count=ReadBlobLSBLong(image);
-          for (i=0; i < 15; i++)
-            stream_info->segments[i]=(ssize_t) ReadBlobLSBSignedLong(image);
-          stream_info->remaining-=64;
-          if (stream_info->segment_count > 1)
-            {
-              info.bytes_per_pixel=1;
-              info.depth=8;
-              if (stream_info->offset_count > 0)
-                (void) SeekBlob(image,(MagickOffsetType)
-                  stream_info->offsets[0]+stream_info->segments[0],SEEK_SET);
+              RelinquishDCMMemory(&info,&map,stream_info,stack,data);
+              (void) CloseBlob(image);
+              return(DestroyImageList(image));
             }
         }
-      if ((info.samples_per_pixel > 1) && (image->interlace == PlaneInterlace))
+      if ((info.samples_per_pixel > 1) &&
+          (image->interlace == PlaneInterlace) &&
+          (stream_info->pixels == (unsigned char *) NULL))
         {
           Quantum
             *q;
@@ -4417,9 +4421,6 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           const char
             *option;
 
-          EndianType
-            endian;
-
           /*
             Convert DCM Medical image to pixel packets.
           */
@@ -4450,20 +4451,7 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             info.rescale=IsStringTrue(option);
           if ((info.window_center != 0) && (info.window_width == 0))
             info.window_width=info.window_center;
-          endian=LSBEndian;
-          option=GetImageOption(image_info,"dcm:fix-byte-order");
-          if (IsStringTrue(option) != MagickFalse)
-            endian=MSBEndian;
-          status=ReadDCMPixels(image,&info,stream_info,MagickTrue,endian,
-            exception);
-          if ((status != MagickFalse) && (stream_info->segment_count > 1))
-            {
-              if (stream_info->offset_count > 0)
-                (void) SeekBlob(image,(MagickOffsetType)
-                  stream_info->offsets[0]+stream_info->segments[1],SEEK_SET);
-              (void) ReadDCMPixels(image,&info,stream_info,MagickFalse,
-                endian,exception);
-            }
+          status=ReadDCMPixels(image,&info,stream_info,exception);
         }
       if (IdentifyImageCoderGray(image,exception) != MagickFalse)
         (void) SetImageColorspace(image,GRAYColorspace,exception);
