@@ -23,7 +23,7 @@ if [ "X$depth" = "X255" ]; then
   echo "ok"
   exit 0
 fi
-echo "1..30"
+echo "1..46"
 
 # how to generate a one pixel (average rose) color and output its values
 in="rose: -scale 1x1"    # a one pixel image of the average color.
@@ -164,4 +164,55 @@ test_color_to_srgb "xc:'cmyk(0,255,255,0)' -modulate 100" \
   255,0,0 && echo "ok" || echo "not ok"
 test_color_to_srgb "$in -colorspace CMYK -modulate 100" \
   $average && echo "ok" || echo "not ok"
+
+# ----------------
+
+#
+# Adobe98 and ProPhoto have their own transfer functions: a power law of
+# 563/256, and a power law of 1.8 with a linear segment near black.
+#
+# Expected values were calculated from the primaries, white points and transfer
+# functions of the Adobe RGB (1998) and ROMM RGB (ISO 22028-2) specifications.
+#
+test_color_from_srgb() {
+  color=`eval ${MAGICK} "$1" -colorspace $2 "$out"`
+
+  if [ "X$color" = "X$3" ]; then
+    return 0
+  fi
+  error=true
+  return 1
+}
+
+test_color_from_srgb "xc:'rgb(128,128,128)'" Adobe98 \
+  127,127,127 && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(26,26,26)'" Adobe98 \
+  32,32,32    && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(200,120,60)'" Adobe98 \
+  180,119,66  && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(128,128,128)'" ProPhoto \
+  109,109,109 && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(3,3,3)'" ProPhoto \
+  4,4,4       && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(5,5,5)'" ProPhoto \
+  6,6,6       && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(200,120,60)'" ProPhoto \
+  148,111,59  && echo "ok" || echo "not ok"
+test_color_from_srgb "xc:'rgb(200,120,60)'" DisplayP3 \
+  189,124,72  && echo "ok" || echo "not ok"
+
+test_color_to_srgb "xc:'rgb(32,32,32)' -set colorspace Adobe98" \
+  26,26,26    && echo "ok" || echo "not ok"
+test_color_to_srgb "xc:'rgb(180,119,66)' -set colorspace Adobe98" \
+  200,120,60  && echo "ok" || echo "not ok"
+test_color_to_srgb "xc:'rgb(109,109,109)' -set colorspace ProPhoto" \
+  128,128,128 && echo "ok" || echo "not ok"
+test_color_to_srgb "xc:'rgb(3,3,3)' -set colorspace ProPhoto" \
+  2,2,2       && echo "ok" || echo "not ok"
+test_color_to_srgb "xc:'rgb(6,6,6)' -set colorspace ProPhoto" \
+  5,5,5       && echo "ok" || echo "not ok"
+
+test_color Adobe98   sRGB && echo "ok" || echo "not ok"
+test_color ProPhoto  sRGB && echo "ok" || echo "not ok"
+test_color DisplayP3 sRGB && echo "ok" || echo "not ok"
 :

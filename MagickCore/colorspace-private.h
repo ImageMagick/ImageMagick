@@ -122,6 +122,42 @@ extern "C" {
 #endif
 
 
+/*
+  Adobe RGB (1998), section 4.3.1.2: a power law of 2.19921875 (563/256) without
+  a linear segment.  Negative (out-of-gamut) values are mirrored.
+*/
+static inline double DecodeAdobe98Gamma(const double value)
+{
+  if (value < 0.0)
+    return(-pow(-value,563.0/256.0));
+  return(pow(value,563.0/256.0));
+}
+
+static inline double EncodeAdobe98Gamma(const double value)
+{
+  if (value < 0.0)
+    return(-pow(-value,256.0/563.0));
+  return(pow(value,256.0/563.0));
+}
+
+/*
+  ROMM RGB (ISO 22028-2): a power law of 1.8 with a linear segment of slope 16
+  below 1/512.
+*/
+static inline double DecodeProPhotoGamma(const double value)
+{
+  if (value < (16.0/512.0))
+    return(value/16.0);
+  return(pow(value,1.8));
+}
+
+static inline double EncodeProPhotoGamma(const double value)
+{
+  if (value < (1.0/512.0))
+    return(16.0*value);
+  return(pow(value,1.0/1.8));
+}
+
 static inline void ConvertAdobe98ToXYZ(const double red,const double green,
   const double blue,double *X,double *Y,double *Z)
 {
@@ -133,9 +169,9 @@ static inline void ConvertAdobe98ToXYZ(const double red,const double green,
   /*
     Convert Adobe '98 to XYZ colorspace.
   */
-  r=QuantumScale*DecodePixelGamma((double) QuantumRange*red);
-  g=QuantumScale*DecodePixelGamma((double) QuantumRange*green);
-  b=QuantumScale*DecodePixelGamma((double) QuantumRange*blue);
+  r=DecodeAdobe98Gamma(red);
+  g=DecodeAdobe98Gamma(green);
+  b=DecodeAdobe98Gamma(blue);
   *X=0.57666904291013050*r+0.18555823790654630*g+0.18822864623499470*b;
   *Y=0.29734497525053605*r+0.62736356625546610*g+0.07529145849399788*b;
   *Z=0.02703136138641234*r+0.07068885253582723*g+0.99133753683763880*b;
@@ -792,9 +828,9 @@ static inline void ConvertProPhotoToXYZ(const double red,const double green,
     Convert ProPhoto to XYZ colorspace.  The matrix is adapted from D50 to the
     D65 white of ConvertRGBToXYZ() (Bradford).
   */
-  r=QuantumScale*DecodePixelGamma((double) QuantumRange*red);
-  g=QuantumScale*DecodePixelGamma((double) QuantumRange*green);
-  b=QuantumScale*DecodePixelGamma((double) QuantumRange*blue);
+  r=DecodeProPhotoGamma(red);
+  g=DecodeProPhotoGamma(green);
+  b=DecodeProPhotoGamma(blue);
   *X=0.7555955658900282*r+0.1127436655178373*g+0.0821324357049653*b;
   *Y=0.2683282461782205*r+0.7150752884539787*g+0.0165534985001434*b;
   *Z=0.0039151841976084*r-0.0129334367723803*g+1.0979964577789472*b;
@@ -1010,9 +1046,9 @@ static inline void ConvertXYZToAdobe98(const double X,const double Y,
   r=2.041587903810746500*X-0.56500697427885960*Y-0.34473135077832956*Z;
   g=(-0.969243636280879500)*X+1.87596750150772020*Y+0.04155505740717557*Z;
   b=0.013444280632031142*X-0.11836239223101838*Y+1.01517499439120540*Z;
-  *red=QuantumScale*EncodePixelGamma((double) QuantumRange*r);
-  *green=QuantumScale*EncodePixelGamma((double) QuantumRange*g);
-  *blue=QuantumScale*EncodePixelGamma((double) QuantumRange*b);
+  *red=EncodeAdobe98Gamma(r);
+  *green=EncodeAdobe98Gamma(g);
+  *blue=EncodeAdobe98Gamma(b);
 }
 
 static inline void ConvertRGBToAdobe98(const double red,const double green,
@@ -1269,9 +1305,9 @@ static inline void ConvertXYZToProPhoto(const double X,const double Y,
   r=1.4032050507563978*X-0.2230765275957243*Y-0.1015995551322791*Z;
   g=(-0.5262859911123869)*X+1.4817399861846425*Y+0.0170284426293807*Z;
   b=(-0.0112026707771436)*X+0.0182490353025901*Y+0.9113126095897348*Z;
-  *red=QuantumScale*EncodePixelGamma((double) QuantumRange*r);
-  *green=QuantumScale*EncodePixelGamma((double) QuantumRange*g);
-  *blue=QuantumScale*EncodePixelGamma((double) QuantumRange*b);
+  *red=EncodeProPhotoGamma(r);
+  *green=EncodeProPhotoGamma(g);
+  *blue=EncodeProPhotoGamma(b);
 }
 
 static inline void ConvertRGBToProPhoto(const double red,const double green,
