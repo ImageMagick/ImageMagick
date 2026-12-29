@@ -19,7 +19,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..15"
+echo "1..16"
 
 # Write a 1x1 DIB-backed icon: $1=bits per pixel (octal escape), $2=biClrUsed
 # (octal escape), $3=color table, raster, and mask bytes (octal escapes).
@@ -57,6 +57,13 @@ write_icon '\010' '\002' \
 color=`${MAGICK} icon_bpp8_out.ico -depth 8 \
   -format '%[hex:u.p{0,0}]' info:-`
 [ "X$color" = "X332211FF" ] && echo "ok" || echo "not ok"
+
+# A 16-bit raster has no color table, its pixels hold 5 bits per channel.
+write_icon '\020' '\000' '\340\177\000\000\000\000\000\000' > icon_bpp16_out.ico
+class=`${MAGICK} icon_bpp16_out.ico -depth 8 \
+  -format '%r %[hex:u.p{0,0}]' info:-`
+[ "X$class" = "XDirectClass sRGB Alpha FFFF00FF" ] && echo "ok" || \
+  echo "not ok # 16-bit: $class"
 
 # A color table that extends past the end of the file is rejected.
 write_icon '\040' '\060' \
