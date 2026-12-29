@@ -83,7 +83,7 @@ if ${MAGICK} -size 4x4 gradient:red-blue -depth 10 \
   fi
 fi
 
-echo "1..14"
+echo "1..15"
 
 check_property "$source" '%[heic:cicp] %[heic:clli]' '12/16/6/1 1624,182'
 
@@ -164,6 +164,15 @@ else
   echo "ok # SKIP HEIC identity matrix CICP unsupported by libheif delegate"
   echo "ok # SKIP HEIC identity matrix CICP unsupported by libheif delegate"
 fi
+
+# The colors of a file with premultiplied alpha are divided by the alpha. This
+# file has an image with 8 bits and one with 10 bits. The right half of both is
+# transparent and has some noise, it becomes black.
+expected='srgb(200,100,50) srgb(0,0,0) '
+actual=`${MAGICK} "$SRCDIR/premultiplied_alpha.avif" -alpha off -depth 8 \
+  -format '%[pixel:p{0,0}] %[pixel:p{7,7}] ' info: 2>/dev/null`
+[ "X$actual" = "X$expected$expected" ] && echo "ok" || \
+  echo "not ok # premultiplied alpha: $actual"
 
 cleanup
 :

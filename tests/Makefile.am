@@ -155,6 +155,7 @@ TESTS_EXTRA_DIST = \
   tests/input/bilevel.miff \
   tests/input/gray.miff \
   tests/input/gray_opacity.xcf \
+  tests/input/premultiplied_alpha.avif \
   tests/input/rgb_opacity.xcf \
   tests/input/truecolor.miff \
   tests/input/sequence.miff \

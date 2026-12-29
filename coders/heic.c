@@ -586,6 +586,22 @@ static void GetHEICTransformations(Image *image,
 }
 #endif
 
+static inline void DisassociateHEICPixel(const Image *image,Quantum *q)
+{
+  double
+    gamma = 0.0;
+
+  /*
+    Divide the colors by the alpha. A transparent pixel only has coding noise,
+    make it black.
+  */
+  if (GetPixelAlpha(image,q) != TransparentAlpha)
+    gamma=(double) QuantumRange/(double) GetPixelAlpha(image,q);
+  SetPixelRed(image,ClampPixel(gamma*(double) GetPixelRed(image,q)),q);
+  SetPixelGreen(image,ClampPixel(gamma*(double) GetPixelGreen(image,q)),q);
+  SetPixelBlue(image,ClampPixel(gamma*(double) GetPixelBlue(image,q)),q);
+}
+
 static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
   Image *image,struct heif_context *heif_context,
   struct heif_image_handle *image_handle,ExceptionInfo *exception)
@@ -605,6 +621,7 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
     stride = 0;
 
   MagickBooleanType
+    premultiplied = MagickFalse,
     preserve_orientation,
     status;
 
@@ -768,6 +785,10 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
   pixels+=(ptrdiff_t) crop_info.y*stride+crop_info.x*
     (image->alpha_trait != UndefinedPixelTrait ? 4 : 3)*
     (image->depth > 8 ? 2 : 1);
+#if LIBHEIF_NUMERIC_VERSION >= HEIC_COMPUTE_NUMERIC_VERSION(1,12,0)
+  if (heif_image_is_premultiplied_alpha(heif_image) != 0)
+    premultiplied=MagickTrue;
+#endif
   if (image->depth <= 8)
     for (y=0; y < (ssize_t) image->rows; y++)
     {
@@ -791,6 +812,8 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
         SetPixelBlue(image,ScaleCharToQuantum((unsigned char) *(p++)),q);
         if (image->alpha_trait != UndefinedPixelTrait)
           SetPixelAlpha(image,ScaleCharToQuantum((unsigned char) *(p++)),q);
+        if (premultiplied != MagickFalse)
+          DisassociateHEICPixel(image,q);
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
@@ -832,6 +855,8 @@ static MagickBooleanType ReadHEICImageHandle(const ImageInfo *image_info,
             p+=(ptrdiff_t) 2;
             SetPixelAlpha(image,ScaleAnyToQuantum(pixel,range),q);
           }
+        if (premultiplied != MagickFalse)
+          DisassociateHEICPixel(image,q);
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
       if (SyncAuthenticPixels(image,exception) == MagickFalse)
