@@ -140,6 +140,10 @@ struct _MagickCLI       /* CLI interface version of MagickWand */
     line,               /* location of current option from source */
     column;             /* note: line also used for cli argument count */
 
+  MagickBooleanType
+    regard_warnings,    /* -regard-warnings: a warning is a failure */
+    warned;             /* a warning or error was reported and cleared */
+
   size_t
     signature;
 };

@@ -1352,8 +1352,11 @@ static void CLISettingOptionInfo(MagickCLI *cli_wand,
           break;
         }
       if (LocaleCompare("regard-warnings",option+1) == 0)
-        /* FUTURE: to be replaced by a 'fatal-level' type setting */
-        break;
+        {
+          /* FUTURE: to be replaced by a 'fatal-level' type setting */
+          cli_wand->regard_warnings=ArgBoolean;
+          break;
+        }
       if (LocaleCompare("render",option+1) == 0)
         {
           /* _draw_info only setting */

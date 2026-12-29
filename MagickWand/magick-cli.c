@@ -1348,6 +1348,9 @@ static MagickBooleanType ConcatenateImages(int argc,char **argv,
 WandExport MagickBooleanType MagickImageCommand(ImageInfo *image_info,int argc,
   char **argv,char **metadata,ExceptionInfo *exception)
 {
+  MagickBooleanType
+    status;
+
   MagickCLI
     *cli_wand;
 
@@ -1534,10 +1537,17 @@ Magick_Command_Exit:
   if (cli_wand->draw_info != (DrawInfo *) NULL)
     cli_wand->draw_info = DestroyDrawInfo(cli_wand->draw_info);
 
+  /* warnings of earlier options are already reported and cleared */
+  status=exception->severity < ErrorException ? MagickTrue : MagickFalse;
+  if ((cli_wand->regard_warnings != MagickFalse) &&
+      ((cli_wand->warned != MagickFalse) ||
+       (exception->severity >= WarningException)))
+    status=MagickFalse;
+
   /* Destroy the special CLI Wand */
   cli_wand->wand.image_info = (ImageInfo *) NULL; /* not these */
   cli_wand->wand.exception = (ExceptionInfo *) NULL;
   cli_wand=DestroyMagickCLI(cli_wand);
 
-  return(exception->severity < ErrorException ? MagickTrue : MagickFalse);
+  return(status);
 }
