@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the VIFF coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..5"
+
+same() {
+  actual=`${MAGICK} compare -metric AE $2 $3 null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# A gray colormap is written as one band of gray levels.
+${MAGICK} -size 3x6 gradient:black-white -depth 8 viff_out.gif
+${MAGICK} viff_out.gif viff_out.viff
+same "gray colormap" viff_out.gif viff_out.viff
+
+# Wider samples are scaled from their minimum and maximum to black and white.
+samples() {
+  (head -c 564 viff_out.viff; printf '\000\000\000'"$2"
+   tail -c +569 viff_out.viff | head -c 456; printf "$3") > viff_wide_out.viff
+  same "$1" viff_expect_out.pgm viff_wide_out.viff
+}
+printf 'P2 4 1 255 0 51 102 255\n' > viff_expect_out.pgm
+${MAGICK} -size 4x1 gradient:black-white -depth 8 viff_out.gif
+${MAGICK} viff_out.gif viff_out.viff
+samples "2-byte" '\002' '\000\000\000\012\000\024\000\062'
+samples "4-byte" '\004' '\000\000\000\000\000\001\000\000\000\002\000\000\000\005\000\000'
+samples "float" '\005' '\000\000\000\000\076\200\000\000\077\000\000\000\077\240\000\000'
+samples "double" '\011' '\000\000\000\000\000\000\000\000\077\360\000\000\000\000\000\000\100\000\000\000\000\000\000\000\100\024\000\000\000\000\000\000'
+:

@@ -6419,6 +6419,7 @@ TESTS_TESTS = \
   tests/cli/coders/xcf.tap \
   tests/cli/profiles/xmp.tap \
   tests/cli/coders/video.tap \
+  tests/cli/coders/viff.tap \
   tests/validation/validate-colorspace.tap \
   tests/validation/validate-compare.tap \
   tests/validation/validate-composite.tap \
