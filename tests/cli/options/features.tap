@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the texture features of identify -features.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..6"
+
+# Print the values of a texture feature: horizontal, vertical, diagonals, average.
+feature()
+{
+  echo "$features" | sed -n "/^ *$1:/{n;s/^ *//;p;q;}"
+}
+
+# A black column next to a white column.
+features=`${MAGICK} -size 1x2 xc:black xc:white +append -depth 8 \
+  -colorspace Gray miff:- | ${MAGICK} identify -verbose -features 1 miff:-`
+
+result=`feature 'Angular Second Moment'`
+[ "X$result" = "X0.5, 0.5, 0.5, 0.5, 0.5" ] && echo "ok" || echo "not ok"
+
+result=`feature 'Correlation'`
+[ "X$result" = "X-1, 1, -1, -1, -0.5" ] && echo "ok" || echo "not ok"
+
+# The variance of two equally frequent neighboring gray levels.
+result=`feature 'Sum of Squares Variance'`
+[ "X$result" = "X0.25, 0.25, 0.25, 0.25, 0.25" ] && echo "ok" || echo "not ok"
+
+# The sums include pairs of the brightest gray level.
+result=`feature 'Sum Average'`
+[ "X$result" = "X3, 3, 3, 3, 3" ] && echo "ok" || echo "not ok"
+
+result=`feature 'Entropy'`
+[ "X$result" = "X1, 1, 1, 1, 1" ] && echo "ok" || echo "not ok"
+
+# Pixels outside of a uniform image do not count as pairs.
+features=`${MAGICK} -size 10x10 xc:gray50 -depth 8 miff:- | \
+  ${MAGICK} identify -verbose -features 3 miff:-`
+result=`feature 'Angular Second Moment'`
+[ "X$result" = "X1, 1, 1, 1, 1" ] && echo "ok" || echo "not ok"
+:
