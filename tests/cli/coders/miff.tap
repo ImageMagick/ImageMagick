@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..7"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -79,6 +79,20 @@ case "$palette" in
   *) echo "not ok # depth 64 palette: $palette" ;;
 esac
 rm -f miff_palette64_out.miff
+
+# The rows of these images are shorter than the end of the LZMA stream.
+for size in 1x2 5x5; do
+  ${MAGICK} -size $size xc:red xc:lime xc:blue -depth 8 -compress LZMA \
+    miff:miff_lzma_out.miff
+  pixels=`${MAGICK} miff:miff_lzma_out.miff -depth 8 \
+    -format '%wx%h %[hex:p{0,0}] ' info:- 2>&1`
+  if test "$pixels" = "$size FF0000 $size 00FF00 $size 0000FF "; then
+    echo "ok"
+  else
+    echo "not ok # $size LZMA: $pixels"
+  fi
+done
+rm -f miff_lzma_out.miff
 
 rm -f "$pipe_direct_output" "$pipe_stdout_output" \
   "$pipe_direct_error" "$pipe_stdout_error"
