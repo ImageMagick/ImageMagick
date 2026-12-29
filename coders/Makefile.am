@@ -354,6 +354,7 @@ MAGICKCORE_CODER_SRCS = \
 	coders/txt.c \
 	coders/txt.h \
 	coders/uhdr.h \
+	coders/uhdr-private.h \
 	coders/uil.c \
 	coders/uil.h \
 	coders/url.c \
@@ -547,6 +548,7 @@ CODERS_NOINST_HDRS = \
 	coders/ttf.h \
 	coders/txt.h \
 	coders/uhdr.h \
+	coders/uhdr-private.h \
 	coders/uil.h \
 	coders/url.h \
 	coders/uyvy.h \

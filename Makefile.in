@@ -592,6 +592,7 @@ am__MagickCore_libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la_SOURC
 	coders/tiff.h coders/tile.c coders/tile.h coders/tim2.c \
 	coders/tim2.h coders/tim.c coders/tim.h coders/ttf.c \
 	coders/ttf.h coders/txt.c coders/txt.h coders/uhdr.h \
+	coders/uhdr-private.h \
 	coders/uil.c coders/uil.h coders/url.c coders/url.h \
 	coders/uyvy.c coders/uyvy.h coders/vicar.c coders/vicar.h \
 	coders/vid.c coders/vid.h coders/video.c coders/video.h \
@@ -4151,6 +4152,7 @@ MAGICKCORE_CODER_SRCS = \
 	coders/txt.c \
 	coders/txt.h \
 	coders/uhdr.h \
+	coders/uhdr-private.h \
 	coders/uil.c \
 	coders/uil.h \
 	coders/url.c \
@@ -4344,6 +4346,7 @@ CODERS_NOINST_HDRS = \
 	coders/ttf.h \
 	coders/txt.h \
 	coders/uhdr.h \
+	coders/uhdr-private.h \
 	coders/uil.h \
 	coders/url.h \
 	coders/uyvy.h \

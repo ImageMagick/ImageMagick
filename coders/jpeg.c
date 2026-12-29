@@ -89,6 +89,9 @@
 #include "MagickCore/xml-tree.h"
 #include "MagickCore/xml-tree-private.h"
 #include "coders/coders-private.h"
+#if defined(MAGICKCORE_UHDR_DELEGATE)
+#include "coders/uhdr-private.h"
+#endif
 #include <setjmp.h>
 #if defined(MAGICKCORE_JPEG_DELEGATE)
 #define JPEG_INTERNAL_OPTIONS
@@ -3903,13 +3906,52 @@ static unsigned long GetGainMapBaseDimension(const Image *image,
   return(dimension);
 }
 
+static MagickBooleanType ParseSingleGainMapResize(const char *record,
+  size_t *columns,size_t *rows)
+{
+  const char
+    *p;
+
+  static const char
+    separators[]="x x ";
+
+  FilterType
+    filter=UndefinedFilter;
+
+  size_t
+    i;
+
+  /*
+    UHDR accepts partial records. Before omitting a map, require the exact
+    decimal fields of a single resize, with or without the trailing filter.
+    Nine digits keep even the signed filter conversion within range.
+  */
+  if (strncmp(record,"resize ",7) != 0)
+    return(MagickFalse);
+  p=record+7;
+  for (i=0; i < 5; i++)
+  {
+    size_t
+      digits=strspn(p,"0123456789");
+
+    if ((digits == 0) || (digits > 9) || (*p == '0'))
+      return(MagickFalse);
+    p+=digits;
+    if ((*p == '\0') && (i >= 3))
+      return(ParseGainMapResize(record,*columns,*rows,columns,rows,&filter));
+    if (*p++ != separators[i])
+      return(MagickFalse);
+  }
+  return(MagickFalse);
+}
+
 static MagickBooleanType HasUnmappedGainMapGeometry(const Image *image,
   ExceptionInfo *exception)
 {
   const char
     *transform;
 
-  unsigned long
+  size_t
     columns,
     rows;
 
@@ -3919,12 +3961,13 @@ static MagickBooleanType HasUnmappedGainMapGeometry(const Image *image,
   if ((image->depth != 8) || ((image->colorspace != sRGBColorspace) &&
       (image->colorspace != DisplayP3Colorspace)))
     return(MagickFalse);
-  transform=GetImageProperty(image,"hdrgm:Transform",exception);
-  if ((transform != (const char *) NULL) && (*transform != '\0'))
-    return(MagickFalse);
   columns=GetGainMapBaseDimension(image,"hdrgm:BaseWidth",exception);
   rows=GetGainMapBaseDimension(image,"hdrgm:BaseHeight",exception);
   if ((columns == 0) || (rows == 0))
+    return(MagickFalse);
+  transform=GetImageProperty(image,"hdrgm:Transform",exception);
+  if ((transform != (const char *) NULL) && (*transform != '\0') &&
+      (ParseSingleGainMapResize(transform,&columns,&rows) == MagickFalse))
     return(MagickFalse);
   return(((columns != image->columns) || (rows != image->rows)) ?
     MagickTrue : MagickFalse);
@@ -3949,7 +3992,7 @@ static MagickBooleanType WriteJPEGImageInternal(const ImageInfo *image_info,
       (IsUltraHDRJPEGAutoRoutingEnabled(image_info,WritePolicyRights) !=
         MagickFalse))
     {
-      /* TransformGainMapProfile handles recorded geometry in the UHDR coder. */
+      /* Omit an inapplicable map before starting either encoder. */
       unmapped=HasUnmappedGainMapGeometry(image,exception);
       if (unmapped == MagickFalse)
         return(WriteUltraHDRJPEGImage(image_info,image,exception));

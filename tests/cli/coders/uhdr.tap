@@ -119,7 +119,7 @@ if [ "X$jpeg_format" != "XJPEG" ]; then
   exit 0
 fi
 
-echo "1..31"
+echo "1..37"
 if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 \) \
     \( "${SRCDIR}/rose.pnm" -depth 16 \) \
     -define uhdr:hdr-color-transfer=linear "UHDR:$raw_source" \
@@ -276,6 +276,59 @@ case "$extent_warning" in
     echo "ok - automatic JPEG warns when the gain map is omitted" ;;
   *) echo "not ok - automatic JPEG warns when the gain map is omitted" ;;
 esac
+
+# The cover resize produces 49x32, then extent removes 17 columns.
+if extent_warning=`LC_ALL=C ${MAGICK} "$source" -resize '32x32^' \
+    -gravity center -extent 32x32 "$extent_output" 2>&1 >/dev/null`; then
+  extent_format=`${IDENTIFY} -quiet -format '%m|%wx%h|%[jpeg:hdrgm]' \
+    "$extent_output" 2>/dev/null`
+else
+  extent_format='write failed'
+fi
+check_value "automatic JPEG writes SDR after resize and extent" \
+  "$extent_format" 'JPEG|32x32|'
+case "$extent_warning" in
+  *GainMapOmittedAfterDimensionChange*|*"gain map omitted"*)
+    echo "ok - automatic JPEG warns after resize and extent" ;;
+  *) echo "not ok - automatic JPEG warns after resize and extent" ;;
+esac
+
+printf 'sentinel' > "$extent_explicit"
+if ${MAGICK} "$source" -resize '32x32^' -gravity center -extent 32x32 \
+    "UHDR:$extent_explicit" >/dev/null 2>&1; then
+  echo "not ok - explicit UHDR rejects resize and extent"
+else
+  check_value "explicit UHDR rejects resize and extent without truncation" \
+    "`cat "$extent_explicit"`" sentinel
+fi
+
+printf 'sentinel' > "$extent_explicit"
+if ${MAGICK} "$source" -set hdrgm:Transform 'resize 70x46 49x32 22junk' \
+    -extent 32x32 "$extent_explicit" >/dev/null 2>&1; then
+  echo "not ok - automatic JPEG rejects trailing resize data"
+else
+  check_value "automatic JPEG rejects trailing resize data without truncation" \
+    "`cat "$extent_explicit"`" sentinel
+fi
+
+if ${MAGICK} "$source" -resize 50% -extent 35x23 "$extent_output" \
+    >/dev/null 2>&1; then
+  extent_format=`${IDENTIFY} -quiet -format '%wx%h|%[jpeg:hdrgm]' \
+    "$extent_output" 2>/dev/null`
+else
+  extent_format='write failed'
+fi
+check_value "automatic JPEG keeps HDR after resize and identity extent" \
+  "$extent_format" '35x23|true'
+
+printf 'sentinel' > "$extent_explicit"
+if ${MAGICK} "$source" -resize 50% -resize 50% -extent 16x10 \
+    "$extent_explicit" >/dev/null 2>&1; then
+  echo "not ok - automatic JPEG rejects incompatible extent after two resizes"
+else
+  check_value "two resizes and incompatible extent preserve the destination" \
+    "`cat "$extent_explicit"`" sentinel
+fi
 
 if ${MAGICK} -regard-warnings "$source" -gravity center -extent 40x46 \
     -define jpeg:extent=10KB "$extent_explicit" >/dev/null 2>&1 && \

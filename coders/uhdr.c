@@ -62,6 +62,7 @@
 #if defined(MAGICKCORE_UHDR_DELEGATE)
 #include "ultrahdr_api.h"
 #include "uhdr.h"
+#include "uhdr-private.h"
 #endif
 
 /*
@@ -828,17 +829,6 @@ static ssize_t ScaleGainMapCoordinate(const double coordinate,
   return(CastDoubleToSsizeT(floor(scale+0.5)));
 }
 
-static MagickBooleanType IsGainMapBaseGeometry(const size_t base_columns,
-  const size_t base_rows,const double columns,const double rows)
-{
-  if ((columns <= 0.0) || (rows <= 0.0))
-    return(MagickFalse);
-  if ((base_columns != CastDoubleToSizeT(columns)) ||
-      (base_rows != CastDoubleToSizeT(rows)))
-    return(MagickFalse);
-  return(MagickTrue);
-}
-
 typedef struct _UltraHDRGainMapTransformState
 {
   size_t
@@ -1172,52 +1162,18 @@ static MagickBooleanType ApplyGainMapTransform(Image **gainmap_image,
   size_t *base_columns,size_t *base_rows,const Image *image,
   const char *transform,ExceptionInfo *exception)
 {
-  double
-    columns,
-    rows,
-    source_columns,
-    source_rows;
-
   FilterType
-    filter_type;
+    filter_type=image->filter;
 
-  int
-    fields,
-    filter_value;
+  size_t
+    columns,
+    rows;
 
-  if (LocaleNCompare(transform,"resize ",7) == 0)
-    {
-      fields=sscanf(transform+7,"%lfx%lf %lfx%lf %d",&source_columns,
-        &source_rows,&columns,&rows,&filter_value);
-      if ((fields != 4) && (fields != 5))
-        return(MagickFalse);
-      if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) ||
-          (IsNaN(columns) != 0) || (IsNaN(rows) != 0) ||
-          (source_columns > (double) MAGICK_SSIZE_MAX) ||
-          (source_rows > (double) MAGICK_SSIZE_MAX) ||
-          (columns <= 0.0) || (rows <= 0.0) ||
-          (columns > (double) MAGICK_SSIZE_MAX) ||
-          (rows > (double) MAGICK_SSIZE_MAX) ||
-          (columns != floor(columns)) || (rows != floor(rows)))
-        return(MagickFalse);
-      filter_type=UndefinedFilter;
-      if (fields == 5)
-        {
-          if ((filter_value <= (int) UndefinedFilter) ||
-              (filter_value >= (int) SentinelFilter))
-            return(MagickFalse);
-          filter_type=(FilterType) filter_value;
-        }
-      else
-        filter_type=image->filter;
-      if (IsGainMapBaseGeometry(*base_columns,*base_rows,source_columns,
-          source_rows) == MagickFalse)
-        return(MagickFalse);
-      return(ResizeGainMapImage(gainmap_image,base_columns,base_rows,
-        CastDoubleToSizeT(columns),CastDoubleToSizeT(rows),filter_type,
-        exception));
-    }
-  return(MagickFalse);
+  if (ParseGainMapResize(transform,*base_columns,*base_rows,&columns,&rows,
+      &filter_type) == MagickFalse)
+    return(MagickFalse);
+  return(ResizeGainMapImage(gainmap_image,base_columns,base_rows,columns,
+    rows,filter_type,exception));
 }
 
 static MagickBooleanType ApplyGainMapTransformOrientation(
