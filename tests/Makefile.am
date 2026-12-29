@@ -54,6 +54,7 @@ TESTS_TESTS = \
   tests/cli/options/alpha.tap \
   tests/cli/coders/bgr.tap \
   tests/cli/coders/bmp.tap \
+  tests/cli/options/cdl.tap \
   tests/cli/options/chop-splice.tap \
   tests/cli/coders/cmyk.tap \
   tests/cli/options/colors.tap \

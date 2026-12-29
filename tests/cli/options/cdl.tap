@@ -1,0 +1,67 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the cdl option.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..9"
+
+${MAGICK} -size 1x1 'xc:rgb(200,90,30)' 'xc:rgb(20,180,90)' +append \
+  -depth 8 cdl_in_out.ppm
+${MAGICK} cdl_in_out.ppm cdl_in_out.gif
+${MAGICK} -size 1x1 'xc:gray(100)' -colorspace Gray -depth 8 cdl_in_out.pgm
+
+# Write a color correction collection with the given saturation node.
+collection() {
+  cat > cdl_out.ccc <<END
+<ColorCorrectionCollection xmlns="urn:ASC:CDL:v1.2">
+  <ColorCorrection id="cc0001">
+    <SOPNode>
+      <Slope>1.1 0.9 1</Slope>
+      <Offset>-0.05 0.02 0</Offset>
+      <Power>1.2 1 0.9</Power>
+    </SOPNode>
+    $1
+  </ColorCorrection>
+</ColorCorrectionCollection>
+END
+}
+
+# The colors are the same with and without a colormap, and a gray image can get
+# colors.
+check() {
+  collection "$1"
+  for file in cdl_in_out.ppm cdl_in_out.gif; do
+    pixels $file "$2"
+  done
+  pixels cdl_in_out.pgm "$3"
+}
+pixels() {
+  actual=`${MAGICK} $1 -cdl cdl_out.ccc -depth 8 RGB:- | \
+    od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $2 " ] && echo "ok" || echo "not ok # $1: $actual, not $2"
+}
+
+# The default saturation is 1.
+check "" "199 86 37 5 167 100" "80 95 110"
+check "<SatNode><Saturation>0.7</Saturation></SatNode>" \
+  "171 92 58 42 155 108" "84 94 105"
+check "<SATNode><Saturation>0.7</Saturation></SATNode>" \
+  "171 92 58 42 155 108" "84 94 105"
+
+rm -f cdl_in_out.ppm cdl_in_out.gif cdl_in_out.pgm cdl_out.ccc
+:
