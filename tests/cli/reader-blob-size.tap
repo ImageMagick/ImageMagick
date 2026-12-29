@@ -35,7 +35,7 @@ check_reject()
   error=`LC_ALL=C ${MAGICK} $LIMITS "$@" null: 2>&1`
   status=$?
   case "$status:$error" in
-    0:*|*PixelCache*|*CacheResources*)
+    0:*|*PixelCache*|*CacheResources*|*Sanitizer*)
       echo "not ok $num - $label"
       echo "# status=$status error=$error"
       ;;
