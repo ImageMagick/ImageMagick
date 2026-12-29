@@ -3727,7 +3727,7 @@ MagickExport MagickBooleanType ModulateImage(Image *image,const char *modulate,
   if (modulate == (char *) NULL)
     return(MagickFalse);
   if (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse)
-    (void) SetImageColorspace(image,sRGBColorspace,exception);
+    (void) TransformImageColorspace(image,sRGBColorspace,exception);
   flags=ParseGeometry(modulate,&geometry_info);
   if ((flags & RhoValue) != 0)
     percent_brightness=geometry_info.rho;

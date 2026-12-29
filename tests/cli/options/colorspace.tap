@@ -23,7 +23,7 @@ if [ "X$depth" = "X255" ]; then
   echo "ok"
   exit 0
 fi
-echo "1..28"
+echo "1..30"
 
 # how to generate a one pixel (average rose) color and output its values
 in="rose: -scale 1x1"    # a one pixel image of the average color.
@@ -154,4 +154,14 @@ test_color_to_srgb "xc:white -fill 'lab(60,40,0)' -opaque white" \
   209,116,146 && echo "ok" || echo "not ok"
 test_color_to_srgb "xc:black +level-colors 'lchab(70,30,0),white'" \
   223,151,172 && echo "ok" || echo "not ok"
+
+# ----------------
+
+#
+# -modulate converts an image that is not RGB to sRGB
+#
+test_color_to_srgb "xc:'cmyk(0,255,255,0)' -modulate 100" \
+  255,0,0 && echo "ok" || echo "not ok"
+test_color_to_srgb "$in -colorspace CMYK -modulate 100" \
+  $average && echo "ok" || echo "not ok"
 :
