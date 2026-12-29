@@ -866,6 +866,7 @@ jobs:
           XZ_OPT="-9e" tar -cJf "artifacts/ImageMagick-$VERSION.tar.xz" "ImageMagick-$VERSION"
 
       - name: Sign source archives
+        if: github.event_name != 'pull_request'
         uses: ImageMagick/gpg-signing-action@c3a2907afe4cbfe83ef82f5df9bcf2c4d88da6cf #v1.0.0
         with:
           key: ${{secrets.GPG_KEY}}
