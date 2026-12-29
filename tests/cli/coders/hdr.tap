@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..10"
+echo "1..20"
 
 # The pixels 1 to 6 of a 3x2 image: 1 2 3 in the first row, 4 5 6 in the second.
 write() {
@@ -51,4 +51,53 @@ actual=`${MAGICK} identify -ping -format '%w %h' hdr_out.hdr 2>&1`
 # Images are written in the standard order.
 ${MAGICK} hdr_out.hdr hdr2_out.hdr
 grep -a "^-Y 2 +X 3$" hdr2_out.hdr > /dev/null && echo "ok" || echo "not ok # write"
+
+# Images with missing pixels are rejected, also if they are read from the
+# standard input, the pixels that are not read would be uninitialized memory.
+truncated() {
+  error=`LC_ALL=C ${MAGICK} hdr:- rgb:hdr_truncated_out.rgb < hdr_out.hdr 2>&1`
+  status=$?
+  case "$status:$error" in
+    0:*|*Sanitizer*) echo "not ok # truncated $1: $status $error" ;;
+    *"unexpected end-of-file"*|*UnexpectedEndOfFile*) echo "ok" ;;
+    *) echo "not ok # truncated $1: $status $error" ;;
+  esac
+}
+
+complete() {
+  actual=`${MAGICK} hdr:- -format '%w %h %[fx:round(p{0,0}.r*32)] %[fx:round(p{7,1}.r*32)]' info: < hdr_out.hdr 2>&1`
+  [ "X$actual" = "X8 2 1 1" ] && echo "ok" || echo "not ok # complete $1: $actual"
+}
+
+flat="1 1 1 1 1 1 1 1"
+rle() {
+  printf '\002\002\000\010\210\010\210\010\210\010\210\200' >> hdr_out.hdr
+}
+
+write "-Y 2 +X 3" ""
+truncated "without pixels"
+write "-Y 2 +X 3" "1 2 3 4"
+truncated "in a narrow scanline"
+write "-Y 2 +X 8" "$flat"
+truncated "after a flat scanline"
+write "-Y 2 +X 8" "$flat 1 1 1 1"
+truncated "in a flat scanline"
+write "+Y 2 +X 8" "$flat 1 1 1 1"
+truncated "in a flat scanline of a flipped image"
+write "-Y 2 +X 8" "$flat"
+printf '\020\020' >> hdr_out.hdr
+truncated "in the first pixel of a scanline"
+write "-Y 2 +X 8" ""
+rle
+truncated "after a run-length encoded scanline"
+write "+X 2 +Y 8" "$flat"
+truncated "after a flat scanline of a rotated image"
+
+# Complete images can still be read from the standard input.
+write "-Y 2 +X 8" "$flat $flat"
+complete "flat"
+write "-Y 2 +X 8" ""
+rle
+rle
+complete "run-length encoded"
 :

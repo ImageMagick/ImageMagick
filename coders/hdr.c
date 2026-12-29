@@ -567,6 +567,16 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
       break;
   }
   pixels=(unsigned char *) RelinquishMagickMemory(pixels);
+  if ((status != MagickFalse) && (y < (ssize_t) image->rows))
+    {
+      /*
+        A short read leaves the remaining rows uninitialized.  Do not rely on
+        EOFBlob(), it does not detect the end of the standard input.
+      */
+      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+      status=MagickFalse;
+    }
   if ((orientation != TopLeftOrientation) && (status != MagickFalse))
     {
       Image
@@ -580,12 +590,6 @@ static Image *ReadHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
           DuplicateBlob(orient_image,image);
           ReplaceImageInList(&image,orient_image);
         }
-    }
-  if (EOFBlob(image) != MagickFalse)
-    {
-      ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
-        image->filename);
-      status=MagickFalse;
     }
   if (CloseBlob(image) == MagickFalse)
     status=MagickFalse;
