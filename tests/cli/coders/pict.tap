@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..16"
+echo "1..17"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -53,4 +53,14 @@ for size in 300x300 1032x20 1200x900; do
     *) echo "not ok # uniform $size: $actual" ;;
   esac
 done
+
+# The default clipping region of QuickDraw is larger than any picture, it is a
+# rectangle from -32767 to 32767. Replace the region of a written file with it.
+{ dd if=pict_color_out.pict bs=556 count=1 2>/dev/null
+  printf '\200\001\200\001\177\377\177\377'
+  tail -c +565 pict_color_out.pict
+} > pict_clip_out.pict
+actual=`${MAGICK} compare -metric AE pict_color_out.ppm pict_clip_out.pict \
+  null: 2>&1`
+[ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # clip: $actual"
 :
