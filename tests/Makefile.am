@@ -75,6 +75,7 @@ TESTS_TESTS = \
   tests/cli/coders/djvu.tap \
   tests/cli/coders/dpx.tap \
   tests/cli/encoder-stream.tap \
+  tests/cli/options/evaluate.tap \
   tests/cli/profiles/exif.tap \
   tests/cli/profiles/exif-color.tap \
   tests/cli/coders/exr.tap \
