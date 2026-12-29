@@ -142,7 +142,7 @@ static inline unsigned char *ConvertMacRomanToUTF8(const unsigned char *magick_r
     c=(*p);
     if (c >= 128)
       c=(int) macroman_unicode[c-128];
-    if ((c & 0x80) == 0)
+    if (c < 0x80)
       *q++=(unsigned char) c;
     else
       if (c <= 0x7ff)
