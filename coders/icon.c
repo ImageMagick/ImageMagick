@@ -549,11 +549,11 @@ static Image *ReadICONImage(const ImageInfo *image_info,
         bytes_per_line=((row_bits+31U) & ~((size_t) 31U)) >> 3;
         scanline_pad=(((row_bits+31U) & ~((size_t) 31U))-row_bits) >> 3;
       /*
-        Only palettized rasters (<= 16 bpp) carry per-pixel colormap indexes.
+        Only palettized rasters (<= 8 bpp) carry per-pixel colormap indexes.
       */
       image->storage_class=DirectClass;
       image->colors=0;
-      if (bits_per_pixel <= 16U)
+      if (bits_per_pixel <= 8U)
         {
           image->storage_class=PseudoClass;
           image->colors=number_colors;
@@ -783,7 +783,7 @@ static Image *ReadICONImage(const ImageInfo *image_info,
           case 16:
           {
             /*
-              Convert PseudoColor scanline.
+              Convert 5-5-5 DirectColor scanline.
             */
             for (y=(ssize_t) image->rows-1; y >= 0; y--)
             {
@@ -797,7 +797,9 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               {
                 byte=(size_t) ReadBlobByte(image);
                 byte|=((size_t) ReadBlobByte(image) << 8);
-                SetPixelIndex(image,(Quantum) byte,q);
+                SetPixelRed(image,ScaleAnyToQuantum((byte >> 10) & 0x1f,31),q);
+                SetPixelGreen(image,ScaleAnyToQuantum((byte >> 5) & 0x1f,31),q);
+                SetPixelBlue(image,ScaleAnyToQuantum(byte & 0x1f,31),q);
                 q+=(ptrdiff_t) GetPixelChannels(image);
               }
               for (x=0; x < (ssize_t) scanline_pad; x++)
@@ -879,9 +881,9 @@ static Image *ReadICONImage(const ImageInfo *image_info,
               "UnexpectedEndOfFile",image->filename);
             break;
           }
-        if (bits_per_pixel <= 16)
+        if (bits_per_pixel <= 8)
           (void) SyncImage(image,exception);
-        if (bits_per_pixel > 16)
+        if (bits_per_pixel > 8)
           image->storage_class=DirectClass;  /* never export an unset index */
         if (bits_per_pixel != 32)
           {
