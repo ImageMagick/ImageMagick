@@ -6417,6 +6417,7 @@ TESTS_TESTS = \
   tests/cli/coders/svg.tap \
   tests/cli/options/retinex.tap \
   tests/cli/coders/rla.tap \
+  tests/cli/options/sample.tap \
   tests/cli/similarity.tap \
   tests/cli/coders/sixel.tap \
   tests/cli/coders/sct.tap \

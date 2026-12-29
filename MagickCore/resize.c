@@ -4327,6 +4327,8 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
     *sample_image;
 
   MagickBooleanType
+    copy_all_channels,
+    in_bounds_x,
     status;
 
   MagickOffsetType
@@ -4335,8 +4337,23 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
   PointInfo
     sample_offset;
 
+  size_t
+    image_channels,
+    sample_channels,
+    sample_columns,
+    x_span;
+
   ssize_t
+    i,
+    max_x,
+    min_x,
+    number_copy_channels,
+    *x_offsets,
     y;
+
+  unsigned char
+    source_channels[MaxPixelChannels],
+    target_channels[MaxPixelChannels];
 
   /*
     Initialize sampled image attributes.
@@ -4385,6 +4402,83 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
       }
   }
   /*
+    Precompute active channel mappings and horizontal sample offsets.
+  */
+  image_channels=GetPixelChannels(image);
+  sample_channels=GetPixelChannels(sample_image);
+  sample_columns=sample_image->columns;
+  copy_all_channels=MagickTrue;
+  number_copy_channels=0;
+  for (i=0; i < (ssize_t) sample_channels; i++)
+  {
+    PixelChannel
+      channel;
+
+    PixelTrait
+      image_traits,
+      traits;
+
+    ssize_t
+      offset;
+
+    channel=GetPixelChannelChannel(sample_image,i);
+    traits=GetPixelChannelTraits(sample_image,channel);
+    image_traits=GetPixelChannelTraits(image,channel);
+    if ((traits == UndefinedPixelTrait) ||
+        (image_traits == UndefinedPixelTrait))
+      {
+        copy_all_channels=MagickFalse;
+        continue;
+      }
+    offset=GetPixelChannelOffset(sample_image,channel);
+    if ((offset < 0) || (offset >= (ssize_t) sample_channels) ||
+        (offset >= MaxPixelChannels))
+      {
+        copy_all_channels=MagickFalse;
+        continue;
+      }
+    if (offset != i)
+      copy_all_channels=MagickFalse;
+    source_channels[number_copy_channels]=(unsigned char) i;
+    target_channels[number_copy_channels]=(unsigned char) offset;
+    number_copy_channels++;
+  }
+  x_offsets=(ssize_t *) AcquireQuantumMemory(sample_columns,
+    sizeof(*x_offsets));
+  if (x_offsets == (ssize_t *) NULL)
+    {
+      sample_image=DestroyImage(sample_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  in_bounds_x=MagickTrue;
+  min_x=(ssize_t) image->columns;
+  max_x=0;
+  for (i=0; i < (ssize_t) sample_columns; i++)
+  {
+    ssize_t
+      x_offset;
+
+    x_offset=(ssize_t) ((((double) i+sample_offset.x)*image->columns)/
+      sample_columns);
+    x_offsets[i]=x_offset;
+    if ((x_offset < 0) || (x_offset >= (ssize_t) image->columns))
+      in_bounds_x=MagickFalse;
+    else
+      {
+        if (x_offset < min_x)
+          min_x=x_offset;
+        if (x_offset > max_x)
+          max_x=x_offset;
+      }
+  }
+  x_span=0;
+  if (in_bounds_x != MagickFalse)
+    {
+      x_span=(size_t) (max_x-min_x+1);
+      for (i=0; i < (ssize_t) sample_columns; i++)
+        x_offsets[i]=(x_offsets[i]-min_x)*(ssize_t) image_channels;
+    }
+  /*
     Sample each row.
   */
   status=MagickTrue;
@@ -4401,11 +4495,12 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
       *magick_restrict q;
 
     ssize_t
-      x;
+      x,
+      y_offset;
 
     if (status == MagickFalse)
       continue;
-    q=QueueCacheViewAuthenticPixels(sample_view,0,y,sample_image->columns,1,
+    q=QueueCacheViewAuthenticPixels(sample_view,0,y,sample_columns,1,
       exception);
     if (q == (Quantum *) NULL)
       {
@@ -4415,45 +4510,135 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
     /*
       Sample each column.
     */
-    for (x=0; x < (ssize_t) sample_image->columns; x++)
-    {
-      const Quantum
-        *magick_restrict p;
-
-      ssize_t
-        i,
-        x_offset,
-        y_offset;
-
-      x_offset=(ssize_t) ((((double) x+sample_offset.x)*image->columns)/
-        sample_image->columns);
-      y_offset=(ssize_t) ((((double) y+sample_offset.y)*image->rows)/
-        sample_image->rows);
-      p=GetCacheViewVirtualPixels(image_view,x_offset,y_offset,1,1,exception);
-      if (p == (const Quantum *) NULL)
-        {
-          status=MagickFalse;
-          break;
-        }
-      for (i=0; i < (ssize_t) GetPixelChannels(sample_image); i++)
+    y_offset=(ssize_t) ((((double) y+sample_offset.y)*image->rows)/
+      sample_image->rows);
+    if ((in_bounds_x != MagickFalse) && (y_offset >= 0) &&
+        (y_offset < (ssize_t) image->rows))
       {
-        PixelChannel
-          channel;
+        const Quantum
+          *magick_restrict p;
 
-        PixelTrait
-          image_traits,
-          traits;
+        p=GetCacheViewVirtualPixels(image_view,min_x,y_offset,x_span,1,
+          exception);
+        if (p == (const Quantum *) NULL)
+          {
+            status=MagickFalse;
+            continue;
+          }
+        if (copy_all_channels != MagickFalse)
+          {
+            switch (sample_channels)
+            {
+              case 1:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  q[0]=p[x_offsets[x]];
+                  q++;
+                }
+                break;
+              }
+              case 2:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  (void) memcpy(q,p+x_offsets[x],2*sizeof(*q));
+                  q+=2;
+                }
+                break;
+              }
+              case 3:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  (void) memcpy(q,p+x_offsets[x],3*sizeof(*q));
+                  q+=3;
+                }
+                break;
+              }
+              case 4:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  (void) memcpy(q,p+x_offsets[x],4*sizeof(*q));
+                  q+=4;
+                }
+                break;
+              }
+              case 5:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  (void) memcpy(q,p+x_offsets[x],5*sizeof(*q));
+                  q+=5;
+                }
+                break;
+              }
+              default:
+              {
+                for (x=0; x < (ssize_t) sample_columns; x++)
+                {
+                  const Quantum
+                    *magick_restrict s;
 
-        channel=GetPixelChannelChannel(sample_image,i);
-        traits=GetPixelChannelTraits(sample_image,channel);
-        image_traits=GetPixelChannelTraits(image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (image_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(sample_image,channel,p[i],q);
+                  ssize_t
+                    c;
+
+                  s=p+x_offsets[x];
+                  for (c=0; c < (ssize_t) sample_channels; c++)
+                    q[c]=s[c];
+                  q+=(ptrdiff_t) sample_channels;
+                }
+                break;
+              }
+            }
+          }
+        else
+          {
+            for (x=0; x < (ssize_t) sample_columns; x++)
+            {
+              const Quantum
+                *magick_restrict s;
+
+              ssize_t
+                c;
+
+              s=p+x_offsets[x];
+              for (c=0; c < number_copy_channels; c++)
+                q[target_channels[c]]=s[source_channels[c]];
+              q+=(ptrdiff_t) sample_channels;
+            }
+          }
       }
-      q+=(ptrdiff_t) GetPixelChannels(sample_image);
-    }
+    else
+      {
+        for (x=0; x < (ssize_t) sample_columns; x++)
+        {
+          const Quantum
+            *magick_restrict p;
+
+          ssize_t
+            c,
+            x_offset;
+
+          x_offset=(ssize_t) ((((double) x+sample_offset.x)*image->columns)/
+            sample_columns);
+          p=GetCacheViewVirtualPixels(image_view,x_offset,y_offset,1,1,
+            exception);
+          if (p == (const Quantum *) NULL)
+            {
+              status=MagickFalse;
+              break;
+            }
+          if (copy_all_channels != MagickFalse)
+            for (c=0; c < (ssize_t) sample_channels; c++)
+              q[c]=p[c];
+          else
+            for (c=0; c < number_copy_channels; c++)
+              q[target_channels[c]]=p[source_channels[c]];
+          q+=(ptrdiff_t) sample_channels;
+        }
+      }
     if (SyncCacheViewAuthenticPixels(sample_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -4471,6 +4656,7 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
           status=MagickFalse;
       }
   }
+  x_offsets=(ssize_t *) RelinquishMagickMemory(x_offsets);
   image_view=DestroyCacheView(image_view);
   sample_view=DestroyCacheView(sample_view);
   sample_image->mask_trait=image->mask_trait;
