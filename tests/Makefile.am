@@ -107,6 +107,7 @@ TESTS_TESTS = \
   tests/cli/coders/psd.tap \
   tests/cli/reader-blob-size.tap \
   tests/cli/options/read-write.tap \
+  tests/cli/options/regard-warnings.tap \
   tests/cli/options/region.tap \
   tests/cli/coders/svg.tap \
   tests/cli/options/retinex.tap \

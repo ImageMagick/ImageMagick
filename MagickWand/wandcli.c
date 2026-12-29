@@ -120,6 +120,8 @@ WandExport MagickCLI *AcquireMagickCLI(ImageInfo *image_info,
   cli_wand->filename="unknown";       /* script filename, unknown source */
   cli_wand->line=0;                   /* line from script OR CLI argument */
   cli_wand->column=0;                 /* column from script */
+  cli_wand->regard_warnings=MagickFalse;
+  cli_wand->warned=MagickFalse;
   cli_wand->signature=MagickWandSignature;
   if (cli_wand->wand.debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",cli_wand->wand.name);
@@ -239,12 +241,14 @@ WandExport MagickBooleanType CLICatchException(MagickCLI *cli_wand,
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",cli_wand->wand.name);
 
   /*
-    FUTURE: '-regard_warning' should make this more sensitive.
     Note pipelined options may like more control over this level
   */
 
   status=cli_wand->wand.exception->severity > ErrorException ? MagickTrue :
     MagickFalse;
+
+  if (cli_wand->wand.exception->severity >= WarningException)
+    cli_wand->warned=MagickTrue;
 
   if ((status == MagickFalse) || (all_exceptions != MagickFalse))
     CatchException(cli_wand->wand.exception); /* output and clear exceptions */
