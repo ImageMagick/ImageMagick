@@ -358,12 +358,6 @@ $example->Label('Quantize');
 $example->Quantize();
 push(@$images,$example);
 
-print "Rotational Blur...\n";
-$example=$model->Clone();
-$example->Label('Rotational Blur');
-$example->RotationalBlur(10);
-push(@$images,$example);
-
 print "Raise...\n";
 $example=$model->Clone();
 $example->Label('Raise');
@@ -382,6 +376,12 @@ $example->Label('Resize');
 $example->Resize('60%');
 push(@$images,$example);
 
+print "Retinex...\n";
+$example=$model->Clone();
+$example->Label('Retinex');
+$example->Retinex('1x1+240+3%');
+push(@$images,$example);
+
 print "Roll...\n";
 $example=$model->Clone();
 $example->Label('Roll');
@@ -392,6 +392,12 @@ print "Rotate...\n";
 $example=$model->Clone();
 $example->Label('Rotate');
 $example->Rotate(45);
+push(@$images,$example);
+
+print "Rotational Blur...\n";
+$example=$model->Clone();
+$example->Label('Rotational Blur');
+$example->RotationalBlur(10);
 push(@$images,$example);
 
 print "Sample...\n";
