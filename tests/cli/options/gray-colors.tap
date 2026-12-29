@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..7"
+echo "1..12"
 
 ${MAGICK} -size 9x8 gradient:gray20-gray80 -colorspace Gray -depth 8 \
   gray_colors_in.pgm
@@ -42,5 +42,25 @@ colors -colorspace sRGB
 actual=`od -An -tu1 -j2 -N1 gray_colors_out.tga | tr -d ' '`
 [ "X$actual" = "X3" ] && echo "ok" || echo "not ok # TGA type: $actual"
 
-rm -f gray_colors_in.pgm gray_colors_out.ppm gray_colors_out.tga
+# A gray image gets the same colors as an RGB image with the same pixels.
+same() {
+  ${MAGICK} gray_colors_in.pgm "$@" -depth 8 PPM:gray_colors_out.ppm
+  ${MAGICK} gray_colors_in.pgm -colorspace sRGB "$@" -depth 8 \
+    PPM:gray_colors_rgb.ppm
+  actual=`${MAGICK} compare -metric AE gray_colors_out.ppm \
+    gray_colors_rgb.ppm null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $*: $actual"
+}
+same -sepia-tone 80%
+same -color-matrix '0.4 0.7 0.2 0.3 0.6 0.2 0.2 0.5 0.1'
+same -fill blue -fuzz 20% -opaque gray50
+same -fill blue -fuzz 20% +opaque gray50
+
+# A gray fill color keeps the image gray.
+actual=`${MAGICK} gray_colors_in.pgm -fill white -fuzz 20% -opaque gray50 \
+  -format '%[colorspace]' info:`
+[ "X$actual" = "XGray" ] && echo "ok" || echo "not ok # colorspace: $actual"
+
+rm -f gray_colors_in.pgm gray_colors_out.ppm gray_colors_out.tga \
+  gray_colors_rgb.ppm
 :
