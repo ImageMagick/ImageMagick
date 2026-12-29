@@ -178,7 +178,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
       status=command(image_info,argc,argv,&text,exception);
       if (exception->severity != UndefinedException)
         {
-          if ((exception->severity > ErrorException) ||
+          if ((exception->severity >= ErrorException) ||
               (regard_warnings != MagickFalse))
             status=MagickFalse;
           CatchException(exception);
@@ -224,7 +224,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
           status=command(image_info,argc,argv,&text,exception);
           if (exception->severity != UndefinedException)
             {
-              if ((exception->severity > ErrorException) ||
+              if ((exception->severity >= ErrorException) ||
                   (regard_warnings != MagickFalse))
                 status=MagickFalse;
               CatchException(exception);
@@ -264,7 +264,7 @@ WandExport MagickBooleanType MagickCommandGenesis(ImageInfo *image_info,
           {
             if (exception->severity != UndefinedException)
               {
-                if ((exception->severity > ErrorException) ||
+                if ((exception->severity >= ErrorException) ||
                     (regard_warnings != MagickFalse))
                   status=MagickFalse;
                 CatchException(exception);
