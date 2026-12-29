@@ -773,6 +773,8 @@ MagickExport Image *ColorMatrixImage(const Image *image,
       color_image=DestroyImage(color_image);
       return((Image *) NULL);
     }
+  if (IsGrayColorspace(color_image->colorspace) != MagickFalse)
+    (void) SetImageColorspace(color_image,sRGBColorspace,exception);
   if (image->debug != MagickFalse)
     {
       char
@@ -1930,6 +1932,8 @@ MagickExport Image *SepiaToneImage(const Image *image,const double threshold,
       sepia_image=DestroyImage(sepia_image);
       return((Image *) NULL);
     }
+  if (IsGrayColorspace(sepia_image->colorspace) != MagickFalse)
+    (void) SetImageColorspace(sepia_image,sRGBColorspace,exception);
   /*
     Tone each row of the image.
   */
