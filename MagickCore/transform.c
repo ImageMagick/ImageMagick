@@ -2607,8 +2607,12 @@ MagickExport Image *TrimImage(const Image *image,ExceptionInfo *exception)
           trim_image->background_color.alpha_trait=BlendPixelTrait;
           trim_image->background_color.alpha=(MagickRealType) TransparentAlpha;
           (void) SetImageBackgroundColor(trim_image,exception);
-          trim_image->page.width=image->columns;
-          trim_image->page.height=image->rows;
+          trim_image->page=image->page;
+          if ((image->page.width == 0) || (image->page.height == 0))
+            {
+              trim_image->page.width=image->columns;
+              trim_image->page.height=image->rows;
+            }
           trim_image->page.x=(-1);
           trim_image->page.y=(-1);
         }
@@ -2705,14 +2709,6 @@ MagickExport Image *TrimImage(const Image *image,ExceptionInfo *exception)
   geometry.y+=image->page.y;
   trim_image=CropImage(image,&geometry,exception);
   if (trim_image != (Image *) NULL)
-    {
-      Update8BIMClipPath(trim_image,image->columns,image->rows,&geometry);
-      trim_image->page.width=image->columns;
-      trim_image->page.height=image->rows;
-      if (trim_image->page.x == 0)
-        trim_image->page.x=geometry.x;
-      if (trim_image->page.y == 0)
-        trim_image->page.y=geometry.y;
-    }
+    Update8BIMClipPath(trim_image,image->columns,image->rows,&geometry);
   return(trim_image);
 }
