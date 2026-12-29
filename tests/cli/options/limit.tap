@@ -21,14 +21,14 @@
 echo "1..3"
 
 # The text goes over the glyph limit.
-${MAGICK} ${SRCDIR}/rose.pnm -define text:max-glyphs=2 -annotate 0 hello null: 2>/dev/null \
+${MAGICK} ${SRCDIR}/rose.pnm -font "${MAGICK_FONT}" -define text:max-glyphs=2 -annotate 0 hello null: 2>/dev/null \
   && echo "not ok" || echo "ok"
 
 # montage sets its exit status in another place.
-${MAGICK} montage -define text:max-glyphs=2 -label hello ${SRCDIR}/rose.pnm null: 2>/dev/null \
+${MAGICK} montage -font "${MAGICK_FONT}" -define text:max-glyphs=2 -label hello ${SRCDIR}/rose.pnm null: 2>/dev/null \
   && echo "not ok" || echo "ok"
 
 # No failure below the limit.
-${MAGICK} ${SRCDIR}/rose.pnm -define text:max-glyphs=10 -annotate 0 hello null: 2>/dev/null \
+${MAGICK} ${SRCDIR}/rose.pnm -font "${MAGICK_FONT}" -define text:max-glyphs=10 -annotate 0 hello null: 2>/dev/null \
   && echo "ok" || echo "not ok"
 :
