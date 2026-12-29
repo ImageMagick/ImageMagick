@@ -6353,6 +6353,7 @@ tests_guided_filter_LDFLAGS = $(LDFLAGS)
 tests_guided_filter_LDADD = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS) $(MATH_LIBS)
 TESTS_XFAIL_TESTS = 
 TESTS_TESTS = \
+  tests/cli/coders/aai.tap \
   tests/cli/coders/ase.tap \
   tests/cli/options/alpha.tap \
   tests/cli/coders/bgr.tap \
