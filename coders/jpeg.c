@@ -229,9 +229,7 @@ static const JPEGGainmapSignature
 */
 #if defined(MAGICKCORE_JPEG_DELEGATE)
 static MagickBooleanType
-  WriteJPEGImage(const ImageInfo *,Image *,ExceptionInfo *),
-  WriteJPEGImageInternal(const ImageInfo *,Image *,ExceptionInfo *,
-    MagickBooleanType);
+  WriteJPEGImage(const ImageInfo *,Image *,ExceptionInfo *);
 #endif
 
 /*
@@ -3473,8 +3471,7 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
           {
             (void) AcquireUniqueFilename(jpeg_image->filename);
             jpeg_image->quality=minimum+(maximum-minimum+1)/2;
-            status=WriteJPEGImageInternal(extent_info,jpeg_image,exception,
-              MagickTrue);
+            status=WriteJPEGImage(extent_info,jpeg_image,exception);
             (void) RelinquishUniqueFileResource(jpeg_image->filename);
             if (status == MagickFalse)
               break;
@@ -3880,97 +3877,19 @@ static MagickBooleanType WriteJPEGImage_(const ImageInfo *image_info,
   return(status);
 }
 
-#if defined(MAGICKCORE_UHDR_DELEGATE)
-static unsigned long GetGainMapBaseDimension(const Image *image,
-  const char *name,ExceptionInfo *exception)
-{
-  const char
-    *value;
-
-  char
-    *end;
-
-  unsigned long
-    dimension;
-
-  value=GetImageProperty(image,name,exception);
-  if ((value == (const char *) NULL) || (*value < '0') || (*value > '9'))
-    return(0);
-  /* JPEG dimensions are 16-bit values. Leave uncertain inputs to UHDR. */
-  dimension=strtoul(value,&end,10);
-  if ((*end != '\0') || (dimension > 65535UL))
-    return(0);
-  return(dimension);
-}
-
-static MagickBooleanType HasUnmappedGainMapGeometry(const Image *image,
-  ExceptionInfo *exception)
-{
-  const char
-    *transform;
-
-  unsigned long
-    columns,
-    rows;
-
-  /*
-    A decoded HDR intent must not be treated as an ordinary SDR JPEG.
-  */
-  if ((image->depth != 8) || ((image->colorspace != sRGBColorspace) &&
-      (image->colorspace != DisplayP3Colorspace)))
-    return(MagickFalse);
-  transform=GetImageProperty(image,"hdrgm:Transform",exception);
-  if ((transform != (const char *) NULL) && (*transform != '\0'))
-    return(MagickFalse);
-  columns=GetGainMapBaseDimension(image,"hdrgm:BaseWidth",exception);
-  rows=GetGainMapBaseDimension(image,"hdrgm:BaseHeight",exception);
-  if ((columns == 0) || (rows == 0))
-    return(MagickFalse);
-  return(((columns != image->columns) || (rows != image->rows)) ?
-    MagickTrue : MagickFalse);
-}
-#endif
-
-static MagickBooleanType WriteJPEGImageInternal(const ImageInfo *image_info,
-  Image *image,ExceptionInfo *exception,const MagickBooleanType extent_trial)
+static MagickBooleanType WriteJPEGImage(const ImageInfo *image_info,
+  Image *image,ExceptionInfo *exception)
 {
   struct jpeg_compress_struct
     jpeg_info;
 
-  MagickBooleanType
-    status;
-
 #if defined(MAGICKCORE_UHDR_DELEGATE)
-  MagickBooleanType
-    unmapped=MagickFalse;
-
   if ((GetImageProfile(image,"hdrgm") != (const StringInfo *) NULL) &&
       (GetImageOption(image_info,"jpeg:extent") == (const char *) NULL) &&
       (IsUltraHDRJPEGAutoRoutingEnabled(image_info,WritePolicyRights) !=
         MagickFalse))
-    {
-      /* TransformGainMapProfile handles recorded geometry in the UHDR coder. */
-      unmapped=HasUnmappedGainMapGeometry(image,exception);
-      if (unmapped == MagickFalse)
-        return(WriteUltraHDRJPEGImage(image_info,image,exception));
-    }
-#else
-  (void) extent_trial;
+    return(WriteUltraHDRJPEGImage(image_info,image,exception));
 #endif
-  status=WriteJPEGImage_(image_info,image,&jpeg_info,exception);
-#if defined(MAGICKCORE_UHDR_DELEGATE)
-  /* Quality search trials must not report warnings for intermediate writes. */
-  if ((status != MagickFalse) && (exception->severity < ErrorException) &&
-      (unmapped != MagickFalse) && (extent_trial == MagickFalse))
-    (void) ThrowMagickException(exception,GetMagickModule(),CoderWarning,
-      "GainMapOmittedAfterDimensionChange","`%s'",image->filename);
-#endif
-  return(status);
-}
-
-static MagickBooleanType WriteJPEGImage(const ImageInfo *image_info,
-  Image *image,ExceptionInfo *exception)
-{
-  return(WriteJPEGImageInternal(image_info,image,exception,MagickFalse));
+  return(WriteJPEGImage_(image_info,image,&jpeg_info,exception));
 }
 #endif

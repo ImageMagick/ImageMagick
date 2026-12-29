@@ -53,8 +53,6 @@ reduced_phase_direct_linear=cli-uhdr-crop-replay-reduced-phase-direct-linear.mif
 strip_output=cli-uhdr-strip.jpg
 strip_pipe=cli-uhdr-strip-pipe.jpg
 keep_output=cli-uhdr-keep.jpg
-extent_output=cli-uhdr-extent.jpg
-extent_explicit=cli-uhdr-extent-explicit.jpg
 iptc_fixture=${SRCDIR}/cli-uhdr-iptc.jpg
 iptc_source=cli-uhdr-iptc-source.iptc
 iptc_output=cli-uhdr-iptc-output.iptc
@@ -78,8 +76,7 @@ cleanup()
     "$reduced_phase_sequential_linear" "$reduced_phase_direct_linear" \
     "$quality35_output" "$quality85_output" \
     "$quality35_base" "$quality85_base" "$quality35_linear" \
-    "$quality85_linear" "$strip_output" "$strip_pipe" "$keep_output" \
-    "$extent_output" "$extent_explicit"
+    "$quality85_linear" "$strip_output" "$strip_pipe" "$keep_output"
 }
 
 check_value()
@@ -119,7 +116,7 @@ if [ "X$jpeg_format" != "XJPEG" ]; then
   exit 0
 fi
 
-echo "1..31"
+echo "1..24"
 if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 \) \
     \( "${SRCDIR}/rose.pnm" -depth 16 \) \
     -define uhdr:hdr-color-transfer=linear "UHDR:$raw_source" \
@@ -259,68 +256,6 @@ check_value "offset values survive a geometry transform" \
   "$transformed_offsets" "$source_offsets"
 check_value "capacity values survive a geometry transform" \
   "$transformed_capacity" "$capacity_min $capacity_max"
-
-# Extent has no gain-map transform record. Automatic JPEG can still write
-# the SDR base, while explicit UHDR must report the unsupported geometry.
-if extent_warning=`LC_ALL=C ${MAGICK} "$source" -gravity center -extent 40x46 \
-    "$extent_output" 2>&1 >/dev/null`; then
-  extent_format=`${IDENTIFY} -quiet -format '%m|%wx%h|%[jpeg:hdrgm]' \
-    "$extent_output" 2>/dev/null`
-else
-  extent_format='write failed'
-fi
-check_value "automatic JPEG writes SDR after extent" "$extent_format" \
-  'JPEG|40x46|'
-case "$extent_warning" in
-  *GainMapOmittedAfterDimensionChange*|*"gain map omitted"*)
-    echo "ok - automatic JPEG warns when the gain map is omitted" ;;
-  *) echo "not ok - automatic JPEG warns when the gain map is omitted" ;;
-esac
-
-if ${MAGICK} -regard-warnings "$source" -gravity center -extent 40x46 \
-    -define jpeg:extent=10KB "$extent_explicit" >/dev/null 2>&1 && \
-    [ -s "$extent_explicit" ]; then
-  echo "ok - JPEG size trials do not warn about the gain map"
-else
-  echo "not ok - JPEG size trials do not warn about the gain map"
-fi
-
-printf 'sentinel' > "$extent_explicit"
-if ${MAGICK} "$source" -gravity center -extent 40x30 \
-    "UHDR:$extent_explicit" >/dev/null 2>&1; then
-  echo "not ok - explicit UHDR rejects unmapped extent"
-else
-  content=`cat "$extent_explicit" 2>/dev/null`
-  check_value "explicit UHDR rejects unmapped extent without truncating output" \
-    "$content" sentinel
-fi
-
-printf 'sentinel' > "$extent_explicit"
-if ${MAGICK} "$source" -set hdrgm:Transform invalid -gravity center \
-    -extent 40x46 "$extent_explicit" >/dev/null 2>&1; then
-  echo "not ok - malformed gain-map transform is rejected"
-else
-  content=`cat "$extent_explicit" 2>/dev/null`
-  check_value "malformed gain-map transform is rejected without truncating output" \
-    "$content" sentinel
-fi
-
-printf 'sentinel' > "$extent_explicit"
-if ${MAGICK} "$source" -set hdrgm:BaseWidth 70junk -gravity center \
-    -extent 40x46 "$extent_explicit" >/dev/null 2>&1; then
-  echo "not ok - malformed gain-map base width is rejected"
-else
-  content=`cat "$extent_explicit" 2>/dev/null`
-  check_value "malformed gain-map base width is rejected without truncating output" \
-    "$content" sentinel
-fi
-
-if ${MAGICK} -define uhdr:output-color-transfer=linear "$source" \
-    -gravity center -extent 40x30 "$extent_output" >/dev/null 2>&1; then
-  echo "not ok - automatic JPEG rejects unmapped HDR intent"
-else
-  echo "ok - automatic JPEG rejects unmapped HDR intent"
-fi
 
 if ${MAGICK} "UHDR:$source" -quality 85 \
     -define uhdr:gainmap-quality=35 -resize 50% \
@@ -512,13 +447,13 @@ check_value "-strip writes a plain JPEG to a pipe" "$strip_format" \
 
 cp "$source" "$keep_output"
 if ${MAGICK} mogrify -resize 50% "$keep_output" >/dev/null 2>&1; then
-  keep_format=`${IDENTIFY} -quiet -format '%[jpeg:hdrgm]|%wx%h|%[profiles]' \
+  keep_format=`${IDENTIFY} -quiet -format '%[jpeg:hdrgm]|%[profiles]' \
     "$keep_output" 2>/dev/null`
 else
   keep_format='mogrify failed'
 fi
 case "$keep_format" in
-  true\|35x23\|*hdrgm*)
+  true\|*hdrgm*)
     echo "ok - mogrify retains the gain map when it is not removed" ;;
   *)
     echo "not ok - mogrify retains the gain map when it is not removed"
