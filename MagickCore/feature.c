@@ -1009,6 +1009,9 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
     {
       for (i=0; i < 4; i++)
       {
+        /*
+          Skip pairs that reach outside the image, normalize excludes them.
+        */
         switch (i)
         {
           case 0:
@@ -1017,6 +1020,8 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
             /*
               Horizontal adjacency.
             */
+            if ((x+(ssize_t) distance) >= (ssize_t) image->columns)
+              continue;
             offset=(ssize_t) distance;
             break;
           }
@@ -1025,6 +1030,8 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
             /*
               Vertical adjacency.
             */
+            if ((r+(ssize_t) distance) >= (ssize_t) image->rows)
+              continue;
             offset=(ssize_t) ((image->columns+2*distance)*distance);
             break;
           }
@@ -1033,6 +1040,9 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
             /*
               Right diagonal adjacency.
             */
+            if ((x < (ssize_t) distance) ||
+                ((r+(ssize_t) distance) >= (ssize_t) image->rows))
+              continue;
             offset=(ssize_t) ((image->columns+2*distance)*distance-distance);
             break;
           }
@@ -1041,6 +1051,9 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
             /*
               Left diagonal adjacency.
             */
+            if (((x+(ssize_t) distance) >= (ssize_t) image->columns) ||
+                ((r+(ssize_t) distance) >= (ssize_t) image->rows))
+              continue;
             offset=(ssize_t) ((image->columns+2*distance)*distance+distance);
             break;
           }
@@ -1387,7 +1400,7 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
     ssize_t
       x;
 
-    for (x=2; x < (ssize_t) (2*number_grays); x++)
+    for (x=2; x <= (ssize_t) (2*number_grays); x++)
     {
       /*
         Sum average.
@@ -1425,7 +1438,7 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
           density_xy[x].direction[i].alpha*
           FeatureLog2(density_xy[x].direction[i].alpha);
     }
-    for (x=2; x < (ssize_t) (2*number_grays); x++)
+    for (x=2; x <= (ssize_t) (2*number_grays); x++)
     {
       /*
         Sum variance (uses the completed sum entropy).
@@ -1477,18 +1490,18 @@ MagickExport ChannelFeatures *GetImageFeatures(const Image *image,
         /*
           Sum of Squares: Variance
         */
-        variance.direction[i].red+=(y-mean.direction[i].red+1)*
-          (y-mean.direction[i].red+1)*cooccurrence[x][y].direction[i].red;
-        variance.direction[i].green+=(y-mean.direction[i].green+1)*
-          (y-mean.direction[i].green+1)*cooccurrence[x][y].direction[i].green;
-        variance.direction[i].blue+=(y-mean.direction[i].blue+1)*
-          (y-mean.direction[i].blue+1)*cooccurrence[x][y].direction[i].blue;
+        variance.direction[i].red+=(y-mean.direction[i].red)*
+          (y-mean.direction[i].red)*cooccurrence[x][y].direction[i].red;
+        variance.direction[i].green+=(y-mean.direction[i].green)*
+          (y-mean.direction[i].green)*cooccurrence[x][y].direction[i].green;
+        variance.direction[i].blue+=(y-mean.direction[i].blue)*
+          (y-mean.direction[i].blue)*cooccurrence[x][y].direction[i].blue;
         if (image->colorspace == CMYKColorspace)
-          variance.direction[i].black+=(y-mean.direction[i].black+1)*
-            (y-mean.direction[i].black+1)*cooccurrence[x][y].direction[i].black;
+          variance.direction[i].black+=(y-mean.direction[i].black)*
+            (y-mean.direction[i].black)*cooccurrence[x][y].direction[i].black;
         if (image->alpha_trait != UndefinedPixelTrait)
-          variance.direction[i].alpha+=(y-mean.direction[i].alpha+1)*
-            (y-mean.direction[i].alpha+1)*
+          variance.direction[i].alpha+=(y-mean.direction[i].alpha)*
+            (y-mean.direction[i].alpha)*
             cooccurrence[x][y].direction[i].alpha;
         /*
           Sum average / Difference Variance.
