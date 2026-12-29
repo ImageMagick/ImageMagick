@@ -1342,8 +1342,12 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
               if ((bpp != 1) && (bpp != 2) && (bpp != 4) && (bpp != 8) &&
                   (bpp != 24))
                 ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-              if ((image->columns > GetBlobSize(image)) ||
-                  (image->rows > GetBlobSize(image)))
+              /*
+                The pixels are run-length encoded: one byte of the file can
+                stand for up to 2048 columns or 256 rows.
+              */
+              if (((image->columns/2048) > GetBlobSize(image)) ||
+                  ((image->rows/256) > GetBlobSize(image)))
                 ThrowReaderException(CorruptImageError,
                   "InsufficientImageDataInFile");
               status=SetImageExtent(image,image->columns,image->rows,exception);
@@ -2002,7 +2006,11 @@ static MagickBooleanType WriteWPGImage(const ImageInfo *image_info,Image *image,
   image->depth=8;
   if (image->colors <= 16)
     image->depth=4;
-  if (image->colors <= 2)
+  /*
+    A bitmap with a depth of 1 has no colormap: it is black and white.
+  */
+  if ((image->colors <= 2) &&
+      (IdentifyImageMonochrome(image,exception) != MagickFalse))
     image->depth=1;
   if (image->depth > 1)
     {

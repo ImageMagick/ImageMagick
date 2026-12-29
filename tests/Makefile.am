@@ -124,6 +124,7 @@ TESTS_TESTS = \
   tests/cli/coders/uhdr-resize-filter.tap \
   tests/cli/coders/webp-animation.tap \
   tests/cli/coders/webp.tap \
+  tests/cli/coders/wpg.tap \
   tests/cli/coders/xcf.tap \
   tests/cli/profiles/xmp.tap \
   tests/cli/coders/video.tap \
