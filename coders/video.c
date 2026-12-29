@@ -856,6 +856,8 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
           frame=CloneImage(p,0,0,MagickTrue,exception);
           if (frame == (Image *) NULL)
             break;
+          /* PAM, and so FFmpeg, allows at most 16 bits per sample. */
+          frame->depth=MagickMin(frame->depth,16);
           status=WriteImage(write_info,frame,exception);
           frame=DestroyImage(frame);
           break;
