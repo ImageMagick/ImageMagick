@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the WPG coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..6"
+
+same() {
+  ${MAGICK} wpg_out.ppm wpg_out.wpg
+  actual=`${MAGICK} compare -metric AE wpg_out.ppm wpg_out.wpg null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# Only a black and white image can be written without a colormap.
+for color in black white red
+do
+  ${MAGICK} -size 9x7 xc:$color -depth 8 wpg_out.ppm
+  same $color
+done
+${MAGICK} -size 9x3 xc:red xc:blue -append -depth 8 wpg_out.ppm
+same "red and blue"
+
+# The file of a wide or high image can have less bytes than columns or rows.
+for size in 2000x3 3x2000
+do
+  ${MAGICK} -size $size xc:white -depth 8 wpg_out.ppm
+  same $size
+done
+:
