@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..17"
+echo "1..20"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -63,4 +63,53 @@ done
 actual=`${MAGICK} compare -metric AE pict_color_out.ppm pict_clip_out.pict \
   null: 2>&1`
 [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # clip: $actual"
+
+# A bitmap has one bit for each pixel and no colormap, a set bit is black.  Its
+# rows are not packed when they have less than 8 bytes.  The picture is 24x4,
+# the bitmap is drawn at 8,0 and covers all but the first 8 columns.
+bitmap()
+{
+  dd if=/dev/zero bs=512 count=1 2>/dev/null
+  printf '\000\000\000\000\000\000\000\004\000\030\000\021\002\377\014\000'
+  printf '\377\376\000\000\000\110\000\000\000\110\000\000\000\000\000\000'
+  printf '\000\004\000\030\000\000\000\000'
+  printf '\000\220\000\002\000\000\000\000\000\004\000\020'
+  printf '\000\000\000\000\000\004\000\020\000\000\000\010\000\004\000\030'
+  printf '\000\000\377\000\360\360\001\200\000\001\000\377'
+}
+bitmap > pict_bitmap_out.pict
+printf 'P1 16 4 1111111100000000 1111000011110000 0000000110000000 0000000000000001' \
+  > pict_bitmap_out.pbm
+actual=`${MAGICK} pict_bitmap_out.pict -crop 16x4+8+0 +repage miff:- | \
+  ${MAGICK} compare -metric AE pict_bitmap_out.pbm - null: 2>&1`
+[ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # bitmap: $actual"
+
+# A packed bitmap, 64 pixels and 8 bytes for each row.
+{ dd if=/dev/zero bs=512 count=1 2>/dev/null
+  printf '\000\000\000\000\000\000\000\002\000\100\000\021\002\377\014\000'
+  printf '\377\376\000\000\000\110\000\000\000\110\000\000\000\000\000\000'
+  printf '\000\002\000\100\000\000\000\000'
+  printf '\000\230\000\010\000\000\000\000\000\002\000\100'
+  printf '\000\000\000\000\000\002\000\100\000\000\000\000\000\002\000\100'
+  printf '\000\000\002\371\360\004\375\377\375\000\000\377'
+} > pict_packed_out.pict
+row=1111000011110000
+printf "P1 64 2 $row$row$row$row 11111111111111111111111111111111 00000000000000000000000000000000" \
+  > pict_packed_out.pbm
+actual=`${MAGICK} compare -metric AE pict_packed_out.pbm pict_packed_out.pict \
+  null: 2>&1`
+[ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # packed: $actual"
+
+# A bitmap that is drawn at twice its size.
+{ dd if=pict_bitmap_out.pict bs=518 count=1 2>/dev/null
+  printf '\000\010\000\040\000\021\002\377\014\000'
+  printf '\377\376\000\000\000\110\000\000\000\110\000\000\000\000\000\000'
+  printf '\000\010\000\040\000\000\000\000'
+  printf '\000\220\000\002\000\000\000\000\000\004\000\020'
+  printf '\000\000\000\000\000\004\000\020\000\000\000\000\000\010\000\040'
+  printf '\000\000\377\000\377\000\377\000\377\000\000\377'
+} > pict_scale_out.pict
+actual=`${MAGICK} pict_scale_out.pict -format '%wx%h %[fx:p{2,4}] %[fx:p{29,4}]' \
+  info: 2>&1`
+[ "X$actual" = "X32x8 0 1" ] && echo "ok" || echo "not ok # scale: $actual"
 :
