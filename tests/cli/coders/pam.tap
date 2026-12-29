@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..3"
+echo "1..15"
 
 for tuple in BLACKANDWHITE_ALPHA GRAYSCALE_ALPHA; do
   alpha=`printf 'P7\nWIDTH 2\nHEIGHT 1\nDEPTH 2\nMAXVAL 1\nTUPLTYPE %s\nENDHDR\n\000\001\001\000' "$tuple" |
@@ -40,4 +40,28 @@ if [ "X$roundtrip" = 'Xgray(255)|gray(0)' ]; then
 else
   echo "not ok # $roundtrip"
 fi
+
+# Raw samples are integers: a quantum:format option must not change how they
+# are decoded.
+PamImage()
+{
+  printf 'P7\nWIDTH 2\nHEIGHT 1\nDEPTH %s\nMAXVAL %s\nTUPLTYPE %s\nENDHDR\n' \
+    "$depth" "$maxval" "$tuple"
+  printf '0123456789abcdefghij'
+}
+for type in GRAYSCALE:1 GRAYSCALE_ALPHA:2 RGB:3 RGB_ALPHA:4 CMYK:4 \
+  CMYK_ALPHA:5; do
+  tuple=`echo "$type" | cut -d: -f1`
+  depth=`echo "$type" | cut -d: -f2`
+  for maxval in 255 65535; do
+    expected=`PamImage | LC_ALL=C ${MAGICK} pam:- -format '%#' info:- 2>/dev/null`
+    actual=`PamImage | LC_ALL=C ${MAGICK} \
+      -define quantum:format=floating-point pam:- -format '%#' info:- 2>/dev/null`
+    if [ "X$expected" != 'X' ] && [ "X$actual" = "X$expected" ]; then
+      echo "ok"
+    else
+      echo "not ok # $tuple maxval $maxval with a floating-point quantum format"
+    fi
+  done
+done
 :

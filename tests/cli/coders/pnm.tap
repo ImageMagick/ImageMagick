@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..10"
 
 ${MAGICK} pnm:- null:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
 ${MAGICK} pnm:- info:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
@@ -28,4 +28,17 @@ ${MAGICK} ${SRCDIR}/rose.pnm -write null:  null: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info:  null: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write miff:- null: | ${IDENTIFY} - && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write -      null: | ${IDENTIFY} - && echo "ok" || echo "not ok"
+
+# Raw samples are integers: a quantum:format option must not change how they
+# are decoded.
+for maxval in 255 65535; do
+  expected=`printf 'P5\n4 2\n%s\n0123456789abcdef' "$maxval" | LC_ALL=C ${MAGICK} pgm:- -format '%#' info:- 2>/dev/null`
+  actual=`printf 'P5\n4 2\n%s\n0123456789abcdef' "$maxval" | LC_ALL=C ${MAGICK} \
+    -define quantum:format=floating-point pgm:- -format '%#' info:- 2>/dev/null`
+  if [ "X$expected" != 'X' ] && [ "X$actual" = "X$expected" ]; then
+    echo "ok"
+  else
+    echo "not ok # PGM maxval $maxval with a floating-point quantum format"
+  fi
+done
 :

@@ -858,7 +858,15 @@ static Image *ReadPNMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         quantum_info=AcquireQuantumInfo(image_info,image);
         if (quantum_info == (QuantumInfo *) NULL)
           ThrowPNMException(ResourceLimitError,"MemoryAllocationFailed");
-        (void) SetQuantumEndian(image,quantum_info,MSBEndian);
+        /*
+          Raw samples are always unsigned integers.  Ignore any quantum:format
+          option and restore the file depth, which a floating-point format
+          promotes, so the import never consumes more than extent bytes.
+        */
+        if ((SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat) == MagickFalse) ||
+            (SetQuantumDepth(image,quantum_info,image->depth) == MagickFalse) ||
+            (SetQuantumEndian(image,quantum_info,MSBEndian) == MagickFalse))
+          ThrowPNMException(ResourceLimitError,"MemoryAllocationFailed");
         pixels=GetQuantumPixels(quantum_info);
         for (y=0; y < (ssize_t) image->rows; y++)
         {
@@ -1217,7 +1225,15 @@ static Image *ReadPNMImage(const ImageInfo *image_info,ExceptionInfo *exception)
         quantum_info=AcquireQuantumInfo(image_info,image);
         if (quantum_info == (QuantumInfo *) NULL)
           ThrowPNMException(ResourceLimitError,"MemoryAllocationFailed");
-        (void) SetQuantumEndian(image,quantum_info,MSBEndian);
+        /*
+          Raw samples are always unsigned integers.  Ignore any quantum:format
+          option and restore the file depth, which a floating-point format
+          promotes, so the import never consumes more than extent bytes.
+        */
+        if ((SetQuantumFormat(image,quantum_info,UnsignedQuantumFormat) == MagickFalse) ||
+            (SetQuantumDepth(image,quantum_info,image->depth) == MagickFalse) ||
+            (SetQuantumEndian(image,quantum_info,MSBEndian) == MagickFalse))
+          ThrowPNMException(ResourceLimitError,"MemoryAllocationFailed");
         pixels=GetQuantumPixels(quantum_info);
         for (y=0; y < (ssize_t) image->rows; y++)
         {
