@@ -1,0 +1,274 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for -sample across channel layouts, sample:offset,
+#  virtual pixels, masks, disk cache, and edge dimensions.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..25"
+
+check() {
+  if [ -n "$2" ] && [ "X$2" = "X$3" ]; then
+    echo "ok"
+  else
+    echo "not ok # $1"
+  fi
+}
+
+# Build a deterministic 16x12 RGBA test image where every pixel (x,y) has
+# unique channel bytes: R=x*16+5, G=y*20+7, B=(x*7+y*13)%256,
+# A=255-((x*11+y*5)%200).
+${MAGICK} -size 16x12 xc:none -depth 8 -alpha set \
+  -channel R -fx '(i*16+5)/255' \
+  -channel G -fx '(j*20+7)/255' \
+  -channel B -fx 'mod(i*7+j*13,256)/255' \
+  -channel A -fx '(255-mod(i*11+j*5,200))/255' \
+  +channel MIFF:sample_rgba_out.miff
+
+# Independent POSIX awk reference matching SampleImage's coordinate formula:
+#   x_offset = trunc(((x + ox) * sw) / dw)
+#   y_offset = trunc(((y + oy) * sh) / dh)
+# Modes: edge, tile, mirror, bg (with bg RGBA = 12 34 56 255).
+ref_rgba() {
+  awk -v sw="$1" -v sh="$2" -v dw="$3" -v dh="$4" \
+      -v ox="$5" -v oy="$6" -v vp="$7" -v fmt="$8" '
+    function trunc(v) { return (v < 0) ? -int(-v) : int(v) }
+    function wrap(v, n,   r) { r = v % n; return (r < 0) ? r + n : r }
+    function mirror_coord(v, n,   q, r) {
+      r = v % n
+      q = (v - r) / n
+      if (r < 0) { r += n; q -= 1 }
+      if ((q % 2) != 0) r = n - 1 - r
+      return r
+    }
+    BEGIN {
+      eps = 1.0e-12
+      ox = ox - eps
+      oy = oy - eps
+      out = ""
+      for (y = 0; y < dh; y++) {
+        sy = trunc(((y + oy) * sh) / dh)
+        for (x = 0; x < dw; x++) {
+          sx = trunc(((x + ox) * sw) / dw)
+          oob = (sx < 0 || sx >= sw || sy < 0 || sy >= sh)
+          if (oob && vp == "bg") {
+            r = 12; g = 34; b = 56; a = 255
+          } else {
+            if (oob && vp == "tile") {
+              sx = wrap(sx, sw); sy = wrap(sy, sh)
+            } else if (oob && vp == "mirror") {
+              sx = mirror_coord(sx, sw); sy = mirror_coord(sy, sh)
+            } else if (oob) {
+              if (sx < 0) sx = 0; else if (sx >= sw) sx = sw - 1
+              if (sy < 0) sy = 0; else if (sy >= sh) sy = sh - 1
+            }
+            r = sx * 16 + 5
+            g = sy * 20 + 7
+            b = (sx * 7 + sy * 13) % 256
+            a = 255 - ((sx * 11 + sy * 5) % 200)
+          }
+          if (fmt == "GRAY")
+            out = out " " r
+          else if (fmt == "GRAYA")
+            out = out " " r " " a
+          else if (fmt == "RGB")
+            out = out " " r " " g " " b
+          else if (fmt == "RGBA")
+            out = out " " r " " g " " b " " a
+          else if (fmt == "CMYK")
+            out = out " " r " " g " " b " " a
+          else if (fmt == "CMYKA")
+            out = out " " r " " g " " b " " a " " ((r + g) % 256)
+        }
+      }
+      print out " "
+    }'
+}
+
+dump_bytes() {
+  fmt="$1"
+  shift
+  ${MAGICK} "$@" -depth 8 "${fmt}:-" | od -An -v -tu1 | tr -s ' \n' ' '
+}
+
+# 1. 1-channel Grayscale downscale (min_x > 0, max_x < sw-1)
+${MAGICK} sample_rgba_out.miff -channel R -separate +channel -colorspace Gray \
+  MIFF:sample_gray_out.miff
+actual="$(dump_bytes GRAY sample_gray_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge GRAY)"
+check "1-ch gray downscale" "$actual" "$expect"
+
+# 2. 1-channel Grayscale upscale
+actual="$(dump_bytes GRAY sample_gray_out.miff -sample 25x19!)"
+expect="$(ref_rgba 16 12 25 19 0.5 0.5 edge GRAY)"
+check "1-ch gray upscale" "$actual" "$expect"
+
+# 3. 2-channel Grayscale + Alpha downscale
+${MAGICK} sample_rgba_out.miff -channel A -separate +channel MIFF:sample_alpha_out.miff
+${MAGICK} sample_gray_out.miff sample_alpha_out.miff -alpha off -compose CopyOpacity \
+  -composite MIFF:sample_graya_out.miff
+actual="$(${MAGICK} sample_graya_out.miff -sample 4x3! -depth 8 RGBA:- | \
+  od -An -v -tu1 | tr -s ' \n' ' ' | \
+  awk '{for(i=1;i<=NF;i+=4) printf " %d %d",$i,$(i+3)} END{print " "}')"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge GRAYA)"
+check "2-ch gray+alpha downscale" "$actual" "$expect"
+
+# 4. 3-channel sRGB opaque downscale
+${MAGICK} sample_rgba_out.miff -alpha off MIFF:sample_rgb_out.miff
+actual="$(dump_bytes RGB sample_rgb_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge RGB)"
+check "3-ch sRGB downscale" "$actual" "$expect"
+
+# 5. 3-channel sRGB opaque upscale
+actual="$(dump_bytes RGB sample_rgb_out.miff -sample 25x19!)"
+expect="$(ref_rgba 16 12 25 19 0.5 0.5 edge RGB)"
+check "3-ch sRGB upscale" "$actual" "$expect"
+
+# 6. 4-channel RGBA downscale
+actual="$(dump_bytes RGBA sample_rgba_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge RGBA)"
+check "4-ch RGBA downscale" "$actual" "$expect"
+
+# 7. 4-channel RGBA upscale
+actual="$(dump_bytes RGBA sample_rgba_out.miff -sample 25x19!)"
+expect="$(ref_rgba 16 12 25 19 0.5 0.5 edge RGBA)"
+check "4-ch RGBA upscale" "$actual" "$expect"
+
+# 8. 4-channel CMYK opaque downscale
+${MAGICK} -size 16x12 xc: -colorspace CMYK -alpha off -depth 8 \
+  -channel C -fx '(i*16+5)/255' \
+  -channel M -fx '(j*20+7)/255' \
+  -channel Y -fx 'mod(i*7+j*13,256)/255' \
+  -channel K -fx '(255-mod(i*11+j*5,200))/255' \
+  +channel MIFF:sample_cmyk_out.miff
+actual="$(dump_bytes CMYK sample_cmyk_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge CMYK)"
+check "4-ch CMYK downscale" "$actual" "$expect"
+
+# 9. 5-channel CMYKA downscale
+${MAGICK} sample_cmyk_out.miff -alpha set -channel A \
+  -fx 'mod((i*16+5)+(j*20+7),256)/255' +channel MIFF:sample_cmyka_out.miff
+actual="$(dump_bytes CMYKA sample_cmyka_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge CMYKA)"
+check "5-ch CMYKA downscale" "$actual" "$expect"
+
+# 10. 6-channel CMYKA + write mask (exercises >5-channel default loop & buffered cache)
+${MAGICK} -size 16x12 xc:black -fill white -draw 'rectangle 0,0 7,11' \
+  -depth 8 MIFF:sample_mask_out.miff
+actual="$(dump_bytes CMYKA sample_cmyka_out.miff -write-mask sample_mask_out.miff \
+  -sample 4x3! +write-mask)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge CMYKA)"
+check "6-ch CMYKA+writemask downscale" "$actual" "$expect"
+
+# 11. 6-channel CMYKA write-mask channel itself is sampled (channel index 5)
+actual="$(${MAGICK} sample_cmyka_out.miff -write-mask sample_mask_out.miff \
+  -sample 4x3! -alpha off -channel C -negate +channel +write-mask -channel C -separate \
+  +channel -depth 8 GRAY:- | od -An -v -tu1 | tr -s ' \n' ' ')"
+expect=" 21 85 106 42 21 85 106 42 21 85 106 42 "
+check "6-ch CMYKA write-mask channel sampled" "$actual" "$expect"
+
+# 12. Colormapped (PseudoClass) image preserves palette colors without blending
+${MAGICK} -size 1x1 'xc:#c80000' 'xc:#00c800' 'xc:#0000c8' 'xc:#c8c800' \
+  +append -type Palette MIFF:sample_pal_out.miff
+actual="$(dump_bytes RGB sample_pal_out.miff -sample 8x2!)"
+expect=" 200 0 0 200 0 0 0 200 0 0 200 0 0 0 200 0 0 200 200 200 0 200 200 0 200 0 0 200 0 0 0 200 0 0 200 0 0 0 200 0 0 200 200 200 0 200 200 0 "
+check "PseudoClass palette upscale" "$actual" "$expect"
+
+# 13. sample:offset=0
+actual="$(dump_bytes RGBA sample_rgba_out.miff -define sample:offset=0 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 0.0 0.0 edge RGBA)"
+check "sample:offset=0" "$actual" "$expect"
+
+# 14. sample:offset=100
+actual="$(dump_bytes RGBA sample_rgba_out.miff -define sample:offset=100 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 1.0 1.0 edge RGBA)"
+check "sample:offset=100" "$actual" "$expect"
+
+# 15. Asymmetric sample:offset=25x75
+actual="$(dump_bytes RGBA sample_rgba_out.miff -define sample:offset=25x75 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 0.25 0.75 edge RGBA)"
+check "sample:offset=25x75" "$actual" "$expect"
+
+# 16. Out-of-bounds negative X with in-bounds Y (Tile virtual pixel)
+actual="$(dump_bytes RGBA sample_rgba_out.miff -virtual-pixel Tile \
+  -define sample:offset=-200x50 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 -2.0 0.5 tile RGBA)"
+check "oob neg X (Tile)" "$actual" "$expect"
+
+# 17. Out-of-bounds positive X with in-bounds Y (Mirror virtual pixel)
+actual="$(dump_bytes RGBA sample_rgba_out.miff -virtual-pixel Mirror \
+  -define sample:offset=250x50 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 2.5 0.5 mirror RGBA)"
+check "oob pos X (Mirror)" "$actual" "$expect"
+
+# 18. In-bounds X with out-of-bounds negative Y (Tile)
+actual="$(dump_bytes RGBA sample_rgba_out.miff -virtual-pixel Tile \
+  -define sample:offset=50x-200 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 0.5 -2.0 tile RGBA)"
+check "oob neg Y (Tile)" "$actual" "$expect"
+
+# 19. In-bounds X with out-of-bounds positive Y (Mirror)
+actual="$(dump_bytes RGBA sample_rgba_out.miff -virtual-pixel Mirror \
+  -define sample:offset=50x250 -sample 5x4!)"
+expect="$(ref_rgba 16 12 5 4 0.5 2.5 mirror RGBA)"
+check "oob pos Y (Mirror)" "$actual" "$expect"
+
+# 20. Write-mask + out-of-bounds Background virtual pixel (buffered staging safety)
+actual="$(dump_bytes RGBA sample_rgba_out.miff -write-mask sample_mask_out.miff \
+  -background 'rgba(12,34,56,1)' -virtual-pixel Background \
+  -define sample:offset=-150x50 -sample 5x4! +write-mask)"
+expect="$(ref_rgba 16 12 5 4 -1.5 0.5 bg RGBA)"
+check "write-mask + oob Background" "$actual" "$expect"
+
+# 21. Disk-backed pixel cache (in-bounds and out-of-bounds) + edge 1x1 size
+actual="$(dump_bytes RGBA -limit memory 1B -limit map 1B sample_rgba_out.miff -sample 4x3!)"
+expect="$(ref_rgba 16 12 4 3 0.5 0.5 edge RGBA)"
+actual2="$(dump_bytes RGBA -limit memory 1B -limit map 1B sample_rgba_out.miff \
+  -virtual-pixel Tile -define sample:offset=-150x50 -sample 5x4!)"
+expect2="$(ref_rgba 16 12 5 4 -1.5 0.5 tile RGBA)"
+actual3="$(dump_bytes RGBA sample_rgba_out.miff -sample 1x1!)"
+expect3="$(ref_rgba 16 12 1 1 0.5 0.5 edge RGBA)"
+if [ "X$actual" = "X$expect" ] && [ "X$actual2" = "X$expect2" ] && \
+   [ "X$actual3" = "X$expect3" ]; then
+  echo "ok"
+else
+  echo "not ok # disk cache and 1x1 edge cases"
+fi
+
+# 22-25. Out-of-bounds Random virtual pixels sample independently per output pixel
+# (a buggy scanline fetch of width <= 16 could emit at most 16 unique colors;
+# 64 independent draws from 192 distinct RGB colors yield ~54 unique colors).
+check_random_oob() {
+  label="$1"
+  offset="$2"
+  uniq="$(${MAGICK} sample_rgb_out.miff -virtual-pixel Random \
+    -define "sample:offset=${offset}" -sample 64x1! -format '%k' info:)"
+  if [ -n "$uniq" ] && [ "$uniq" -gt 16 ]; then
+    echo "ok"
+  else
+    echo "not ok # $label: unique=$uniq (expected > 16)"
+  fi
+}
+check_random_oob "oob neg X Random per-pixel" "-7000x50"
+check_random_oob "oob pos X Random per-pixel" "7000x50"
+check_random_oob "oob neg Y Random per-pixel" "50x-7000"
+check_random_oob "oob pos Y Random per-pixel" "50x7000"
+
+rm -f sample_rgba_out.miff sample_gray_out.miff sample_alpha_out.miff \
+  sample_graya_out.miff sample_rgb_out.miff sample_cmyk_out.miff \
+  sample_cmyka_out.miff sample_mask_out.miff sample_pal_out.miff
+:
