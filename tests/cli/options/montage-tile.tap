@@ -39,9 +39,10 @@ ${limit} ${MONTAGE} rose: -tile 4294967296x4294967296 null: \
 check "overflowing tile count" "$?" "1"
 
 # A huge tile count finishes instead of looping over every empty row.
+# The pixel cache of that size cannot be allocated, which is an error.
 ${limit} ${MONTAGE} rose: -tile 1000000000x1000000000 null: \
   >/dev/null 2>&1
-check "huge tile count" "$?" "0"
+check "huge tile count" "$?" "1"
 
 # The grid still pads the last row and column as before.
 actual=`${MONTAGE} rose: -tile 3x2 -format '%wx%h' info: 2>&1`

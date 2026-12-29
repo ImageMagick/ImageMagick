@@ -3209,7 +3209,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clCreateBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clCreateBuffer failed.",".");
     goto cleanup;
   }
 
@@ -3221,7 +3221,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (SetImageStorageClass(filteredImage,DirectClass,exception) != MagickTrue)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "CloneImage failed.", ".");
+      ResourceLimitWarning, "CloneImage failed.", ".");
     goto cleanup;
   }
   filteredImage_view=AcquireAuthenticCacheView(filteredImage,exception);
@@ -3252,7 +3252,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clCreateBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clCreateBuffer failed.",".");
     goto cleanup;
   }
 
@@ -3263,7 +3263,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clCreateBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clCreateBuffer failed.",".");
     goto cleanup;
   }
 
@@ -3275,7 +3275,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clEnqueueMapBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clEnqueueMapBuffer failed.",".");
     goto cleanup;
   }
   for (i = 0; i < width; i++)
@@ -3297,7 +3297,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clCreateBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clCreateBuffer failed.",".");
     goto cleanup;
   }
 
@@ -3306,7 +3306,7 @@ static Image* ComputeMotionBlurImage(const Image *image,MagickCLEnv clEnv,
   if (clStatus != CL_SUCCESS)
   {
     (void) ThrowMagickException(exception, GetMagickModule(),
-      ResourceLimitError, "clEnv->library->clEnqueueMapBuffer failed.",".");
+      ResourceLimitWarning, "clEnv->library->clEnqueueMapBuffer failed.",".");
     goto cleanup;
   }
   for (i = 0; i < width; i++)

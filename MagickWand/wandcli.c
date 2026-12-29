@@ -244,7 +244,7 @@ WandExport MagickBooleanType CLICatchException(MagickCLI *cli_wand,
     Note pipelined options may like more control over this level
   */
 
-  status=cli_wand->wand.exception->severity > ErrorException ? MagickTrue :
+  status=cli_wand->wand.exception->severity >= ErrorException ? MagickTrue :
     MagickFalse;
 
   if (cli_wand->wand.exception->severity >= WarningException)
