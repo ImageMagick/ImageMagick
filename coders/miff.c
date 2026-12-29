@@ -1778,7 +1778,38 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
         int
           code;
 
-        code=(int) lzma_code(&lzma_info,LZMA_FINISH);
+        /*
+          Read the end of the stream, the next image starts after it.
+        */
+        code=LZMA_OK;
+        while ((status != MagickFalse) && (code == LZMA_OK))
+        {
+          if (lzma_info.avail_in == 0)
+            {
+              MagickOffsetType
+                offset;
+
+              offset=TellBlob(image);
+              if ((MagickSizeType) (offset+4) > GetBlobSize(image))
+                break;
+              length=(size_t) ReadBlobMSBLong(image);
+              if ((length == 0) || (length > compress_extent))
+                {
+                  /*
+                    Earlier versions do not always write the last few bytes.
+                  */
+                  if (SeekBlob(image,offset,SEEK_SET) < 0)
+                    status=MagickFalse;
+                  break;
+                }
+              lzma_info.next_in=compress_pixels;
+              lzma_info.avail_in=(size_t) ReadBlob(image,length,
+                compress_pixels);
+              if (lzma_info.avail_in != length)
+                break;
+            }
+          code=(int) lzma_code(&lzma_info,LZMA_RUN);
+        }
         if ((code != LZMA_STREAM_END) && (code != LZMA_OK))
           status=MagickFalse;
         lzma_end(&lzma_info);
@@ -2938,10 +2969,10 @@ static MagickBooleanType WriteMIFFImage(const ImageInfo *image_info,
           if (status == MagickFalse)
             break;
           lzma_info.next_out=compress_pixels;
-          lzma_info.avail_out=packet_size*image->columns;
+          lzma_info.avail_out=LZMAMaxExtent(packet_size*image->columns);
           code=(int) lzma_code(&lzma_info,LZMA_FINISH);
           length=(size_t) (lzma_info.next_out-compress_pixels);
-          if (length > 6)
+          if (length != 0)
             {
               (void) WriteBlobMSBLong(image,(unsigned int) length);
               (void) WriteBlob(image,length,compress_pixels);
