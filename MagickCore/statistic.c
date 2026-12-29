@@ -311,7 +311,7 @@ static double ApplyEvaluateOperator(RandomInfo *random_info,const Quantum pixel,
     }
     case InverseLogEvaluateOperator:
     {
-      result=(double) QuantumRange*pow((value+1.0),QuantumScale*(double) pixel-1.0)*
+      result=(double) QuantumRange*(pow((value+1.0),QuantumScale*(double) pixel)-1.0)*
         MagickSafeReciprocal(value);
       break;
     }

@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the evaluate option.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# InverseLog computes ((value+1)^u-1)/value, so black stays black and white
+# stays white.
+result=`${MAGICK} -size 1x1 xc:black -evaluate InverseLog 10 \
+  -format '%[fx:abs(mean)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+result=`${MAGICK} -size 1x1 xc:white -evaluate InverseLog 10 \
+  -format '%[fx:abs(mean-1)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# (sqrt(11)-1)/10 = 0.23166
+result=`${MAGICK} -size 1x1 'xc:gray(50%)' -evaluate InverseLog 10 \
+  -format '%[fx:abs(mean-0.23166)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# InverseLog undoes Log with the same value.
+result=`${MAGICK} -size 1x1 'xc:gray(25%)' -evaluate Log 10 \
+  -evaluate InverseLog 10 -format '%[fx:abs(mean-0.25)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+:
