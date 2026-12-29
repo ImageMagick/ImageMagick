@@ -92,6 +92,7 @@ TESTS_TESTS = \
   tests/cli/mogrify.tap \
   tests/cli/options/montage-tile.tap \
   tests/cli/options/morphology.tap \
+  tests/cli/coders/mat-compressed.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/palm.tap \
   tests/cli/coders/pam.tap \
