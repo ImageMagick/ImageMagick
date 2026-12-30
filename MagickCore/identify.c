@@ -132,8 +132,8 @@
 %
 */
 
-static ChannelStatistics *GetLocationStatistics(const Image *image,
-  const StatisticType type,ExceptionInfo *exception)
+static ChannelStatistics *GetLocationStatistics(const Image *image,const StatisticType type,
+  ExceptionInfo *exception)
 {
   ChannelStatistics
     *channel_statistics;
@@ -146,16 +146,15 @@ static ChannelStatistics *GetLocationStatistics(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  channel_statistics=(ChannelStatistics *) AcquireQuantumMemory(
-    MaxPixelChannels+1,sizeof(*channel_statistics));
+  channel_statistics=(ChannelStatistics *) AcquireQuantumMemory(MaxPixelChannels+1,
+    sizeof(*channel_statistics));
   if (channel_statistics == (ChannelStatistics *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
       return(channel_statistics);
     }
-  (void) memset(channel_statistics,0,(MaxPixelChannels+1)*
-    sizeof(*channel_statistics));
+  (void) memset(channel_statistics,0,(MaxPixelChannels+1)*sizeof(*channel_statistics));
   for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
   {
     switch (type)
@@ -183,7 +182,7 @@ static ChannelStatistics *GetLocationStatistics(const Image *image,
 
     p=GetVirtualPixels(image,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      return((ChannelStatistics *) RelinquishMagickMemory(channel_statistics));
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       if (GetPixelReadMask(image,p) <= (QuantumRange/2))
@@ -217,7 +216,42 @@ static ChannelStatistics *GetLocationStatistics(const Image *image,
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
+  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
+  {
+    /*
+      Channels without a sample (e.g. all pixels are masked) have no extrema.
+    */
+    if (channel_statistics[i].maxima == -MagickMaximumValue)
+      channel_statistics[i].maxima=0.0;
+    if (channel_statistics[i].minima == MagickMaximumValue)
+      channel_statistics[i].minima=0.0;
+  }
   return(channel_statistics);
+}
+
+static void FormatColorTuple(const PixelInfo *pixel,
+  const ComplianceType compliance,char *tuple)
+{
+  /*
+    Format the color components as (red,green,blue[,black][,alpha]).
+  */
+  (void) CopyMagickString(tuple,"(",MagickPathExtent);
+  ConcatenateColorComponent(pixel,RedPixelChannel,compliance,tuple);
+  (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
+  ConcatenateColorComponent(pixel,GreenPixelChannel,compliance,tuple);
+  (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
+  ConcatenateColorComponent(pixel,BluePixelChannel,compliance,tuple);
+  if (pixel->colorspace == CMYKColorspace)
+    {
+      (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
+      ConcatenateColorComponent(pixel,BlackPixelChannel,compliance,tuple);
+    }
+  if (pixel->alpha_trait != UndefinedPixelTrait)
+    {
+      (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
+      ConcatenateColorComponent(pixel,AlphaPixelChannel,compliance,tuple);
+    }
+  (void) ConcatenateMagickString(tuple,")",MagickPathExtent);
 }
 
 static ssize_t PrintChannelFeatures(FILE *file,const PixelChannel channel,
@@ -313,8 +347,8 @@ static ssize_t PrintChannelLocations(FILE *file,const Image *image,
       break;
     }
   }
-  (void) FormatLocaleFile(file,"  %s: %.*g (%.*g)",name,GetMagickPrecision(),
-    target,GetMagickPrecision(),QuantumScale*target);
+  (void) FormatLocaleFile(file,"  %s: %.*g (%.*g)",name,GetMagickPrecision(),target,
+    GetMagickPrecision(),QuantumScale*target);
   n=0;
   traits=GetPixelChannelTraits(image,channel);
   if (traits == UndefinedPixelTrait)
@@ -345,14 +379,13 @@ static ssize_t PrintChannelLocations(FILE *file,const Image *image,
           p+=(ptrdiff_t) GetPixelChannels(image);
           continue;
         }
-      match=fabs((double) p[offset]-target) < MagickEpsilon ? MagickTrue :
-        MagickFalse;
+      match=fabs((double) p[offset]-target) < MagickEpsilon ? MagickTrue : MagickFalse;
       if (match != MagickFalse)
         {
-          if ((locations != 0) && (n >= (ssize_t) locations))
-            break;
           (void) FormatLocaleFile(file," %.17g,%.17g",(double) x,(double) y);
           n++;
+          if ((locations != 0) && ((size_t) n >= locations))
+            break;
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -364,12 +397,11 @@ static ssize_t PrintChannelLocations(FILE *file,const Image *image,
   return(n);
 }
 
-static ssize_t PrintChannelMoments(FILE *file,const PixelChannel channel,
-  const char *name,const double scale,const ChannelMoments *channel_moments)
+static ssize_t PrintChannelMoments(FILE *file,const PixelChannel channel,const char *name,
+  const double scale,const ChannelMoments *channel_moments)
 {
   double
-    powers[MaximumNumberOfImageMoments] =
-      { 1.0, 2.0, 3.0, 3.0, 6.0, 4.0, 6.0, 4.0 };
+    powers[MaximumNumberOfImageMoments] = { 1.0, 2.0, 3.0, 3.0, 6.0, 4.0, 6.0, 4.0 };
 
   ssize_t
     i;
@@ -378,24 +410,22 @@ static ssize_t PrintChannelMoments(FILE *file,const PixelChannel channel,
     n;
 
   n=FormatLocaleFile(file,"    %s:\n",name);
-  n+=FormatLocaleFile(file,"      Centroid: %.*g,%.*g\n",
-    GetMagickPrecision(),channel_moments[channel].centroid.x,
-    GetMagickPrecision(),channel_moments[channel].centroid.y);
-  n+=FormatLocaleFile(file,"      Ellipse Semi-Major/Minor axis: %.*g,%.*g\n",
-    GetMagickPrecision(),channel_moments[channel].ellipse_axis.x,
-    GetMagickPrecision(),channel_moments[channel].ellipse_axis.y);
-  n+=FormatLocaleFile(file,"      Ellipse angle: %.*g\n",
-    GetMagickPrecision(),channel_moments[channel].ellipse_angle);
-  n+=FormatLocaleFile(file,"      Ellipse eccentricity: %.*g\n",
-    GetMagickPrecision(),channel_moments[channel].ellipse_eccentricity);
-  n+=FormatLocaleFile(file,"      Ellipse intensity: %.*g (%.*g)\n",
-    GetMagickPrecision(),pow(scale,powers[0])*
-    channel_moments[channel].ellipse_intensity,GetMagickPrecision(),
+  n+=FormatLocaleFile(file,"      Centroid: %.*g,%.*g\n",GetMagickPrecision(),
+    channel_moments[channel].centroid.x,GetMagickPrecision(),channel_moments[channel].centroid.y);
+  n+=FormatLocaleFile(file,"      Ellipse Semi-Major/Minor axis: %.*g,%.*g\n",GetMagickPrecision(),
+    channel_moments[channel].ellipse_axis.x,GetMagickPrecision(),
+    channel_moments[channel].ellipse_axis.y);
+  n+=FormatLocaleFile(file,"      Ellipse angle: %.*g\n",GetMagickPrecision(),
+    channel_moments[channel].ellipse_angle);
+  n+=FormatLocaleFile(file,"      Ellipse eccentricity: %.*g\n",GetMagickPrecision(),
+    channel_moments[channel].ellipse_eccentricity);
+  n+=FormatLocaleFile(file,"      Ellipse intensity: %.*g (%.*g)\n",GetMagickPrecision(),
+    pow(scale,powers[0])*channel_moments[channel].ellipse_intensity,GetMagickPrecision(),
     channel_moments[channel].ellipse_intensity);
   for (i=0; i < MaximumNumberOfImageMoments; i++)
-    n+=FormatLocaleFile(file,"      I%.17g: %.*g (%.*g)\n",i+1.0,
-      GetMagickPrecision(),channel_moments[channel].invariant[i]/pow(scale,
-      powers[i]),GetMagickPrecision(),channel_moments[channel].invariant[i]);
+    n+=FormatLocaleFile(file,"      I%.17g: %.*g (%.*g)\n",i+1.0,GetMagickPrecision(),
+      channel_moments[channel].invariant[i]/pow(scale,powers[i]),GetMagickPrecision(),
+      channel_moments[channel].invariant[i]);
   return(n);
 }
 
@@ -411,8 +441,8 @@ static ssize_t PrintChannelPerceptualHash(const Image *image,FILE *file,
   (void) FormatLocaleFile(file,"  Channel perceptual hash: ");
   for (i=0; i < (ssize_t) channel_phash[0].number_colorspaces; i++)
   {
-    (void) FormatLocaleFile(file,"%s",CommandOptionToMnemonic(
-      MagickColorspaceOptions,(ssize_t) channel_phash[0].colorspace[i]));
+    (void) FormatLocaleFile(file,"%s",CommandOptionToMnemonic(MagickColorspaceOptions,
+      (ssize_t) channel_phash[0].colorspace[i]));
     if (i < (ssize_t) (channel_phash[0].number_colorspaces-1))
       (void) FormatLocaleFile(file,", ");
   }
@@ -444,8 +474,7 @@ static ssize_t PrintChannelPerceptualHash(const Image *image,FILE *file,
       n+=FormatLocaleFile(file,"      PH%.17g: ",(double) j+1);
       for (k=0; k < (ssize_t) channel_phash[0].number_colorspaces; k++)
       {
-        n+=FormatLocaleFile(file,"%.*g",GetMagickPrecision(),
-          channel_phash[channel].phash[k][j]);
+        n+=FormatLocaleFile(file,"%.*g",GetMagickPrecision(),channel_phash[channel].phash[k][j]);
         if (k < (ssize_t) (channel_phash[0].number_colorspaces-1))
           n+=FormatLocaleFile(file,", ");
       }
@@ -459,7 +488,7 @@ static ssize_t PrintChannelStatistics(FILE *file,const PixelChannel channel,
   const char *name,const double scale,
   const ChannelStatistics *channel_statistics)
 {
-#define StatisticsFormat "    %s:\n      min: %.*g  (%.*g)\n      " \
+#define StatisticsFormat "    %s:\n      min: %.*g (%.*g)\n      " \
   "max: %.*g (%.*g)\n      mean: %.*g (%.*g)\n      median: %.*g (%.*g)\n      " \
   "standard deviation: %.*g (%.*g)\n      kurtosis: %.*g\n      " \
   "skewness: %.*g\n      entropy: %.*g\n"
@@ -467,24 +496,73 @@ static ssize_t PrintChannelStatistics(FILE *file,const PixelChannel channel,
   ssize_t
     n;
 
-  n=FormatLocaleFile(file,StatisticsFormat,name,GetMagickPrecision(),
-    (double) ClampToQuantum((MagickRealType) (scale*
-    channel_statistics[channel].minima)),GetMagickPrecision(),
-    channel_statistics[channel].minima/(double) QuantumRange,
+  n=FormatLocaleFile(file,StatisticsFormat,name,GetMagickPrecision(),(double)
+    ClampToQuantum((MagickRealType) (scale*channel_statistics[channel].minima)),
+    GetMagickPrecision(),channel_statistics[channel].minima/(double) QuantumRange,
     GetMagickPrecision(),(double) ClampToQuantum((MagickRealType) (scale*
-    channel_statistics[channel].maxima)),GetMagickPrecision(),
-    channel_statistics[channel].maxima/(double) QuantumRange,
-    GetMagickPrecision(),scale*channel_statistics[channel].mean,
-    GetMagickPrecision(),channel_statistics[channel].mean/(double) QuantumRange,
-    GetMagickPrecision(),scale*channel_statistics[channel].median,
+    channel_statistics[channel].maxima)),GetMagickPrecision(),channel_statistics[channel].maxima/
+    (double) QuantumRange, GetMagickPrecision(),scale*channel_statistics[channel].mean,
+    GetMagickPrecision(),channel_statistics[channel].mean/(double)
+    QuantumRange, GetMagickPrecision(),scale*channel_statistics[channel].median,
     GetMagickPrecision(),channel_statistics[channel].median/(double) QuantumRange,
     GetMagickPrecision(),scale*channel_statistics[channel].standard_deviation,
-    GetMagickPrecision(),channel_statistics[channel].standard_deviation/
-    (double) QuantumRange,GetMagickPrecision(),
-    channel_statistics[channel].kurtosis,GetMagickPrecision(),
-    channel_statistics[channel].skewness,GetMagickPrecision(),
-    channel_statistics[channel].entropy);
+    GetMagickPrecision(),channel_statistics[channel].standard_deviation/(double)
+    QuantumRange,GetMagickPrecision(), channel_statistics[channel].kurtosis,GetMagickPrecision(),
+    channel_statistics[channel].skewness,GetMagickPrecision(),channel_statistics[channel].entropy);
   return(n);
+}
+
+static int HistogramCompare(const void *x,const void *y)
+{
+  const PixelInfo
+    *color_1 = (const PixelInfo *) x,
+    *color_2 = (const PixelInfo *) y;
+
+  /*
+    Same order as GetNumberColors(): by color, then by descending count.
+  */
+  if (color_1->red != color_2->red)
+    return(color_1->red < color_2->red ? -1 : 1);
+  if (color_1->green != color_2->green)
+    return(color_1->green < color_2->green ? -1 : 1);
+  if (color_1->blue != color_2->blue)
+    return(color_1->blue < color_2->blue ? -1 : 1);
+  if (color_1->count != color_2->count)
+    return(color_1->count > color_2->count ? -1 : 1);
+  if (color_1->black != color_2->black)
+    return(color_1->black < color_2->black ? -1 : 1);
+  if (color_1->alpha != color_2->alpha)
+    return(color_1->alpha < color_2->alpha ? -1 : 1);
+  return(0);
+}
+
+static void PrintHistogram(FILE *file,const Image *image,PixelInfo *histogram,
+  const size_t number_colors,ExceptionInfo *exception)
+{
+  char
+    color[MagickPathExtent],
+    hex[MagickPathExtent],
+    tuple[MagickPathExtent];
+
+  ssize_t
+    i;
+
+  /*
+    Print the histogram in the same format as GetNumberColors().
+  */
+  qsort((void *) histogram,number_colors,sizeof(*histogram),HistogramCompare);
+  for (i=0; i < (ssize_t) number_colors; i++)
+  {
+    PixelInfo
+      pixel;
+
+    pixel=histogram[i];
+    FormatColorTuple(&pixel,NoCompliance,tuple);
+    (void) QueryColorname(image,&pixel,SVGCompliance,color,exception);
+    GetColorTuple(&pixel,MagickTrue,hex);
+    (void) FormatLocaleFile(file,"    %10.20g: %s %s %s\n",(double)
+      ((MagickOffsetType) pixel.count),tuple,hex,color);
+  }
 }
 
 MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
@@ -570,10 +648,15 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
         statistic_type;
 
       /*
-        Display minimum, maximum, or mean pixel locations.
+        Display minimum or maximum pixel locations.
       */
-      statistic_type=(StatisticType) ParseCommandOption(MagickStatisticOptions,
-        MagickFalse,locate);
+      statistic_type=(StatisticType) ParseCommandOption(MagickStatisticOptions,MagickFalse,locate);
+      if ((statistic_type != MaximumStatistic) && (statistic_type != MinimumStatistic))
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+            "UnrecognizedStatisticType","`%s'",locate);
+          return(MagickFalse);
+        }
       limit=GetImageArtifact(image,"identify:limit");
       locations=0;
       if (limit != (const char *) NULL)
@@ -588,58 +671,63 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
         case sRGBColorspace:
         {
           if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,RedPixelChannel,"Red",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,RedPixelChannel,"Red",statistic_type,
+              locations,channel_statistics);
           if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,GreenPixelChannel,"Green",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,GreenPixelChannel,"Green",statistic_type,
+              locations,channel_statistics);
           if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,BluePixelChannel,"Blue",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,BluePixelChannel,"Blue",statistic_type,
+              locations,channel_statistics);
           break;
         }
         case CMYKColorspace:
         {
           if ((GetPixelCyanTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,CyanPixelChannel,"Cyan",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,CyanPixelChannel,"Cyan",statistic_type,
+              locations,channel_statistics);
           if ((GetPixelMagentaTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,MagentaPixelChannel,
-              "Magenta",statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,MagentaPixelChannel,"Magenta",statistic_type,
+              locations,channel_statistics);
           if ((GetPixelYellowTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,YellowPixelChannel,"Yellow",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,YellowPixelChannel,"Yellow",statistic_type,
+              locations,channel_statistics);
           if ((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,BlackPixelChannel,"Black",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,BlackPixelChannel,"Black",statistic_type,
+              locations,channel_statistics);
           break;
         }
         case LinearGRAYColorspace:
         case GRAYColorspace:
         {
           if ((GetPixelGrayTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelLocations(file,image,GrayPixelChannel,"Gray",
-              statistic_type,locations,channel_statistics);
+            (void) PrintChannelLocations(file,image,GrayPixelChannel,"Gray",statistic_type,
+              locations,channel_statistics);
           break;
         }
         default:
         {
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
+            char
+              label[MagickPathExtent];
+
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) != 0)
-              (void) PrintChannelLocations(file,image,channel,"Channel",
-                statistic_type,locations,channel_statistics);
+            if (((traits & UpdatePixelTrait) != 0) && (channel != AlphaPixelChannel))
+              {
+                (void) FormatLocaleString(label,MagickPathExtent,"Channel %.17g",(double) i);
+                (void) PrintChannelLocations(file,image,channel,label,statistic_type,locations,
+                  channel_statistics);
+              }
           }
           break;
         }
       }
       if (image->alpha_trait != UndefinedPixelTrait)
-        (void) PrintChannelLocations(file,image,AlphaPixelChannel,"Alpha",
-          statistic_type,locations,channel_statistics);
-      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-        channel_statistics);
+        (void) PrintChannelLocations(file,image,AlphaPixelChannel,"Alpha",statistic_type,
+          locations,channel_statistics);
+      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(channel_statistics);
       (void) fflush(file);
       return(ferror(file) != 0 ? MagickFalse : MagickTrue);
     }
@@ -659,59 +747,46 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
           (image->scene == 0))
         (void) FormatLocaleFile(file,"%s ",image->filename);
       else
-        (void) FormatLocaleFile(file,"%s[%.17g] ",image->filename,(double)
-          image->scene);
+        (void) FormatLocaleFile(file,"%s[%.17g] ",image->filename,(double) image->scene);
       (void) FormatLocaleFile(file,"%s ",image->magick);
       if ((image->magick_columns != 0) || (image->magick_rows != 0))
-        if ((image->magick_columns != image->columns) ||
-            (image->magick_rows != image->rows))
-          (void) FormatLocaleFile(file,"%.17gx%.17g=>",(double)
-            image->magick_columns,(double) image->magick_rows);
-      (void) FormatLocaleFile(file,"%.17gx%.17g ",(double) image->columns,
-        (double) image->rows);
+        if ((image->magick_columns != image->columns) || (image->magick_rows != image->rows))
+          (void) FormatLocaleFile(file,"%.17gx%.17g=>",(double) image->magick_columns,
+            (double) image->magick_rows);
+      (void) FormatLocaleFile(file,"%.17gx%.17g ",(double) image->columns,(double) image->rows);
       if ((image->page.width != 0) || (image->page.height != 0) ||
           (image->page.x != 0) || (image->page.y != 0))
-        (void) FormatLocaleFile(file,"%.17gx%.17g%+.20g%+.20g ",(double)
-          image->page.width,(double) image->page.height,(double) image->page.x,
-          (double) image->page.y);
+        (void) FormatLocaleFile(file,"%.17gx%.17g%+.20g%+.20g ",(double) image->page.width,
+          (double) image->page.height,(double) image->page.x,(double) image->page.y);
       (void) FormatLocaleFile(file,"%.17g-bit ",(double) image->depth);
       if (image->type != UndefinedType)
-        (void) FormatLocaleFile(file,"%s ",CommandOptionToMnemonic(
-          MagickTypeOptions,(ssize_t) image->type));
+        (void) FormatLocaleFile(file,"%s ",CommandOptionToMnemonic(MagickTypeOptions,
+          (ssize_t) image->type));
       if (colorspace != UndefinedColorspace)
-        (void) FormatLocaleFile(file,"%s ",CommandOptionToMnemonic(
-          MagickColorspaceOptions,(ssize_t) colorspace));
+        (void) FormatLocaleFile(file,"%s ",CommandOptionToMnemonic(MagickColorspaceOptions,
+          (ssize_t) colorspace));
       if (image->storage_class == DirectClass)
         {
           if (image->total_colors != 0)
-            {
-              (void) FormatMagickSize(image->total_colors,MagickFalse,"B",
-                MagickPathExtent,buffer);
-              (void) FormatLocaleFile(file,"%s ",buffer);
-            }
+            (void) FormatLocaleFile(file,"%.17gc ",(double) image->total_colors);
         }
       else
         if (image->total_colors <= image->colors)
-          (void) FormatLocaleFile(file,"%.17gc ",(double)
-            image->colors);
+          (void) FormatLocaleFile(file,"%.17gc ",(double) image->colors);
         else
-          (void) FormatLocaleFile(file,"%.17g=>%.17gc ",(double)
-            image->total_colors,(double) image->colors);
+          (void) FormatLocaleFile(file,"%.17g=>%.17gc ",(double) image->total_colors,
+            (double) image->colors);
       if (image->error.mean_error_per_pixel != 0.0)
-        (void) FormatLocaleFile(file,"%.17g/%f/%fdb ",(double)
-          (image->error.mean_error_per_pixel+0.5),
-          image->error.normalized_mean_error,
-          image->error.normalized_maximum_error);
+        (void) FormatLocaleFile(file,"%.17g/%f/%fdb ",floor(image->error.mean_error_per_pixel+0.5),
+          image->error.normalized_mean_error,image->error.normalized_maximum_error);
       if (image->extent != 0)
         {
-          (void) FormatMagickSize(image->extent,MagickTrue,"B",
-            MagickPathExtent,buffer);
+          (void) FormatMagickSize(image->extent,MagickTrue,"B",MagickPathExtent,buffer);
           (void) FormatLocaleFile(file,"%s ",buffer);
         }
-      (void) FormatLocaleFile(file,"%0.3fu %lu:%02lu.%03lu",user_time,
-        (unsigned long) (elapsed_time/60.0),(unsigned long) floor(fmod(
-        elapsed_time,60.0)),(unsigned long) (1000.0*(elapsed_time-
-        floor(elapsed_time))));
+      (void) FormatLocaleFile(file,"%0.3fu %lu:%02lu.%03lu",user_time,(unsigned long)
+        (elapsed_time/60.0),(unsigned long) floor(fmod(elapsed_time,60.0)),(unsigned long)
+        (1000.0*(elapsed_time-floor(elapsed_time))));
       (void) FormatLocaleFile(file,"\n");
       (void) fflush(file);
       return(ferror(file) != 0 ? MagickFalse : MagickTrue);
@@ -759,6 +834,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
     {
       static const char *rwx[] =
         { "---", "--x", "-w-", "-wx", "r--", "r-x", "rw-", "rwx"};
+
       (void) FormatLocaleFile(file,"  Permissions: %s%s%s\n",
         rwx[(properties.st_mode >> 6) & 0x07],
         rwx[(properties.st_mode >> 3) & 0x07],
@@ -773,50 +849,45 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
       (void) FormatLocaleFile(file,"  Format: %s (%s)\n",image->magick,
         GetMagickDescription(magick_info));
       if (GetMagickMimeType(magick_info) != (const char *) NULL)
-        (void) FormatLocaleFile(file,"  Mime type: %s\n",GetMagickMimeType(
-          magick_info));
+        (void) FormatLocaleFile(file,"  Mime type: %s\n",GetMagickMimeType(magick_info));
     }
-  (void) FormatLocaleFile(file,"  Class: %s\n",CommandOptionToMnemonic(
-    MagickClassOptions,(ssize_t) image->storage_class));
-  (void) FormatLocaleFile(file,"  Geometry: %.17gx%.17g%+.20g%+.20g\n",(double)
-    image->columns,(double) image->rows,(double) image->tile_offset.x,(double)
-    image->tile_offset.y);
+  (void) FormatLocaleFile(file,"  Class: %s\n",CommandOptionToMnemonic(MagickClassOptions,
+    (ssize_t) image->storage_class));
+  (void) FormatLocaleFile(file,"  Geometry: %.17gx%.17g%+.20g%+.20g\n",(double) image->columns,
+    (double) image->rows,(double) image->tile_offset.x,(double) image->tile_offset.y);
   if ((image->magick_columns != 0) || (image->magick_rows != 0))
-    if ((image->magick_columns != image->columns) ||
-        (image->magick_rows != image->rows))
-      (void) FormatLocaleFile(file,"  Base geometry: %.17gx%.17g\n",(double)
-        image->magick_columns,(double) image->magick_rows);
+    if ((image->magick_columns != image->columns) || (image->magick_rows != image->rows))
+      (void) FormatLocaleFile(file,"  Base geometry: %.17gx%.17g\n",(double) image->magick_columns,
+        (double) image->magick_rows);
   if ((image->resolution.x != 0.0) && (image->resolution.y != 0.0))
     {
       (void) FormatLocaleFile(file,"  Resolution: %gx%g\n",image->resolution.x,
         image->resolution.y);
-      (void) FormatLocaleFile(file,"  Print size: %gx%g\n",(double)
-        image->columns/image->resolution.x,(double) image->rows/
-        image->resolution.y);
+      (void) FormatLocaleFile(file,"  Print size: %gx%g\n",(double) image->columns/
+        image->resolution.x,(double) image->rows/image->resolution.y);
     }
-  (void) FormatLocaleFile(file,"  Units: %s\n",CommandOptionToMnemonic(
-    MagickResolutionOptions,(ssize_t) image->units));
+  (void) FormatLocaleFile(file,"  Units: %s\n",CommandOptionToMnemonic(MagickResolutionOptions,
+    (ssize_t) image->units));
   (void) FormatLocaleFile(file,"  Colorspace: %s\n",CommandOptionToMnemonic(
     MagickColorspaceOptions,(ssize_t) colorspace));
   type=IdentifyImageType(image,exception);
-  (void) FormatLocaleFile(file,"  Type: %s\n",CommandOptionToMnemonic(
-    MagickTypeOptions,(ssize_t) type));
+  (void) FormatLocaleFile(file,"  Type: %s\n",CommandOptionToMnemonic(MagickTypeOptions,
+    (ssize_t) type));
   if (image->type != type)
-    (void) FormatLocaleFile(file,"  Base type: %s\n",CommandOptionToMnemonic(
-      MagickTypeOptions,(ssize_t) image->type));
-  (void) FormatLocaleFile(file,"  Endianness: %s\n",CommandOptionToMnemonic(
-    MagickEndianOptions,(ssize_t) image->endian));
+    (void) FormatLocaleFile(file,"  Base type: %s\n",CommandOptionToMnemonic(MagickTypeOptions,
+      (ssize_t) image->type));
+  (void) FormatLocaleFile(file,"  Endianness: %s\n",CommandOptionToMnemonic(MagickEndianOptions,
+    (ssize_t) image->endian));
   if (depth != 0)
     {
       if (image->depth == depth)
-        (void) FormatLocaleFile(file,"  Depth: %.17g-bit\n",(double)
-          image->depth);
+        (void) FormatLocaleFile(file,"  Depth: %.17g-bit\n",(double) image->depth);
       else
-        (void) FormatLocaleFile(file,"  Depth: %.17g/%.17g-bit\n",(double)
-          image->depth,(double) depth);
+        (void) FormatLocaleFile(file,"  Depth: %.17g/%.17g-bit\n",(double) image->depth,
+          (double) depth);
     }
-  (void) FormatLocaleFile(file,"  Channels: %g.%g\n",(double)
-    image->number_channels,(double) image->number_meta_channels);
+  (void) FormatLocaleFile(file,"  Channels: %g.%g\n",(double) image->number_channels,
+    (double) image->number_meta_channels);
   if (channel_statistics != (ChannelStatistics *) NULL)
     {
       /*
@@ -869,9 +940,10 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) != 0)
-              (void) FormatLocaleFile(file,"    Channel %.17g: %.17g-bit\n",
-                (double) i,(double) channel_statistics[channel].depth);
+            if (((traits & UpdatePixelTrait) != 0) && (channel != AlphaPixelChannel) &&
+                (channel < MetaPixelChannels))
+              (void) FormatLocaleFile(file,"    Channel %.17g: %.17g-bit\n",(double) i,
+                (double) channel_statistics[channel].depth);
           }
           break;
         }
@@ -894,54 +966,53 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
           PixelChannel
             channel = (PixelChannel) (MetaPixelChannels+i);
 
-          (void) FormatLocaleFile(file,"    Meta channel[%.17g]: %.17g-bit\n",
-            (double) i,(double) channel_statistics[channel].depth);
+          (void) FormatLocaleFile(file,"    Meta channel[%.17g]: %.17g-bit\n",(double) i,
+            (double) channel_statistics[channel].depth);
         }
       scale=1.0;
       if ((image->depth > 0) && (image->depth <= MAGICKCORE_QUANTUM_DEPTH))
-        scale=(double) (QuantumRange/((size_t) QuantumRange >> ((size_t)
-          MAGICKCORE_QUANTUM_DEPTH-image->depth)));
+        scale=(double) (QuantumRange/((size_t) QuantumRange >> ((size_t) MAGICKCORE_QUANTUM_DEPTH-
+          image->depth)));
       (void) FormatLocaleFile(file,"  Channel statistics:\n");
-      (void) FormatLocaleFile(file,"    Pixels: %.17g\n",(double)
-        image->columns*image->rows);
+      (void) FormatLocaleFile(file,"    Pixels: %.17g\n",(double) image->columns*image->rows);
       switch (colorspace)
       {
         case RGBColorspace:
         case sRGBColorspace:
         {
           if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,RedPixelChannel,"Red",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,RedPixelChannel,"Red",1.0/scale,
+              channel_statistics);
           if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,GreenPixelChannel,"Green",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,GreenPixelChannel,"Green",1.0/scale,
+              channel_statistics);
           if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,BluePixelChannel,"Blue",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,BluePixelChannel,"Blue",1.0/scale,
+              channel_statistics);
           break;
         }
         case CMYKColorspace:
         {
           if ((GetPixelCyanTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,CyanPixelChannel,"Cyan",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,CyanPixelChannel,"Cyan",1.0/scale,
+              channel_statistics);
           if ((GetPixelMagentaTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,MagentaPixelChannel,"Magenta",
-              1.0/scale,channel_statistics);
+            (void) PrintChannelStatistics(file,MagentaPixelChannel,"Magenta",1.0/scale,
+              channel_statistics);
           if ((GetPixelYellowTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,YellowPixelChannel,"Yellow",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,YellowPixelChannel,"Yellow",1.0/scale,
+              channel_statistics);
           if ((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,BlackPixelChannel,"Black",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,BlackPixelChannel,"Black",1.0/scale,
+              channel_statistics);
           break;
         }
         case LinearGRAYColorspace:
         case GRAYColorspace:
         {
           if ((GetPixelGrayTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelStatistics(file,GrayPixelChannel,"Gray",1.0/
-              scale,channel_statistics);
+            (void) PrintChannelStatistics(file,GrayPixelChannel,"Gray",1.0/scale,
+              channel_statistics);
           break;
         }
         default:
@@ -953,29 +1024,27 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
 
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) != 0)
+            if (((traits & UpdatePixelTrait) != 0) && (channel != AlphaPixelChannel) &&
+                (channel < MetaPixelChannels))
               {
-                (void) FormatLocaleString(label,MagickPathExtent,
-                  "Channel %.17g",(double) i);
-                (void) PrintChannelStatistics(file,channel,label,1.0/scale,
-                  channel_statistics);
+                (void) FormatLocaleString(label,MagickPathExtent,"Channel %.17g",(double) i);
+                (void) PrintChannelStatistics(file,channel,label,1.0/scale,channel_statistics);
               }
           }
           break;
         }
       }
       if (image->alpha_trait != UndefinedPixelTrait)
-        (void) PrintChannelStatistics(file,AlphaPixelChannel,
-          "Alpha",1.0/scale,channel_statistics);
+        (void) PrintChannelStatistics(file,AlphaPixelChannel,"Alpha",1.0/scale,channel_statistics);
       if ((image->channels & ReadMaskChannel) != 0)
-        (void) PrintChannelStatistics(file,ReadMaskPixelChannel,
-          "Read mask",1.0/scale,channel_statistics);
+        (void) PrintChannelStatistics(file,ReadMaskPixelChannel,"Read mask",1.0/scale,
+          channel_statistics);
       if ((image->channels & WriteMaskChannel) != 0)
-        (void) PrintChannelStatistics(file,WriteMaskPixelChannel,
-          "Write mask",1.0/scale,channel_statistics);
+        (void) PrintChannelStatistics(file,WriteMaskPixelChannel,"Write mask",1.0/scale,
+          channel_statistics);
       if ((image->channels & CompositeMaskChannel) != 0)
-        (void) PrintChannelStatistics(file,CompositeMaskPixelChannel,
-          "Composite mask",1.0/scale,channel_statistics);
+        (void) PrintChannelStatistics(file,CompositeMaskPixelChannel,"Composite mask",1.0/scale,
+          channel_statistics);
       if (image->number_meta_channels != 0)
         for (i=0; i < (ssize_t) image->number_meta_channels; i++)
         {
@@ -985,20 +1054,17 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
           PixelChannel
             channel = (PixelChannel) (MetaPixelChannels+i);
 
-          (void) FormatLocaleString(label,MagickPathExtent,
-            "Meta channel[%.17g]",(double) i);
-          (void) PrintChannelStatistics(file,channel,label,1.0/scale,
-            channel_statistics);
+          (void) FormatLocaleString(label,MagickPathExtent,"Meta channel[%.17g]",(double) i);
+          (void) PrintChannelStatistics(file,channel,label,1.0/scale,channel_statistics);
         }
       if ((colorspace != LinearGRAYColorspace) &&
           (colorspace != GRAYColorspace))
         {
           (void) FormatLocaleFile(file,"  Image statistics:\n");
-          (void) PrintChannelStatistics(file,CompositePixelChannel,"Overall",
-            1.0/scale,channel_statistics);
+          (void) PrintChannelStatistics(file,CompositePixelChannel,"Overall",1.0/scale,
+            channel_statistics);
         }
-      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-        channel_statistics);
+      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(channel_statistics);
     }
   if (channel_moments != (ChannelMoments *) NULL)
     {
@@ -1010,38 +1076,30 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
         case sRGBColorspace:
         {
           if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,RedPixelChannel,"Red",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,RedPixelChannel,"Red",scale,channel_moments);
           if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,GreenPixelChannel,"Green",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,GreenPixelChannel,"Green",scale,channel_moments);
           if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,BluePixelChannel,"Blue",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,BluePixelChannel,"Blue",scale,channel_moments);
           break;
         }
         case CMYKColorspace:
         {
           if ((GetPixelCyanTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,CyanPixelChannel,"Cyan",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,CyanPixelChannel,"Cyan",scale,channel_moments);
           if ((GetPixelMagentaTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,MagentaPixelChannel,"Magenta",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,MagentaPixelChannel,"Magenta",scale,channel_moments);
           if ((GetPixelYellowTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,YellowPixelChannel,"Yellow",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,YellowPixelChannel,"Yellow",scale,channel_moments);
           if ((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,BlackPixelChannel,"Black",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,BlackPixelChannel,"Black",scale,channel_moments);
           break;
         }
         case LinearGRAYColorspace:
         case GRAYColorspace:
         {
           if ((GetPixelGrayTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelMoments(file,GrayPixelChannel,"Gray",scale,
-              channel_moments);
+            (void) PrintChannelMoments(file,GrayPixelChannel,"Gray",scale,channel_moments);
           break;
         }
         default:
@@ -1053,26 +1111,23 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
 
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) != 0)
+            if (((traits & UpdatePixelTrait) != 0) &&
+                (channel != AlphaPixelChannel))
               {
-                (void) FormatLocaleString(label,MagickPathExtent,
-                  "Channel %.17g",(double) i);
-                (void) PrintChannelMoments(file,channel,label,scale,
-                  channel_moments);
+                (void) FormatLocaleString(label,MagickPathExtent,"Channel %.17g",(double) i);
+                (void) PrintChannelMoments(file,channel,label,scale,channel_moments);
               }
           }
           break;
         }
       }
       if (image->alpha_trait != UndefinedPixelTrait)
-        (void) PrintChannelMoments(file,AlphaPixelChannel,"Alpha",scale,
-          channel_moments);
+        (void) PrintChannelMoments(file,AlphaPixelChannel,"Alpha",scale,channel_moments);
       if ((colorspace != LinearGRAYColorspace) &&
           (colorspace != GRAYColorspace))
         {
           (void) FormatLocaleFile(file,"  Image moments:\n");
-          (void) PrintChannelMoments(file,CompositePixelChannel,"Overall",scale,
-            channel_moments);
+          (void) PrintChannelMoments(file,CompositePixelChannel,"Overall",scale,channel_moments);
         }
       channel_moments=(ChannelMoments *) RelinquishMagickMemory(
         channel_moments);
@@ -1080,8 +1135,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   if (channel_phash != (ChannelPerceptualHash *) NULL)
     {
       (void) PrintChannelPerceptualHash(image,file,channel_phash);
-      channel_phash=(ChannelPerceptualHash *) RelinquishMagickMemory(
-        channel_phash);
+      channel_phash=(ChannelPerceptualHash *) RelinquishMagickMemory(channel_phash);
     }
   if (channel_features != (ChannelFeatures *) NULL)
     {
@@ -1093,38 +1147,30 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
         case sRGBColorspace:
         {
           if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,RedPixelChannel,"Red",
-              channel_features);
+            (void) PrintChannelFeatures(file,RedPixelChannel,"Red",channel_features);
           if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,GreenPixelChannel,"Green",
-              channel_features);
+            (void) PrintChannelFeatures(file,GreenPixelChannel,"Green",channel_features);
           if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,BluePixelChannel,"Blue",
-              channel_features);
+            (void) PrintChannelFeatures(file,BluePixelChannel,"Blue",channel_features);
           break;
         }
         case CMYKColorspace:
         {
           if ((GetPixelCyanTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,CyanPixelChannel,"Cyan",
-              channel_features);
+            (void) PrintChannelFeatures(file,CyanPixelChannel,"Cyan",channel_features);
           if ((GetPixelMagentaTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,MagentaPixelChannel,"Magenta",
-              channel_features);
+            (void) PrintChannelFeatures(file,MagentaPixelChannel,"Magenta",channel_features);
           if ((GetPixelYellowTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,YellowPixelChannel,"Yellow",
-              channel_features);
+            (void) PrintChannelFeatures(file,YellowPixelChannel,"Yellow",channel_features);
           if ((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,BlackPixelChannel,"Black",
-              channel_features);
+            (void) PrintChannelFeatures(file,BlackPixelChannel,"Black",channel_features);
           break;
         }
         case LinearGRAYColorspace:
         case GRAYColorspace:
         {
           if ((GetPixelGrayTraits(image) & UpdatePixelTrait) != 0)
-            (void) PrintChannelFeatures(file,GrayPixelChannel,"Gray",
-              channel_features);
+            (void) PrintChannelFeatures(file,GrayPixelChannel,"Gray",channel_features);
           break;
         }
         default:
@@ -1136,30 +1182,24 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
 
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) != 0)
+            if (((traits & UpdatePixelTrait) != 0) && (channel != AlphaPixelChannel))
               {
-                (void) FormatLocaleString(label,MagickPathExtent,
-                  "Channel %.17g",(double) i);
-                (void) PrintChannelFeatures(file,channel,label,
-                  channel_features);
+                (void) FormatLocaleString(label,MagickPathExtent,"Channel %.17g",(double) i);
+                (void) PrintChannelFeatures(file,channel,label,channel_features);
               }
           }
           break;
         }
       }
       if (image->alpha_trait != UndefinedPixelTrait)
-        (void) PrintChannelFeatures(file,AlphaPixelChannel,"Alpha",
-          channel_features);
-      channel_features=(ChannelFeatures *) RelinquishMagickMemory(
-        channel_features);
+        (void) PrintChannelFeatures(file,AlphaPixelChannel,"Alpha",channel_features);
+      channel_features=(ChannelFeatures *) RelinquishMagickMemory(channel_features);
     }
   if (ping == MagickFalse)
     {
       if (colorspace == CMYKColorspace)
-        (void) FormatLocaleFile(file,"  Total ink density: %.*g%%\n",
-          GetMagickPrecision(),100.0*GetImageTotalInkDensity(image,exception)/
-          (double) QuantumRange);
-      x=0;
+        (void) FormatLocaleFile(file,"  Total ink density: %.*g%%\n",GetMagickPrecision(),
+          100.0*GetImageTotalInkDensity(image,exception)/(double) QuantumRange);
       if (image->alpha_trait != UndefinedPixelTrait)
         {
           MagickBooleanType
@@ -1193,8 +1233,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
 
               GetPixelInfo(image,&pixel);
               GetPixelInfoPixel(image,p,&pixel);
-              (void) QueryColorname(image,&pixel,SVGCompliance,tuple,
-                exception);
+              (void) QueryColorname(image,&pixel,SVGCompliance,tuple,exception);
               (void) FormatLocaleFile(file,"  Alpha: %s ",tuple);
               GetColorTuple(&pixel,MagickTrue,tuple);
               (void) FormatLocaleFile(file,"  %s\n",tuple);
@@ -1202,10 +1241,23 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
         }
       if (IsHistogramImage(image,exception) != MagickFalse)
         {
-          (void) FormatLocaleFile(file,"  Colors: %.17g\n",(double)
-            GetNumberColors(image,(FILE *) NULL,exception));
+          PixelInfo
+            *histogram;
+
+          size_t
+            number_colors;
+
+          /*
+            Classify the colors once for both the color count and histogram.
+          */
+          histogram=GetImageHistogram(image,&number_colors,exception);
+          (void) FormatLocaleFile(file,"  Colors: %.17g\n",(double) number_colors);
           (void) FormatLocaleFile(file,"  Histogram:\n");
-          (void) GetNumberColors(image,file,exception);
+          if (histogram != (PixelInfo *) NULL)
+            {
+              PrintHistogram(file,image,histogram,number_colors,exception);
+              histogram=(PixelInfo *) RelinquishMagickMemory(histogram);
+            }
         }
       else
         {
@@ -1217,9 +1269,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
     }
   if (image->storage_class == PseudoClass)
     {
-      (void) FormatLocaleFile(file,"  Colormap entries: %.17g\n",(double)
-        image->colors);
-      (void) FormatLocaleFile(file,"  Colormap:\n");
+      (void) FormatLocaleFile(file,"  Colormap entries: %.17g\n",(double) image->colors);
       if (image->colors <= 1024)
         {
           char
@@ -1232,38 +1282,16 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
           PixelInfo
             *magick_restrict c;
 
+          (void) FormatLocaleFile(file,"  Colormap:\n");
           GetPixelInfo(image,&pixel);
           c=image->colormap;
           for (i=0; i < (ssize_t) image->colors; i++)
           {
             pixel=(*c);
-            (void) CopyMagickString(tuple,"(",MagickPathExtent);
-            ConcatenateColorComponent(&pixel,RedPixelChannel,X11Compliance,
-              tuple);
-            (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
-            ConcatenateColorComponent(&pixel,GreenPixelChannel,X11Compliance,
-              tuple);
-            (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
-            ConcatenateColorComponent(&pixel,BluePixelChannel,X11Compliance,
-              tuple);
-            if (pixel.colorspace == CMYKColorspace)
-              {
-                (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
-                ConcatenateColorComponent(&pixel,BlackPixelChannel,
-                  X11Compliance,tuple);
-              }
-            if (pixel.alpha_trait != UndefinedPixelTrait)
-              {
-                (void) ConcatenateMagickString(tuple,",",MagickPathExtent);
-                ConcatenateColorComponent(&pixel,AlphaPixelChannel,
-                  X11Compliance,tuple);
-              }
-            (void) ConcatenateMagickString(tuple,")",MagickPathExtent);
-            (void) QueryColorname(image,&pixel,SVGCompliance,color,
-              exception);
+            FormatColorTuple(&pixel,X11Compliance,tuple);
+            (void) QueryColorname(image,&pixel,SVGCompliance,color,exception);
             GetColorTuple(&pixel,MagickTrue,hex);
-            (void) FormatLocaleFile(file,"    %g: %s %s %s\n",(double) i,tuple,
-              hex,color);
+            (void) FormatLocaleFile(file,"    %g: %s %s %s\n",(double) i,tuple,hex,color);
             c++;
           }
         }
@@ -1278,8 +1306,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
     (void) FormatLocaleFile(file,"  Normalized maximum error: %g\n",
       image->error.normalized_maximum_error);
   (void) FormatLocaleFile(file,"  Rendering intent: %s\n",
-    CommandOptionToMnemonic(MagickIntentOptions,(ssize_t)
-    image->rendering_intent));
+    CommandOptionToMnemonic(MagickIntentOptions,(ssize_t) image->rendering_intent));
   if (image->gamma != 0.0)
     (void) FormatLocaleFile(file,"  Gamma: %g\n",image->gamma);
   if ((image->chromaticity.red_primary.x != 0.0) ||
@@ -1308,51 +1335,44 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
     (void) FormatLocaleFile(file,"  Tile geometry: %.17gx%.17g%+.20g%+.20g\n",
       (double) image->extract_info.width,(double) image->extract_info.height,
       (double) image->extract_info.x,(double) image->extract_info.y);
-  (void) QueryColorname(image,&image->matte_color,SVGCompliance,color,
-    exception);
+  (void) QueryColorname(image,&image->matte_color,SVGCompliance,color,exception);
   (void) FormatLocaleFile(file,"  Matte color: %s\n",color);
-  (void) QueryColorname(image,&image->background_color,SVGCompliance,color,
-    exception);
+  (void) QueryColorname(image,&image->background_color,SVGCompliance,color,exception);
   (void) FormatLocaleFile(file,"  Background color: %s\n",color);
-  (void) QueryColorname(image,&image->border_color,SVGCompliance,color,
-    exception);
+  (void) QueryColorname(image,&image->border_color,SVGCompliance,color,exception);
   (void) FormatLocaleFile(file,"  Border color: %s\n",color);
-  (void) QueryColorname(image,&image->transparent_color,SVGCompliance,color,
-    exception);
+  (void) QueryColorname(image,&image->transparent_color,SVGCompliance,color,exception);
   (void) FormatLocaleFile(file,"  Transparent color: %s\n",color);
-  (void) FormatLocaleFile(file,"  Interlace: %s\n",CommandOptionToMnemonic(
-    MagickInterlaceOptions,(ssize_t) image->interlace));
+  (void) FormatLocaleFile(file,"  Interlace: %s\n",CommandOptionToMnemonic(MagickInterlaceOptions,
+    (ssize_t) image->interlace));
   (void) FormatLocaleFile(file,"  Intensity: %s\n",CommandOptionToMnemonic(
     MagickPixelIntensityOptions,(ssize_t) image->intensity));
-  (void) FormatLocaleFile(file,"  Compose: %s\n",CommandOptionToMnemonic(
-    MagickComposeOptions,(ssize_t) image->compose));
+  (void) FormatLocaleFile(file,"  Compose: %s\n",CommandOptionToMnemonic(MagickComposeOptions,
+    (ssize_t) image->compose));
   if ((image->page.width != 0) || (image->page.height != 0) ||
       (image->page.x != 0) || (image->page.y != 0))
-    (void) FormatLocaleFile(file,"  Page geometry: %.17gx%.17g%+.20g%+.20g\n",
-      (double) image->page.width,(double) image->page.height,(double)
-      image->page.x,(double) image->page.y);
+    (void) FormatLocaleFile(file,"  Page geometry: %.17gx%.17g%+.20g%+.20g\n",(double)
+      image->page.width,(double) image->page.height,(double) image->page.x,(double) image->page.y);
   if ((image->page.x != 0) || (image->page.y != 0))
-    (void) FormatLocaleFile(file,"  Origin geometry: %+.20g%+.20g\n",(double)
-      image->page.x,(double) image->page.y);
-  (void) FormatLocaleFile(file,"  Dispose: %s\n",CommandOptionToMnemonic(
-    MagickDisposeOptions,(ssize_t) image->dispose));
+    (void) FormatLocaleFile(file,"  Origin geometry: %+.20g%+.20g\n",(double) image->page.x,
+      (double) image->page.y);
+  (void) FormatLocaleFile(file,"  Dispose: %s\n",CommandOptionToMnemonic(MagickDisposeOptions,
+    (ssize_t) image->dispose));
   if (image->delay != 0)
     (void) FormatLocaleFile(file,"  Delay: %.17gx%.17g\n",(double) image->delay,
       (double) image->ticks_per_second);
   if (image->iterations != 1)
-    (void) FormatLocaleFile(file,"  Iterations: %.17g\n",(double)
-      image->iterations);
+    (void) FormatLocaleFile(file,"  Iterations: %.17g\n",(double) image->iterations);
   if (image->duration != 0)
-    (void) FormatLocaleFile(file,"  Duration: %.17g\n",(double)
-      image->duration);
+    (void) FormatLocaleFile(file,"  Duration: %.17g\n",(double) image->duration);
   if ((image->next != (Image *) NULL) || (image->previous != (Image *) NULL))
-    (void) FormatLocaleFile(file,"  Scene: %.17g of %.17g\n",(double)
-      image->scene,(double) GetImageListLength(image));
+    (void) FormatLocaleFile(file,"  Scene: %.17g of %.17g\n",(double) image->scene,
+      (double) GetImageListLength(image));
   else
     if (image->scene != 0)
       (void) FormatLocaleFile(file,"  Scene: %.17g\n",(double) image->scene);
-  (void) FormatLocaleFile(file,"  Compression: %s\n",CommandOptionToMnemonic(
-    MagickCompressOptions,(ssize_t) image->compression));
+  (void) FormatLocaleFile(file,"  Compression: %s\n",CommandOptionToMnemonic(MagickCompressOptions,
+    (ssize_t) image->compression));
   if (image->quality != UndefinedCompressionQuality)
     (void) FormatLocaleFile(file,"  Quality: %.17g\n",(double) image->quality);
   (void) FormatLocaleFile(file,"  Orientation: %s\n",CommandOptionToMnemonic(
@@ -1383,8 +1403,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
       for (d=image->directory; *d != '\0'; )
       {
         q=d;
-        while ((*q != '\xff') && (*q != '\0') &&
-               ((size_t) (q-d+1) < sizeof(image_info->filename)))
+        while ((*q != '\xff') && (*q != '\0') && ((size_t) (q-d+1) < sizeof(image_info->filename)))
           q++;
         (void) CopyMagickString(image_info->filename,d,(size_t) (q-d+1));
         d=q;
@@ -1399,8 +1418,8 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
             (void) FormatLocaleFile(file,"\n");
             continue;
           }
-        (void) FormatLocaleFile(file," %.17gx%.17g %s\n",(double)
-          tile->magick_columns,(double) tile->magick_rows,tile->magick);
+        (void) FormatLocaleFile(file," %.17gx%.17g %s\n",(double) tile->magick_columns,
+          (double) tile->magick_rows,tile->magick);
         (void) SignatureImage(tile,exception);
         ResetImagePropertyIterator(tile);
         property=GetNextImageProperty(tile);
@@ -1412,7 +1431,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
             (void) FormatLocaleFile(file,"%s\n",value);
           property=GetNextImageProperty(tile);
         }
-        tile=DestroyImage(tile);
+        tile=DestroyImageList(tile);
       }
       image_info=DestroyImageInfo(image_info);
     }
@@ -1431,9 +1450,6 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   artifact=GetImageArtifact(image,"identify:convex-hull");
   if (IsStringTrue(artifact) != MagickFalse)
     {
-      char
-        *points;
-
       PointInfo
         *bounding_box,
         *convex_hull;
@@ -1450,32 +1466,20 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
       convex_hull=GetImageConvexHull(image,&number_points,exception);
       if (convex_hull != (PointInfo *) NULL)
         {
-          points=AcquireString("");
-          for (n=0; n < (ssize_t) number_points; n++)
-          {
-            (void) FormatLocaleString(buffer,MagickPathExtent,"%g,%g ",
-              convex_hull[n].x,convex_hull[n].y);
-            (void) ConcatenateString(&points,buffer);
-          }
-          convex_hull=(PointInfo *) RelinquishMagickMemory(convex_hull);
           (void) FormatLocaleFile(file,"  Convex hull: ");
-          (void) FormatLocaleFile(file,"%s\n",points);
-          points=DestroyString(points);
+          for (n=0; n < (ssize_t) number_points; n++)
+            (void) FormatLocaleFile(file,"%g,%g ",convex_hull[n].x,convex_hull[n].y);
+          (void) FormatLocaleFile(file,"\n");
+          convex_hull=(PointInfo *) RelinquishMagickMemory(convex_hull);
         }
       bounding_box=GetImageMinimumBoundingBox(image,&number_points,exception);
       if (bounding_box != (PointInfo *) NULL)
         {
-          points=AcquireString("");
-          for (n=0; n < (ssize_t) number_points; n++)
-          {
-            (void) FormatLocaleString(buffer,MagickPathExtent,"%g,%g ",
-              bounding_box[n].x,bounding_box[n].y);
-            (void) ConcatenateString(&points,buffer);
-          }
-          bounding_box=(PointInfo *) RelinquishMagickMemory(bounding_box);
           (void) FormatLocaleFile(file,"  Minimum bounding box: ");
-          (void) FormatLocaleFile(file,"%s\n",points);
-          points=DestroyString(points);
+          for (n=0; n < (ssize_t) number_points; n++)
+            (void) FormatLocaleFile(file,"%g,%g ",bounding_box[n].x,bounding_box[n].y);
+          (void) FormatLocaleFile(file,"\n");
+          bounding_box=(PointInfo *) RelinquishMagickMemory(bounding_box);
         }
     }
   ResetImageProfileIterator(image);
@@ -1497,8 +1501,8 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
             name=GetNextImageProfile(image);
             continue;
           }
-        (void) FormatLocaleFile(file,"    Profile-%s: %.17g bytes\n",name,
-          (double) GetStringInfoLength(profile));
+        (void) FormatLocaleFile(file,"    Profile-%s: %.17g bytes\n",name,(double)
+          GetStringInfoLength(profile));
         if (LocaleCompare(name,"iptc") == 0)
           {
             char
@@ -1521,7 +1525,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
               profile_length;
 
             profile_length=GetStringInfoLength(profile);
-            for (i=0; i < (ssize_t) profile_length-5; i+=(ssize_t) length)
+            for (i=0; i <= (ssize_t) profile_length-5; i+=(ssize_t) length)
             {
               length=1;
               sentinel=GetStringInfoDatum(profile)[i++];
@@ -1589,8 +1593,10 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
                 case 219: tag="Custom Field 20"; break;
                 default: tag="unknown"; break;
               }
-              (void) FormatLocaleFile(file,"      %s[%.17g,%.17g]: ",tag,
-                (double) dataset,(double) record);
+              if (dataset != 2)
+                tag="unknown";  /* names apply to the application record */
+              (void) FormatLocaleFile(file,"      %s[%.17g,%.17g]: ",tag,(double) dataset,
+                (double) record);
               length=(size_t) (GetStringInfoDatum(profile)[i++] << 8);
               length|=GetStringInfoDatum(profile)[i++];
               length=MagickMin(length,profile_length-(size_t) i);
@@ -1609,11 +1615,9 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
                       {
                         (void) fputs(attribute_list[j],file);
                         (void) fputs("\n",file);
-                        attribute_list[j]=(char *) RelinquishMagickMemory(
-                          attribute_list[j]);
+                        attribute_list[j]=(char *) RelinquishMagickMemory(attribute_list[j]);
                       }
-                      attribute_list=(char **) RelinquishMagickMemory(
-                        attribute_list);
+                      attribute_list=(char **) RelinquishMagickMemory(attribute_list);
                     }
                   attribute=DestroyString(attribute);
                 }
@@ -1662,6 +1666,9 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   registry=GetNextImageRegistry();
   if (registry != (const char *) NULL)
     {
+      char
+        *text;
+
       /*
         Display image registry.
       */
@@ -1669,61 +1676,63 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
       while (registry != (const char *) NULL)
       {
         (void) FormatLocaleFile(file,"    %s: ",registry);
-        value=(const char *) GetImageRegistry(StringRegistryType,registry,
-          exception);
-        if (value != (const char *) NULL)
-          (void) FormatLocaleFile(file,"%s\n",value);
+        text=(char *) GetImageRegistry(StringRegistryType,registry,exception);
+        if (text != (char *) NULL)
+          {
+            (void) FormatLocaleFile(file,"%s\n",text);
+            text=DestroyString(text);
+          }
         registry=GetNextImageRegistry();
       }
     }
-  (void) FormatLocaleFile(file,"  Tainted: %s\n",CommandOptionToMnemonic(
-    MagickBooleanOptions,(ssize_t) image->taint));
+  (void) FormatLocaleFile(file,"  Tainted: %s\n",CommandOptionToMnemonic(MagickBooleanOptions,
+    (ssize_t) image->taint));
   (void) FormatMagickSize(image->extent,MagickTrue,"B",MagickPathExtent,buffer);
   (void) FormatLocaleFile(file,"  Filesize: %s\n",buffer);
-  (void) FormatMagickSize((MagickSizeType) image->columns*image->rows,
-    MagickFalse,"P",MagickPathExtent,buffer);
+  (void) FormatMagickSize((MagickSizeType) image->columns*image->rows,MagickFalse,"P",
+    MagickPathExtent,buffer);
   if (strlen(buffer) > 1)
     buffer[strlen(buffer)-1]='\0';
   (void) FormatLocaleFile(file,"  Number pixels: %s\n",buffer);
   (void) FormatLocaleString(buffer,MagickPathExtent,"%s",
-    CommandOptionToMnemonic(MagickCacheOptions,(ssize_t)
-    GetImagePixelCacheType(image)));
+    CommandOptionToMnemonic(MagickCacheOptions,(ssize_t) GetImagePixelCacheType(image)));
   (void) FormatLocaleFile(file,"  Pixel cache type: %s\n",buffer);
   if (elapsed_time > MagickEpsilon)
     {
-      (void) FormatMagickSize((MagickSizeType) ((double) image->columns*
-        image->rows/elapsed_time+0.5),MagickFalse,"P",MagickPathExtent,buffer);
+      (void) FormatMagickSize((MagickSizeType) ((double) image->columns*image->rows/elapsed_time+
+        0.5),MagickFalse,"P",MagickPathExtent,buffer);
       (void) FormatLocaleFile(file,"  Pixels per second: %s\n",buffer);
     }
   if (image->ttl != (time_t) 0)
     {
       char
-        iso8601[sizeof("9999-99-99T99:99:99Z")];
+        iso8601[MagickPathExtent];
 
-      int
+      MagickOffsetType
         seconds;
 
       struct tm
         timestamp;
 
-      (void) GetMagickUTCTime(&image->ttl,&timestamp);
-      (void) strftime(iso8601,sizeof(iso8601),"%Y-%m-%dT%H:%M:%SZ",&timestamp);
-      seconds=MagickMax((int)(image->ttl-GetMagickTime()),0);
+      GetMagickUTCTime(&image->ttl,&timestamp);
+      if ((timestamp.tm_mday == 0) ||
+          (strftime(iso8601,sizeof(iso8601),"%Y-%m-%dT%H:%M:%SZ",&timestamp) == 0))
+        *iso8601='\0';
+      seconds=(MagickOffsetType) (image->ttl-GetMagickTime());
+      if (seconds < 0)
+        seconds=0;
       expired=' ';
       if (seconds == 0)
         expired='*';
-      (void) FormatLocaleFile(file,"  Time-to-live: %g:%02g:%02g:%02g%c %s\n",
-        ceil((double) (seconds/(3600*24))),
-        ceil((double) ((seconds % (24*3600))/3600)),
-        ceil((double) ((seconds % 3600)/60)),
-        ceil((double) ((seconds % 3600) % 60)),expired,iso8601);
+      (void) FormatLocaleFile(file,"  Time-to-live: %.17g:%02g:%02g:%02g%c %s\n",(double)
+        (seconds/(24*3600)),(double) ((seconds % (24*3600))/3600),(double) ((seconds % 3600)/60),
+        (double) (seconds % 60),expired,iso8601);
     }
   (void) FormatLocaleFile(file,"  User time: %0.3fu\n",user_time);
-  (void) FormatLocaleFile(file,"  Elapsed time: %lu:%02lu.%03lu\n",
-    (unsigned long) (elapsed_time/60.0),(unsigned long) floor(fmod(elapsed_time,
-    60.0)),(unsigned long) (1000.0*(elapsed_time-floor(elapsed_time))));
-  (void) FormatLocaleFile(file,"  Version: %s\n",GetMagickVersion((size_t *)
-    NULL));
+  (void) FormatLocaleFile(file,"  Elapsed time: %lu:%02lu.%03lu\n",(unsigned long)
+    (elapsed_time/60.0),(unsigned long) floor(fmod(elapsed_time,60.0)),(unsigned long)
+    (1000.0*(elapsed_time-floor(elapsed_time))));
+  (void) FormatLocaleFile(file,"  Version: %s\n",GetMagickVersion((size_t *) NULL));
   (void) fflush(file);
   return(ferror(file) != 0 ? MagickFalse : MagickTrue);
 }
