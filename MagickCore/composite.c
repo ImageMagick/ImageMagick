@@ -3419,26 +3419,19 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case PegtopLightCompositeOp:
           {
-            if (fabs((double) Da) < MagickEpsilon)
-              {
-                pixel=(double) QuantumRange*gamma*Sca;
-                break;
-              }
-            if (RoundToUnity(Sca) <= 0.5)
-              blend=RoundToUnity(Dca/Da)-(1.0-2.0*RoundToUnity(Sca))*
-                RoundToUnity(Dca/Da)*(1.0-RoundToUnity(Dca/Da));
-            else
-              {
-                if (RoundToUnity(Dca/Da) <= 0.25)
-                  blend=((16.0*RoundToUnity(Dca/Da)-12.0)*RoundToUnity(Dca/Da)+
-                    4.0)*RoundToUnity(Dca/Da);
-                else
-                  blend=sqrt(RoundToUnity(Dca/Da));
-                blend=RoundToUnity(Dca/Da)+(2.0*RoundToUnity(Sca)-1.0)*
-                  (blend-RoundToUnity(Dca/Da));
-              }
-            pixel=(double) QuantumRange*gamma*(RoundToUnity(blend)*Da*Sa+Dca*
-              (1.0-Sa));
+            /*
+              PegTop: A Soft-Light alternative: A continuous version of the
+              Softlight function, producing very similar results.
+
+                f(Sc,Dc) = Dc^2*(1-2*Sc) + 2*Sc*Dc
+
+              http://www.pegtop.net/delphi/articles/blendmodes/softlight.htm.
+            */
+            S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
+            D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
+            blend=D*D*(1.0-2.0*S)+2.0*S*D;
+            pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sca*
+              (1.0-Da)+Dca*(1.0-Sa));
             break;
           }
           case PinLightCompositeOp:
