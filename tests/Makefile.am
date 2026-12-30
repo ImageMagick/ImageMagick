@@ -91,6 +91,7 @@ TESTS_TESTS = \
   tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
   tests/cli/coders/mat.tap \
+  tests/cli/options/mean-shift.tap \
   tests/cli/mogrify.tap \
   tests/cli/options/limit.tap \
   tests/cli/options/linear-stretch.tap \
