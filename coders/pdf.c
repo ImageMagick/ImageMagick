@@ -387,6 +387,7 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   char
     command[MagickPathExtent],
     *density,
+    directory[MagickPathExtent],
     filename[MagickPathExtent],
     input_filename[MagickPathExtent],
     message[MagickPathExtent],
@@ -665,9 +666,19 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
         *read_info->scenes='\0';
     }
   (void) CopyMagickString(filename,read_info->filename,MagickPathExtent);
-  (void) AcquireUniqueFilename(filename);
-  (void) RelinquishUniqueFileResource(filename);
-  ConcatenateMagickString(filename,"%d",MagickPathExtent);
+  if (AcquireGhostscriptDirectory(directory,filename) == MagickFalse)
+    {
+      ThrowFileException(exception,FileOpenError,"UnableToCreateTemporaryFile",
+        filename);
+      options=DestroyString(options);
+      density=DestroyString(density);
+      read_info=DestroyImageInfo(read_info);
+      (void) RelinquishUniqueFileResource(postscript_filename);
+      (void) RelinquishUniqueFileResource(input_filename);
+      CleanupPDFInfo(&pdf_info);
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
   (void) FormatLocaleString(command,MagickPathExtent,
     GetDelegateCommands(delegate_info),
     read_info->antialias != MagickFalse ? 4 : 1,
@@ -676,7 +687,7 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   options=DestroyString(options);
   density=DestroyString(density);
   *message='\0';
-  status=InvokeGhostscriptDelegate(read_info->verbose,command,message,
+  status=InvokeGhostscriptDelegate(read_info->verbose,command,directory,message,
     exception);
   (void) RelinquishUniqueFileResource(postscript_filename);
   (void) RelinquishUniqueFileResource(input_filename);
@@ -720,6 +731,7 @@ static Image *ReadPDFImage(const ImageInfo *image_info,ExceptionInfo *exception)
             }
         }
     }
+  RelinquishGhostscriptDirectory(directory);
   read_info=DestroyImageInfo(read_info);
   if (pdf_image == (Image *) NULL)
     {

@@ -22,6 +22,7 @@
 #include "MagickCore/image-private.h"
 #include "MagickCore/policy.h"
 #include "MagickCore/profile-private.h"
+#include "MagickCore/utility-private.h"
 #include "coders/bytebuffer-private.h"
 
 /*
@@ -189,13 +190,67 @@ static inline const char *GhostscriptCommandArguments(const char *command)
 }
 #endif
 
+/*
+  Create a directory that only Ghostscript writes to, and return the template for the names of the
+  rendered pages.
+*/
+static inline MagickBooleanType AcquireGhostscriptDirectory(char *directory,char *filename)
+{
+  *directory='\0';
+  if (AcquireUniqueFilename(filename) == MagickFalse)
+    return(MagickFalse);
+  (void) RelinquishUniqueFileResource(filename);
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT)
+  if (mkdir(filename,0700) == -1)
+    return(MagickFalse);
+  (void) CopyMagickString(directory,filename,MagickPathExtent);
+  (void) ConcatenateMagickString(filename,"/",MagickPathExtent);
+#endif
+  (void) ConcatenateMagickString(filename,"%d",MagickPathExtent);
+  return(MagickTrue);
+}
+
+static inline void RelinquishGhostscriptDirectory(const char *directory)
+{
+#if !defined(MAGICKCORE_WINDOWS_SUPPORT)
+  char
+    path[MagickPathExtent];
+
+  DIR
+    *entries;
+
+  struct dirent
+    *entry;
+
+  /*
+    Ghostscript cannot create directories in it, so there are only files to remove.
+  */
+  if (*directory == '\0')
+    return;
+  entries=opendir(directory);
+  if (entries != (DIR *) NULL)
+    {
+      while ((entry=readdir(entries)) != (struct dirent *) NULL)
+        if ((LocaleCompare(entry->d_name,".") != 0) && (LocaleCompare(entry->d_name,"..") != 0))
+          {
+            (void) FormatLocaleString(path,MagickPathExtent,"%s/%s",directory,entry->d_name);
+            (void) remove_utf8(path);
+          }
+      (void) closedir(entries);
+    }
+  (void) rmdir(directory);
+#else
+  (void) directory;
+#endif
+}
+
 static inline MagickBooleanType ExecuteGhostscriptCommand(const MagickBooleanType verbose,
-  const char *command,char *message,ExceptionInfo *exception)
+  const char *command,const char *directory,char *message,ExceptionInfo *exception)
 {
   int
     status;
 
-  status=ExternalDelegateCommand(MagickFalse,verbose,command,message,exception);
+  status=SandboxDelegateCommand(verbose,command,directory,message,exception);
   if (status == 0)
     return(MagickTrue);
   if (status < 0)
@@ -206,7 +261,7 @@ static inline MagickBooleanType ExecuteGhostscriptCommand(const MagickBooleanTyp
 }
 
 static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanType verbose,
-  const char *command,char *message,ExceptionInfo *exception)
+  const char *command,const char *directory,char *message,ExceptionInfo *exception)
 {
 #if defined(MAGICKCORE_GS_DELEGATE) || defined(MAGICKCORE_WINDOWS_SUPPORT)
   char
@@ -233,7 +288,7 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
 #if defined(MAGICKCORE_WINDOWS_SUPPORT)
   ghost_info=NTGhostscriptDLLVectors();
   if (ghost_info == (const GhostInfo *) NULL)
-    return(ExecuteGhostscriptCommand(verbose,command,message,exception));
+    return(ExecuteGhostscriptCommand(verbose,command,directory,message,exception));
 #else
   GhostInfo
     ghost_info_struct;
@@ -260,7 +315,7 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
   errors=(char *) NULL;
   status=(ghost_info->new_instance)(&interpreter,(void *) &errors);
   if (status < 0)
-    return(ExecuteGhostscriptCommand(verbose,command,message,exception));
+    return(ExecuteGhostscriptCommand(verbose,command,directory,message,exception));
   code=0;
   argv=StringToArgv(command,&argc);
   if (argv == (char **) NULL)
@@ -319,23 +374,59 @@ static inline MagickBooleanType InvokeGhostscriptDelegate(const MagickBooleanTyp
     errors=DestroyString(errors);
   return(MagickTrue);
 #else
-  return(ExecuteGhostscriptCommand(verbose,command,message,exception));
+  return(ExecuteGhostscriptCommand(verbose,command,directory,message,exception));
 #endif
 }
 
+/*
+  Check that Ghostscript rendered the page to a raster image.  Anything else, for example a script
+  from a document that took control of Ghostscript, must not be read.
+*/
 static inline MagickBooleanType IsGhostscriptRendered(const char *path)
 {
-  MagickBooleanType
-    status;
+  static const struct
+  {
+    const char
+      *magick;
+
+    size_t
+      length;
+  } formats[] =
+  {
+    { "\211PNG", 4 }, { "BM", 2 }, { "II*\0", 4 }, { "MM\0*", 4 }, { "8BPS", 4 },
+    { "\377\330\377", 3 }, { "\012\002", 2 }, { "\012\005", 2 }
+  };
+
+  FILE
+    *file;
+
+  size_t
+    length;
+
+  ssize_t
+    i;
 
   struct stat
     attributes;
 
+  unsigned char
+    magick[4];
+
   if ((path == (const char *) NULL) || (*path == '\0'))
     return(MagickFalse);
-  status=GetPathAttributes(path,&attributes);
-  if ((status != MagickFalse) && S_ISREG(attributes.st_mode) && (attributes.st_size > 0))
+  if ((GetPathAttributes(path,&attributes) == MagickFalse) || (S_ISREG(attributes.st_mode) == 0))
+    return(MagickFalse);
+  file=fopen_utf8(path,"rb");
+  if (file == (FILE *) NULL)
+    return(MagickFalse);
+  length=fread(magick,1,sizeof(magick),file);
+  (void) fclose(file);
+  if ((length > 2) && (*magick == 'P') && (magick[1] >= '1') && (magick[1] <= '7'))
     return(MagickTrue);
+  for (i=0; i < (ssize_t) (sizeof(formats)/sizeof(*formats)); i++)
+    if ((length >= formats[i].length) &&
+        (memcmp(magick,formats[i].magick,formats[i].length) == 0))
+      return(MagickTrue);
   return(MagickFalse);
 }
 

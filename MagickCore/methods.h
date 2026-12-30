@@ -1082,6 +1082,7 @@ extern "C" {
 #define RotateImage  PrependMagickMethod(RotateImage)
 #define RotationalBlurImage  PrependMagickMethod(RotationalBlurImage)
 #define SampleImage  PrependMagickMethod(SampleImage)
+#define SandboxDelegateCommand  PrependMagickMethod(SandboxDelegateCommand)
 #define SanitizeString  PrependMagickMethod(SanitizeString)
 #define SanitizeStringForIdentifier  PrependMagickMethod(SanitizeStringForIdentifier)
 #define ScaleGeometryKernelInfo  PrependMagickMethod(ScaleGeometryKernelInfo)

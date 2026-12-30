@@ -78,6 +78,17 @@
 #include "MagickCore/utility-private.h"
 #include "MagickCore/xml-tree.h"
 #include "MagickCore/xml-tree-private.h"
+#if defined(MAGICKCORE_POSIX_SUPPORT) && defined(__linux__) && defined(__has_include)
+#  if __has_include(<linux/landlock.h>)
+#    include <glob.h>
+#    include <linux/landlock.h>
+#    include <sys/prctl.h>
+#    include <sys/syscall.h>
+#    if defined(SYS_landlock_create_ruleset)
+#      define MAGICKCORE_LANDLOCK_SUPPORT  1
+#    endif
+#  endif
+#endif
 
 /*
   Define declarations.
@@ -390,9 +401,365 @@ static inline MagickBooleanType IsExecutableToken(const char *token)
   return(MagickFalse);
 }
 
-MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
-  const MagickBooleanType verbose,const char *command,char *message,
-  ExceptionInfo *exception)
+#if defined(MAGICKCORE_LANDLOCK_SUPPORT)
+/*
+  Definitions that older kernel headers lack.
+*/
+#if !defined(LANDLOCK_ACCESS_FS_REFER)
+#define LANDLOCK_ACCESS_FS_REFER  (1ULL << 13)
+#endif
+#if !defined(LANDLOCK_ACCESS_FS_TRUNCATE)
+#define LANDLOCK_ACCESS_FS_TRUNCATE  (1ULL << 14)
+#endif
+#if !defined(LANDLOCK_ACCESS_FS_IOCTL_DEV)
+#define LANDLOCK_ACCESS_FS_IOCTL_DEV  (1ULL << 15)
+#endif
+
+#define SandboxReadAccess  (LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | \
+  LANDLOCK_ACCESS_FS_READ_DIR)
+#define SandboxWriteAccess  (LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR | \
+  LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE | LANDLOCK_ACCESS_FS_MAKE_REG | \
+  LANDLOCK_ACCESS_FS_REMOVE_FILE)
+#define SandboxFileAccess  (LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | \
+  LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE)
+
+typedef struct _SandboxInfo
+{
+  int
+    ruleset;
+
+  MagickSizeType
+    access;  /* the file system access rights that this kernel can restrict */
+} SandboxInfo;
+
+static void AllowSandboxPath(const SandboxInfo *sandbox_info,const char *path,
+  const MagickSizeType access)
+{
+  struct landlock_path_beneath_attr
+    rule;
+
+  struct stat
+    attributes;
+
+  /*
+    Allow access to a file, or to a directory and everything in it.  A path that does not exist
+    does not need a rule.
+  */
+  (void) memset(&rule,0,sizeof(rule));
+  rule.parent_fd=open(path,O_PATH | O_CLOEXEC);
+  if (rule.parent_fd == -1)
+    return;
+  if (fstat(rule.parent_fd,&attributes) == 0)
+    {
+      rule.allowed_access=access & sandbox_info->access;
+      if (S_ISDIR(attributes.st_mode) == 0)
+        rule.allowed_access&=SandboxFileAccess;
+      (void) syscall(SYS_landlock_add_rule,sandbox_info->ruleset,LANDLOCK_RULE_PATH_BENEATH,&rule,
+        0);
+    }
+  (void) close(rule.parent_fd);
+}
+
+static void AllowSandboxPaths(const SandboxInfo *sandbox_info,const char *variable)
+{
+  char
+    *paths,
+    *p,
+    *q;
+
+  /*
+    Allow to read the absolute paths in an environment variable such as GS_LIB.
+  */
+  paths=GetEnvironmentValue(variable);
+  if (paths == (char *) NULL)
+    return;
+  for (p=paths; p != (char *) NULL; p=q)
+  {
+    q=strchr(p,':');
+    if (q != (char *) NULL)
+      *q++='\0';
+    if (*p == '/')
+      AllowSandboxPath(sandbox_info,p,SandboxReadAccess);
+  }
+  paths=DestroyString(paths);
+}
+
+static void AllowSandboxProgram(const SandboxInfo *sandbox_info,const char *program)
+{
+  static const char
+    *directories[] = { "bin", "etc/fonts", "lib", "lib32", "lib64", "libexec", "share" },
+    *prefixes[] = { "", "/usr", "/usr/local" };
+
+  char
+    filename[MagickPathExtent],
+    path[MagickPathExtent],
+    *real_path,
+    *search_path;
+
+  const char
+    *p;
+
+  ssize_t
+    i,
+    j;
+
+  size_t
+    length;
+
+  /*
+    Allow to run the programs of the system.
+  */
+  for (i=0; i < (ssize_t) (sizeof(prefixes)/sizeof(prefixes[0])); i++)
+    for (j=0; j < (ssize_t) (sizeof(directories)/sizeof(directories[0])); j++)
+    {
+      (void) FormatLocaleString(path,MagickPathExtent,"%s/%s",prefixes[i],directories[j]);
+      AllowSandboxPath(sandbox_info,path,SandboxReadAccess);
+    }
+  /*
+    Allow to run this program if it is installed in another place.
+  */
+  *filename='\0';
+  if (strchr(program,'/') != (char *) NULL)
+    (void) CopyMagickString(filename,program,MagickPathExtent);
+  else
+    {
+      search_path=GetEnvironmentValue("PATH");
+      for (p=search_path; p != (const char *) NULL; )
+      {
+        length=strcspn(p,":");
+        (void) FormatLocaleString(filename,MagickPathExtent,"%.*s/%s",(int) length,p,program);
+        if ((*p == '/') && (access_utf8(filename,X_OK) == 0))
+          break;
+        *filename='\0';
+        p+=(ptrdiff_t) length;
+        p=(*p == ':') ? p+1 : (const char *) NULL;
+      }
+      if (search_path != (char *) NULL)
+        search_path=DestroyString(search_path);
+    }
+  real_path=realpath_utf8(filename);
+  if (real_path == (char *) NULL)
+    return;
+  AllowSandboxPath(sandbox_info,real_path,SandboxReadAccess);
+  GetPathComponent(real_path,HeadPath,filename);
+  GetPathComponent(filename,HeadPath,path);
+  if (*path != '\0')
+    for (j=0; j < (ssize_t) (sizeof(directories)/sizeof(directories[0])); j++)
+    {
+      (void) FormatLocaleString(filename,MagickPathExtent,"%s/%s",path,directories[j]);
+      AllowSandboxPath(sandbox_info,filename,SandboxReadAccess);
+    }
+  real_path=DestroyString(real_path);
+}
+
+static int AcquireSandbox(char **arguments,const int number_arguments,const char *directory)
+{
+  static const char
+    *home_paths[] = { ".cache/fontconfig", ".config/fontconfig", ".fonts",
+      ".local/share/fonts" },
+    *paths[] = { "/dev/urandom", "/etc/ghostscript", "/etc/ld.so.cache", "/etc/ld.so.preload",
+      "/etc/papersize", "/gnu/store", "/nix/store", "/var/cache/fontconfig",
+      "/var/lib/ghostscript" };
+
+  char
+    *home,
+    path[MagickPathExtent],
+    *value;
+
+  const char
+    *p;
+
+  glob_t
+    matches;
+
+  int
+    version;
+
+  SandboxInfo
+    sandbox_info;
+
+  ssize_t
+    i;
+
+  struct
+  {
+    MagickSizeType
+      access_fs,
+      access_net,
+      scoped;
+  } attributes;
+
+  /*
+    Create a Landlock ruleset: whatever has no rule is denied.  Return -1 if the sandbox is
+    turned off or not available.
+  */
+  value=GetPolicyValue("system:sandbox");
+  if (value != (char *) NULL)
+    {
+      MagickBooleanType
+        disabled;
+
+      disabled=IsStringFalse(value);
+      value=DestroyString(value);
+      if (disabled != MagickFalse)
+        return(-1);
+    }
+  version=(int) syscall(SYS_landlock_create_ruleset,NULL,0,LANDLOCK_CREATE_RULESET_VERSION);
+  if (version < 1)
+    return(-1);
+  (void) memset(&attributes,0,sizeof(attributes));
+  attributes.access_fs=((MagickSizeType) LANDLOCK_ACCESS_FS_MAKE_SYM << 1)-1;
+  if (version >= 2)
+    attributes.access_fs|=LANDLOCK_ACCESS_FS_REFER;
+  if (version >= 3)
+    attributes.access_fs|=LANDLOCK_ACCESS_FS_TRUNCATE;
+  if (version >= 4)
+    attributes.access_net=3;  /* bind and connect TCP sockets */
+  if (version >= 5)
+    attributes.access_fs|=LANDLOCK_ACCESS_FS_IOCTL_DEV;
+  if (version >= 6)
+    attributes.scoped=3;  /* abstract Unix sockets and signals to other processes */
+  sandbox_info.access=attributes.access_fs;
+  sandbox_info.ruleset=(int) syscall(SYS_landlock_create_ruleset,&attributes,sizeof(attributes),0);
+  if (sandbox_info.ruleset == -1)
+    return(-1);
+  /*
+    Allow to read what the program needs.
+  */
+  AllowSandboxProgram(&sandbox_info,arguments[1]);
+  for (i=0; i < (ssize_t) (sizeof(paths)/sizeof(paths[0])); i++)
+    AllowSandboxPath(&sandbox_info,paths[i],SandboxReadAccess);
+  if (glob("/etc/ld-musl-*.path",0,(int (*)(const char *,int)) NULL,&matches) == 0)
+    {
+      for (i=0; i < (ssize_t) matches.gl_pathc; i++)
+        AllowSandboxPath(&sandbox_info,matches.gl_pathv[i],SandboxReadAccess);
+      globfree(&matches);
+    }
+  home=GetEnvironmentValue("HOME");
+  if (home != (char *) NULL)
+    {
+      if (*home == '/')
+        for (i=0; i < (ssize_t) (sizeof(home_paths)/sizeof(home_paths[0])); i++)
+        {
+          (void) FormatLocaleString(path,MagickPathExtent,"%s/%s",home,home_paths[i]);
+          AllowSandboxPath(&sandbox_info,path,SandboxReadAccess);
+        }
+      home=DestroyString(home);
+    }
+  AllowSandboxPaths(&sandbox_info,"GS_FONTPATH");
+  AllowSandboxPaths(&sandbox_info,"GS_LIB");
+  AllowSandboxPaths(&sandbox_info,"LD_LIBRARY_PATH");
+  /*
+    Allow to read the input files, and to write to one directory.
+  */
+  for (i=2; i < (ssize_t) number_arguments; i++)
+  {
+    p=arguments[i];
+    if (strncmp(p,"-f",2) == 0)
+      AllowSandboxPath(&sandbox_info,p+2,LANDLOCK_ACCESS_FS_READ_FILE);
+    else
+      if (*p == '/')
+        AllowSandboxPath(&sandbox_info,p,LANDLOCK_ACCESS_FS_READ_FILE);
+  }
+  AllowSandboxPath(&sandbox_info,"/dev/null",LANDLOCK_ACCESS_FS_READ_FILE |
+    LANDLOCK_ACCESS_FS_WRITE_FILE);
+  AllowSandboxPath(&sandbox_info,directory,SandboxWriteAccess);
+  return(sandbox_info.ruleset);
+}
+
+static FILE *OpenSandboxPipe(const char *command,const int ruleset,const char *directory,
+  pid_t *child_pid)
+{
+  char
+    **environment,
+    temporary_path[MagickPathExtent];
+
+  FILE
+    *file;
+
+  int
+    descriptors[2];
+
+  size_t
+    number_variables;
+
+  ssize_t
+    i,
+    j;
+
+  /*
+    Same as popen(), but the command is restricted and uses the directory for its temporary
+    files.  Prepare everything before fork(): in a program with threads, the child must not
+    allocate memory.
+  */
+  for (number_variables=0; environ[number_variables] != (char *) NULL; )
+    number_variables++;
+  environment=(char **) AcquireQuantumMemory(number_variables+2,sizeof(*environment));
+  if (environment == (char **) NULL)
+    return((FILE *) NULL);
+  (void) FormatLocaleString(temporary_path,MagickPathExtent,"TMPDIR=%s",directory);
+  j=0;
+  environment[j++]=temporary_path;
+  for (i=0; i < (ssize_t) number_variables; i++)
+    if (strncmp(environ[i],"TMPDIR=",7) != 0)
+      environment[j++]=environ[i];
+  environment[j]=(char *) NULL;
+  if (pipe2(descriptors,O_CLOEXEC) == -1)
+    {
+      environment=(char **) RelinquishMagickMemory(environment);
+      return((FILE *) NULL);
+    }
+  *child_pid=fork();
+  if (*child_pid == 0)
+    {
+      if (descriptors[1] == STDOUT_FILENO)
+        (void) fcntl(descriptors[1],F_SETFD,0);
+      else
+        if (dup2(descriptors[1],STDOUT_FILENO) == -1)
+          _exit(127);
+      /*
+        This can only fail if the kernel does not accept yet another nested sandbox.
+      */
+      (void) prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0);
+      (void) syscall(SYS_landlock_restrict_self,ruleset,0);
+      (void) execle("/bin/sh","sh","-c",command,(char *) NULL,environment);
+      _exit(127);
+    }
+  environment=(char **) RelinquishMagickMemory(environment);
+  (void) close(descriptors[1]);
+  file=(FILE *) NULL;
+  if (*child_pid != (pid_t) -1)
+    file=fdopen(descriptors[0],"r");
+  if (file == (FILE *) NULL)
+    {
+      (void) close(descriptors[0]);
+      if (*child_pid != (pid_t) -1)
+        (void) waitpid(*child_pid,(int *) NULL,0);
+    }
+  return(file);
+}
+
+static int CloseSandboxPipe(FILE *file,const pid_t child_pid)
+{
+  int
+    status;
+
+  pid_t
+    pid;
+
+  (void) fclose(file);
+  status=(-1);
+  do
+  {
+    pid=waitpid(child_pid,&status,0);
+  } while ((pid == (pid_t) -1) && (errno == EINTR));
+  return(pid == (pid_t) -1 ? -1 : status);
+}
+#endif
+
+static int ExecuteDelegateCommand(const MagickBooleanType asynchronous,
+  const MagickBooleanType verbose,const char *command,const char *directory,
+  char *message,ExceptionInfo *exception)
 {
   char
     **arguments,
@@ -411,6 +778,7 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
   ssize_t
     i;
 
+  (void) directory;
   status=(-1);
   arguments=StringToArgv(command,&number_arguments);
   if (arguments == (char **) NULL)
@@ -478,9 +846,34 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
       FILE
         *file;
 
+#if defined(MAGICKCORE_LANDLOCK_SUPPORT)
+      int
+        sandbox;
+
+      pid_t
+        child_pid;
+
+      /*
+        Restrict the command to the files that it needs, if possible.
+      */
+      sandbox=(-1);
+      if (directory != (const char *) NULL)
+        sandbox=AcquireSandbox(arguments,number_arguments,directory);
+      if (sandbox != -1)
+        {
+          file=OpenSandboxPipe(sanitize_command,sandbox,directory,&child_pid);
+          (void) close(sandbox);
+        }
+      else
+#endif
       file=popen_utf8(sanitize_command,"r");
       if (file == (FILE *) NULL)
-        status=system(sanitize_command);
+        {
+#if defined(MAGICKCORE_LANDLOCK_SUPPORT)
+          if (sandbox == -1)
+#endif
+            status=system(sanitize_command);
+        }
       else
         {
           size_t
@@ -501,7 +894,12 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
                 message[offset]='\0';
               }
           }
-          status=pclose(file);
+#if defined(MAGICKCORE_LANDLOCK_SUPPORT)
+          if (sandbox != -1)
+            status=CloseSandboxPipe(file,child_pid);
+          else
+#endif
+            status=pclose(file);
         }
     }
   else
@@ -604,6 +1002,14 @@ MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
     arguments[i]=DestroyString(arguments[i]);
   arguments=(char **) RelinquishMagickMemory(arguments);
   return(status);
+}
+
+MagickExport int ExternalDelegateCommand(const MagickBooleanType asynchronous,
+  const MagickBooleanType verbose,const char *command,char *message,
+  ExceptionInfo *exception)
+{
+  return(ExecuteDelegateCommand(asynchronous,verbose,command,(const char *) NULL,message,
+    exception));
 }
 
 /*
@@ -2561,4 +2967,53 @@ static MagickBooleanType LoadDelegateCache(LinkedListInfo *cache,
     (void) DestroyDelegate(delegate_info);  /* unterminated last element */
   token=(char *) RelinquishMagickMemory(token);
   return(status);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   S a n d b o x D e l e g a t e C o m m a n d                               %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  SandboxDelegateCommand() is the same as ExternalDelegateCommand(), but the
+%  command can only access the files that it needs.  It can read its arguments
+%  that are files ("/path" or "-f/path"), the programs, libraries, and fonts of
+%  the system, and the directories in GS_LIB and GS_FONTPATH.  It can write to
+%  one directory, which is also the one for its temporary files.  It cannot use
+%  TCP or send signals to other processes either, if the kernel supports that.
+%
+%  This needs Landlock, part of Linux since version 5.13.  Elsewhere, or if the
+%  policy "system:sandbox" is false, the command is not restricted.
+%
+%  The format of the SandboxDelegateCommand method is:
+%
+%      int SandboxDelegateCommand(const MagickBooleanType verbose,
+%        const char *command,const char *directory,char *message,
+%        ExceptionInfo *exception)
+%
+%  A description of each parameter follows:
+%
+%    o verbose: a value other than zero prints the executed command before it
+%      is invoked.
+%
+%    o command: this string is the command to execute.
+%
+%    o directory: the directory that the command can write to.
+%
+%    o message: an option buffer to receive any message posted to stdout or
+%      stderr.
+%
+%    o exception: return any errors here.
+%
+*/
+MagickExport int SandboxDelegateCommand(const MagickBooleanType verbose,
+  const char *command,const char *directory,char *message,
+  ExceptionInfo *exception)
+{
+  return(ExecuteDelegateCommand(MagickFalse,verbose,command,directory,message,exception));
 }

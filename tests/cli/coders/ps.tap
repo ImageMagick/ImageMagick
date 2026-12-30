@@ -14,11 +14,12 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for the size of a Postscript page.
+#  Regression tests for the size of a Postscript page, and for the files that a
+#  document can access.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..7"
 
 # a blue image with an orange frame of one pixel
 LC_ALL=C ${MAGICK} -size 58x38 xc:blue -bordercolor orange -border 1x1 \
@@ -77,5 +78,55 @@ else
   echo "not ok 5 - the bounding box of a document contains all of its pages"
 fi
 
-rm -f ps_in_out.miff ps_out.*
+# A document cannot access other files, even if it finds a way around -dSAFER:
+# start Ghostscript without it.
+gs=`command -v gs`
+mkdir -p ps_out.bin
+cat > ps_out.bin/gs <<EOF
+#!/bin/sh
+for arg; do
+  shift
+  test "\$arg" = -dSAFER || set -- "\$@" "\$arg"
+done
+exec '$gs' -dNOSAFER "\$@"
+EOF
+chmod +x ps_out.bin/gs
+if [ -z "$gs" ]; then
+  skip="Ghostscript unavailable"
+fi
+
+# access NUMBER DESCRIPTION MODE FILE: open a file from a document
+access()
+{
+  if [ -n "$skip" ]; then
+    echo "ok $1 - $2 # SKIP $skip"
+    return
+  fi
+  got=`PATH=\`pwd\`/ps_out.bin:$PATH LC_ALL=C ${MAGICK} eps:ps_out.eps \
+    -format '%wx%h' info:- 2>&1`
+  if [ "X$got" != "X60x40" ]; then
+    echo "# got '$got'"
+    echo "not ok $1 - $2"
+    return
+  fi
+  printf '%%!PS\n(%s/%s) (%s) file closefile showpage\n' "`pwd`" "$4" "$3" > \
+    ps_out.ps
+  if PATH=`pwd`/ps_out.bin:$PATH LC_ALL=C ${MAGICK} ps:ps_out.ps null: \
+     > /dev/null 2>&1; then
+    if grep landlock /sys/kernel/security/lsm > /dev/null 2>&1; then
+      echo "not ok $1 - $2"
+    else
+      echo "ok $1 - $2 # SKIP Landlock unavailable"
+    fi
+  else
+    echo "ok $1 - $2"
+  fi
+}
+
+access 6 "a document cannot read other files" r ps_in_out.miff
+access 7 "a document cannot write other files" w ps_out.new
+
+rm -f ps_in_out.miff ps_out.*/gs
+rmdir ps_out.bin
+rm -f ps_out.*
 :

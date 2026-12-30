@@ -571,6 +571,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   char
     command[MagickPathExtent],
     *density,
+    directory[MagickPathExtent],
     filename[MagickPathExtent],
     input_filename[MagickPathExtent],
     message[MagickPathExtent],
@@ -830,9 +831,19 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
           MagickPathExtent);
     }
   (void) CopyMagickString(filename,read_info->filename,MagickPathExtent);
-  (void) AcquireUniqueFilename(filename);
-  (void) RelinquishUniqueFileResource(filename);
-  ConcatenateMagickString(filename,"%d",MagickPathExtent);
+  if (AcquireGhostscriptDirectory(directory,filename) == MagickFalse)
+    {
+      ThrowFileException(exception,FileOpenError,"UnableToCreateTemporaryFile",
+        filename);
+      options=DestroyString(options);
+      density=DestroyString(density);
+      read_info=DestroyImageInfo(read_info);
+      (void) RelinquishUniqueFileResource(postscript_filename);
+      (void) RelinquishUniqueFileResource(input_filename);
+      CleanupPSInfo(&info);
+      image=DestroyImageList(image);
+      return((Image *) NULL);
+    }
   (void) FormatLocaleString(command,MagickPathExtent,
     GetDelegateCommands(delegate_info),
     read_info->antialias != MagickFalse ? 4 : 1,
@@ -841,14 +852,14 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
   options=DestroyString(options);
   density=DestroyString(density);
   *message='\0';
-  status=InvokeGhostscriptDelegate(read_info->verbose,command,message,
+  status=InvokeGhostscriptDelegate(read_info->verbose,command,directory,message,
     exception);
   (void) AppendImageFilenameScene(filename,1,read_info->filename);
   if ((status == MagickFalse) ||
       (IsGhostscriptRendered(read_info->filename) == MagickFalse))
     {
       (void) ConcatenateMagickString(command," -c showpage",MagickPathExtent);
-      status=InvokeGhostscriptDelegate(read_info->verbose,command,message,
+      status=InvokeGhostscriptDelegate(read_info->verbose,command,directory,message,
         exception);
     }
   (void) RelinquishUniqueFileResource(postscript_filename);
@@ -877,6 +888,7 @@ static Image *ReadPSImage(const ImageInfo *image_info,ExceptionInfo *exception)
       AppendImageToList(&postscript_image,next);
     }
   (void) RelinquishUniqueFileResource(read_info->filename);
+  RelinquishGhostscriptDirectory(directory);
   read_info=DestroyImageInfo(read_info);
   if (postscript_image == (Image *) NULL)
     {

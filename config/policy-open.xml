@@ -239,6 +239,10 @@
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <!-- <policy domain="system" name="filename:literal" value="true"/> -->
 
+  <!-- On Linux, Ghostscript can only read the image, the directories of the system, and the ones
+       in GS_LIB and GS_FONTPATH. Set this to false if your setup needs access to other files. -->
+  <!-- <policy domain="system" name="sandbox" value="false"/> -->
+
   <!-- Temporarily take ImageMagick offline for maintenance -->
   <!-- <policy domain="system" name="offline" value="true"/> -->
 </policymap>

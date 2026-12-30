@@ -158,6 +158,10 @@ static inline void FormatSanitizedDelegateOption(char *string,
 }
 #endif
 
+extern MagickExport int
+  SandboxDelegateCommand(const MagickBooleanType,const char *,const char *,
+    char *,ExceptionInfo *);
+
 extern MagickPrivate MagickBooleanType
   DelegateComponentGenesis(void);
 
