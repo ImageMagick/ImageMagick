@@ -49,7 +49,7 @@ static inline ResampleFilter **DestroyResampleFilterTLS(ResampleFilter **filter)
 
 static inline ResampleFilter **AcquireResampleFilterTLS(const Image *image,
   const VirtualPixelMethod method,const MagickBooleanType interpolate,
-  ExceptionInfo *exception)
+  size_t *number_slots,ExceptionInfo *exception)
 {
   ssize_t
     i;
@@ -57,31 +57,16 @@ static inline ResampleFilter **AcquireResampleFilterTLS(const Image *image,
   ResampleFilter
     **filter;
 
-  MagickSizeType
-    limit;
-
-  size_t
-    number_threads;
-
-  /*
-    Clamp before narrowing: an unlimited or oversized thread limit must not
-    truncate on 32-bit builds or wrap number_threads+1 to zero below.
-  */
-  limit=GetMagickResourceLimit(ThreadResource);
-  if (limit > (MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*filter)-1))
-    limit=(MagickSizeType) (MAGICK_SSIZE_MAX/sizeof(*filter)-1);
-  number_threads=(size_t) limit;
-  if (number_threads == 0)
-    number_threads=1;
   /*
     One extra slot holds the NULL sentinel used by DestroyResampleFilterTLS().
   */
-  filter=(ResampleFilter **) AcquireQuantumMemory(number_threads+1,
+  *number_slots=GetMagickThreadSlotCount(sizeof(*filter));
+  filter=(ResampleFilter **) AcquireQuantumMemory(*number_slots+1,
     sizeof(*filter));
   if (filter == (ResampleFilter **) NULL)
     ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
-  (void) memset(filter,0,(number_threads+1)*sizeof(*filter));
-  for (i=0; i < (ssize_t) number_threads; i++)
+  (void) memset(filter,0,(*number_slots+1)*sizeof(*filter));
+  for (i=0; i < (ssize_t) *number_slots; i++)
   {
     filter[i]=AcquireResampleFilter(image,exception);
     if (filter[i] == (ResampleFilter *) NULL)

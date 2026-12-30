@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..9"
 
 same() {
   ${MAGICK} wpg_out.ppm wpg_out.wpg
@@ -41,4 +41,22 @@ do
   ${MAGICK} -size $size xc:white -depth 8 wpg_out.ppm
   same $size
 done
+
+# The resolution of a bitmap is stored in pixels per inch.
+density() {
+  actual=`${MAGICK} wpg_out.wpg -format '%xx%y %U' info:`
+  [ "X$actual" = "X$1 PixelsPerInch" ] && echo "ok" || echo "not ok # density $1: $actual"
+}
+${MAGICK} -size 9x7 xc:red -units PixelsPerInch -density 300x150 wpg_out.wpg
+density 300x150
+${MAGICK} -size 9x7 xc:red -units PixelsPerCentimeter -density 100 wpg_out.wpg
+density 254x254
+
+# A bitmap type 2 of 1x1 pixels with 300x150 pixels per inch.
+printf '\377WPC\020\000\000\000\001\026\001\000\000\000\000\000' > wpg_out.wpg
+printf '\017\006\001\000\004\000\010\000' >> wpg_out.wpg
+printf '\024\026\000\000\000\000\000\000\004\000\010\000' >> wpg_out.wpg
+printf '\001\000\001\000\001\000\054\001\226\000\001\377' >> wpg_out.wpg
+printf '\020\000' >> wpg_out.wpg
+density 300x150
 :

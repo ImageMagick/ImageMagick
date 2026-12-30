@@ -187,6 +187,7 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
     pixel;
 
   size_t
+    extent,
     length;
 
   ssize_t
@@ -378,33 +379,30 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
       ximage=(XImage *) RelinquishMagickMemory(ximage);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
-  if (ximage->bytes_per_line != 0)
-    {
-      size_t
-        min_bytes_per_line;
-
-      /*
-        XGetPixel() trusts bytes_per_line; a value too small for the
-        declared width makes it read past the end of the pixel buffer.
-      */
-      if (ximage->format == ZPixmap)
-        min_bytes_per_line=((size_t) ximage->width*(size_t)
-          ximage->bits_per_pixel+7)/8;
-      else
-        min_bytes_per_line=(((size_t) ximage->width+(size_t) ximage->xoffset+
-          (size_t) ximage->bitmap_unit-1)/(size_t) ximage->bitmap_unit)*
-          ((size_t) ximage->bitmap_unit >> 3);
-      if ((size_t) ximage->bytes_per_line < min_bytes_per_line)
-        {
-          ximage=(XImage *) RelinquishMagickMemory(ximage);
-          ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-        }
-    }
   x_status=XInitImage(ximage);
   if (x_status == 0)
     {
       ximage=(XImage *) RelinquishMagickMemory(ximage);
-      ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+    }
+  /*
+    XGetPixel() trusts bytes_per_line; a value too small for the declared
+    geometry makes it read past the end of the pixel buffer.  Validate after
+    XInitImage(), which computes the stride when the header declares it as 0.
+    Bitmap access, which includes one-bit ZPixmaps, honors xoffset and fetches
+    whole bitmap units.
+  */
+  if ((ximage->format == ZPixmap) &&
+      ((ximage->bits_per_pixel != 1) || (ximage->depth != 1)))
+    extent=((size_t) ximage->width*(size_t) ximage->bits_per_pixel+7)/8;
+  else
+    extent=(((size_t) ximage->width+(size_t) ximage->xoffset+
+      (size_t) ximage->bitmap_unit-1)/(size_t) ximage->bitmap_unit)*
+      ((size_t) ximage->bitmap_unit >> 3);
+  if ((size_t) ximage->bytes_per_line < extent)
+    {
+      ximage=(XImage *) RelinquishMagickMemory(ximage);
+      ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
   /*
     Read colormap.
@@ -473,9 +471,6 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   if (ximage->format != ZPixmap)
     {
-      size_t
-        extent;
-
       extent=length;
       length*=(size_t) ximage->depth;
       if (CheckOverflowException(length,extent,ximage->depth))
