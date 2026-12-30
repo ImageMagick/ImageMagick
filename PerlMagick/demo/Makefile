@@ -1,5 +1,5 @@
 all:
-	perl demo.pl
+	perl showcase.pl
 	perl button.pl
 	perl shapes.pl
 	perl piddle.pl
@@ -14,5 +14,5 @@ all:
 	perl shuffle.pl
 
 clean:
-	/bin/rm -f demo.pam button.pam model.pam shadow.pam tree.pam \
+	/bin/rm -f showcase.pam button.pam boat.pam shadow.pam tree.pam \
 	    compose-specials.pam single-pixels.pam  pixel-fx.pam shuffle.pam

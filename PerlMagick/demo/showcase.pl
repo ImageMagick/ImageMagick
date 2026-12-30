@@ -14,7 +14,7 @@ $x=$null->ReadImage('NULL:black');
 warn "$x" if "$x";
 
 $model=Image::Magick->new();
-$x=$model->ReadImage('model.gif');
+$x=$model->ReadImage('boat.jpg');
 warn "$x" if "$x";
 $model->Label('Magick');
 $model->Set(background=>'white');
