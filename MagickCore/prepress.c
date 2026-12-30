@@ -136,6 +136,9 @@ MagickExport double GetImageTotalInkDensity(Image *image,ExceptionInfo *exceptio
         row_max_density=density;
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp critical (MagickCore_GetImageTotalInkDensity)
+#endif
     if (row_max_density > total_ink_density)
       total_ink_density=row_max_density;
   }

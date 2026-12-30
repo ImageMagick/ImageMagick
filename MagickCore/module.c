@@ -226,14 +226,17 @@ MagickExport ModuleInfo *GetModuleInfo(const char *tag,ExceptionInfo *exception)
 
   if (IsModuleTreeInstantiated() == MagickFalse)
     return((ModuleInfo *) NULL);
+#if defined(MAGICKCORE_MODULES_SUPPORT)
+  /*
+    OpenModules() acquires the module semaphore, do not hold it here.
+  */
+  if ((tag != (const char *) NULL) && (LocaleCompare(tag,"*") == 0))
+    (void) OpenModules(exception);
+#endif
   LockSemaphoreInfo(module_semaphore);
   ResetSplayTreeIterator(module_list);
   if ((tag == (const char *) NULL) || (LocaleCompare(tag,"*") == 0))
     {
-#if defined(MAGICKCORE_MODULES_SUPPORT)
-      if ((tag != (const char *) NULL) && (LocaleCompare(tag,"*") == 0))
-        (void) OpenModules(exception);
-#endif
       module_info=(ModuleInfo *) GetNextValueInSplayTree(module_list);
       UnlockSemaphoreInfo(module_semaphore);
       return(module_info);

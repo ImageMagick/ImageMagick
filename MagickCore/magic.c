@@ -121,11 +121,9 @@ static const MagicMapInfo
   };
 
 static LinkedListInfo
-  *magic_cache = (LinkedListInfo *) NULL,
   *magic_list = (LinkedListInfo *) NULL;
 
 static SemaphoreInfo
-  *magic_cache_semaphore = (SemaphoreInfo *) NULL,
   *magic_list_semaphore = (SemaphoreInfo *) NULL;
 
 /*
@@ -189,14 +187,13 @@ static LinkedListInfo *AcquireMagicList(ExceptionInfo *exception)
   LinkedListInfo
     *list;
 
-  MagickStatusType
+  MagickBooleanType
     status;
 
   ssize_t
     i;
 
   list=NewLinkedList(0);
-  status=MagickTrue;
   /*
     Load built-in magic map.
   */
@@ -223,8 +220,8 @@ static LinkedListInfo *AcquireMagicList(ExceptionInfo *exception)
     magic_info->length=p->length;
     magic_info->skip_spaces=p->skip_spaces;
     magic_info->signature=MagickCoreSignature;
-    status&=(MagickStatusType) InsertValueInSortedLinkedList(list,
-      CompareMagickInfoExtent,NULL,magic_info);
+    status=InsertValueInSortedLinkedList(list,CompareMagickInfoExtent,NULL,
+      magic_info);
     if (status == MagickFalse)
       {
         (void) ThrowMagickException(exception,GetMagickModule(),
@@ -295,20 +292,6 @@ static inline MagickBooleanType CompareMagic(const unsigned char *magic,
   return(MagickFalse);
 }
 
-static MagickBooleanType IsMagicCacheInstantiated(void)
-{
-  if (magic_cache == (LinkedListInfo *) NULL)
-    {
-      if (magic_cache_semaphore == (SemaphoreInfo *) NULL)
-        ActivateSemaphoreInfo(&magic_cache_semaphore);
-      LockSemaphoreInfo(magic_cache_semaphore);
-      if (magic_cache == (LinkedListInfo *) NULL)
-        magic_cache=NewLinkedList(0);
-      UnlockSemaphoreInfo(magic_cache_semaphore);
-    }
-  return(magic_cache != (LinkedListInfo *) NULL ? MagickTrue : MagickFalse);
-}
-
 MagickExport const MagicInfo *GetMagicInfo(const unsigned char *magic,
   const size_t length,ExceptionInfo *exception)
 {
@@ -321,27 +304,7 @@ MagickExport const MagicInfo *GetMagicInfo(const unsigned char *magic,
   assert(exception != (ExceptionInfo *) NULL);
   if (IsMagicListInstantiated(exception) == MagickFalse)
     return((const MagicInfo *) NULL);
-  if (IsMagicCacheInstantiated() == MagickFalse)
-    return((const MagicInfo *) NULL);
-  /*
-    Search for cached entries.
-  */
   magic_info=(const MagicInfo *) NULL;
-  if (magic != (const unsigned char *) NULL)
-    {
-      LockSemaphoreInfo(magic_cache_semaphore);
-      p=GetHeadElementInLinkedList(magic_cache);
-      while (p != (ElementInfo *) NULL)
-      {
-        magic_info=(const MagicInfo *) p->value;
-        if (CompareMagic(magic,length,magic_info) != MagickFalse)
-          break;
-        p=p->next;
-      }
-      UnlockSemaphoreInfo(magic_cache_semaphore);
-      if (p != (ElementInfo *) NULL)
-        return(magic_info);
-    }
   /*
     Search for magic tag.
   */
@@ -364,21 +327,6 @@ MagickExport const MagicInfo *GetMagicInfo(const unsigned char *magic,
   UnlockSemaphoreInfo(magic_list_semaphore);
   if (p == (ElementInfo *) NULL)
     magic_info=(const MagicInfo *) NULL;
-  else
-    {
-      LockSemaphoreInfo(magic_cache_semaphore);
-      p=GetHeadElementInLinkedList(magic_cache);
-      while (p != (ElementInfo *) NULL)
-      {
-        if ((const MagicInfo *) p->value == magic_info)
-          break;
-        p=p->next;
-      }
-      if (p == (ElementInfo *) NULL)
-        (void) InsertValueInSortedLinkedList(magic_cache,
-          CompareMagickInfoExtent,NULL,magic_info);
-      UnlockSemaphoreInfo(magic_cache_semaphore);
-    }
   return(magic_info);
 }
 
@@ -584,12 +532,12 @@ extern "C" {
 static int MagicCompare(const void *x,const void *y)
 {
   const char
-    *p,
-    *q;
+    **p,
+    **q;
 
-  p=(const char *) x;
-  q=(const char *) y;
-  return(LocaleCompare(p,q));
+  p=(const char **) x;
+  q=(const char **) y;
+  return(LocaleCompare(*p,*q));
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -844,11 +792,4 @@ MagickPrivate void MagicComponentTerminus(void)
     magic_list=DestroyLinkedList(magic_list,DestroyMagicElement);
   UnlockSemaphoreInfo(magic_list_semaphore);
   RelinquishSemaphoreInfo(&magic_list_semaphore);
-  if (magic_cache_semaphore == (SemaphoreInfo *) NULL)
-    ActivateSemaphoreInfo(&magic_cache_semaphore);
-  LockSemaphoreInfo(magic_cache_semaphore);
-  if (magic_cache != (LinkedListInfo *) NULL)
-    magic_cache=DestroyLinkedList(magic_cache,(void *(*)(void *)) NULL);
-  UnlockSemaphoreInfo(magic_cache_semaphore);
-  RelinquishSemaphoreInfo(&magic_cache_semaphore);
 }

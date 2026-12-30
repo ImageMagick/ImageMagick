@@ -796,7 +796,9 @@ static SemaphoreInfo
   Forward declarations.
 */
 static MagickBooleanType
-  IsColorCacheInstantiated(ExceptionInfo *);
+  IsColorCacheInstantiated(ExceptionInfo *),
+  ParseColor(LinkedListInfo *,const char *,const ComplianceType,PixelInfo *,
+    ExceptionInfo *);
 
 #if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 static MagickBooleanType
@@ -2153,7 +2155,7 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
       {
         if (LocaleCompare((char *) keyword,"color") == 0)
           {
-            (void) QueryColorCompliance(token,AllCompliance,&color_info->color,
+            (void) ParseColor(cache,token,AllCompliance,&color_info->color,
               exception);
             break;
           }
@@ -2324,14 +2326,78 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
   return(flags);
 }
 
-MagickExport MagickBooleanType QueryColorCompliance(const char *name,
+static MagickBooleanType GetNamedColor(LinkedListInfo *cache,const char *name,
+  const ComplianceType compliance,PixelInfo *color,ExceptionInfo *exception)
+{
+  char
+    colorname[MagickPathExtent],
+    *q;
+
+  const char
+    *r;
+
+  ElementInfo
+    *p;
+
+  ssize_t
+    i;
+
+  if (cache == (LinkedListInfo *) NULL)
+    {
+      const ColorInfo
+        *color_info;
+
+      color_info=GetColorCompliance(name,compliance,exception);
+      if (color_info == (const ColorInfo *) NULL)
+        return(MagickFalse);
+      *color=color_info->color;
+      return(MagickTrue);
+    }
+  /*
+    The color cache is loading and its semaphore is held: search the colors
+    loaded so far, then the built-in colors.  Do not call GetColorCompliance()
+    here, it instantiates the cache and deadlocks.
+  */
+  q=colorname;
+  for (r=name; (*r != '\0') && ((q-colorname) < (MagickPathExtent-1)); r++)
+    if (isspace((int) ((unsigned char) *r)) == 0)
+      *q++=(*r);
+  *q='\0';
+  p=GetHeadElementInLinkedList(cache);
+  for ( ; p != (ElementInfo *) NULL; p=p->next)
+  {
+    const ColorInfo
+      *color_info;
+
+    color_info=(const ColorInfo *) p->value;
+    if (((color_info->compliance & compliance) != 0) &&
+        (LocaleCompare(colorname,color_info->name) == 0))
+      {
+        *color=color_info->color;
+        return(MagickTrue);
+      }
+  }
+  for (i=0; i < (ssize_t) (sizeof(Colormap)/sizeof(*Colormap)); i++)
+    if (((Colormap[i].compliance & (ssize_t) compliance) != 0) &&
+        (LocaleCompare(colorname,Colormap[i].name) == 0))
+      {
+        GetPixelInfo((Image *) NULL,color);
+        color->red=(double) ScaleCharToQuantum(Colormap[i].red);
+        color->green=(double) ScaleCharToQuantum(Colormap[i].green);
+        color->blue=(double) ScaleCharToQuantum(Colormap[i].blue);
+        color->alpha=(double) QuantumRange*(double) Colormap[i].alpha;
+        return(MagickTrue);
+      }
+  (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+    "UnrecognizedColor","`%s'",name);
+  return(MagickFalse);
+}
+
+static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
   const ComplianceType compliance,PixelInfo *color,ExceptionInfo *exception)
 {
   const char
     *q;
-
-  const ColorInfo
-    *p;
 
   double
     scale;
@@ -2341,6 +2407,9 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
 
   MagickStatusType
     flags;
+
+  PixelInfo
+    named_color;
 
   ssize_t
     i,
@@ -2547,7 +2616,7 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
           (void) SubstituteString(&colorname,")","");
           status=MagickFalse;
           if (LocaleCompare(name,colorname) != 0)
-            status=QueryColorCompliance(colorname,AllCompliance,color,
+            status=ParseColor(cache,colorname,AllCompliance,color,
               exception);
           color->colorspace=colorspaceType;
           if (*colorname == '\0')
@@ -2699,22 +2768,28 @@ MagickExport MagickBooleanType QueryColorCompliance(const char *name,
   /*
     Parse named color.
   */
-  p=GetColorCompliance(name,compliance,exception);
-  if (p == (const ColorInfo *) NULL)
+  if (GetNamedColor(cache,name,compliance,&named_color,exception) ==
+      MagickFalse)
     return(MagickFalse);
   color->colorspace=sRGBColorspace;
   if ((LocaleNCompare(name,"gray",4) == 0) ||
       (LocaleNCompare(name,"grey",4) == 0))
     color->colorspace=GRAYColorspace;
   color->depth=8;
-  color->alpha_trait=p->color.alpha != (double) OpaqueAlpha ? BlendPixelTrait :
-    UndefinedPixelTrait;
-  color->red=(double) p->color.red;
-  color->green=(double) p->color.green;
-  color->blue=(double) p->color.blue;
-  color->alpha=(double) p->color.alpha;
+  color->alpha_trait=named_color.alpha != (double) OpaqueAlpha ?
+    BlendPixelTrait : UndefinedPixelTrait;
+  color->red=(double) named_color.red;
+  color->green=(double) named_color.green;
+  color->blue=(double) named_color.blue;
+  color->alpha=(double) named_color.alpha;
   color->black=0.0;
   return(MagickTrue);
+}
+
+MagickExport MagickBooleanType QueryColorCompliance(const char *name,
+  const ComplianceType compliance,PixelInfo *color,ExceptionInfo *exception)
+{
+  return(ParseColor((LinkedListInfo *) NULL,name,compliance,color,exception));
 }
 
 /*

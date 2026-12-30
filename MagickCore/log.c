@@ -874,7 +874,8 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
       "----------------------------------\n");
     (void) FormatLocaleFile(file,"%g      ",(double) log_info[i]->generations);
     (void) CopyMagickString(limit,"unlimited",MagickPathExtent);
-    if (log_info[i]->limit > 0)
+    if ((log_info[i]->limit > 0) &&
+        (log_info[i]->limit != MagickULLConstant(~0)))
       (void) FormatMagickSize(log_info[i]->limit,MagickTrue,"B",
         MagickFormatExtent,limit);
     (void) FormatLocaleFile(file,"  %9s",limit);
@@ -1133,7 +1134,7 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
           {
             if (LocaleCompare(token,"unlimited") == 0)
               {
-                log_info->limit=(~0UL);
+                log_info->limit=MagickULLConstant(~0);
                 break;
               }
             log_info->limit=StringToMagickSizeType(token,100.0);
@@ -1755,7 +1756,9 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
       file_info.st_size=0;
       if (log_info->file != (FILE *) NULL)
         (void) fstat(fileno(log_info->file),&file_info);
-      if (file_info.st_size > (MagickOffsetType) log_info->limit)
+      if ((log_info->file != (FILE *) NULL) && (log_info->limit != 0) &&
+          (file_info.st_size > 0) &&
+          ((MagickSizeType) file_info.st_size > log_info->limit))
         {
           ssize_t
             i;
@@ -1793,6 +1796,7 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
           if (log_info->file == (FILE *) NULL)
             {
               text=(char *) RelinquishMagickMemory(text);
+              (void) ContinueTimer((TimerInfo *) &log_info->timer);
               UnlockSemaphoreInfo(log_info->event_semaphore);
               return(MagickFalse);
             }

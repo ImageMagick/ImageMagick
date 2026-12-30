@@ -2909,7 +2909,7 @@ MagickPrivate int NTSystemCommand(const char *command,char *output)
 
   char
     *error,
-    local_command[MagickPathExtent];
+    *local_command;
 
   DWORD
     child_status,
@@ -2929,6 +2929,7 @@ MagickPrivate int NTSystemCommand(const char *command,char *output)
     process_info;
 
   size_t
+    length,
     output_offset;
 
   STARTUPINFO
@@ -2941,17 +2942,18 @@ MagickPrivate int NTSystemCommand(const char *command,char *output)
   GetStartupInfo(&startup_info);
   startup_info.dwFlags=STARTF_USESHOWWINDOW;
   startup_info.wShowWindow=SW_SHOWMINNOACTIVE;
-  (void) CopyMagickString(local_command,command,MagickPathExtent);
-  asynchronous=command[strlen(command)-1] == '&' ? MagickTrue : MagickFalse;
+  local_command=AcquireString(command);
+  length=strlen(command);
+  asynchronous=command[length-1] == '&' ? MagickTrue : MagickFalse;
   if (asynchronous != MagickFalse)
     {
-      local_command[strlen(command)-1]='\0';
+      local_command[length-1]='\0';
       startup_info.wShowWindow=SW_SHOWDEFAULT;
     }
   else
     {
-      if (command[strlen(command)-1] == '|')
-        local_command[strlen(command)-1]='\0';
+      if (command[length-1] == '|')
+        local_command[length-1]='\0';
       else
         startup_info.wShowWindow=SW_HIDE;
       read_output=(HANDLE) NULL;
@@ -2981,8 +2983,10 @@ MagickPrivate int NTSystemCommand(const char *command,char *output)
     {
       CopyLastError;
       CleanupOutputHandles;
+      local_command=DestroyString(local_command);
       return(last_error == ERROR_FILE_NOT_FOUND ? 127 : -1);
     }
+  local_command=DestroyString(local_command);
   if (output != (char *) NULL)
     *output='\0';
   if (asynchronous != MagickFalse)

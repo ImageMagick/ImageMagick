@@ -394,8 +394,6 @@ MagickExport const MimeInfo *GetMimeInfo(const char *filename,
     }
     p=p->next;
   }
-  if (element_info != (ElementInfo *) NULL)
-    SetHeadElementInLinkedList(mime_cache,element_info);
   UnlockSemaphoreInfo(mime_semaphore);
   if (element_info == (ElementInfo *) NULL)
     return((const MimeInfo *) NULL);

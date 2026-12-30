@@ -913,7 +913,7 @@ MagickExport Image *MatrixToImage(const MatrixInfo *matrix_info,
   assert(matrix_info->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
-  if (matrix_info->stride < sizeof(double))
+  if (matrix_info->stride != sizeof(double))
     return((Image *) NULL);
   /*
     Determine range of matrix.

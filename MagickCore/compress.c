@@ -994,7 +994,7 @@ RestoreMSCWarning \
           /*
             Output black run.
           */
-          for (runlength=0; ((*q != 0) && (n > 0)); n--)
+          for (runlength=0; ((n > 0) && (*q != 0)); n--)
           {
             q++;
             runlength++;

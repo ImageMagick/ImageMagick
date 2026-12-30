@@ -57,6 +57,8 @@
 #include "MagickCore/splay-tree.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
+#include "MagickCore/thread_.h"
+#include "MagickCore/thread-private.h"
 #include "MagickCore/token.h"
 #include "MagickCore/utility.h"
 #include "MagickCore/utility-private.h"
@@ -98,6 +100,12 @@ static SemaphoreInfo
 
 static SplayTreeInfo
   *locale_cache = (SplayTreeInfo *) NULL;
+
+static volatile MagickBooleanType
+  locale_loading = MagickFalse;
+
+static MagickThreadType
+  locale_thread_id;
 
 #if defined(MAGICKCORE_LOCALE_SUPPORT)
 static volatile locale_t
@@ -939,6 +947,13 @@ static MagickBooleanType IsLocaleTreeInstantiated(ExceptionInfo *exception)
 {
   if (locale_cache == (SplayTreeInfo *) NULL)
     {
+      /*
+        An exception thrown while this thread loads the locale cache looks up
+        its message in the same cache: return rather than deadlock.
+      */
+      if ((locale_loading != MagickFalse) &&
+          (IsMagickThreadEqual(locale_thread_id) != MagickFalse))
+        return(MagickFalse);
       if (locale_semaphore == (SemaphoreInfo *) NULL)
         ActivateSemaphoreInfo(&locale_semaphore);
       LockSemaphoreInfo(locale_semaphore);
@@ -964,7 +979,10 @@ static MagickBooleanType IsLocaleTreeInstantiated(ExceptionInfo *exception)
             locale=GetEnvironmentValue("LANG");
           if (locale == (char *) NULL)
             locale=ConstantString("C");
+          locale_thread_id=GetMagickThreadId();
+          locale_loading=MagickTrue;
           locale_cache=AcquireLocaleSplayTree(LocaleFilename,locale,exception);
+          locale_loading=MagickFalse;
           locale=DestroyString(locale);
         }
       UnlockSemaphoreInfo(locale_semaphore);

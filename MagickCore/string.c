@@ -2582,7 +2582,8 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
       for (i=0; i < (ssize_t) lines; i++)
       {
         for (q=p; *q != '\0'; q++)
-          if ((*q == '\r') || (*q == '\n'))
+          if ((*q == '\n') || ((*q == '\r') &&
+              ((*(q+1) == '\n') || (*(q+1) == '\0'))))
             break;
         textlist[i]=(char *) AcquireQuantumMemory((size_t) (q-p)+1,
           sizeof(**textlist));
@@ -2598,7 +2599,7 @@ MagickExport char **StringToStrings(const char *text,size_t *count)
           }
         (void) memcpy(textlist[i],p,(size_t) (q-p));
         textlist[i][q-p]='\0';
-        if (*q == '\r')
+        if ((*q == '\r') && (*(q+1) == '\n'))
           q++;
         p=q+1;
       }
