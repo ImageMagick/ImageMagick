@@ -1508,6 +1508,48 @@ MagickExport Image *ReadInlineImage(const ImageInfo *image_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType AllowWriteFallback(const ImageInfo *write_info,
+  const char *filename,ExceptionInfo *exception)
+{
+  char
+    extension[MagickPathExtent],
+    path[MagickPathExtent];
+
+  const char
+    *option;
+
+  option=GetImageOption(write_info,"filename:extension");
+  if (LocaleCompare(option,"strict") != 0)
+    return(MagickTrue);
+  /*
+    A format prefix takes precedence over the extension.  As in SetImageInfo,
+    ignore a trailing compression suffix when determining the image format.
+  */
+  GetPathComponent(filename,MagickPath,path);
+  if ((*path != '\0') && (write_info->affirm != MagickFalse))
+    return(MagickTrue);
+  GetPathComponent(filename,BasePathSansCompressExtension,path);
+  GetPathComponent(path,ExtensionPath,extension);
+  if (*extension == '\0')
+    {
+      /*
+        Unlike .gz, .svgz and .wmz also name image formats.  If stripping
+        the suffix left no format, require an explicit writer.
+      */
+      GetPathComponent(filename,ExtensionPath,extension);
+      if ((LocaleCompare(extension,"svgz") != 0) &&
+          (LocaleCompare(extension,"wmz") != 0))
+        return(MagickTrue);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+        "UnrecognizedImageFormat","`%s'",extension);
+      return(MagickFalse);
+    }
+  (void) ThrowMagickException(exception,GetMagickModule(),MissingDelegateError,
+    "NoEncodeDelegateForThisImageFormat","`%s'",extension);
+  return(MagickFalse);
+}
+
 MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
   Image *image,ExceptionInfo *exception)
 {
@@ -1555,7 +1597,16 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
     MagickPathExtent);
   (void) SetImageInfo(write_info,1,sans_exception);
   if (*write_info->magick == '\0')
-    (void) CopyMagickString(write_info->magick,image->magick,MagickPathExtent);
+    {
+      if (AllowWriteFallback(write_info,image->filename,exception) ==
+          MagickFalse)
+        {
+          sans_exception=DestroyExceptionInfo(sans_exception);
+          write_info=DestroyImageInfo(write_info);
+          return(MagickFalse);
+        }
+      (void) CopyMagickString(write_info->magick,image->magick,MagickPathExtent);
+    }
   (void) CopyMagickString(filename,image->filename,MagickPathExtent);
   (void) CopyMagickString(image->filename,write_info->filename,
     MagickPathExtent);
@@ -1609,6 +1660,21 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
     }
   status=MagickFalse;
   stream=(BlobInfo *) NULL;
+  encoder=GetImageEncoder(magick_info);
+  delegate_info=(const DelegateInfo *) NULL;
+  if (encoder == (EncodeImageHandler *) NULL)
+    {
+      /*
+        Check for a writer before opening a potentially seekable output file.
+      */
+      delegate_info=GetDelegateInfo((char *) NULL,write_info->magick,exception);
+      if ((delegate_info == (const DelegateInfo *) NULL) &&
+          (AllowWriteFallback(write_info,filename,exception) == MagickFalse))
+        {
+          write_info=DestroyImageInfo(write_info);
+          return(MagickFalse);
+        }
+    }
   if ((magick_info != (const MagickInfo *) NULL) &&
       (GetMagickEncoderSeekableStream(magick_info) != MagickFalse))
     {
@@ -1640,7 +1706,6 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
               status=MagickFalse;
         }
     }
-  encoder=GetImageEncoder(magick_info);
   if (encoder != (EncodeImageHandler *) NULL)
     {
       /*
@@ -1657,7 +1722,6 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
     }
   else
     {
-      delegate_info=GetDelegateInfo((char *) NULL,write_info->magick,exception);
       if (delegate_info != (DelegateInfo *) NULL)
         {
           /*
@@ -1845,7 +1909,15 @@ MagickExport MagickBooleanType WriteImages(const ImageInfo *image_info,
     sans_exception);
   sans_exception=DestroyExceptionInfo(sans_exception);
   if (*write_info->magick == '\0')
-    (void) CopyMagickString(write_info->magick,images->magick,MagickPathExtent);
+    {
+      if (AllowWriteFallback(write_info,images->filename,exception) ==
+          MagickFalse)
+        {
+          write_info=DestroyImageInfo(write_info);
+          return(MagickFalse);
+        }
+      (void) CopyMagickString(write_info->magick,images->magick,MagickPathExtent);
+    }
   p=images;
   for ( ; GetNextImageInList(p) != (Image *) NULL; p=GetNextImageInList(p))
   {

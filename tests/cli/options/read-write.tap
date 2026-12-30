@@ -18,10 +18,46 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..13"
 
 ${MAGICK} -read ${SRCDIR}/rose.pnm info: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: -exit && echo "ok" || echo "not ok"
 ${MAGICK} -write null: -exit && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: +delete null: && echo "ok" || echo "not ok"
+
+# An unknown extension normally falls back to the input format.
+dir=$(mktemp -d "${TMPDIR:-/tmp}/magick-read-write.XXXXXX") || exit 1
+trap 'rm -rf "$dir"' EXIT
+input="${SRCDIR}/rose.pnm"
+output="$dir/out.unknownformat"
+${MAGICK} "$input" "$output" &&
+  [ "$(${IDENTIFY} -format %m - < "$output")" = PPM ] && echo "ok" || echo "not ok"
+
+# Strict mode must fail before creating or replacing a file.
+! ${MAGICK} "$input" -define filename:extension=strict "$dir/new.unknownformat" 2>/dev/null &&
+  [ ! -e "$dir/new.unknownformat" ] && echo "ok" || echo "not ok"
+echo original > "$dir/saved" &&
+  cp "$dir/saved" "$output" &&
+  ! ${MAGICK} "$input" -define filename:extension=strict -write "$output" null: 2>/dev/null &&
+  cmp -s "$dir/saved" "$output" && echo "ok" || echo "not ok"
+! ${MAGICK} "$input" -define filename:extension=strict "$dir/out.xcf" 2>/dev/null &&
+  [ ! -e "$dir/out.xcf" ] && echo "ok" || echo "not ok"
+
+# These compression suffixes also name formats.  Do not silently copy the
+# input format when removing the suffix leaves no format to write.
+for suffix in svgz WMZ; do
+  target="$dir/out.$suffix"
+  cp "$dir/saved" "$target" &&
+    ! ${MAGICK} "$input" -define filename:extension=strict "$target" 2>/dev/null &&
+    cmp -s "$dir/saved" "$target" && echo "ok" || echo "not ok"
+done
+
+# Keep input detection, explicit formats and extensionless output working.
+cp "$input" "$dir/in.unknownformat" &&
+  ${MAGICK} -define filename:extension=strict "$dir/in.unknownformat" "$dir/out.gif" &&
+  [ "$(${IDENTIFY} -format %m - < "$dir/out.gif")" = GIF ] && echo "ok" || echo "not ok"
+${MAGICK} "$input" -define filename:extension=strict "GIF:$output" &&
+  [ "$(${IDENTIFY} -format %m - < "$output")" = GIF ] && echo "ok" || echo "not ok"
+${MAGICK} "$input" -define filename:extension=strict "$dir/noext" &&
+  [ "$(${IDENTIFY} -format %m - < "$dir/noext")" = PPM ] && echo "ok" || echo "not ok"
 :
