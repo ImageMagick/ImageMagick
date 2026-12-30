@@ -14,13 +14,14 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for XCF layer opacity.
+#  Regression tests for XCF layer opacity and offsets.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
 rgb="${SRCDIR}/rgb_opacity.xcf"
 gray="${SRCDIR}/gray_opacity.xcf"
+offsets="${SRCDIR}/layer_offsets.xcf"
 alphas='%[fx:round(255*p{0,0}.a)] %[fx:round(255*p{1,0}.a)] %[fx:round(255*p{2,0}.a)]'
 
 check_pixels()
@@ -31,7 +32,7 @@ check_pixels()
     echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
 }
 
-echo "1..5"
+echo "1..9"
 # RLE with a float opacity of 0.5 following its legacy value of 127.
 check_pixels '128 64 64' "${rgb}[1]" -format "$alphas"
 # No layer opacity or stored alpha on the white background.
@@ -43,3 +44,12 @@ check_pixels '100 50 75' "$rgb" -flatten \
 check_pixels '128 64 0' "${gray}[1]" -format "$alphas"
 # Without an alpha channel, use just the layer opacity.
 check_pixels '64 64 64' "${gray}[0]" -format "$alphas"
+# Every layer has the canvas of the 40x30 GIMP image.
+check_pixels '16x16 40x30+4+5 10x10 40x30+28+18 12x12 40x30-4+24 ' "$offsets" \
+  -format '%wx%h %g '
+# A single layer has the same canvas.
+check_pixels '10x10 40x30+28+18' "${offsets}[1]" -format '%wx%h %g'
+# Flattening keeps the layers that are outside of the first one.
+check_pixels '40x30 40x30+0+0 100 100 100 0' "$offsets" -background none \
+  -flatten -format '%wx%h %g %[fx:round(100*p{19,20}.r)] %[fx:round(100*p{37,27}.g)] %[fx:round(100*p{0,29}.b)] %[fx:round(100*p{39,0}.a)]'
+check_pixels '40x30 40x30 40x30 ' "$offsets" -coalesce -format '%wx%h '

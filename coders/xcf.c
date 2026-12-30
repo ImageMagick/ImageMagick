@@ -928,12 +928,13 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
   return(MagickTrue);
 }
 
-static void InitXCFImage(XCFLayerInfo *outLayer,ExceptionInfo *exception)
+static void InitXCFImage(const XCFDocInfo *inDocInfo,XCFLayerInfo *outLayer,
+  ExceptionInfo *exception)
 {
   outLayer->image->page.x=outLayer->offset_x;
   outLayer->image->page.y=outLayer->offset_y;
-  outLayer->image->page.width=outLayer->width;
-  outLayer->image->page.height=outLayer->height;
+  outLayer->image->page.width=inDocInfo->width;
+  outLayer->image->page.height=inDocInfo->height;
   (void) SetImageProperty(outLayer->image,"label",(char *) outLayer->name,
     exception);
 }
@@ -1081,7 +1082,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
           outLayer->image=CloneImage(image,0,0,MagickTrue,exception);
           if (outLayer->image == (Image *) NULL)
             return(MagickFalse);
-          InitXCFImage(outLayer,exception);
+          InitXCFImage(inDocInfo,outLayer,exception);
           return(MagickTrue);
         }
     }
@@ -1117,7 +1118,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       (void) SetImageBackgroundColor(outLayer->image,exception);
     }
 
-  InitXCFImage(outLayer,exception);
+  InitXCFImage(inDocInfo,outLayer,exception);
 
   /* set the compositing mode */
   outLayer->image->compose = GIMPBlendModeToCompositeOperator( outLayer->mode );
