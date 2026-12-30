@@ -3733,8 +3733,7 @@ typedef struct _VignetteInfo
     strips;
 } VignetteInfo;
 
-static inline double GetVignetteCDF(const VignetteInfo *vignette_info,
-  const double x)
+static inline double GetVignetteCDF(const VignetteInfo *vignette_info,const double x)
 {
   double
     offset;
@@ -3749,16 +3748,13 @@ static inline double GetVignetteCDF(const VignetteInfo *vignette_info,
     return(0.0);
   if (x >= vignette_info->extent)
     return(1.0);
-  offset=(x+vignette_info->extent)*VignetteTableExtent/
-    (2.0*vignette_info->extent);
+  offset=(x+vignette_info->extent)*VignetteTableExtent/(2.0*vignette_info->extent);
   i=(ssize_t) offset;
-  return(vignette_info->cdf[i]+(offset-(double) i)*(vignette_info->cdf[i+1]-
-    vignette_info->cdf[i]));
+  return(vignette_info->cdf[i]+(offset-(double) i)*(vignette_info->cdf[i+1]-vignette_info->cdf[i]));
 }
 
-static void SetVignetteInfo(const Image *image,const double radius,
-  const double sigma,const ssize_t x,const ssize_t y,
-  VignetteInfo *vignette_info)
+static void SetVignetteInfo(const Image *image,const double radius,const double sigma,
+  const ssize_t x,const ssize_t y,VignetteInfo *vignette_info)
 {
   double
     current,
@@ -3772,10 +3768,10 @@ static void SetVignetteInfo(const Image *image,const double radius,
   /*
     Bound the radii and sigma so strips are resolvable in double precision.
   */
-  vignette_info->a=MagickMin(MagickMax((double) image->columns/2.0-(double) x,
-    0.0),MaxVignetteExtent);
-  vignette_info->b=MagickMin(MagickMax((double) image->rows/2.0-(double) y,
-    0.0),MaxVignetteExtent);
+  vignette_info->a=MagickMin(MagickMax((double) image->columns/2.0-(double) x,0.0),
+    MaxVignetteExtent);
+  vignette_info->b=MagickMin(MagickMax((double) image->rows/2.0-(double) y,0.0),
+    MaxVignetteExtent);
   deviation=MagickMin(fabs(sigma),MaxVignetteExtent);
   /*
     Include the variance of a unit pixel (1/12) to antialias the ellipse.
@@ -3806,14 +3802,13 @@ static void SetVignetteInfo(const Image *image,const double radius,
   vignette_info->cdf[VignetteTableExtent]=1.0;
   vignette_info->cdf[VignetteTableExtent+1]=1.0;
   vignette_info->strips=CastDoubleToSsizeT(ceil(4.0*MagickPI*
-    MagickMax(vignette_info->a,vignette_info->b)/
-    MagickMin(deviation,vignette_info->extent)));
+    MagickMax(vignette_info->a,vignette_info->b)/MagickMin(deviation,vignette_info->extent)));
   vignette_info->strips=MagickMax(vignette_info->strips,16);
   vignette_info->theta=MagickPI/(double) vignette_info->strips;
 }
 
-static void GetVignetteRow(const VignetteInfo *vignette_info,const double y,
-  const double x_offset,const ssize_t columns,double *magick_restrict mask)
+static void GetVignetteRow(const VignetteInfo *vignette_info,const double y,const double x_offset,
+  const ssize_t columns,double *magick_restrict mask)
 {
   double
     cdf,
@@ -3832,14 +3827,13 @@ static void GetVignetteRow(const VignetteInfo *vignette_info,const double y,
       ((y-vignette_info->extent) >= vignette_info->b) ||
       ((y+vignette_info->extent) <= -vignette_info->b))
     return;
-  i=CastDoubleToSsizeT(floor((asin(MagickMax((y-vignette_info->extent)/
-    vignette_info->b,-1.0))+MagickPI/2.0)/vignette_info->theta));
+  i=CastDoubleToSsizeT(floor((asin(MagickMax((y-vignette_info->extent)/vignette_info->b,-1.0))+
+    MagickPI/2.0)/vignette_info->theta));
   i=MagickMax(i,0);
-  last=CastDoubleToSsizeT(ceil((asin(MagickMin((y+vignette_info->extent)/
-    vignette_info->b,1.0))+MagickPI/2.0)/vignette_info->theta));
+  last=CastDoubleToSsizeT(ceil((asin(MagickMin((y+vignette_info->extent)/vignette_info->b,1.0))+
+    MagickPI/2.0)/vignette_info->theta));
   last=MagickMin(last,vignette_info->strips);
-  cdf=GetVignetteCDF(vignette_info,-vignette_info->b*
-    cos((double) i*vignette_info->theta)-y);
+  cdf=GetVignetteCDF(vignette_info,-vignette_info->b*cos((double) i*vignette_info->theta)-y);
   for ( ; i < last; i++)
   {
     double
@@ -3891,8 +3885,8 @@ static void GetVignetteRow(const VignetteInfo *vignette_info,const double y,
   }
 }
 
-MagickExport Image *VignetteImage(const Image *image,const double radius,
-  const double sigma,const ssize_t x,const ssize_t y,ExceptionInfo *exception)
+MagickExport Image *VignetteImage(const Image *image,const double radius,const double sigma,
+  const ssize_t x,const ssize_t y,ExceptionInfo *exception)
 {
 #define VignetteImageTag  "Vignette/Image"
 
@@ -3963,8 +3957,7 @@ MagickExport Image *VignetteImage(const Image *image,const double radius,
   vignette_info=(VignetteInfo *) AcquireMagickMemory(sizeof(*vignette_info));
   masks=(double *) NULL;
   if (HeapOverflowSanityCheck(columns,number_threads) == MagickFalse)
-    masks=(double *) AcquireQuantumMemory(columns*number_threads,
-      sizeof(*masks));
+    masks=(double *) AcquireQuantumMemory(columns*number_threads,sizeof(*masks));
   if ((vignette_info == (VignetteInfo *) NULL) || (masks == (double *) NULL))
     {
       if (masks != (double *) NULL)
@@ -4005,8 +3998,8 @@ MagickExport Image *VignetteImage(const Image *image,const double radius,
         continue;
       }
     mask=masks+(size_t) GetOpenMPThreadId()*columns;
-    GetVignetteRow(vignette_info,(double) v+0.5-(double) canvas->rows/2.0,
-      x_offset,(ssize_t) columns,mask);
+    GetVignetteRow(vignette_info,(double) v+0.5-(double) canvas->rows/2.0,x_offset,
+      (ssize_t) columns,mask);
     for (u=0; u < (ssize_t) canvas->columns; u++)
     {
       ssize_t
@@ -4052,8 +4045,7 @@ MagickExport Image *VignetteImage(const Image *image,const double radius,
   if (vignette_image == (Image *) NULL)
     return((Image *) NULL);
   vignette_image->page=image->page;
-  if (TransformImageColorspace(vignette_image,image->colorspace,
-        exception) == MagickFalse)
+  if (TransformImageColorspace(vignette_image,image->colorspace,exception) == MagickFalse)
     vignette_image=DestroyImage(vignette_image);
   return(vignette_image);
 }
