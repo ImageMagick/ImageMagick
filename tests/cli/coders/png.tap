@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..11"
+echo "1..13"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -138,6 +138,20 @@ ${MAGICK} png_profile_out.miff png_profile_out.png 2>&1 |
   actual=`${MAGICK} png_profile_out.png -format '%[pixel:p{0,0}]' info: 2>&1`
 [ "X$actual" = "Xsrgb(255,0,0)" ] && echo "ok" || echo "not ok # $actual"
 rm -f png_profile.icc png_profile_out.miff png_profile_out.png
+
+# A 16-bit alpha that 8 bits can't hold keeps the image at 16 bits.
+for type in TrueColorAlpha PaletteAlpha; do
+  case `${MAGICK} -version | head -n 1` in
+    *" Q8"*) echo "ok # SKIP $type: Q8 has no 16-bit samples"; continue ;;
+  esac
+  ${MAGICK} -size 2x1 xc:'#FFFF000000002AA8' -depth 16 -type $type \
+    png_alpha_out.miff &&
+    ${MAGICK} png_alpha_out.miff png_alpha_out.png &&
+    actual=`${MAGICK} png_alpha_out.png -format '%[hex:p{0,0}]' info: 2>&1`
+  [ "X$actual" = "XFFFF000000002AA8" ] && echo "ok" ||
+    echo "not ok # $type: $actual"
+done
+rm -f png_alpha_out.miff png_alpha_out.png
 
 rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
   png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png
