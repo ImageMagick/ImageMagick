@@ -454,66 +454,134 @@ static MagickBooleanType GetAESimilarity(const Image *image,
   return(status);
 }
 
-static MagickBooleanType GetSimilarityMeans(const Image *image,double *mean,
+static MagickBooleanType GetSimilarityMeans(const Image *image,
+  const Image *reconstruct_image,double *mean,double *reconstruct_mean,
   ExceptionInfo *exception)
 {
   CacheView
-    *image_view;
+    *image_view,
+    *reconstruct_view;
 
   double
     area = 0.0;
+
+  MagickBooleanType
+    status = MagickTrue;
+
+  size_t
+    columns,
+    rows;
 
   ssize_t
     k,
     y;
 
   /*
-    Compute the mean of each channel, colors are multiplied by alpha.
+    Compute the mean of each channel, colors are multiplied by alpha.  Both
+    means are taken over exactly those pixels that are correlated: the common
+    compare bounds less any pixel masked in either image.
   */
   (void) memset(mean,0,(MaxPixelChannels+1)*sizeof(*mean));
+  (void) memset(reconstruct_mean,0,(MaxPixelChannels+1)*
+    sizeof(*reconstruct_mean));
+  SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
-  for (y=0; y < (ssize_t) image->rows; y++)
+  reconstruct_view=AcquireVirtualCacheView(reconstruct_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(area,mean,reconstruct_mean,status) \
+    magick_number_threads(image,image,rows,1)
+#endif
+  for (y=0; y < (ssize_t) rows; y++)
   {
     const Quantum
-      *magick_restrict p;
+      *magick_restrict p,
+      *magick_restrict q;
+
+    double
+      channel_area = 0.0,
+      channel_mean[MaxPixelChannels+1] = { 0.0 },
+      channel_reconstruct_mean[MaxPixelChannels+1] = { 0.0 };
 
     ssize_t
       x;
 
-    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    if (p == (const Quantum *) NULL)
-      break;
-    for (x=0; x < (ssize_t) image->columns; x++)
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(image_view,0,y,columns,1,exception);
+    q=GetCacheViewVirtualPixels(reconstruct_view,0,y,columns,1,exception);
+    if ((p == (const Quantum *) NULL) || (q == (const Quantum *) NULL))
+      {
+        status=MagickFalse;
+        continue;
+      }
+    for (x=0; x < (ssize_t) columns; x++)
     {
       double
+        Da,
         Sa;
 
       ssize_t
         i;
 
-      if (GetPixelReadMask(image,p) <= (QuantumRange/2))
+      if ((GetPixelReadMask(image,p) <= (QuantumRange/2)) ||
+          (GetPixelReadMask(reconstruct_image,q) <= (QuantumRange/2)))
         {
           p+=(ptrdiff_t) GetPixelChannels(image);
+          q+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
           continue;
         }
       Sa=QuantumScale*(double) GetPixelAlpha(image,p);
+      Da=QuantumScale*(double) GetPixelAlpha(reconstruct_image,q);
       for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
       {
         PixelChannel channel = GetPixelChannelChannel(image,i);
+        PixelTrait traits = GetPixelChannelTraits(image,channel);
+        PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
+          channel);
+        if (((traits & UpdatePixelTrait) == 0) ||
+            ((reconstruct_traits & UpdatePixelTrait) == 0))
+          continue;
         if (channel == AlphaPixelChannel)
-          mean[channel]+=(double) p[i];
+          {
+            channel_mean[channel]+=(double) p[i];
+            channel_reconstruct_mean[channel]+=(double) GetPixelChannel(
+              reconstruct_image,channel,q);
+          }
         else
-          mean[channel]+=Sa*(double) p[i];
+          {
+            channel_mean[channel]+=Sa*(double) p[i];
+            channel_reconstruct_mean[channel]+=Da*(double) GetPixelChannel(
+              reconstruct_image,channel,q);
+          }
       }
-      area++;
+      channel_area++;
       p+=(ptrdiff_t) GetPixelChannels(image);
+      q+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
+    }
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp critical (MagickCore_GetSimilarityMeans)
+#endif
+    {
+      ssize_t
+        j;
+
+      area+=channel_area;
+      for (j=0; j < (ssize_t) MaxPixelChannels; j++)
+      {
+        mean[j]+=channel_mean[j];
+        reconstruct_mean[j]+=channel_reconstruct_mean[j];
+      }
     }
   }
+  reconstruct_view=DestroyCacheView(reconstruct_view);
   image_view=DestroyCacheView(image_view);
   area=MagickSafeReciprocal(area);
-  for (k=0; k <= (ssize_t) MaxPixelChannels; k++)
+  for (k=0; k < (ssize_t) MaxPixelChannels; k++)
+  {
     mean[k]*=area;
-  return(y < (ssize_t) image->rows ? MagickFalse : MagickTrue);
+    reconstruct_mean[k]*=area;
+  }
+  return(status);
 }
 
 static MagickBooleanType GetDPCSimilarity(const Image *image,
@@ -546,10 +614,8 @@ static MagickBooleanType GetDPCSimilarity(const Image *image,
   /*
     Compute the dot product correlation similarity.
   */
-  if (GetSimilarityMeans(image,mean,exception) == MagickFalse)
-    return(MagickFalse);
-  if (GetSimilarityMeans(reconstruct_image,reconstruct_mean,exception) ==
-      MagickFalse)
+  if (GetSimilarityMeans(image,reconstruct_image,mean,reconstruct_mean,
+        exception) == MagickFalse)
     return(MagickFalse);
   (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
@@ -702,7 +768,7 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
     *reconstruct_view;
 
   double
-    area = 0.0,
+    area[MaxPixelChannels+1] = { 0.0 },
     fuzz = 0.0;
 
   MagickBooleanType
@@ -735,7 +801,7 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
       *magick_restrict q;
 
     double
-      channel_area = 0.0,
+      channel_area[MaxPixelChannels+1] = { 0.0 },
       channel_similarity[MaxPixelChannels+1] = { 0.0 };
 
     ssize_t
@@ -791,7 +857,8 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
             channel_similarity[i]+=QuantumScale*error*QuantumScale*error;
             channel_similarity[CompositePixelChannel]+=QuantumScale*error*
               QuantumScale*error;
-            channel_area++;
+            channel_area[i]++;
+            channel_area[CompositePixelChannel]++;
           }
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
@@ -804,7 +871,6 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
       ssize_t
         j;
 
-      area+=channel_area;
       for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
       {
         PixelChannel channel = GetPixelChannelChannel(image,j);
@@ -814,15 +880,16 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
         if (((traits & UpdatePixelTrait) == 0) ||
             ((reconstruct_traits & UpdatePixelTrait) == 0))
           continue;
+        area[j]+=channel_area[j];
         similarity[j]+=channel_similarity[j];
       }
+      area[CompositePixelChannel]+=channel_area[CompositePixelChannel];
       similarity[CompositePixelChannel]+=
         channel_similarity[CompositePixelChannel];
     }
   }
   reconstruct_view=DestroyCacheView(reconstruct_view);
   image_view=DestroyCacheView(image_view);
-  area=MagickSafeReciprocal(area);
   for (k=0; k < (ssize_t) GetPixelChannels(image); k++)
   {
     PixelChannel channel = GetPixelChannelChannel(image,k);
@@ -832,9 +899,10 @@ static MagickBooleanType GetFUZZSimilarity(const Image *image,
     if (((traits & UpdatePixelTrait) == 0) ||
         ((reconstruct_traits & UpdatePixelTrait) == 0))
       continue;
-    similarity[k]*=area;
+    similarity[k]*=MagickSafeReciprocal(area[k]);
   }
-  similarity[CompositePixelChannel]*=area;
+  similarity[CompositePixelChannel]*=MagickSafeReciprocal(
+    area[CompositePixelChannel]);
   return(status);
 }
 
@@ -1127,13 +1195,17 @@ static MagickBooleanType GetMEPPSimilarity(Image *image,
     channels++;
   }
   similarity[CompositePixelChannel]*=area;
+  mean_error*=area;
   if (channels != 0)
-    similarity[CompositePixelChannel]/=(double) channels;
+    {
+      similarity[CompositePixelChannel]/=(double) channels;
+      mean_error/=(double) channels;
+    }
   if (maximum_error < 0.0)
     maximum_error=0.0;
   image->error.mean_error_per_pixel=(double) QuantumRange*
     similarity[CompositePixelChannel];
-  image->error.normalized_mean_error=mean_error*area;
+  image->error.normalized_mean_error=mean_error;
   image->error.normalized_maximum_error=maximum_error;
   return(status);
 }
@@ -1310,10 +1382,8 @@ static MagickBooleanType GetNCCSimilarity(const Image *image,
   /*
     Compute the normalized cross-correlation similarity.
   */
-  if (GetSimilarityMeans(image,mean,exception) == MagickFalse)
-    return(MagickFalse);
-  if (GetSimilarityMeans(reconstruct_image,reconstruct_mean,exception) ==
-      MagickFalse)
+  if (GetSimilarityMeans(image,reconstruct_image,mean,reconstruct_mean,
+        exception) == MagickFalse)
     return(MagickFalse);
   (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
@@ -1949,6 +2019,11 @@ static MagickBooleanType GetPHASESimilarity(const Image *image,
     image_variance=area*image_sum_squared[j]-image_sum[j]*image_sum[j];
     reconstruct_variance=area*reconstruct_sum_squared[j]-reconstruct_sum[j]*
       reconstruct_sum[j];
+    /*
+      Round-off can drive the variance of a flat surface below zero.
+    */
+    image_variance=MagickMax(image_variance,0.0);
+    reconstruct_variance=MagickMax(reconstruct_variance,0.0);
     if ((image_variance < MagickEpsilon) &&
         (reconstruct_variance < MagickEpsilon))
       pearson=(fabs(image_sum[j]-reconstruct_sum[j]) < MagickEpsilon) ?
@@ -2138,6 +2213,7 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
 #define SSIMK1  0.01
 #define SSIMK2  0.03
 #define SSIML  1.0
+#define SSIMMoments  5  /* per channel: E[x], E[y], E[xx], E[yy], E[xy] */
 
   CacheView
     *image_view,
@@ -2154,7 +2230,8 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
     c1,
     c2,
     radius,
-    sigma;
+    sigma,
+    *weights;
 
   KernelInfo
     *kernel_info;
@@ -2168,11 +2245,14 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
 
   size_t
     columns,
-    rows;
+    rows,
+    stride;
 
   ssize_t
     channels = 0,
     l,
+    offsets[MaxPixelChannels],
+    reconstruct_offsets[MaxPixelChannels],
     y;
 
   /*
@@ -2200,6 +2280,39 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
   artifact=GetImageArtifact(image,"compare:ssim-k2");
   if (artifact != (const char *) NULL)
     c2=pow(StringToDouble(artifact,(char **) NULL)*SSIML,2.0);
+  /*
+    A Gaussian is separable and its normalized weights sum to 1, so the kernel
+    is the outer product of its marginal with itself.  Filter by column then by
+    row: 2*width rather than width*width samples per pixel.
+  */
+  weights=(double *) AcquireQuantumMemory(kernel_info->width,sizeof(*weights));
+  if (weights == (double *) NULL)
+    {
+      kernel_info=DestroyKernelInfo(kernel_info);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+        image->filename);
+    }
+  (void) memset(weights,0,kernel_info->width*sizeof(*weights));
+  for (l=0; l < (ssize_t) (kernel_info->width*kernel_info->height); l++)
+    weights[l % (ssize_t) kernel_info->width]+=(double) kernel_info->values[l];
+  /*
+    Channels common to both images.
+  */
+  for (l=0; l < (ssize_t) GetPixelChannels(image); l++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,l);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
+      channel);
+    if (((traits & UpdatePixelTrait) == 0) ||
+        ((reconstruct_traits & UpdatePixelTrait) == 0))
+      continue;
+    offsets[channels]=l;
+    reconstruct_offsets[channels]=GetPixelChannelOffset(reconstruct_image,
+      channel);
+    channels++;
+  }
+  stride=(size_t) (SSIMMoments*channels);
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_center=(ptrdiff_t) (((double) (kernel_info->height/2)*((double)
     columns+(double) kernel_info->width)+(double) (kernel_info->width/2))*
@@ -2211,7 +2324,7 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
   reconstruct_view=AcquireVirtualCacheView(reconstruct_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(area,similarity,status) \
-    magick_number_threads(image,reconstruct_image,rows,1)
+    magick_number_threads(image,reconstruct_image,rows,0.1)
 #endif
   for (y=0; y < (ssize_t) rows; y++)
   {
@@ -2221,10 +2334,13 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
 
     double
       channel_area = 0.0,
-      channel_similarity[MaxPixelChannels+1] = { 0.0 };
+      channel_similarity[MaxPixelChannels+1] = { 0.0 },
+      *moments,
+      sums[SSIMMoments*MaxPixelChannels];
 
     ssize_t
       i,
+      v,
       x;
 
     if (status == MagickFalse)
@@ -2240,24 +2356,67 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) columns; x++)
+    if (channels == 0)
+      continue;
+    moments=(double *) AcquireQuantumMemory(columns+kernel_info->width,stride*
+      sizeof(*moments));
+    if (moments == (double *) NULL)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        status=MagickFalse;
+        continue;
+      }
+    (void) memset(moments,0,(columns+kernel_info->width)*stride*
+      sizeof(*moments));
+    /*
+      Filter by column.
+    */
+    for (v=0; v < (ssize_t) kernel_info->height; v++)
     {
+      const double
+        weight = weights[v];
+
       const Quantum
         *magick_restrict reconstruct,
         *magick_restrict test;
 
       double
-        x_pixel_mu[MaxPixelChannels+1] = { 0.0 },
-        x_pixel_sigma_squared[MaxPixelChannels+1] = { 0.0 },
-        xy_sigma[MaxPixelChannels+1] = { 0.0 },
-        y_pixel_mu[MaxPixelChannels+1] = { 0.0 },
-        y_pixel_sigma_squared[MaxPixelChannels+1] = { 0.0 };
+        *magick_restrict m = moments;
 
-      MagickRealType
-        *k;
+      test=p+v*(ssize_t) ((columns+kernel_info->width)*GetPixelChannels(image));
+      reconstruct=q+v*(ssize_t) ((columns+kernel_info->width)*
+        GetPixelChannels(reconstruct_image));
+      for (x=0; x < (ssize_t) (columns+kernel_info->width); x++)
+      {
+        for (i=0; i < channels; i++)
+        {
+          const double
+            x_pixel = QuantumScale*(double) test[offsets[i]],
+            y_pixel = QuantumScale*(double)
+              reconstruct[reconstruct_offsets[i]];
+
+          m[0]+=weight*x_pixel;
+          m[1]+=weight*y_pixel;
+          m[2]+=weight*x_pixel*x_pixel;
+          m[3]+=weight*y_pixel*y_pixel;
+          m[4]+=weight*x_pixel*y_pixel;
+          m+=SSIMMoments;
+        }
+        test+=(ptrdiff_t) GetPixelChannels(image);
+        reconstruct+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
+      }
+    }
+    /*
+      Filter by row and accumulate the similarity.
+    */
+    for (x=0; x < (ssize_t) columns; x++)
+    {
+      const double
+        *magick_restrict m = moments+x*(ssize_t) stride;
 
       ssize_t
-        v;
+        u;
 
       if ((GetPixelReadMask(image,p+image_center) <= (QuantumRange/2)) ||
           (GetPixelReadMask(reconstruct_image,q+reconstruct_center) <=
@@ -2267,48 +2426,21 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
           q+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
           continue;
         }
-      k=kernel_info->values;
-      test=p;
-      reconstruct=q;
-      for (v=0; v < (ssize_t) kernel_info->height; v++)
+      (void) memset(sums,0,stride*sizeof(*sums));
+      for (u=0; u < (ssize_t) kernel_info->width; u++)
       {
-        ssize_t
-          u;
+        const double
+          weight = weights[u];
 
-        for (u=0; u < (ssize_t) kernel_info->width; u++)
-        {
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            double
-              x_pixel,
-              y_pixel;
-
-            PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            PixelTrait reconstruct_traits = GetPixelChannelTraits(
-              reconstruct_image,channel);
-            if (((traits & UpdatePixelTrait) == 0) ||
-                ((reconstruct_traits & UpdatePixelTrait) == 0))
-              continue;
-            x_pixel=QuantumScale*(double) test[i];
-            x_pixel_mu[i]+=(*k)*x_pixel;
-            x_pixel_sigma_squared[i]+=(*k)*x_pixel*x_pixel;
-            y_pixel=QuantumScale*(double)
-              GetPixelChannel(reconstruct_image,channel,reconstruct);
-            y_pixel_mu[i]+=(*k)*y_pixel;
-            y_pixel_sigma_squared[i]+=(*k)*y_pixel*y_pixel;
-            xy_sigma[i]+=(*k)*x_pixel*y_pixel;
-          }
-          k++;
-          test+=(ptrdiff_t) GetPixelChannels(image);
-          reconstruct+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
-        }
-        test+=(ptrdiff_t) ((double) GetPixelChannels(image)*(double) columns);
-        reconstruct+=(ptrdiff_t) ((double) GetPixelChannels(reconstruct_image)*
-          (double) columns);
+        for (i=0; i < (ssize_t) stride; i++)
+          sums[i]+=weight*m[i];
+        m+=(ptrdiff_t) stride;
       }
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      for (i=0; i < channels; i++)
       {
+        const double
+          *magick_restrict sum = sums+SSIMMoments*i;
+
         double
           ssim,
           x_pixel_mu_squared,
@@ -2318,29 +2450,23 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
           y_pixel_mu_squared,
           y_pixel_sigmas_squared;
 
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait reconstruct_traits = GetPixelChannelTraits(
-          reconstruct_image,channel);
-        if (((traits & UpdatePixelTrait) == 0) ||
-            ((reconstruct_traits & UpdatePixelTrait) == 0))
-          continue;
-        x_pixel_mu_squared=x_pixel_mu[i]*x_pixel_mu[i];
-        y_pixel_mu_squared=y_pixel_mu[i]*y_pixel_mu[i];
-        xy_mu=x_pixel_mu[i]*y_pixel_mu[i];
-        xy_sigmas=xy_sigma[i]-xy_mu;
-        x_pixel_sigmas_squared=x_pixel_sigma_squared[i]-x_pixel_mu_squared;
-        y_pixel_sigmas_squared=y_pixel_sigma_squared[i]-y_pixel_mu_squared;
+        x_pixel_mu_squared=sum[0]*sum[0];
+        y_pixel_mu_squared=sum[1]*sum[1];
+        xy_mu=sum[0]*sum[1];
+        x_pixel_sigmas_squared=sum[2]-x_pixel_mu_squared;
+        y_pixel_sigmas_squared=sum[3]-y_pixel_mu_squared;
+        xy_sigmas=sum[4]-xy_mu;
         ssim=((2.0*xy_mu+c1)*(2.0*xy_sigmas+c2))*
           MagickSafeReciprocal((x_pixel_mu_squared+y_pixel_mu_squared+c1)*
            (x_pixel_sigmas_squared+y_pixel_sigmas_squared+c2));
-        channel_similarity[i]+=ssim;
+        channel_similarity[offsets[i]]+=ssim;
         channel_similarity[CompositePixelChannel]+=ssim;
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(reconstruct_image);
       channel_area++;
     }
+    moments=(double *) RelinquishMagickMemory(moments);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp critical (MagickCore_GetSSIMSimilarity)
 #endif
@@ -2349,37 +2475,19 @@ static MagickBooleanType GetSSIMSimilarity(const Image *image,
         j;
 
       area+=channel_area;
-      for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,j);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
-          channel);
-        if (((traits & UpdatePixelTrait) == 0) ||
-            ((reconstruct_traits & UpdatePixelTrait) == 0))
-          continue;
-        similarity[j]+=channel_similarity[j];
-      }
+      for (j=0; j < channels; j++)
+        similarity[offsets[j]]+=channel_similarity[offsets[j]];
       similarity[CompositePixelChannel]+=
         channel_similarity[CompositePixelChannel];
     }
   }
   image_view=DestroyCacheView(image_view);
   reconstruct_view=DestroyCacheView(reconstruct_view);
+  weights=(double *) RelinquishMagickMemory(weights);
   kernel_info=DestroyKernelInfo(kernel_info);
   area=MagickSafeReciprocal(area);
-  for (l=0; l < (ssize_t) GetPixelChannels(image); l++)
-  {
-    PixelChannel channel = GetPixelChannelChannel(image,l);
-    PixelTrait traits = GetPixelChannelTraits(image,channel);
-    PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
-      channel);
-    if (((traits & UpdatePixelTrait) == 0) ||
-        ((reconstruct_traits & UpdatePixelTrait) == 0))
-      continue;
-    similarity[l]*=area;
-    channels++;
-  }
+  for (l=0; l < channels; l++)
+    similarity[offsets[l]]*=area;
   similarity[CompositePixelChannel]*=area;
   if (channels != 0)
    similarity[CompositePixelChannel]/=(double) channels;
@@ -2579,7 +2687,9 @@ MagickExport MagickBooleanType GetImageDistortion(Image *image,
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  GetImageDistortions() compares the pixel channels of an image to a
-%  reconstructed image and returns the specified metric for each channel.
+%  reconstructed image and returns the specified metric for each channel.  The
+%  returned array is indexed by PixelChannel (e.g. AlphaPixelChannel); the
+%  overall distortion is at CompositePixelChannel.
 %
 %  The format of the GetImageDistortions method is:
 %
@@ -2604,7 +2714,8 @@ MagickExport double *GetImageDistortions(Image *image,
 {
   double
     *distortion,
-    *channel_similarity;
+    *channel_similarity,
+    similarity[MaxPixelChannels+1];
 
   MagickBooleanType
     status = MagickTrue;
@@ -2730,7 +2841,6 @@ MagickExport double *GetImageDistortions(Image *image,
       channel_similarity=(double *) RelinquishMagickMemory(channel_similarity);
       return((double *) NULL);
     }
-  distortion=channel_similarity;
   switch (metric)
   {
     case DotProductCorrelationErrorMetric:
@@ -2739,11 +2849,31 @@ MagickExport double *GetImageDistortions(Image *image,
     case StructuralSimilarityErrorMetric:
     {
       for (i=0; i <= MaxPixelChannels; i++)
-        distortion[i]=(1.0-distortion[i])/2.0;
+        channel_similarity[i]=(1.0-channel_similarity[i])/2.0;
       break;
     }
     default: break;
   }
+  /*
+    The metrics accumulate by channel offset; return the distortions by pixel
+    channel (e.g. alpha is offset 3 of an RGBA image but AlphaPixelChannel is
+    4).  Channels that are not compared are 0.
+  */
+  distortion=channel_similarity;
+  (void) memcpy(similarity,channel_similarity,sizeof(similarity));
+  (void) memset(distortion,0,length*sizeof(*distortion));
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    PixelTrait reconstruct_traits = GetPixelChannelTraits(reconstruct_image,
+      channel);
+    if (((traits & UpdatePixelTrait) == 0) ||
+        ((reconstruct_traits & UpdatePixelTrait) == 0))
+      continue;
+    distortion[channel]=similarity[i];
+  }
+  distortion[CompositePixelChannel]=similarity[CompositePixelChannel];
   for (i=0; i <= MaxPixelChannels; i++)
     if ((IsNaN(distortion[i]) != 0) || (fabs(distortion[i]) < MagickEpsilon))
       distortion[i]=0.0;
@@ -2960,69 +3090,94 @@ MagickExport MagickBooleanType SetImageColorMetric(Image *image,
 */
 
 #if defined(MAGICKCORE_HDRI_SUPPORT) && defined(MAGICKCORE_FFTW_DELEGATE)
+static Image *SIMForwardFourierImage(const Image *image,
+  ExceptionInfo *exception)
+{
+  Image
+    *fourier_images,
+    *temp_image;
+
+  /*
+    Return the real and imaginary spectrum of the image.
+  */
+  temp_image=CloneImage(image,0,0,MagickTrue,exception);
+  if (temp_image == (Image *) NULL)
+    return((Image *) NULL);
+  (void) SetImageArtifact(temp_image,"fourier:normalize","inverse");
+  fourier_images=ForwardFourierTransformImage(temp_image,MagickFalse,exception);
+  temp_image=DestroyImageList(temp_image);
+  return(fourier_images);
+}
+
+static Image *SIMCrossPowerSpectrumImage(const Image *alpha_fft,
+  const Image *beta_fft,ExceptionInfo *exception)
+{
+  Image
+    *complex_conjugate,
+    *complex_multiplication,
+    *temp_images;
+
+  /*
+    Multiply the alpha spectrum by the complex conjugate of the beta spectrum.
+  */
+  complex_conjugate=ComplexImages(beta_fft,ConjugateComplexOperator,exception);
+  if (complex_conjugate == (Image *) NULL)
+    return((Image *) NULL);
+  DisableCompositeClampUnlessSpecified(complex_conjugate);
+  DisableCompositeClampUnlessSpecified(complex_conjugate->next);
+  temp_images=CloneImageList(alpha_fft,exception);
+  if (temp_images == (Image *) NULL)
+    {
+      complex_conjugate=DestroyImageList(complex_conjugate);
+      return((Image *) NULL);
+    }
+  AppendImageToList(&complex_conjugate,temp_images);
+  complex_multiplication=ComplexImages(complex_conjugate,
+    MultiplyComplexOperator,exception);
+  complex_conjugate=DestroyImageList(complex_conjugate);
+  return(complex_multiplication);
+}
+
+static Image *SIMCrossCorrelationSpectrum(const Image *alpha_fft,
+  const Image *beta_fft,ExceptionInfo *exception)
+{
+  Image
+    *complex_multiplication,
+    *cross_correlation;
+
+  /*
+    Cross-correlate two images given their spectra.
+  */
+  complex_multiplication=SIMCrossPowerSpectrumImage(alpha_fft,beta_fft,
+    exception);
+  if (complex_multiplication == (Image *) NULL)
+    return((Image *) NULL);
+  cross_correlation=InverseFourierTransformImage(complex_multiplication,
+    complex_multiplication->next,MagickFalse,exception);
+  complex_multiplication=DestroyImageList(complex_multiplication);
+  return(cross_correlation);
+}
+
 static Image *SIMCrossCorrelationImage(const Image *alpha_image,
   const Image *beta_image,ExceptionInfo *exception)
 {
   Image
-    *alpha_fft = (Image *) NULL,
-    *beta_fft = (Image *) NULL,
-    *complex_conjugate = (Image *) NULL,
-    *complex_multiplication = (Image *) NULL,
-    *cross_correlation = (Image *) NULL,
-    *temp_image = (Image *) NULL;
+    *alpha_fft,
+    *beta_fft,
+    *cross_correlation;
 
-  /*
-    Take the FFT of beta (reconstruction) image.
-  */
-  temp_image=CloneImage(beta_image,0,0,MagickTrue,exception);
-  if (temp_image == (Image *) NULL)
-    return((Image *) NULL);
-  (void) SetImageArtifact(temp_image,"fourier:normalize","inverse");
-  beta_fft=ForwardFourierTransformImage(temp_image,MagickFalse,exception);
-  temp_image=DestroyImageList(temp_image);
+  beta_fft=SIMForwardFourierImage(beta_image,exception);
   if (beta_fft == (Image *) NULL)
     return((Image *) NULL);
-  /*
-    Take the complex conjugate of beta_fft.
-  */
-  complex_conjugate=ComplexImages(beta_fft,ConjugateComplexOperator,exception);
-  beta_fft=DestroyImageList(beta_fft);
-  if (complex_conjugate == (Image *) NULL)
-    return((Image *) NULL);
-  /*
-    Take the FFT of the alpha (test) image.
-  */
-  temp_image=CloneImage(alpha_image,0,0,MagickTrue,exception);
-  if (temp_image == (Image *) NULL)
-    {
-      complex_conjugate=DestroyImageList(complex_conjugate);
-      return((Image *) NULL);
-    }
-  (void) SetImageArtifact(temp_image,"fourier:normalize","inverse");
-  alpha_fft=ForwardFourierTransformImage(temp_image,MagickFalse,exception);
-  temp_image=DestroyImageList(temp_image);
+  alpha_fft=SIMForwardFourierImage(alpha_image,exception);
   if (alpha_fft == (Image *) NULL)
     {
-      complex_conjugate=DestroyImageList(complex_conjugate);
+      beta_fft=DestroyImageList(beta_fft);
       return((Image *) NULL);
     }
-  /*
-    Do complex multiplication.
-  */
-  DisableCompositeClampUnlessSpecified(complex_conjugate);
-  DisableCompositeClampUnlessSpecified(complex_conjugate->next);
-  AppendImageToList(&complex_conjugate,alpha_fft);
-  complex_multiplication=ComplexImages(complex_conjugate,
-    MultiplyComplexOperator,exception);
-  complex_conjugate=DestroyImageList(complex_conjugate);
-  if (complex_multiplication == (Image *) NULL)
-    return((Image *) NULL);
-  /*
-    Do the IFT and return the cross-correlation result.
-  */
-  cross_correlation=InverseFourierTransformImage(complex_multiplication,
-    complex_multiplication->next,MagickFalse,exception);
-  complex_multiplication=DestroyImageList(complex_multiplication);
+  cross_correlation=SIMCrossCorrelationSpectrum(alpha_fft,beta_fft,exception);
+  alpha_fft=DestroyImageList(alpha_fft);
+  beta_fft=DestroyImageList(beta_fft);
   return(cross_correlation);
 }
 
@@ -3399,8 +3554,9 @@ static MagickBooleanType SIMMaximaImage(const Image *image,double *maxima,
 
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
+        if (((traits & UpdatePixelTrait) == 0) ||
+            (channel == AlphaPixelChannel))
+          continue;  /* only the gray channel holds the score */
         pixel=(double) p[i];
         if (IsNaN(pixel) != 0)
           pixel=0.0;
@@ -3416,7 +3572,9 @@ static MagickBooleanType SIMMaximaImage(const Image *image,double *maxima,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp critical (MagickCore_SIMMaximaImage)
 #endif
-    if (channel_maxima.maxima > maxima_info.maxima)
+    if ((channel_maxima.maxima > maxima_info.maxima) ||
+        ((channel_maxima.maxima == maxima_info.maxima) &&
+         (channel_maxima.y < maxima_info.y)))
       maxima_info=channel_maxima;
   }
   image_view=DestroyCacheView(image_view);
@@ -3500,8 +3658,9 @@ static MagickBooleanType SIMMinimaImage(const Image *image,double *minima,
 
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
+        if (((traits & UpdatePixelTrait) == 0) ||
+            (channel == AlphaPixelChannel))
+          continue;  /* only the gray channel holds the score */
         pixel=(double) p[i];
         if (IsNaN(pixel) != 0)
           pixel=0.0;
@@ -3517,7 +3676,9 @@ static MagickBooleanType SIMMinimaImage(const Image *image,double *minima,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp critical (MagickCore_SIMMinimaImage)
 #endif
-    if (channel_minima.minima < minima_info.minima)
+    if ((channel_minima.minima < minima_info.minima) ||
+        ((channel_minima.minima == minima_info.minima) &&
+         (channel_minima.y < minima_info.y)))
       minima_info=channel_minima;
   }
   image_view=DestroyCacheView(image_view);
@@ -3589,178 +3750,151 @@ static MagickBooleanType SIMMultiplyImage(Image *image,const double factor,
   return(status);
 }
 
-static MagickBooleanType SIMDivideSpectrum(Image *image,
-  const Image *magnitude_image,ExceptionInfo *exception)
+static MagickBooleanType SIMWhitenSpectrum(Image *real_image,
+  Image *imaginary_image,ExceptionInfo *exception)
 {
 #define PhaseMagnitudeEpsilon  1.0e-12
 
   CacheView
-    *image_view,
-    *magnitude_view;
-
-  ChannelStatistics
-    *channel_statistics;
+    *imaginary_view,
+    *real_view;
 
   double
-    threshold[MaxPixelChannels+1];
+    maxima[MaxPixelChannels+1] = { 0.0 };
 
   MagickBooleanType
     status = MagickTrue;
 
   ssize_t
-    i,
+    pass,
     y;
 
   /*
-    Whiten the cross-power spectrum: divide by the product magnitude.  Bins
-    whose magnitude is negligible relative to the channel's peak carry no
-    phase (e.g. a constant channel has only a DC term), so zero them rather
-    than amplifying round-off into a spurious correlation surface.
+    Whiten the cross-power spectrum: divide by its magnitude, |A*conj(B)| =
+    |A||B|, so no additional transforms are required.  Bins whose magnitude is
+    negligible relative to the channel's peak carry no phase (e.g. a constant
+    channel has only a DC term), so zero them rather than amplifying round-off
+    into a spurious correlation surface.  The first pass locates the peak.
   */
-  channel_statistics=GetImageStatistics(magnitude_image,exception);
-  if (channel_statistics == (ChannelStatistics *) NULL)
-    return(MagickFalse);
-  for (i=0; i <= (ssize_t) MaxPixelChannels; i++)
-    threshold[i]=PhaseMagnitudeEpsilon*channel_statistics[i].maxima;
-  channel_statistics=(ChannelStatistics *)
-    RelinquishMagickMemory(channel_statistics);
-  image_view=AcquireAuthenticCacheView(image,exception);
-  magnitude_view=AcquireVirtualCacheView(magnitude_image,exception);
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(magnitude_image,image,image->rows,1)
-#endif
-  for (y=0; y < (ssize_t) image->rows; y++)
+  real_view=AcquireAuthenticCacheView(real_image,exception);
+  imaginary_view=AcquireAuthenticCacheView(imaginary_image,exception);
+  for (pass=0; pass < 2; pass++)
   {
-    const Quantum
-      *magick_restrict p;
-
-    Quantum
-      *magick_restrict q;
-
-    ssize_t
-      x;
-
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(magnitude_view,0,y,image->columns,1,
-      exception);
-    q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      {
-        status=MagickFalse;
-        continue;
-      }
-    for (x=0; x < (ssize_t) image->columns; x++)
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp parallel for schedule(static) shared(maxima,status) \
+      magick_number_threads(real_image,imaginary_image,real_image->rows,1)
+#endif
+    for (y=0; y < (ssize_t) real_image->rows; y++)
     {
+      double
+        channel_maxima[MaxPixelChannels+1] = { 0.0 };
+
+      Quantum
+        *magick_restrict p,
+        *magick_restrict q;
+
       ssize_t
-        j;
+        i,
+        x;
 
-      for (j=0; j < (ssize_t) GetPixelChannels(image); j++)
-      {
-        double
-          magnitude;
-
-        PixelChannel channel = GetPixelChannelChannel(image,j);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait magnitude_traits = GetPixelChannelTraits(magnitude_image,
-          channel);
-        if (((traits & UpdatePixelTrait) == 0) ||
-            ((magnitude_traits & UpdatePixelTrait) == 0))
+      if (status == MagickFalse)
+        continue;
+      p=GetCacheViewAuthenticPixels(real_view,0,y,real_image->columns,1,
+        exception);
+      q=GetCacheViewAuthenticPixels(imaginary_view,0,y,real_image->columns,1,
+        exception);
+      if ((p == (Quantum *) NULL) || (q == (Quantum *) NULL))
+        {
+          status=MagickFalse;
           continue;
-        magnitude=(double) GetPixelChannel(magnitude_image,channel,p);
-        if ((IsNaN(magnitude) != 0) || (magnitude <= threshold[channel]) ||
-            (magnitude <= 0.0))
-          q[j]=(Quantum) 0;
-        else
-          q[j]=(Quantum) ((double) QuantumRange*(double) q[j]/magnitude);
+        }
+      for (x=0; x < (ssize_t) real_image->columns; x++)
+      {
+        for (i=0; i < (ssize_t) GetPixelChannels(real_image); i++)
+        {
+          double
+            magnitude;
+
+          PixelChannel channel = GetPixelChannelChannel(real_image,i);
+          PixelTrait traits = GetPixelChannelTraits(real_image,channel);
+          if ((traits & UpdatePixelTrait) == 0)
+            continue;
+          magnitude=hypot((double) p[i],(double) q[i]);
+          if (pass == 0)
+            {
+              if (magnitude > channel_maxima[i])
+                channel_maxima[i]=magnitude;
+              continue;
+            }
+          if ((IsNaN(magnitude) != 0) || (magnitude <= 0.0) ||
+              (magnitude <= (PhaseMagnitudeEpsilon*maxima[i])))
+            {
+              p[i]=(Quantum) 0;
+              q[i]=(Quantum) 0;
+              continue;
+            }
+          p[i]=(Quantum) ((double) QuantumRange*(double) p[i]/magnitude);
+          q[i]=(Quantum) ((double) QuantumRange*(double) q[i]/magnitude);
+        }
+        p+=(ptrdiff_t) GetPixelChannels(real_image);
+        q+=(ptrdiff_t) GetPixelChannels(imaginary_image);
       }
-      p+=(ptrdiff_t) GetPixelChannels(magnitude_image);
-      q+=(ptrdiff_t) GetPixelChannels(image);
+      if (pass == 0)
+        {
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+          #pragma omp critical (MagickCore_SIMWhitenSpectrum)
+#endif
+          for (i=0; i < (ssize_t) GetPixelChannels(real_image); i++)
+            if (channel_maxima[i] > maxima[i])
+              maxima[i]=channel_maxima[i];
+          continue;
+        }
+      if (SyncCacheViewAuthenticPixels(real_view,exception) == MagickFalse)
+        status=MagickFalse;
+      if (SyncCacheViewAuthenticPixels(imaginary_view,exception) == MagickFalse)
+        status=MagickFalse;
     }
-    if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
-      status=MagickFalse;
   }
-  magnitude_view=DestroyCacheView(magnitude_view);
-  image_view=DestroyCacheView(image_view);
+  imaginary_view=DestroyCacheView(imaginary_view);
+  real_view=DestroyCacheView(real_view);
   return(status);
 }
 
 static Image *SIMPhaseCorrelationImage(const Image *target_image,
-  const Image *reconstruct_image,const Image *magnitude_image,
-  ExceptionInfo *exception)
+  const Image *reconstruct_image,ExceptionInfo *exception)
 {
   Image
-    *target_fft = (Image *) NULL,
-    *reconstruct_fft = (Image *) NULL,
-    *complex_multiplication = (Image *) NULL,
-    *cross_correlation = (Image *) NULL,
-    *temp_image = (Image *) NULL;
+    *complex_multiplication,
+    *cross_correlation,
+    *reconstruct_fft,
+    *target_fft;
 
   /*
-    Take the FFT of the reconstruction image.
+    Compute the cross-power spectrum.
   */
-  temp_image=CloneImage(reconstruct_image,0,0,MagickTrue,exception);
-  if (temp_image == (Image *) NULL)
-    return((Image *) NULL);
-  (void) SetImageArtifact(temp_image,"fourier:normalize","inverse");
-  reconstruct_fft=ForwardFourierTransformImage(temp_image,MagickFalse,
-    exception);
-  temp_image=DestroyImageList(temp_image);
+  reconstruct_fft=SIMForwardFourierImage(reconstruct_image,exception);
   if (reconstruct_fft == (Image *) NULL)
     return((Image *) NULL);
-  /*
-    Take the FFT of the target image.
-  */
-  temp_image=CloneImage(target_image,0,0,MagickTrue,exception);
-  if (temp_image == (Image *) NULL)
-    {
-      reconstruct_fft=DestroyImageList(reconstruct_fft);
-      return((Image *) NULL);
-    }
-  (void) SetImageArtifact(temp_image,"fourier:normalize","inverse");
-  target_fft=ForwardFourierTransformImage(temp_image,MagickFalse,exception);
-  temp_image=DestroyImageList(temp_image);
+  target_fft=SIMForwardFourierImage(target_image,exception);
   if (target_fft == (Image *) NULL)
     {
       reconstruct_fft=DestroyImageList(reconstruct_fft);
       return((Image *) NULL);
     }
-  /*
-    Take the complex conjugate of the reconstruction FFT.
-  */
-  temp_image=ComplexImages(reconstruct_fft,ConjugateComplexOperator,exception);
-  reconstruct_fft=DestroyImageList(reconstruct_fft);
-  if (temp_image == (Image *) NULL)
-    {
-      target_fft=DestroyImageList(target_fft);
-      return((Image *) NULL);
-    }
-  reconstruct_fft=temp_image;
-  /*
-    Do complex multiplication.
-  */
-  AppendImageToList(&reconstruct_fft,target_fft);
-  DisableCompositeClampUnlessSpecified(reconstruct_fft);
-  DisableCompositeClampUnlessSpecified(reconstruct_fft->next);
-  complex_multiplication=ComplexImages(reconstruct_fft,MultiplyComplexOperator,
+  complex_multiplication=SIMCrossPowerSpectrumImage(target_fft,reconstruct_fft,
     exception);
+  target_fft=DestroyImageList(target_fft);
   reconstruct_fft=DestroyImageList(reconstruct_fft);
   if (complex_multiplication == (Image *) NULL)
     return((Image *) NULL);
-  if (complex_multiplication->next != (Image *) NULL)
+  /*
+    Discard the magnitude, keep the phase.
+  */
+  if (SIMWhitenSpectrum(complex_multiplication,complex_multiplication->next,
+        exception) == MagickFalse)
     {
-      /*
-        Normalize the cross-power spectrum by the product magnitude.
-      */
-      if ((SIMDivideSpectrum(complex_multiplication,magnitude_image,
-             exception) == MagickFalse) ||
-          (SIMDivideSpectrum(complex_multiplication->next,magnitude_image,
-             exception) == MagickFalse))
-        {
-          complex_multiplication=DestroyImageList(complex_multiplication);
-          return((Image *) NULL);
-        }
+      complex_multiplication=DestroyImageList(complex_multiplication);
+      return((Image *) NULL);
     }
   /*
     Do the IFT and return the phase-correlation result.
@@ -4362,8 +4496,10 @@ static Image *MSESimilarityImage(const Image *image,const Image *reconstruct,
   /*
     Create 2*(test * reconstruction)# pixels.
   */
-  (void) CompositeImage(reconstruct_image,reconstruct,CopyCompositeOp,
+  status=CompositeImage(reconstruct_image,reconstruct,CopyCompositeOp,
     MagickTrue,0,0,exception);
+  if (status == MagickFalse)
+    ThrowMSESimilarityException();
   beta_image=SIMCrossCorrelationImage(image,reconstruct_image,exception);
   if (beta_image == (Image *) NULL)
     {
@@ -4458,10 +4594,16 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
     ncc_image=DestroyImage(ncc_image); \
   if (normalize_image != (Image *) NULL) \
     normalize_image=DestroyImage(normalize_image); \
+  if (image_fft != (Image *) NULL) \
+    image_fft=DestroyImageList(image_fft); \
   if (reconstruct_image != (Image *) NULL) \
     reconstruct_image=DestroyImage(reconstruct_image); \
   if (target_image != (Image *) NULL) \
     target_image=DestroyImage(target_image); \
+  if (temp_fft != (Image *) NULL) \
+    temp_fft=DestroyImageList(temp_fft); \
+  if (unity_fft != (Image *) NULL) \
+    unity_fft=DestroyImageList(unity_fft); \
   if (variance_image != (Image *) NULL) \
     variance_image=DestroyImage(variance_image); \
   return((Image *) NULL); \
@@ -4479,10 +4621,13 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
     *beta_image = (Image *) NULL,
     *correlation_image = (Image *) NULL,
     *divide_image = (Image *) NULL,
+    *image_fft = (Image *) NULL,
     *ncc_image = (Image *) NULL,
     *normalize_image = (Image *) NULL,
     *reconstruct_image = (Image *) NULL,
     *target_image = (Image *) NULL,
+    *temp_fft = (Image *) NULL,
+    *unity_fft = (Image *) NULL,
     *variance_image = (Image *) NULL;
 
   MagickBooleanType
@@ -4504,11 +4649,19 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
   if (reconstruct_image == (Image *) NULL)
     ThrowNCCSimilarityException();
   /*
-    Compute the cross correlation of the test and reconstruction images.
+    Compute the cross correlation of the test and reconstruction images.  The
+    image and unity spectra are each required twice, transform them once.
   */
-  alpha_image=SIMCrossCorrelationImage(target_image,reconstruct_image,
-    exception);
+  unity_fft=SIMForwardFourierImage(reconstruct_image,exception);
+  reconstruct_image=DestroyImage(reconstruct_image);
+  if (unity_fft == (Image *) NULL)
+    ThrowNCCSimilarityException();
+  temp_fft=SIMForwardFourierImage(target_image,exception);
   target_image=DestroyImage(target_image);
+  if (temp_fft == (Image *) NULL)
+    ThrowNCCSimilarityException();
+  alpha_image=SIMCrossCorrelationSpectrum(temp_fft,unity_fft,exception);
+  temp_fft=DestroyImageList(temp_fft);
   if (alpha_image == (Image *) NULL)
     ThrowNCCSimilarityException();
   status=SIMMultiplyImage(alpha_image,(double) QuantumRange*
@@ -4519,8 +4672,11 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
   /*
     Compute the cross correlation of the source and reconstruction images.
   */
-  beta_image=SIMCrossCorrelationImage(image,reconstruct_image,exception);
-  reconstruct_image=DestroyImage(reconstruct_image);
+  image_fft=SIMForwardFourierImage(image,exception);
+  if (image_fft == (Image *) NULL)
+    ThrowNCCSimilarityException();
+  beta_image=SIMCrossCorrelationSpectrum(image_fft,unity_fft,exception);
+  unity_fft=DestroyImageList(unity_fft);
   if (beta_image == (Image *) NULL)
     ThrowNCCSimilarityException();
   target_image=SIMSquareImage(beta_image,exception);
@@ -4554,8 +4710,13 @@ static Image *NCCSimilarityImage(const Image *image,const Image *reconstruct,
     RelinquishMagickMemory(channel_statistics);
   if (normalize_image == (Image *) NULL)
     ThrowNCCSimilarityException();
-  correlation_image=SIMCrossCorrelationImage(image,normalize_image,exception);
+  temp_fft=SIMForwardFourierImage(normalize_image,exception);
   normalize_image=DestroyImage(normalize_image);
+  if (temp_fft == (Image *) NULL)
+    ThrowNCCSimilarityException();
+  correlation_image=SIMCrossCorrelationSpectrum(image_fft,temp_fft,exception);
+  temp_fft=DestroyImageList(temp_fft);
+  image_fft=DestroyImageList(image_fft);
   if (correlation_image == (Image *) NULL)
     ThrowNCCSimilarityException();
   /*
@@ -4620,18 +4781,8 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
 { \
   if (phase_image != (Image *) NULL) \
     phase_image=DestroyImage(phase_image); \
-  if (gamma_image != (Image *) NULL) \
-    gamma_image=DestroyImage(gamma_image); \
-  if (test_magnitude != (Image *) NULL) \
-    test_magnitude=DestroyImage(test_magnitude); \
-  if (magnitude_image != (Image *) NULL) \
-    magnitude_image=DestroyImage(magnitude_image); \
-  if (reconstruct_magnitude != (Image *) NULL) \
-    reconstruct_magnitude=DestroyImage(reconstruct_magnitude); \
   if (correlation_image != (Image *) NULL) \
     correlation_image=DestroyImage(correlation_image); \
-  if (fft_images != (Image *) NULL) \
-    fft_images=DestroyImageList(fft_images); \
   if (reconstruct_image != (Image *) NULL) \
     reconstruct_image=DestroyImage(reconstruct_image); \
   if (target_image != (Image *) NULL) \
@@ -4644,14 +4795,9 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
 
   Image
     *correlation_image = (Image *) NULL,
-    *fft_images = (Image *) NULL,
-    *gamma_image = (Image *) NULL,
-    *magnitude_image = (Image *) NULL,
     *phase_image = (Image *) NULL,
     *reconstruct_image = (Image *) NULL,
-    *reconstruct_magnitude = (Image *) NULL,
-    *target_image = (Image *) NULL,
-    *test_magnitude = (Image *) NULL;
+    *target_image = (Image *) NULL;
 
   MagickBooleanType
     status = MagickTrue;
@@ -4689,45 +4835,13 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
     ThrowPhaseSimilarityException();
   (void) SetImageAlphaChannel(reconstruct_image,OffAlphaChannel,exception);
   /*
-    Evaluate phase correlation image and divide by the product magnitude.
-  */
-  (void) SetImageArtifact(target_image,"fourier:normalize","inverse");
-  fft_images=ForwardFourierTransformImage(target_image,MagickTrue,exception);
-  if (fft_images == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  test_magnitude=CloneImage(fft_images,0,0,MagickTrue,exception);
-  fft_images=DestroyImageList(fft_images);
-  if (test_magnitude == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  (void) SetImageArtifact(reconstruct_image,"fourier:normalize","inverse");
-  fft_images=ForwardFourierTransformImage(reconstruct_image,MagickTrue,
-    exception);
-  if (fft_images == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  reconstruct_magnitude=CloneImage(fft_images,0,0,MagickTrue,exception);
-  fft_images=DestroyImageList(fft_images);
-  if (reconstruct_magnitude == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  magnitude_image=CloneImage(reconstruct_magnitude,0,0,MagickTrue,exception);
-  if (magnitude_image == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  DisableCompositeClampUnlessSpecified(magnitude_image);
-  (void) CompositeImage(magnitude_image,test_magnitude,MultiplyCompositeOp,
-    MagickTrue,0,0,exception);
-  /*
-    Compute the cross correlation of the target and reconstruction images.
+    Compute the phase correlation of the target and reconstruction images.
   */
   correlation_image=SIMPhaseCorrelationImage(target_image,reconstruct_image,
-    magnitude_image,exception);
+    exception);
   target_image=DestroyImage(target_image);
   reconstruct_image=DestroyImage(reconstruct_image);
-  test_magnitude=DestroyImage(test_magnitude);
-  reconstruct_magnitude=DestroyImage(reconstruct_magnitude);
   if (correlation_image == (Image *) NULL)
-    ThrowPhaseSimilarityException();
-  gamma_image=CloneImage(correlation_image,0,0,MagickTrue,exception);
-  correlation_image=DestroyImage(correlation_image);
-  if (gamma_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   /*
     Crop padding.
@@ -4735,9 +4849,9 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
   SetGeometry(image,&geometry);
   geometry.width=image->columns;
   geometry.height=image->rows;
-  (void) ResetImagePage(gamma_image,"0x0+0+0");
-  phase_image=CropImage(gamma_image,&geometry,exception);
-  gamma_image=DestroyImage(gamma_image);
+  (void) ResetImagePage(correlation_image,"0x0+0+0");
+  phase_image=CropImage(correlation_image,&geometry,exception);
+  correlation_image=DestroyImage(correlation_image);
   if (phase_image == (Image *) NULL)
     ThrowPhaseSimilarityException();
   (void) ResetImagePage(phase_image,"0x0+0+0");
@@ -4756,7 +4870,6 @@ static Image *PhaseSimilarityImage(const Image *image,const Image *reconstruct,
   status=SIMMaximaImage(phase_image,&maxima,offset,exception);
   if (status == MagickFalse)
     ThrowPhaseSimilarityException();
-  magnitude_image=DestroyImage(magnitude_image);
   *similarity_metric=QuantumScale*maxima;
   return(phase_image);
 }
@@ -4985,10 +5098,33 @@ static double GetSimilarityMetric(const Image *image,
   return(similarity);
 }
 
+static void SetSimilarityProperties(Image *image,const RectangleInfo *offset,
+  double *similarity_metric)
+{
+  /*
+    Record the best match as image properties.
+  */
+  if (fabs(*similarity_metric) < MagickEpsilon)
+    *similarity_metric=0.0;
+  (void) FormatImageProperty(image,"similarity","%.*g",GetMagickPrecision(),
+    *similarity_metric);
+  (void) FormatImageProperty(image,"similarity.offset.x","%.*g",
+    GetMagickPrecision(),(double) offset->x);
+  (void) FormatImageProperty(image,"similarity.offset.y","%.*g",
+    GetMagickPrecision(),(double) offset->y);
+}
+
 MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
   const MetricType metric,const double similarity_threshold,
   RectangleInfo *offset,double *similarity_metric,ExceptionInfo *exception)
 {
+/*
+  Each offset compares the full reconstruction extent; scale the thread count to
+  that work rather than to the size of the similarity map.
+*/
+#define SimilarityThreadFactor(image)  MagickMax(MagickSafeReciprocal( \
+  (double) (image)->columns*(double) (image)->rows),1.0/262144.0)
+
   typedef struct
   {
     double
@@ -5019,6 +5155,7 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
     progress = 0;
 
   SimilarityInfo
+    initial_info,
     similarity_info = { 0.0, 0, 0 };
 
   ssize_t
@@ -5031,6 +5168,7 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   assert(offset != (RectangleInfo *) NULL);
+  assert(similarity_metric != (double *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   SetGeometry(reconstruct,offset);
@@ -5051,49 +5189,64 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
     artifact=GetImageArtifact(image,"compare:accelerate-ncc");
   if (((artifact == (const char *) NULL) ||
        (IsStringTrue(artifact) != MagickFalse)) &&
-      ((image->channels & ReadMaskChannel) == 0))
+      ((image->channels & ReadMaskChannel) == 0) &&
+      ((reconstruct->channels & ReadMaskChannel) == 0))
+  {
+    MagickBooleanType
+      frequency_domain = MagickTrue;
+
     switch (metric)
     {
       case DotProductCorrelationErrorMetric:
       {
         similarity_image=DPCSimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       case MeanSquaredErrorMetric:
       {
         similarity_image=MSESimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       case NormalizedCrossCorrelationErrorMetric:
       {
         similarity_image=NCCSimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       case PeakSignalToNoiseRatioErrorMetric:
       {
         similarity_image=PSNRSimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       case PhaseCorrelationErrorMetric:
       {
         similarity_image=PhaseSimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       case RootMeanSquaredErrorMetric:
       case UndefinedErrorMetric:
       {
         similarity_image=RMSESimilarityImage(image,reconstruct,offset,
           similarity_metric,exception);
-        return(similarity_image);
+        break;
       }
       default:
+      {
+        frequency_domain=MagickFalse;
         break;
+      }
     }
+    if (frequency_domain != MagickFalse)
+      {
+        if (similarity_image != (Image *) NULL)
+          SetSimilarityProperties((Image *) image,offset,similarity_metric);
+        return(similarity_image);
+      }
+  }
 }
 #endif
   /*
@@ -5145,10 +5298,12 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
         break;
       }
     }
+  initial_info=similarity_info;
   similarity_view=AcquireAuthenticCacheView(similarity_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(similarity_info,status,threshold_trigger) \
-    magick_number_threads(image,reconstruct,similarity_image->rows,1)
+  #pragma omp parallel for schedule(dynamic) shared(similarity_info,status,threshold_trigger) \
+    magick_number_threads(image,reconstruct,similarity_image->rows, \
+      SimilarityThreadFactor(reconstruct))
 #endif
   for (y=0; y < (ssize_t) similarity_image->rows; y++)
   {
@@ -5159,7 +5314,7 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
       *magick_restrict q;
 
     SimilarityInfo
-      channel_info = similarity_info;
+      channel_info = initial_info;
 
     ssize_t
       x;
@@ -5177,6 +5332,9 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
       }
     for (x=0; x < (ssize_t) similarity_image->columns; x++)
     {
+      MagickBooleanType
+        undefined = MagickFalse;
+
       ssize_t
         i;
 
@@ -5189,6 +5347,8 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
         similarity=GetSimilarityMetric((Image *) image,reconstruct,metric,x,y,
           exception);
       if (IsNaN(similarity) != 0)
+        undefined=MagickTrue;
+      if (undefined != MagickFalse)
         similarity=((metric == DotProductCorrelationErrorMetric) ||
           (metric == NormalizedCrossCorrelationErrorMetric) ||
           (metric == PeakSignalToNoiseRatioErrorMetric) ||
@@ -5229,6 +5389,14 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
         if (((traits & UpdatePixelTrait) == 0) ||
             ((similarity_traits & UpdatePixelTrait) == 0))
           continue;
+        if (undefined != MagickFalse)
+          {
+            /*
+              No score at this offset, keep infinities out of the map.
+            */
+            SetPixelChannel(similarity_image,channel,(Quantum) 0,q);
+            continue;
+          }
         switch (metric)
         {
           case DotProductCorrelationErrorMetric:
@@ -5265,7 +5433,9 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
         if (similarity_threshold != DefaultSimilarityThreshold)
           if (channel_info.similarity >= similarity_threshold)
             threshold_trigger=MagickTrue;
-        if (channel_info.similarity >= similarity_info.similarity)
+        if ((channel_info.similarity > similarity_info.similarity) ||
+            ((channel_info.similarity == similarity_info.similarity) &&
+             (channel_info.y < similarity_info.y)))
           similarity_info=channel_info;
         break;
       }
@@ -5274,7 +5444,9 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
         if (similarity_threshold != DefaultSimilarityThreshold)
           if (channel_info.similarity < similarity_threshold)
             threshold_trigger=MagickTrue;
-        if (channel_info.similarity < similarity_info.similarity)
+        if ((channel_info.similarity < similarity_info.similarity) ||
+            ((channel_info.similarity == similarity_info.similarity) &&
+             (channel_info.y < similarity_info.y)))
           similarity_info=channel_info;
         break;
       }
@@ -5300,15 +5472,8 @@ MagickExport Image *SimilarityImage(const Image *image,const Image *reconstruct,
   if (status == MagickFalse)
     similarity_image=DestroyImage(similarity_image);
   *similarity_metric=similarity_info.similarity;
-  if (fabs(*similarity_metric) < MagickEpsilon)
-    *similarity_metric=0.0;
   offset->x=similarity_info.x;
   offset->y=similarity_info.y;
-  (void) FormatImageProperty((Image *) image,"similarity","%.*g",
-    GetMagickPrecision(),*similarity_metric);
-  (void) FormatImageProperty((Image *) image,"similarity.offset.x","%.*g",
-    GetMagickPrecision(),(double) offset->x);
-  (void) FormatImageProperty((Image *) image,"similarity.offset.y","%.*g",
-    GetMagickPrecision(),(double) offset->y);
+  SetSimilarityProperties((Image *) image,offset,similarity_metric);
   return(similarity_image);
 }

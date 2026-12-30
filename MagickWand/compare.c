@@ -213,6 +213,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     similarity_image=DestroyImageList(similarity_image); \
   if (difference_image != (Image *) NULL) \
     difference_image=DestroyImageList(difference_image); \
+  if (channel_distortion != (double *) NULL) \
+    channel_distortion=(double *) RelinquishMagickMemory(channel_distortion); \
   DestroyImageStack(); \
   for (i=0; i < (ssize_t) argc; i++) \
     argv[i]=DestroyString(argv[i]); \
@@ -243,6 +245,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     *format;
 
   double
+    *channel_distortion = (double *) NULL,
     dissimilarity_threshold = DefaultDissimilarityThreshold,
     distortion = 0.0,
     normal_scale = 1.0,
@@ -274,6 +277,10 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
 
   RectangleInfo
     offset;
+
+  size_t
+    columns,
+    rows;
 
   ssize_t
     i;
@@ -1188,7 +1195,11 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         }
       if (metric == PeakSignalToNoiseRatioErrorMetric)
         {
-          if (similarity_metric < MagickSafeReciprocal(dissimilarity_threshold))
+          /*
+            The similarity is normalized, compare the threshold in decibels.
+          */
+          if ((MagickSafePSNRRecipicol(10.0)*similarity_metric) <
+              MagickSafeReciprocal(dissimilarity_threshold))
             (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
               "ImagesTooDissimilar","`%s'",image->filename);
         }
@@ -1202,6 +1213,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         (void) ThrowMagickException(exception,GetMagickModule(),ImageWarning,
           "ImagesTooDissimilar","`%s'",image->filename);
     }
+  SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   if (similarity_image == (Image *) NULL)
     difference_image=CompareImages(image,reconstruct_image,metric,&distortion,
       exception);
@@ -1242,8 +1254,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
           distort_image=CropImage(image,&page,exception);
           if (distort_image != (Image *) NULL)
             {
-              Image
-                *sans_image;
+              const Image
+                *target_image = reconstruct_image;
 
               Image
                 *overlap_image = (Image *) NULL;
@@ -1266,12 +1278,24 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                   overlap.y=0;
                   overlap_image=CropImage(reconstruct_image,&overlap,
                     exception);
+                  if (overlap_image != (Image *) NULL)
+                    target_image=overlap_image;
                 }
-              sans_image=CompareImages(distort_image,overlap_image !=
-                (Image *) NULL ? overlap_image : reconstruct_image,metric,
+              /*
+                Report the distortion of the best match, over the region that
+                is actually compared.
+              */
+              (void) GetImageDistortion(distort_image,target_image,metric,
                 &distortion,exception);
-              if (sans_image != (Image *) NULL)
-                sans_image=DestroyImage(sans_image);
+              SetImageCompareBounds(distort_image,target_image,&columns,&rows);
+              if (image_info->verbose != MagickFalse)
+                {
+                  channel_distortion=GetImageDistortions(distort_image,
+                    target_image,metric,exception);
+                  (void) SetImageColorMetric(distort_image,target_image,
+                    exception);
+                  image->error=distort_image->error;
+                }
               if (overlap_image != (Image *) NULL)
                 overlap_image=DestroyImage(overlap_image);
               distort_image=DestroyImage(distort_image);
@@ -1287,12 +1311,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
   {
     case AbsoluteErrorMetric:
     {
-      size_t
-        columns,
-        rows;
-
-      SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
-      scale=(double) columns*rows;
+      scale=(double) columns*(double) rows;
       break;
     }
     case DotProductCorrelationErrorMetric:
@@ -1344,15 +1363,10 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     }
     case PixelDifferenceCountErrorMetric:
     {
-      size_t
-        columns,
-        rows;
-
       /*
         The PDC distortion is normalized (fraction of differing pixels);
         scale it back to a pixel count for display, as for AE.
       */
-      SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
       scale=(double) columns*(double) rows;
       break;
     }
@@ -1382,7 +1396,8 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
     status=0;
   else
     {
-      if (image_info->verbose != MagickFalse)
+      if ((image_info->verbose != MagickFalse) &&
+          (channel_distortion == (double *) NULL))
         (void) SetImageColorMetric(image,reconstruct_image,exception);
       if (*difference_image->magick == '\0')
         (void) CopyMagickString(difference_image->magick,image->magick,
@@ -1417,11 +1432,9 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
         }
       else
         {
-          double
-            *channel_distortion;
-
-          channel_distortion=GetImageDistortions(image,reconstruct_image,
-            metric,exception);
+          if (channel_distortion == (double *) NULL)
+            channel_distortion=GetImageDistortions(image,reconstruct_image,
+              metric,exception);
           if (channel_distortion == (double *) NULL)
             ThrowCompareException(ResourceLimitError,"MemoryAllocationFailed",
               (char *) NULL);
@@ -1431,7 +1444,9 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             (void) FormatLocaleFile(stderr,"Offset: %.17g,%.17g\n",(double)
               difference_image->page.x,(double) difference_image->page.y);
           (void) FormatLocaleFile(stderr,"  Channel distortion: %s\n",
-            CommandOptionToMnemonic(MagickMetricOptions,(ssize_t) metric));
+            CommandOptionToMnemonic(MagickMetricOptions,(ssize_t)
+            (metric == UndefinedErrorMetric ? RootMeanSquaredErrorMetric :
+            metric)));
           switch (metric)
           {
             case FuzzErrorMetric:
@@ -1439,6 +1454,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             case MeanSquaredErrorMetric:
             case PeakAbsoluteErrorMetric:
             case RootMeanSquaredErrorMetric:
+            case UndefinedErrorMetric:
             {
               switch (image->colorspace)
               {
@@ -1577,7 +1593,7 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
             case MeanErrorPerPixelErrorMetric:
             {
               (void) FormatLocaleFile(stderr,"    %.*g (%.*g, %.*g)\n",
-                GetMagickPrecision(),channel_distortion[MaxPixelChannels],
+                GetMagickPrecision(),scale*channel_distortion[MaxPixelChannels],
                 GetMagickPrecision(),channel_distortion[MaxPixelChannels],
                 GetMagickPrecision(),image->error.normalized_maximum_error);
               break;
@@ -1643,8 +1659,6 @@ WandExport MagickBooleanType CompareImagesCommand(ImageInfo *image_info,
                 channel_distortion[MaxPixelChannels]);
               break;
             }
-            case UndefinedErrorMetric:
-              break;
           }
           channel_distortion=(double *) RelinquishMagickMemory(
             channel_distortion);
