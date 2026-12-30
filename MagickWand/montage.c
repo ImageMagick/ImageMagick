@@ -184,6 +184,7 @@ static MagickBooleanType MontageUsage(void)
       "  -set attribute value set an image attribute\n"
       "  -shadow              add a shadow beneath a tile to simulate depth\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -stroke color        color to use when stroking a graphic primitive\n"
       "  -support factor      resize support: > 1.0 is blurry, < 1.0 is sharp\n"
       "  -synchronize         synchronize image to storage device\n"
@@ -1618,6 +1619,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               &montage_info->stroke,exception);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("strokewidth",option+1) == 0)

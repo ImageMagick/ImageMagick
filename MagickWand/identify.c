@@ -141,6 +141,7 @@ static MagickBooleanType IdentifyUsage(void)
       "  -seed value          seed a new sequence of pseudo-random numbers\n"
       "  -set attribute value set an image attribute\n"
       "  -size geometry       width and height of image\n"
+      "  -strict              treat warnings as errors\n"
       "  -strip               strip image of all profiles and comments\n"
       "  -unique              display the number of unique colors in the image\n"
       "  -units type          the units of image resolution\n"
@@ -871,6 +872,8 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
               ThrowIdentifyInvalidArgumentException(option,argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("support",option+1) == 0)

@@ -88,6 +88,9 @@ static FatalErrorHandler
 
 static WarningHandler
   warning_handler = DefaultWarningHandler;
+
+static MagickBooleanType
+  warnings_as_errors = MagickFalse;
 
 /*
   Static declarations.
@@ -659,6 +662,38 @@ MagickExport const char *GetLocaleExceptionMessage(const ExceptionType severity,
 %                                                                             %
 %                                                                             %
 %                                                                             %
+%   G e t W a r n i n g s A s E r r o r s                                     %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetWarningsAsErrors() returns MagickTrue if warnings are being escalated to
+%  errors when recorded via ThrowMagickException.
+%
+%  The format of the GetWarningsAsErrors method is:
+%
+%      MagickBooleanType GetWarningsAsErrors(void)
+%
+*/
+MagickExport MagickBooleanType GetWarningsAsErrors(void)
+{
+  MagickBooleanType
+    strict;
+
+  if (exception_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&exception_semaphore);
+  LockSemaphoreInfo(exception_semaphore);
+  strict=warnings_as_errors;
+  UnlockSemaphoreInfo(exception_semaphore);
+  return(strict);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 %   I n h e r i t E x c e p t i o n                                           %
 %                                                                             %
 %                                                                             %
@@ -954,6 +989,48 @@ MagickExport WarningHandler SetWarningHandler(WarningHandler handler)
   UnlockSemaphoreInfo(exception_semaphore);
   return(previous_handler);
 }
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%   S e t W a r n i n g s A s E r r o r s                                     %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  SetWarningsAsErrors() controls whether warnings are escalated to errors at
+%  the time they are recorded and returns the previous value so callers can
+%  save and restore it.  When enabled, ThrowMagickException promotes a
+%  WarningException-band severity to the matching ErrorException-band value.
+%  The setting is global to the process.
+%
+%  The format of the SetWarningsAsErrors method is:
+%
+%      MagickBooleanType SetWarningsAsErrors(const MagickBooleanType strict)
+%
+%  A description of each parameter follows:
+%
+%    o strict: MagickTrue to treat warnings as errors, MagickFalse to leave
+%      them as warnings.
+%
+*/
+MagickExport MagickBooleanType SetWarningsAsErrors(
+  const MagickBooleanType strict)
+{
+  MagickBooleanType
+    previous;
+
+  if (exception_semaphore == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&exception_semaphore);
+  LockSemaphoreInfo(exception_semaphore);
+  previous=warnings_as_errors;
+  warnings_as_errors=strict;
+  UnlockSemaphoreInfo(exception_semaphore);
+  return(previous);
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1111,6 +1188,9 @@ MagickExport MagickBooleanType ThrowMagickExceptionList(
     *locale,
     *type;
 
+  ExceptionType
+    level;
+
   int
     n;
 
@@ -1131,16 +1211,20 @@ MagickExport MagickBooleanType ThrowMagickExceptionList(
     reason[MagickPathExtent-1]='\0';
   status=LogMagickEvent(ExceptionEvent,module,function,line,"%s",reason);
   GetPathComponent(module,TailPath,path);
+  level=severity;
+  if ((warnings_as_errors != MagickFalse) &&
+      (level >= WarningException) && (level < ErrorException))
+    level=(ExceptionType) (level+(ErrorException-WarningException));
   type="undefined";
-  if ((severity >= WarningException) && (severity < ErrorException))
+  if ((level >= WarningException) && (level < ErrorException))
     type="warning";
-  if ((severity >= ErrorException) && (severity < FatalErrorException))
+  if ((level >= ErrorException) && (level < FatalErrorException))
     type="error";
-  if (severity >= FatalErrorException)
+  if (level >= FatalErrorException)
     type="fatal";
   (void) FormatLocaleString(message,MagickPathExtent,"%s @ %s/%s/%s/%.17g",
     reason,type,path,function,(double) line);
-  (void) ThrowException(exception,severity,message,(char *) NULL);
+  (void) ThrowException(exception,level,message,(char *) NULL);
   return(status);
 }
 

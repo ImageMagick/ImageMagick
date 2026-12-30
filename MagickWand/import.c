@@ -163,6 +163,7 @@ static MagickBooleanType ImportUsage(void)
       "  -set property value  set an image property\n"
       "  -silent              operate silently, i.e. don't ring any bells \n"
       "  -snaps value         number of screen snapshots\n"
+      "  -strict              treat warnings as errors\n"
       "  -support factor      resize support: > 1.0 is blurry, < 1.0 is sharp\n"
       "  -synchronize         synchronize image to storage device\n"
       "  -taint               declare the image as modified\n"
@@ -1186,6 +1187,8 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
             snapshots=(ssize_t) StringToLong(argv[i]);
             break;
           }
+        if (LocaleCompare("strict",option+1) == 0)
+          break;
         if (LocaleCompare("strip",option+1) == 0)
           break;
         if (LocaleCompare("support",option+1) == 0)

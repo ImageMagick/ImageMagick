@@ -151,6 +151,8 @@ extern MagickExport FatalErrorHandler
   SetFatalErrorHandler(FatalErrorHandler);
 
 extern MagickExport MagickBooleanType
+  GetWarningsAsErrors(void),
+  SetWarningsAsErrors(const MagickBooleanType),
   ThrowException(ExceptionInfo *,const ExceptionType,const char *,
     const char *),
   ThrowMagickExceptionList(ExceptionInfo *,const char *,const char *,
