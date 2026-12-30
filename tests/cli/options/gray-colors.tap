@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..15"
+echo "1..17"
 
 ${MAGICK} -size 9x8 gradient:gray20-gray80 -colorspace Gray -depth 8 \
   gray_colors_in.pgm
@@ -69,6 +69,16 @@ actual=`${MAGICK} gray_colors_in.pgm -fill white -fuzz 20% -opaque gray50 \
 actual=`${MAGICK} gray_colors_in.pgm -mattecolor gray30 -bordercolor gray70 \
   -frame 6x6+2+2 -format '%[colorspace]' info:`
 [ "X$actual" = "XGray" ] && echo "ok" || echo "not ok # colorspace: $actual"
+
+# MS is the mean of the squares, (0.8^2+0.4^2+0.2^2)/3 = 0.28, and RMS is the
+# square root of it, 0.52915.
+gray() {
+  actual=`${MAGICK} -size 1x1 'xc:rgb(80%,40%,20%)' -grayscale $1 \
+    -format "%[fx:abs(mean-$2)<0.005]" info:`
+  [ "X$actual" = "X1" ] && echo "ok" || echo "not ok # -grayscale $1"
+}
+gray MS 0.28
+gray RMS 0.52915
 
 rm -f gray_colors_in.pgm gray_colors_out.ppm gray_colors_out.tga \
   gray_colors_rgb.ppm
