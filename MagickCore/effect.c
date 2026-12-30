@@ -46,6 +46,7 @@
 #include "MagickCore/attribute.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/cache-view.h"
+#include "MagickCore/channel.h"
 #include "MagickCore/color.h"
 #include "MagickCore/color-private.h"
 #include "MagickCore/colorspace.h"
@@ -95,6 +96,158 @@
 #include "MagickCore/threshold.h"
 #include "MagickCore/utility-private.h"
 #include "MagickCore/visual-effects.h"
+
+/*
+  Typedef declarations.
+*/
+typedef enum
+{
+  IgnoreEffectAction,
+  CopyEffectAction,
+  WeightEffectAction,
+  BlendEffectAction
+} EffectAction;
+
+/*
+  Methods shared by the effects.
+*/
+static double **DestroyEffectTLS(const size_t number_threads,double **buffers)
+{
+  ssize_t
+    i;
+
+  assert(buffers != (double **) NULL);
+  for (i=0; i <= (ssize_t) number_threads; i++)
+    if (buffers[i] != (double *) NULL)
+      buffers[i]=(double *) RelinquishMagickMemory(buffers[i]);
+  buffers=(double **) RelinquishMagickMemory(buffers);
+  return(buffers);
+}
+
+static double **AcquireEffectTLS(const size_t number_threads,
+  const size_t columns,const size_t rows)
+{
+  double
+    **buffers;
+
+  size_t
+    count;
+
+  ssize_t
+    i;
+
+  /*
+    One buffer for each thread, and one more that the threads share.
+  */
+  if (HeapOverflowSanityCheckGetSize(rows,sizeof(**buffers),&count) != MagickFalse)
+    return((double **) NULL);
+  buffers=(double **) AcquireQuantumMemory(number_threads+1,sizeof(*buffers));
+  if (buffers == (double **) NULL)
+    return((double **) NULL);
+  (void) memset(buffers,0,(number_threads+1)*sizeof(*buffers));
+  for (i=0; i <= (ssize_t) number_threads; i++)
+  {
+    buffers[i]=(double *) AcquireQuantumMemory(columns,count);
+    if (buffers[i] == (double *) NULL)
+      return(DestroyEffectTLS(number_threads,buffers));
+  }
+  return(buffers);
+}
+
+static void GetEffectActions(const Image *image,const Image *effect_image,
+  EffectAction *actions)
+{
+  ssize_t
+    i;
+
+  /*
+    What to do with each channel, so the pixel loops need not ask.
+  */
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel
+      channel;
+
+    PixelTrait
+      effect_traits,
+      traits;
+
+    channel=GetPixelChannelChannel(image,i);
+    traits=GetPixelChannelTraits(image,channel);
+    effect_traits=GetPixelChannelTraits(effect_image,channel);
+    if ((traits == UndefinedPixelTrait) ||
+        (effect_traits == UndefinedPixelTrait))
+      actions[i]=IgnoreEffectAction;
+    else
+      if ((effect_traits & CopyPixelTrait) != 0)
+        actions[i]=CopyEffectAction;
+      else
+        actions[i]=(effect_traits & BlendPixelTrait) != 0 ?
+          BlendEffectAction : WeightEffectAction;
+  }
+}
+
+static inline void SetEffectPixel(const Image *image,Image *effect_image,
+  const EffectAction *actions,const Quantum *magick_restrict p,
+  const double *magick_restrict pixel,const double weight,
+  const double alpha_weight,Quantum *magick_restrict q)
+{
+  double
+    alpha_gamma,
+    gamma;
+
+  ssize_t
+    i;
+
+  /*
+    Normalize the weighted sums; p is the unaffected pixel.
+  */
+  gamma=MagickSafeReciprocal(weight);
+  alpha_gamma=MagickSafeReciprocal(alpha_weight);
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel
+      channel;
+
+    channel=GetPixelChannelChannel(image,i);
+    switch (actions[i])
+    {
+      case CopyEffectAction:
+      {
+        SetPixelChannel(effect_image,channel,p[i],q);
+        break;
+      }
+      case WeightEffectAction:
+      {
+        SetPixelChannel(effect_image,channel,ClampToQuantum(gamma*pixel[i]),q);
+        break;
+      }
+      case BlendEffectAction:
+      {
+        SetPixelChannel(effect_image,channel,ClampToQuantum(alpha_gamma*
+          pixel[i]),q);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+static inline void WeightEffectPixel(const EffectAction *actions,
+  const size_t number_channels,const Quantum *magick_restrict r,
+  const double weight,const double alpha_weight,double *magick_restrict pixel)
+{
+  ssize_t
+    i;
+
+  for (i=0; i < (ssize_t) number_channels; i++)
+    if (actions[i] == WeightEffectAction)
+      pixel[i]+=weight*(double) r[i];
+    else
+      if (actions[i] == BlendEffectAction)
+        pixel[i]+=alpha_weight*(double) r[i];
+}
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -130,6 +283,54 @@
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static Image *AdaptiveEdgeImage(const Image *image,const double radius,
+  const double sigma,ExceptionInfo *exception)
+{
+  Image
+    *clone_image,
+    *edge_image,
+    *gaussian_image;
+
+  /*
+    Edge detect the image, level, blur, and level again.  The map depends on
+    all the channels, whichever of them are to be updated.  Flatten any alpha:
+    the edge response of an opaque alpha channel is zero, and pixels weighted
+    by it vanish.
+  */
+  clone_image=CloneImage(image,0,0,MagickTrue,exception);
+  if (clone_image == (Image *) NULL)
+    return((Image *) NULL);
+  (void) SetImageChannelMask(clone_image,DefaultChannels);
+  if ((clone_image->alpha_trait != UndefinedPixelTrait) &&
+      ((SetImageAlphaChannel(clone_image,RemoveAlphaChannel,exception) ==
+        MagickFalse) ||
+       (SetImageAlphaChannel(clone_image,OffAlphaChannel,exception) ==
+        MagickFalse)))
+    {
+      clone_image=DestroyImage(clone_image);
+      return((Image *) NULL);
+    }
+  edge_image=EdgeImage(clone_image,radius,exception);
+  clone_image=DestroyImage(clone_image);
+  if (edge_image == (Image *) NULL)
+    return((Image *) NULL);
+  /*
+    The edge response is signed (HDRI): without its magnitude, leveling maps
+    flat regions to mid-gray and the dark side of an edge to black.
+  */
+  (void) EvaluateImage(edge_image,AbsEvaluateOperator,0.0,exception);
+  (void) AutoLevelImage(edge_image,exception);
+  gaussian_image=BlurImage(edge_image,radius,sigma,exception);
+  if (gaussian_image != (Image *) NULL)
+    {
+      edge_image=DestroyImage(edge_image);
+      edge_image=gaussian_image;
+    }
+  (void) AutoLevelImage(edge_image,exception);
+  return(edge_image);
+}
+
 MagickExport Image *AdaptiveBlurImage(const Image *image,const double radius,
   const double sigma,ExceptionInfo *exception)
 {
@@ -147,8 +348,7 @@ MagickExport Image *AdaptiveBlurImage(const Image *image,const double radius,
 
   Image
     *blur_image,
-    *edge_image,
-    *gaussian_image;
+    *edge_image;
 
   MagickBooleanType
     status;
@@ -179,23 +379,12 @@ MagickExport Image *AdaptiveBlurImage(const Image *image,const double radius,
       blur_image=DestroyImage(blur_image);
       return((Image *) NULL);
     }
-  /*
-    Edge detect the image brightness channel, level, blur, and level again.
-  */
-  edge_image=EdgeImage(image,radius,exception);
+  edge_image=AdaptiveEdgeImage(image,radius,sigma,exception);
   if (edge_image == (Image *) NULL)
     {
       blur_image=DestroyImage(blur_image);
       return((Image *) NULL);
     }
-  (void) AutoLevelImage(edge_image,exception);
-  gaussian_image=BlurImage(edge_image,radius,sigma,exception);
-  if (gaussian_image != (Image *) NULL)
-    {
-      edge_image=DestroyImage(edge_image);
-      edge_image=gaussian_image;
-    }
-  (void) AutoLevelImage(edge_image,exception);
   /*
     Create a set of kernels from maximum (radius,sigma) to minimum.
   */
@@ -292,8 +481,11 @@ MagickExport Image *AdaptiveBlurImage(const Image *image,const double radius,
         center,
         j;
 
-      j=CastDoubleToSsizeT(ceil((double) width*(1.0-QuantumScale*
-        GetPixelIntensity(edge_image,r))-0.5));
+      /*
+        The stronger the edge, the smaller the kernel.
+      */
+      j=CastDoubleToSsizeT(ceil((double) width*QuantumScale*
+        GetPixelIntensity(edge_image,r)-0.5));
       if (j < 0)
         j=0;
       else
@@ -469,8 +661,7 @@ MagickExport Image *AdaptiveSharpenImage(const Image *image,const double radius,
 
   Image
     *sharp_image,
-    *edge_image,
-    *gaussian_image;
+    *edge_image;
 
   MagickBooleanType
     status;
@@ -501,23 +692,12 @@ MagickExport Image *AdaptiveSharpenImage(const Image *image,const double radius,
       sharp_image=DestroyImage(sharp_image);
       return((Image *) NULL);
     }
-  /*
-    Edge detect the image brightness channel, level, sharp, and level again.
-  */
-  edge_image=EdgeImage(image,radius,exception);
+  edge_image=AdaptiveEdgeImage(image,radius,sigma,exception);
   if (edge_image == (Image *) NULL)
     {
       sharp_image=DestroyImage(sharp_image);
       return((Image *) NULL);
     }
-  (void) AutoLevelImage(edge_image,exception);
-  gaussian_image=BlurImage(edge_image,radius,sigma,exception);
-  if (gaussian_image != (Image *) NULL)
-    {
-      edge_image=DestroyImage(edge_image);
-      edge_image=gaussian_image;
-    }
-  (void) AutoLevelImage(edge_image,exception);
   /*
     Create a set of kernels from maximum (radius,sigma) to minimum.
   */
@@ -866,62 +1046,26 @@ static inline double BlurGaussian(const double x,const double sigma)
     MagickSafeReciprocal(Magick2PI*sigma*sigma));
 }
 
-static double **DestroyBilateralTLS(const size_t number_threads,
-  double **weights)
-{
-  ssize_t
-    i;
-
-  assert(weights != (double **) NULL);
-  for (i=0; i <= (ssize_t) number_threads; i++)
-    if (weights[i] != (double *) NULL)
-      weights[i]=(double *) RelinquishMagickMemory(weights[i]);
-  weights=(double **) RelinquishMagickMemory(weights);
-  return(weights);
-}
-
-static double **AcquireBilateralTLS(const size_t number_threads,
-  const size_t width,const size_t height)
-{
-  double
-    **weights;
-
-  size_t
-    count;
-
-  ssize_t
-    i;
-
-  if (HeapOverflowSanityCheckGetSize(height,sizeof(**weights),&count) != MagickFalse)
-    return((double **) NULL);
-  weights=(double **) AcquireQuantumMemory(number_threads+1,sizeof(*weights));
-  if (weights == (double **) NULL)
-    return((double **) NULL);
-  (void) memset(weights,0,(number_threads+1)*sizeof(*weights));
-  for (i=0; i <= (ssize_t) number_threads; i++)
-  {
-    weights[i]=(double *) AcquireQuantumMemory(width,count);
-    if (weights[i] == (double *) NULL)
-      return(DestroyBilateralTLS(number_threads,weights));
-  }
-  return(weights);
-}
-
 MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
   const size_t height,const double intensity_sigma,const double spatial_sigma,
   ExceptionInfo *exception)
 {
-#define MaxIntensity  (255)
 #define BilateralBlurImageTag  "Blur/Image"
+#define TonalExtent  9  /* sigmas; the weight beyond is less than 1e-17 */
+#define TonalSamples  512  /* per sigma */
 
   CacheView
     *blur_view,
     *image_view;
 
   double
-    intensity_gaussian[2*(MaxIntensity+1)],
+    **intensities,
     *spatial_gaussian,
-    **weights;
+    tonal_gaussian[TonalExtent*TonalSamples+2],
+    tonal_scale;
+
+  EffectAction
+    actions[MaxPixelChannels];
 
   Image
     *blur_image;
@@ -936,7 +1080,10 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
     mid;
 
   size_t
-    number_threads;
+    columns,
+    number_threads,
+    rows,
+    stride;
 
   ssize_t
     w,
@@ -948,6 +1095,13 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  columns=MagickMax(width,1);
+  rows=MagickMax(height,1);
+  if ((HeapOverflowSanityCheck(columns,rows*sizeof(*spatial_gaussian)) !=
+       MagickFalse) || (columns > (size_t) (MAGICK_SSIZE_MAX/2)) ||
+      (image->columns > (size_t) (MAGICK_SSIZE_MAX/2)))
+    ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+  stride=image->columns+columns-1;
   blur_image=CloneImage(image,0,0,MagickTrue,exception);
   if (blur_image == (Image *) NULL)
     return((Image *) NULL);
@@ -956,35 +1110,53 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
       blur_image=DestroyImage(blur_image);
       return((Image *) NULL);
     }
-  number_threads=GetMagickThreadSlotCount(sizeof(*weights));
-  weights=AcquireBilateralTLS(number_threads,MagickMax(width,1),
-    MagickMax(height,1));
-  if (weights == (double **) NULL)
+  number_threads=GetMagickThreadSlotCount(sizeof(*intensities));
+  intensities=AcquireEffectTLS(number_threads,stride,rows);
+  spatial_gaussian=(double *) AcquireQuantumMemory(columns,rows*
+    sizeof(*spatial_gaussian));
+  if ((intensities == (double **) NULL) ||
+      (spatial_gaussian == (double *) NULL))
     {
+      if (spatial_gaussian != (double *) NULL)
+        spatial_gaussian=(double *) RelinquishMagickMemory(spatial_gaussian);
+      if (intensities != (double **) NULL)
+        intensities=DestroyEffectTLS(number_threads,intensities);
       blur_image=DestroyImage(blur_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
-  for (w=(-MaxIntensity); w <= MaxIntensity; w++)
-    intensity_gaussian[w+MaxIntensity]=BlurGaussian((double) w,intensity_sigma);
-  spatial_gaussian=weights[number_threads];
+  /*
+    Tabulate the tonal Gaussian in units of sigma, to interpolate it at the
+    full precision of the pixels.  The intensity sigma is in 8-bit levels.
+  */
+  for (w=0; w < (ssize_t) (TonalExtent*TonalSamples+2); w++)
+  {
+    double
+      x;
+
+    x=(double) w/TonalSamples;
+    tonal_gaussian[w]=exp(-0.5*x*x);
+  }
+  tonal_scale=255.0*QuantumScale*TonalSamples*
+    MagickSafeReciprocal(fabs(intensity_sigma));
   {
     ssize_t
       n,
       v;
 
     n=0;
-    mid.x=(ssize_t) (MagickMax(width,1)/2L);
-    mid.y=(ssize_t) (MagickMax(height,1)/2L);
-    for (v=0; v < (ssize_t) MagickMax(height,1); v++)
+    mid.x=(ssize_t) (columns/2L);
+    mid.y=(ssize_t) (rows/2L);
+    for (v=0; v < (ssize_t) rows; v++)
     {
       ssize_t
         u;
 
-      for (u=0; u < (ssize_t) MagickMax(width,1); u++)
+      for (u=0; u < (ssize_t) columns; u++)
         spatial_gaussian[n++]=BlurGaussian(BlurDistance(0,0,u-mid.x,v-mid.y),
           spatial_sigma);
     }
   }
+  GetEffectActions(image,blur_image,actions);
   /*
     Bilateral blur image.
   */
@@ -1002,136 +1174,101 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
     const int
       id = GetOpenMPThreadId();
 
+    const Quantum
+      *magick_restrict p;
+
+    double
+      *magick_restrict intensity;
+
     Quantum
       *magick_restrict q;
 
+    size_t
+      channels;
+
     ssize_t
+      n,
       x;
 
     if (status == MagickFalse)
       continue;
+    p=GetCacheViewVirtualPixels(image_view,-mid.x,y-mid.y,stride,rows,
+      exception);
     q=QueueCacheViewAuthenticPixels(blur_view,0,y,blur_image->columns,1,
       exception);
-    if (q == (Quantum *) NULL)
+    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
+    channels=GetPixelChannels(image);
+    intensity=intensities[id];
+    for (n=0; n < (ssize_t) (stride*rows); n++)
+      intensity[n]=(double) GetPixelIntensity(image,p+n*(ssize_t) channels);
     for (x=0; x < (ssize_t) blur_image->columns; x++)
     {
-      const Quantum
-        *magick_restrict p,
-        *magick_restrict r;
+      const double
+        *magick_restrict k;
 
       double
+        alpha_gamma,
+        center,
         gamma,
-        pixel;
+        pixel[MaxPixelChannels];
 
       ssize_t
         i,
-        n,
-        u,
         v;
 
       /*
         Tonal weighting preserves edges while smoothing in the flat regions.
       */
-      p=GetCacheViewVirtualPixels(image_view,x-mid.x,y-mid.y,MagickMax(width,1),
-        MagickMax(height,1),exception);
-      if (p == (const Quantum *) NULL)
-        {
-          status=MagickFalse;
-          break;
-        }
-      p+=(ptrdiff_t) (GetPixelChannels(image)*MagickMax(width,1)*(size_t) mid.y+
-        GetPixelChannels(image)*(size_t) mid.x);
-      n=0;
-      for (v=0; v < (ssize_t) MagickMax(height,1); v++)
+      for (i=0; i < (ssize_t) channels; i++)
+        pixel[i]=0.0;
+      alpha_gamma=0.0;
+      gamma=0.0;
+      center=intensity[mid.y*(ssize_t) stride+x+mid.x];
+      k=spatial_gaussian;
+      for (v=0; v < (ssize_t) rows; v++)
       {
-        for (u=0; u < (ssize_t) MagickMax(width,1); u++)
+        const double
+          *magick_restrict l;
+
+        const Quantum
+          *magick_restrict r;
+
+        ssize_t
+          u;
+
+        l=intensity+v*(ssize_t) stride+x;
+        r=p+(v*(ssize_t) stride+x)*(ssize_t) channels;
+        for (u=0; u < (ssize_t) columns; u++)
         {
           double
-            intensity;
+            alpha,
+            tone,
+            weight;
 
-          r=p-(ssize_t) (GetPixelChannels(image)*MagickMax(width,1)*
-            (size_t) (mid.y-v)+GetPixelChannels(image)*(size_t) (mid.x-u));
-          intensity=ScaleQuantumToChar((const Quantum)
-            GetPixelIntensity(image,r))-(double)
-            ScaleQuantumToChar((const Quantum) GetPixelIntensity(image,p));
-          if ((intensity >= -MaxIntensity) && (intensity <= MaxIntensity))
-            weights[id][n]=intensity_gaussian[(ssize_t) intensity+MaxIntensity]*
-              spatial_gaussian[n];
-          else
-            weights[id][n]=BlurGaussian(intensity,intensity_sigma)*
-              BlurGaussian(BlurDistance(x,y,x+u-mid.x,y+v-mid.y),spatial_sigma);
-          n++;
-        }
-      }
-      for (i=0; i < (ssize_t) GetPixelChannels(blur_image); i++)
-      {
-        PixelChannel
-          channel;
-
-        PixelTrait
-          blur_traits,
-          traits;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        blur_traits=GetPixelChannelTraits(blur_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (blur_traits == UndefinedPixelTrait))
-          continue;
-        if ((blur_traits & CopyPixelTrait) != 0)
-          {
-            SetPixelChannel(blur_image,channel,p[i],q);
-            continue;
-          }
-        pixel=0.0;
-        gamma=0.0;
-        n=0;
-        if ((blur_traits & BlendPixelTrait) == 0)
-          {
-            /*
-              No alpha blending.
-            */
-            for (v=0; v < (ssize_t) MagickMax(height,1); v++)
+          tone=tonal_scale*fabs(l[u]-center);
+          if (tone < (double) (TonalExtent*TonalSamples))
             {
-              for (u=0; u < (ssize_t) MagickMax(width,1); u++)
-              {
-                 r=p-(ssize_t) (GetPixelChannels(image)*MagickMax(width,1)*
-                  (size_t) (mid.y-v)+GetPixelChannels(image)*(size_t)
-                  (mid.x-u));
-                pixel+=weights[id][n]*(double) r[i];
-                gamma+=weights[id][n];
-                n++;
-              }
-            }
-            SetPixelChannel(blur_image,channel,ClampToQuantum(
-              MagickSafeReciprocal(gamma)*pixel),q);
-            continue;
-          }
-        /*
-          Alpha blending.
-        */
-        for (v=0; v < (ssize_t) MagickMax(height,1); v++)
-        {
-          for (u=0; u < (ssize_t) MagickMax(width,1); u++)
-          {
-            double
-              alpha;
+              ssize_t
+                j;
 
-            r=p-(ssize_t) (GetPixelChannels(image)*MagickMax(width,1)*(size_t)
-              (mid.y-v)+GetPixelChannels(image)*(size_t) (mid.x-u));
-            alpha=(double) (QuantumScale*(double) GetPixelAlpha(image,r));
-            pixel+=weights[id][n]*alpha*(double) r[i];
-            gamma+=weights[id][n]*alpha;
-            n++;
-          }
+              j=(ssize_t) tone;
+              weight=k[u]*(tonal_gaussian[j]+(tone-(double) j)*
+                (tonal_gaussian[j+1]-tonal_gaussian[j]));
+              alpha=weight*QuantumScale*(double) GetPixelAlpha(image,r);
+              WeightEffectPixel(actions,channels,r,weight,alpha,pixel);
+              gamma+=weight;
+              alpha_gamma+=alpha;
+            }
+          r+=(ptrdiff_t) channels;
         }
-        SetPixelChannel(blur_image,channel,ClampToQuantum(
-          MagickSafeReciprocal(gamma)*pixel),q);
+        k+=(ptrdiff_t) columns;
       }
+      SetEffectPixel(image,blur_image,actions,p+(mid.y*(ssize_t) stride+x+
+        mid.x)*(ssize_t) channels,pixel,gamma,alpha_gamma,q);
       q+=(ptrdiff_t) GetPixelChannels(blur_image);
     }
     if (SyncCacheViewAuthenticPixels(blur_view,exception) == MagickFalse)
@@ -1154,7 +1291,8 @@ MagickExport Image *BilateralBlurImage(const Image *image,const size_t width,
   blur_image->type=image->type;
   blur_view=DestroyCacheView(blur_view);
   image_view=DestroyCacheView(image_view);
-  weights=DestroyBilateralTLS(number_threads,weights);
+  spatial_gaussian=(double *) RelinquishMagickMemory(spatial_gaussian);
+  intensities=DestroyEffectTLS(number_threads,intensities);
   if (status == MagickFalse)
     blur_image=DestroyImage(blur_image);
   return(blur_image);
@@ -1228,6 +1366,34 @@ MagickExport Image *ConvolveImage(const Image *image,
 %
 */
 
+static void HullBorder(const size_t columns,const size_t rows,
+  Quantum *magick_restrict pixels)
+{
+  size_t
+    stride;
+
+  ssize_t
+    y;
+
+  /*
+    Replicate the edge pixels into the one pixel border: a black border is
+    itself a speckle that darkens the edges of the image.
+  */
+  stride=columns+2;
+  for (y=1; y <= (ssize_t) rows; y++)
+  {
+    Quantum
+      *q;
+
+    q=pixels+y*(ssize_t) stride;
+    q[0]=q[1];
+    q[columns+1]=q[columns];
+  }
+  (void) memcpy(pixels,pixels+stride,stride*sizeof(*pixels));
+  (void) memcpy(pixels+(rows+1)*stride,pixels+rows*stride,stride*
+    sizeof(*pixels));
+}
+
 static void Hull(const Image *image,const ssize_t x_offset,
   const ssize_t y_offset,const size_t columns,const size_t rows,
   const int polarity,Quantum *magick_restrict f,Quantum *magick_restrict g)
@@ -1248,6 +1414,7 @@ static void Hull(const Image *image,const ssize_t x_offset,
   assert(columns <= (size_t) (MAGICK_SSIZE_MAX-2));
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  HullBorder(columns,rows,f);
   p=f+(ptrdiff_t) (columns+2);
   q=g+(ptrdiff_t) (columns+2);
   r=p+(ptrdiff_t) (y_offset*((ssize_t) columns+2)+x_offset);
@@ -1284,6 +1451,7 @@ static void Hull(const Image *image,const ssize_t x_offset,
         i++;
       }
   }
+  HullBorder(columns,rows,g);
   p=f+(ptrdiff_t) (columns+2);
   q=g+(ptrdiff_t) (columns+2);
   r=q+(ptrdiff_t) (y_offset*((ssize_t) columns+2)+x_offset);
@@ -1630,10 +1798,6 @@ MagickExport Image *EdgeImage(const Image *image,const double radius,
 MagickExport Image *EmbossImage(const Image *image,const double radius,
   const double sigma,ExceptionInfo *exception)
 {
-  double
-    gamma,
-    normalize;
-
   Image
     *emboss_image;
 
@@ -1648,7 +1812,6 @@ MagickExport Image *EmbossImage(const Image *image,const double radius,
 
   ssize_t
     j,
-    k,
     u,
     v;
 
@@ -1675,27 +1838,28 @@ MagickExport Image *EmbossImage(const Image *image,const double radius,
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
   j=(ssize_t) (kernel_info->width-1)/2;
-  k=j;
   i=0;
+  /*
+    Difference the image along the main diagonal, lit from the upper left, and
+    add the result to the image.  The weights are antisymmetric about a center
+    of one, so they sum to one for any sigma.
+  */
   for (v=(-j); v <= j; v++)
   {
     for (u=(-j); u <= j; u++)
     {
-      kernel_info->values[i]=(MagickRealType) (((u < 0) || (v < 0) ? -8.0 :
-        8.0)*exp(-((double) u*u+v*v)/(2.0*MagickSigma*MagickSigma))/
-        (2.0*MagickPI*MagickSigma*MagickSigma));
-      if (u != k)
-        kernel_info->values[i]=0.0;
+      kernel_info->values[i]=0.0;
+      if (u == v)
+        {
+          kernel_info->values[i]=(MagickRealType) ((u < 0 ? 8.0 : -8.0)*
+            exp(-((double) u*u+v*v)/(2.0*MagickSigma*MagickSigma))/(2.0*
+            MagickPI*MagickSigma*MagickSigma));
+          if (u == 0)
+            kernel_info->values[i]=1.0;
+        }
       i++;
     }
-    k--;
   }
-  normalize=0.0;
-  for (i=0; i < (ssize_t) (kernel_info->width*kernel_info->height); i++)
-    normalize+=kernel_info->values[i];
-  gamma=MagickSafeReciprocal(normalize);
-  for (i=0; i < (ssize_t) (kernel_info->width*kernel_info->height); i++)
-    kernel_info->values[i]*=gamma;
   emboss_image=ConvolveImage(image,kernel_info,exception);
   kernel_info=DestroyKernelInfo(kernel_info);
   if (emboss_image != (Image *) NULL)
@@ -1736,6 +1900,88 @@ MagickExport Image *EmbossImage(const Image *image,const double radius,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+#if defined(MAGICKCORE_HDRI_SUPPORT)
+static KernelInfo *AcquireSeparableGaussian(const Image *image,
+  const size_t width,const double sigma,ExceptionInfo *exception)
+{
+  static const char
+    *const artifacts[] =
+    {
+      "convolve:bias", "convolve:scale", "morphology:compose",
+      "morphology:showKernel", (const char *) NULL
+    };
+
+  char
+    geometry[MagickPathExtent];
+
+  double
+    radius;
+
+  KernelInfo
+    *k,
+    *kernel_info;
+
+  ssize_t
+    i;
+
+  /*
+    A sampled Gaussian is the product of its row and column, so two 1D passes
+    equal one 2D pass.  Return NULL where that does not hold: user settings
+    that apply to each kernel, virtual pixels that depend on both coordinates,
+    masks, or a blend with an alpha channel that is not itself blurred.
+  */
+  if ((width < 5) || (fabs(sigma) < MagickEpsilon))
+    return((KernelInfo *) NULL);
+  for (i=0; artifacts[i] != (const char *) NULL; i++)
+    if (GetImageArtifact(image,artifacts[i]) != (const char *) NULL)
+      return((KernelInfo *) NULL);
+  switch (GetImageVirtualPixelMethod(image))
+  {
+    case CheckerTileVirtualPixelMethod:
+    case DitherVirtualPixelMethod:
+    case RandomVirtualPixelMethod:
+      return((KernelInfo *) NULL);
+    default:
+      break;
+  }
+  if ((image->channels & (ReadMaskChannel | WriteMaskChannel |
+       CompositeMaskChannel)) != 0)
+    return((KernelInfo *) NULL);
+  if ((image->alpha_trait != UndefinedPixelTrait) &&
+      ((GetPixelAlphaTraits(image) & UpdatePixelTrait) == 0))
+    return((KernelInfo *) NULL);
+  radius=(double) ((width-1)/2);
+  (void) FormatLocaleString(geometry,MagickPathExtent,
+    "blur:%.17gx%.17g;blur:%.17gx%.17g+90",radius,sigma,radius,sigma);
+  kernel_info=AcquireKernelInfo(geometry,exception);
+  for (k=kernel_info; k != (KernelInfo *) NULL; k=k->next)
+  {
+    double
+      normalize;
+
+    if ((k->width*k->height) != width)
+      return(DestroyKernelInfo(kernel_info));
+    /*
+      The blur kernel integrates the Gaussian; sample it instead.
+    */
+    normalize=0.0;
+    for (i=0; i < (ssize_t) width; i++)
+    {
+      double
+        x;
+
+      x=(double) i-radius;
+      k->values[i]=(MagickRealType) exp(-(x*x)/(2.0*sigma*sigma));
+      normalize+=k->values[i];
+    }
+    for (i=0; i < (ssize_t) width; i++)
+      k->values[i]/=normalize;
+  }
+  return(kernel_info);
+}
+#endif
+
 MagickExport Image *GaussianBlurImage(const Image *image,const double radius,
   const double sigma,ExceptionInfo *exception)
 {
@@ -1759,6 +2005,24 @@ MagickExport Image *GaussianBlurImage(const Image *image,const double radius,
   kernel_info=AcquireKernelInfo(geometry,exception);
   if (kernel_info == (KernelInfo *) NULL)
     ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+#if defined(MAGICKCORE_HDRI_SUPPORT)
+  {
+    KernelInfo
+      *separable_info;
+
+    /*
+      Intermediate pixels are floating point: convolve the rows and columns
+      separately, O(width) rather than O(width^2) for each pixel.
+    */
+    separable_info=AcquireSeparableGaussian(image,kernel_info->width,sigma,
+      exception);
+    if (separable_info != (KernelInfo *) NULL)
+      {
+        kernel_info=DestroyKernelInfo(kernel_info);
+        kernel_info=separable_info;
+      }
+  }
+#endif
   blur_image=ConvolveImage(image,kernel_info,exception);
   kernel_info=DestroyKernelInfo(kernel_info);
   return(blur_image);
@@ -2802,14 +3066,6 @@ MagickExport Image *GuidedFilterImage(const Image *image,
 %
 */
 
-static inline MagickRealType GetMeanLuma(const Image *magick_restrict image,
-  const double *magick_restrict pixel)
-{
-  return(0.212656*pixel[image->channel_map[RedPixelChannel].offset]+
-    0.715158*pixel[image->channel_map[GreenPixelChannel].offset]+
-    0.072186*pixel[image->channel_map[BluePixelChannel].offset]);  /* Rec709 */
-}
-
 MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   const double sigma,ExceptionInfo *exception)
 {
@@ -2818,6 +3074,11 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   CacheView
     *image_view,
     *kuwahara_view;
+
+  double
+    **sums,
+    tolerance,
+    *variances;
 
   Image
     *gaussian_image,
@@ -2829,10 +3090,20 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   MagickOffsetType
     progress;
 
+  MagickSizeType
+    span;
+
+  MemoryInfo
+    *variance_info;
+
   size_t
+    extent,
+    number_threads,
+    stride,
     width;
 
   ssize_t
+    offset,
     y;
 
   /*
@@ -2845,9 +3116,14 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   width=CastDoubleToSizeT(radius);
-  if (width >= (MAGICK_SIZE_MAX/2))
+  if (width >= (MAGICK_SIZE_MAX/8))
     ThrowImageException(OptionError,"InvalidArgument");
   width++;
+  offset=(ssize_t) width-1;
+  stride=image->columns+width-1;
+  if (HeapOverflowSanityCheckGetSize(stride,image->rows+width-1,&extent) !=
+      MagickFalse)
+    ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
   gaussian_image=BlurImage(image,radius,sigma,exception);
   if (gaussian_image == (Image *) NULL)
     return((Image *) NULL);
@@ -2863,12 +3139,113 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
       kuwahara_image=DestroyImage(kuwahara_image);
       return((Image *) NULL);
     }
+  number_threads=GetMagickThreadSlotCount(sizeof(*sums));
+  sums=AcquireEffectTLS(number_threads,stride+(size_t) offset,2);
+  variance_info=AcquireVirtualMemory(extent,sizeof(*variances));
+  if ((sums == (double **) NULL) || (variance_info == (MemoryInfo *) NULL))
+    {
+      if (variance_info != (MemoryInfo *) NULL)
+        variance_info=RelinquishVirtualMemory(variance_info);
+      if (sums != (double **) NULL)
+        sums=DestroyEffectTLS(number_threads,sums);
+      gaussian_image=DestroyImage(gaussian_image);
+      kuwahara_image=DestroyImage(kuwahara_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  variances=(double *) GetVirtualMemoryBlob(variance_info);
   /*
-    Edge preserving noise reduction filter.
+    Every quadrant is a width x width window that four pixels share.  Compute
+    the luma variance of each window once, from sums of its columns.
   */
   status=MagickTrue;
   progress=0;
+  span=(MagickSizeType) (2*image->rows+width-1);
   image_view=AcquireVirtualCacheView(gaussian_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(progress,status) \
+    magick_number_threads_capped(image,gaussian_image,image->rows+width-1,1, \
+      number_threads)
+#endif
+  for (y=0; y < (ssize_t) (image->rows+width-1); y++)
+  {
+    const int
+      id = GetOpenMPThreadId();
+
+    const Quantum
+      *magick_restrict p;
+
+    double
+      *magick_restrict q,
+      *magick_restrict square,
+      *magick_restrict sum;
+
+    ssize_t
+      n,
+      v,
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(image_view,-offset,y-offset,stride+(size_t)
+      offset,width,exception);
+    if (p == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    sum=sums[id];
+    square=sum+stride+offset;
+    (void) memset(sum,0,2*(stride+(size_t) offset)*sizeof(*sum));
+    for (v=0; v < (ssize_t) width; v++)
+      for (x=0; x < ((ssize_t) stride+offset); x++)
+      {
+        double
+          luma;
+
+        /*
+          Center luma about zero to retain precision.
+        */
+        luma=(double) GetPixelLuma(gaussian_image,p)-(double) QuantumRange/2.0;
+        sum[x]+=luma;
+        square[x]+=luma*luma;
+        p+=(ptrdiff_t) GetPixelChannels(gaussian_image);
+      }
+    q=variances+y*(ssize_t) stride;
+    for (x=0; x < (ssize_t) stride; x++)
+    {
+      double
+        mean,
+        variance;
+
+      mean=0.0;
+      variance=0.0;
+      for (n=x; n < (x+(ssize_t) width); n++)
+      {
+        mean+=sum[n];
+        variance+=square[n];
+      }
+      q[x]=variance-mean*mean/((double) width*width);
+    }
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        progress++;
+        proceed=SetImageProgress(image,KuwaharaImageTag,progress,span);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
+  }
+  sums=DestroyEffectTLS(number_threads,sums);
+  /*
+    Edge preserving noise reduction filter.
+  */
+  tolerance=1.0e-12*(double) QuantumRange*(double) QuantumRange*(double) width*
+    (double) width;  /* roundoff must not decide between equal variances */
   kuwahara_view=AcquireAuthenticCacheView(kuwahara_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
@@ -2876,6 +3253,9 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
 #endif
   for (y=0; y < (ssize_t) gaussian_image->rows; y++)
   {
+    const double
+      *magick_restrict variance;
+
     Quantum
       *magick_restrict q;
 
@@ -2891,105 +3271,38 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
         status=MagickFalse;
         continue;
       }
+    variance=variances+y*(ssize_t) stride;
     for (x=0; x < (ssize_t) gaussian_image->columns; x++)
     {
-      const Quantum
-        *magick_restrict p;
-
       double
         min_variance;
 
-      RectangleInfo
-        quadrant,
+      ssize_t
+        i,
         target;
 
-      size_t
-        i;
-
-      min_variance=MagickMaximumValue;
-      SetGeometry(gaussian_image,&target);
-      quadrant.width=width;
-      quadrant.height=width;
-      for (i=0; i < 4; i++)
+      /*
+        Quadrants: upper left, upper right, lower left, and lower right.
+      */
+      target=0;
+      min_variance=variance[x];
+      for (i=1; i < 4; i++)
       {
-        const Quantum
-          *magick_restrict k;
-
         double
-          mean[MaxPixelChannels],
-          variance;
+          quadrant_variance;
 
-        ssize_t
-          n;
-
-        ssize_t
-          j;
-
-        quadrant.x=x;
-        quadrant.y=y;
-        switch (i)
-        {
-          case 0:
+        quadrant_variance=variance[x+(i & 0x01)*offset+(i >> 1)*offset*
+          (ssize_t) stride];
+        if (quadrant_variance < (min_variance-tolerance))
           {
-            quadrant.x=x-(ssize_t) (width-1);
-            quadrant.y=y-(ssize_t) (width-1);
-            break;
-          }
-          case 1:
-          {
-            quadrant.y=y-(ssize_t) (width-1);
-            break;
-          }
-          case 2:
-          {
-            quadrant.x=x-(ssize_t) (width-1);
-            break;
-          }
-          case 3:
-          default:
-            break;
-        }
-        p=GetCacheViewVirtualPixels(image_view,quadrant.x,quadrant.y,
-          quadrant.width,quadrant.height,exception);
-        if (p == (const Quantum *) NULL)
-          break;
-        for (j=0; j < (ssize_t) GetPixelChannels(gaussian_image); j++)
-          mean[j]=0.0;
-        k=p;
-        for (n=0; n < (ssize_t) (width*width); n++)
-        {
-          for (j=0; j < (ssize_t) GetPixelChannels(gaussian_image); j++)
-            mean[j]+=(double) k[j];
-          k+=(ptrdiff_t) GetPixelChannels(gaussian_image);
-        }
-        for (j=0; j < (ssize_t) GetPixelChannels(gaussian_image); j++)
-          mean[j]/=(double) (width*width);
-        k=p;
-        variance=0.0;
-        for (n=0; n < (ssize_t) (width*width); n++)
-        {
-          double
-            luma;
-
-          luma=GetPixelLuma(gaussian_image,k);
-          variance+=(luma-GetMeanLuma(gaussian_image,mean))*
-            (luma-GetMeanLuma(gaussian_image,mean));
-          k+=(ptrdiff_t) GetPixelChannels(gaussian_image);
-        }
-        if (variance < min_variance)
-          {
-            min_variance=variance;
-            target=quadrant;
+            min_variance=quadrant_variance;
+            target=i;
           }
       }
-      if (i < 4)
-        {
-          status=MagickFalse;
-          break;
-        }
       if (InterpolatePixelChannels(gaussian_image,image_view,kuwahara_image,
-        UndefinedInterpolatePixel,(double) target.x+target.width/2.0,(double)
-        target.y+target.height/2.0,q,exception) == MagickFalse)
+          UndefinedInterpolatePixel,(double) x+((target & 0x01) != 0 ? 0.5 :
+          -0.5)*(double) offset,(double) y+((target >> 1) != 0 ? 0.5 : -0.5)*
+          (double) offset,q,exception) == MagickFalse)
         {
           status=MagickFalse;
           break;
@@ -3007,13 +3320,14 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,KuwaharaImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,KuwaharaImageTag,progress,span);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
   }
   kuwahara_view=DestroyCacheView(kuwahara_view);
   image_view=DestroyCacheView(image_view);
+  variance_info=RelinquishVirtualMemory(variance_info);
   gaussian_image=DestroyImage(gaussian_image);
   if (status == MagickFalse)
     kuwahara_image=DestroyImage(kuwahara_image);
@@ -3053,6 +3367,71 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static void TriangleBlurScanline(const ssize_t length,const ssize_t width,
+  float *magick_restrict pixels)
+{
+  double
+    leading,
+    sum,
+    total_weight,
+    trailing;
+
+  MagickBooleanType
+    restart;
+
+  ssize_t
+    i,
+    x;
+
+  /*
+    Blur in place with the weights 1,2,...,width+1,...,2,1: pixels holds
+    length+2*width samples, the blurred ones replace the first length.  From
+    one pixel to the next the weighted sum gains the leading samples and loses
+    the trailing ones, so the cost is independent of the width.
+  */
+  total_weight=((double) width+1.0)*((double) width+1.0);
+  leading=0.0;
+  trailing=0.0;
+  sum=0.0;
+  restart=MagickTrue;
+  for (x=0; x < length; x++)
+  {
+    double
+      blur;
+
+    if (restart != MagickFalse)
+      {
+        leading=0.0;
+        trailing=0.0;
+        sum=0.0;
+        for (i=0; i <= width; i++)
+        {
+          trailing+=(double) pixels[x+i];
+          sum+=((double) i+1.0)*(double) pixels[x+i];
+        }
+        for ( ; i <= (2*width); i++)
+        {
+          leading+=(double) pixels[x+i];
+          sum+=(2.0*(double) width+1.0-(double) i)*(double) pixels[x+i];
+        }
+      }
+    blur=sum/total_weight;
+    if ((x+1) < length)
+      {
+        leading+=(double) pixels[x+2*width+1];
+        sum+=leading-trailing;
+        trailing+=(double) pixels[x+width+1]-(double) pixels[x];
+        leading-=(double) pixels[x+width+1];
+      }
+    /*
+      An infinite or undefined sample (HDRI) must not outlast its window.
+    */
+    restart=IsNaN(sum-sum) != 0 ? MagickTrue : MagickFalse;
+    pixels[x]=(float) blur;
+  }
+}
+
 MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   const double strength,ExceptionInfo *exception)
 {
@@ -3064,9 +3443,6 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   CacheView
     *image_view,
     *contrast_view;
-
-  double
-    totalWeight;
 
   float
     *interImage,
@@ -3147,7 +3523,6 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
   interImage=(float *) GetVirtualMemoryBlob(interImage_info);
-  totalWeight=(float) ((width+1)*(width+1));
   /*
     Vertical pass.
   */
@@ -3176,9 +3551,6 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
       ssize_t
         y;
 
-      ssize_t
-        i;
-
       if (status == MagickFalse)
         continue;
       pixels=scanline;
@@ -3196,28 +3568,12 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
         *pix++=(float)GetPixelLuma(image,p);
         p+=(ptrdiff_t) image->number_channels;
       }
+      TriangleBlurScanline((ssize_t) image->rows,width,pixels);
       out=interImage+x+width;
       for (y=0; y < (ssize_t) image->rows; y++)
       {
-        double
-          sum,
-          weight;
-
-        weight=1.0;
-        sum=0;
-        pix=pixels+y;
-        for (i=0; i < width; i++)
-        {
-          sum+=weight*((double) *pix++);
-          weight+=1.0;
-        }
-        for (i=width+1; i <= (2*width+1); i++)
-        {
-          sum+=weight*((double) *pix++);
-          weight-=1.0;
-        }
         /* write to output */
-        *out=(float) (sum/totalWeight);
+        *out=pixels[y];
         /* mirror into padding */
         if ((x <= width) && (x != 0))
           *(out-(x*2))=*out;
@@ -3248,7 +3604,6 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
         *magick_restrict p;
 
       float
-        *pix,
         *pixels;
 
       Quantum
@@ -3291,35 +3646,21 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
         pixels[width+(ssize_t) image->columns-1+i]=
           pixels[width+(ssize_t) image->columns-1-offset];
       }
+      TriangleBlurScanline((ssize_t) image->columns,width,pixels);
       for (x=0; x < (ssize_t) image->columns; x++)
       {
         double
           mult,
-          srcVal,
-          sum,
-          weight;
+          srcVal;
 
         PixelTrait
           traits;
 
-        weight=1.0;
-        sum=0;
-        pix=pixels+x;
-        for (i=0; i < width; i++)
-        {
-          sum+=weight*((double) *pix++);
-          weight+=1.0;
-        }
-        for (i=width+1; i <= (2*width+1); i++)
-        {
-          sum+=weight*((double) *pix++);
-          weight-=1.0;
-        }
         /*
           Apply and write.
         */
         srcVal=(float) GetPixelLuma(image,p);
-        mult=(srcVal-(sum/totalWeight))*(strength/100.0);
+        mult=(srcVal-(double) pixels[x])*(strength/100.0);
         mult=(srcVal+mult)/srcVal;
         traits=GetPixelChannelTraits(image,RedPixelChannel);
         if ((traits & UpdatePixelTrait) != 0)
@@ -3429,6 +3770,12 @@ MagickExport Image *MotionBlurImage(const Image *image,const double radius,
     *image_view,
     *motion_view;
 
+  double
+    **sums;
+
+  EffectAction
+    actions[MaxPixelChannels];
+
   Image
     *blur_image;
 
@@ -3448,6 +3795,7 @@ MagickExport Image *MotionBlurImage(const Image *image,const double radius,
     point;
 
   size_t
+    number_threads,
     width;
 
   ssize_t
@@ -3505,6 +3853,17 @@ MagickExport Image *MotionBlurImage(const Image *image,const double radius,
       blur_image=DestroyImage(blur_image);
       return((Image *) NULL);
     }
+  number_threads=GetMagickThreadSlotCount(sizeof(*sums));
+  sums=AcquireEffectTLS(number_threads,image->columns,GetPixelChannels(image)+
+    1);
+  if (sums == (double **) NULL)
+    {
+      kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
+      offset=(OffsetInfo *) RelinquishMagickMemory(offset);
+      blur_image=DestroyImage(blur_image);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  GetEffectActions(image,blur_image,actions);
   status=MagickTrue;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -3512,105 +3871,81 @@ MagickExport Image *MotionBlurImage(const Image *image,const double radius,
   blur_view=AcquireAuthenticCacheView(blur_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,blur_image,image->rows,1)
+    magick_number_threads_capped(image,blur_image,image->rows,1,number_threads)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const int
+      id = GetOpenMPThreadId();
+
     const Quantum
       *magick_restrict p;
+
+    double
+      *magick_restrict gamma,
+      *magick_restrict pixels;
 
     Quantum
       *magick_restrict q;
 
+    size_t
+      channels;
+
     ssize_t
+      j,
       x;
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     q=QueueCacheViewAuthenticPixels(blur_view,0,y,blur_image->columns,1,
       exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
+    if (q == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    /*
+      Accumulate the row, displaced along the direction of motion.
+    */
+    channels=GetPixelChannels(image);
+    pixels=sums[id];
+    gamma=pixels+image->columns*channels;
+    (void) memset(pixels,0,image->columns*(channels+1)*sizeof(*pixels));
+    for (j=0; j < (ssize_t) width; j++)
+    {
+      const Quantum
+        *magick_restrict r;
+
+      r=GetCacheViewVirtualPixels(motion_view,offset[j].x,y+offset[j].y,
+        image->columns,1,exception);
+      if (r == (const Quantum *) NULL)
+        {
+          status=MagickFalse;
+          break;
+        }
+      for (x=0; x < (ssize_t) image->columns; x++)
+      {
+        double
+          alpha;
+
+        alpha=(double) kernel[j]*QuantumScale*(double) GetPixelAlpha(image,r);
+        WeightEffectPixel(actions,channels,r,(double) kernel[j],alpha,pixels+x*
+          (ssize_t) channels);
+        gamma[x]+=alpha;
+        r+=(ptrdiff_t) channels;
+      }
+    }
+    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
+    if ((status == MagickFalse) || (p == (const Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        double
-          alpha = 0.0,
-          gamma = 0.0,
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          blur_traits,
-          traits;
-
-        const Quantum
-          *magick_restrict r;
-
-        MagickRealType
-          *magick_restrict k;
-
-        ssize_t
-          j;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        blur_traits=GetPixelChannelTraits(blur_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (blur_traits == UndefinedPixelTrait))
-          continue;
-        if ((blur_traits & CopyPixelTrait) != 0)
-          {
-            SetPixelChannel(blur_image,channel,p[i],q);
-            continue;
-          }
-        k=kernel;
-        pixel=0.0;
-        if ((blur_traits & BlendPixelTrait) == 0)
-          {
-            for (j=0; j < (ssize_t) width; j++)
-            {
-              r=GetCacheViewVirtualPixels(motion_view,x+offset[j].x,y+
-                offset[j].y,1,1,exception);
-              if (r == (const Quantum *) NULL)
-                {
-                  status=MagickFalse;
-                  continue;
-                }
-              pixel+=(*k)*(double) r[i];
-              k++;
-            }
-            SetPixelChannel(blur_image,channel,ClampToQuantum(pixel),q);
-            continue;
-          }
-        for (j=0; j < (ssize_t) width; j++)
-        {
-          r=GetCacheViewVirtualPixels(motion_view,x+offset[j].x,y+offset[j].y,1,
-            1,exception);
-          if (r == (const Quantum *) NULL)
-            {
-              status=MagickFalse;
-              continue;
-            }
-          alpha=QuantumScale*(double) GetPixelAlpha(image,r);
-          pixel+=(*k)*alpha*(double) r[i];
-          gamma+=(*k)*alpha;
-          k++;
-        }
-        gamma=MagickSafeReciprocal(gamma);
-        SetPixelChannel(blur_image,channel,ClampToQuantum(gamma*pixel),q);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
+      SetEffectPixel(image,blur_image,actions,p,pixels+x*(ssize_t) channels,1.0,
+        gamma[x],q);
+      p+=(ptrdiff_t) channels;
       q+=(ptrdiff_t) GetPixelChannels(blur_image);
     }
     if (SyncCacheViewAuthenticPixels(blur_view,exception) == MagickFalse)
@@ -3632,6 +3967,7 @@ MagickExport Image *MotionBlurImage(const Image *image,const double radius,
   blur_view=DestroyCacheView(blur_view);
   motion_view=DestroyCacheView(motion_view);
   image_view=DestroyCacheView(image_view);
+  sums=DestroyEffectTLS(number_threads,sums);
   kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
   offset=(OffsetInfo *) RelinquishMagickMemory(offset);
   if (status == MagickFalse)
@@ -4232,6 +4568,9 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
     *sin_theta,
     theta;
 
+  EffectAction
+    actions[MaxPixelChannels];
+
   Image
     *blur_image;
 
@@ -4248,6 +4587,7 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
     n;
 
   ssize_t
+    i,
     w,
     y;
 
@@ -4302,6 +4642,12 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
     cos_theta[w]=cos((double) (theta*w-offset));
     sin_theta[w]=sin((double) (theta*w-offset));
   }
+  GetEffectActions(image,blur_image,actions);
+  if (GetPixelChannelTraits(image,AlphaPixelChannel) != UndefinedPixelTrait)
+    for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      if ((actions[i] == WeightEffectAction) &&
+          (GetPixelChannelChannel(image,i) != AlphaPixelChannel))
+        actions[i]=BlendEffectAction;
   /*
     Radial blur image.
   */
@@ -4338,16 +4684,19 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       double
+        alpha_gamma,
+        gamma,
+        pixel[MaxPixelChannels],
         radius;
 
       PointInfo
         center;
 
-      ssize_t
-        i;
-
       size_t
         step;
+
+      ssize_t
+        j;
 
       center.x=(double) x-blur_center.x;
       center.y=(double) y-blur_center.y;
@@ -4361,81 +4710,38 @@ MagickExport Image *RotationalBlurImage(const Image *image,const double angle,
             step=n-1;
           if (step == 0)
             step=1;
+          /*
+            Sample symmetrically about the pixel, otherwise the image rotates.
+          */
+          while ((((n-1) % step) & 0x01) != 0)
+            step--;
         }
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      alpha_gamma=0.0;
+      gamma=0.0;
+      (void) memset(pixel,0,GetPixelChannels(image)*sizeof(*pixel));
+      for (j=(ssize_t) (((n-1) % step)/2); j < (ssize_t) n; j+=(ssize_t) step)
       {
-        double
-          gamma,
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          blur_traits,
-          traits;
-
         const Quantum
           *magick_restrict r;
 
-        ssize_t
-          j;
+        double
+          alpha;
 
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        blur_traits=GetPixelChannelTraits(blur_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (blur_traits == UndefinedPixelTrait))
-          continue;
-        if ((blur_traits & CopyPixelTrait) != 0)
+        r=GetCacheViewVirtualPixels(radial_view,CastDoubleToSsizeT(floor(
+          blur_center.x+center.x*cos_theta[j]-center.y*sin_theta[j]+0.5)),
+          CastDoubleToSsizeT(floor(blur_center.y+center.x*sin_theta[j]+
+          center.y*cos_theta[j]+0.5)),1,1,exception);
+        if (r == (const Quantum *) NULL)
           {
-            SetPixelChannel(blur_image,channel,p[i],q);
-            continue;
+            status=MagickFalse;
+            break;
           }
-        gamma=0.0;
-        pixel=0.0;
-        if ((GetPixelChannelTraits(image,AlphaPixelChannel) == UndefinedPixelTrait) ||
-            (channel == AlphaPixelChannel))
-          {
-            for (j=0; j < (ssize_t) n; j+=(ssize_t) step)
-            {
-              r=GetCacheViewVirtualPixels(radial_view, (ssize_t) (blur_center.x+
-                center.x*cos_theta[j]-center.y*sin_theta[j]+0.5),(ssize_t)
-                (blur_center.y+center.x*sin_theta[j]+center.y*cos_theta[j]+0.5),
-                1,1,exception);
-              if (r == (const Quantum *) NULL)
-                {
-                  status=MagickFalse;
-                  continue;
-                }
-              pixel+=(double) r[i];
-              gamma++;
-            }
-            gamma=MagickSafeReciprocal(gamma);
-            SetPixelChannel(blur_image,channel,ClampToQuantum(gamma*pixel),q);
-            continue;
-          }
-        for (j=0; j < (ssize_t) n; j+=(ssize_t) step)
-        {
-          double
-            alpha;
-
-          r=GetCacheViewVirtualPixels(radial_view, (ssize_t) (blur_center.x+
-            center.x*cos_theta[j]-center.y*sin_theta[j]+0.5),(ssize_t)
-            (blur_center.y+center.x*sin_theta[j]+center.y*cos_theta[j]+0.5),
-            1,1,exception);
-          if (r == (const Quantum *) NULL)
-            {
-              status=MagickFalse;
-              continue;
-            }
-          alpha=QuantumScale*(double) GetPixelAlpha(image,r);
-          pixel+=alpha*(double) r[i];
-          gamma+=alpha;
-        }
-        gamma=MagickSafeReciprocal(gamma);
-        SetPixelChannel(blur_image,channel,ClampToQuantum(gamma*pixel),q);
+        alpha=QuantumScale*(double) GetPixelAlpha(image,r);
+        WeightEffectPixel(actions,GetPixelChannels(image),r,1.0,alpha,pixel);
+        gamma++;
+        alpha_gamma+=alpha;
       }
+      SetEffectPixel(image,blur_image,actions,p,pixel,gamma,alpha_gamma,q);
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(blur_image);
     }
@@ -4510,6 +4816,12 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
     *image_view,
     *luminance_view;
 
+  double
+    **luminances;
+
+  EffectAction
+    actions[MaxPixelChannels];
+
   Image
     *blur_image,
     *luminance_image;
@@ -4524,6 +4836,8 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
     *kernel;
 
   size_t
+    number_threads,
+    stride,
     width;
 
   ssize_t
@@ -4622,44 +4936,61 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
       kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
       return((Image *) NULL);
     }
+  stride=image->columns+width;
+  number_threads=GetMagickThreadSlotCount(sizeof(*luminances));
+  luminances=AcquireEffectTLS(number_threads,stride,width);
+  if (luminances == (double **) NULL)
+    {
+      luminance_image=DestroyImage(luminance_image);
+      blur_image=DestroyImage(blur_image);
+      kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  GetEffectActions(image,blur_image,actions);
   /*
     Threshold blur image.
   */
   status=MagickTrue;
   progress=0;
-  center=(ssize_t) (GetPixelChannels(image)*(image->columns+width)*
-    ((width-1)/2L)+GetPixelChannels(image)*((width-1)/2L));
+  center=(ssize_t) (stride*((width-1)/2L)+(width-1)/2L);
   image_view=AcquireVirtualCacheView(image,exception);
   luminance_view=AcquireVirtualCacheView(luminance_image,exception);
   blur_view=AcquireAuthenticCacheView(blur_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,blur_image,image->rows,1)
+    magick_number_threads_capped(image,blur_image,image->rows,1,number_threads)
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    double
-      contrast;
-
-    MagickBooleanType
-      sync;
+    const int
+      id = GetOpenMPThreadId();
 
     const Quantum
       *magick_restrict l,
       *magick_restrict p;
 
+    double
+      *magick_restrict luminance;
+
+    MagickBooleanType
+      sync;
+
     Quantum
       *magick_restrict q;
 
+    size_t
+      channels;
+
     ssize_t
+      n,
       x;
 
     if (status == MagickFalse)
       continue;
     p=GetCacheViewVirtualPixels(image_view,-((ssize_t) (width-1)/2L),y-(ssize_t)
-      ((width-1)/2L),image->columns+width,width,exception);
+      ((width-1)/2L),stride,width,exception);
     l=GetCacheViewVirtualPixels(luminance_view,-((ssize_t) (width-1)/2L),y-
-      (ssize_t) ((width-1)/2L),luminance_image->columns+width,width,exception);
+      (ssize_t) ((width-1)/2L),stride,width,exception);
     q=QueueCacheViewAuthenticPixels(blur_view,0,y,blur_image->columns,1,
       exception);
     if ((p == (const Quantum *) NULL) || (l == (const Quantum *) NULL) ||
@@ -4668,117 +4999,84 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
         status=MagickFalse;
         continue;
       }
+    /*
+      Compare like with like: the pixel and its neighbors in grayscale.
+    */
+    channels=GetPixelChannels(image);
+    luminance=luminances[id];
+    for (n=0; n < (ssize_t) (stride*width); n++)
+    {
+      luminance[n]=(double) GetPixelGray(luminance_image,l);
+      l+=(ptrdiff_t) GetPixelChannels(luminance_image);
+    }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
+      const MagickRealType
+        *magick_restrict k;
+
       double
-        intensity;
+        alpha_gamma,
+        gamma,
+        intensity,
+        pixel[MaxPixelChannels];
+
+      EffectAction
+        pixel_actions[MaxPixelChannels];
 
       ssize_t
-        i;
+        i,
+        v;
 
-      intensity=GetPixelIntensity(image,p+center);
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      alpha_gamma=0.0;
+      gamma=0.0;
+      (void) memset(pixel,0,channels*sizeof(*pixel));
+      intensity=luminance[center+x];
+      k=kernel;
+      for (v=0; v < (ssize_t) width; v++)
       {
-        double
-          alpha,
-          gamma,
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          blur_traits,
-          traits;
-
-        const MagickRealType
-          *magick_restrict k;
+        const double
+          *magick_restrict luminance_pixels;
 
         const Quantum
-          *magick_restrict luminance_pixels,
           *magick_restrict pixels;
 
         ssize_t
           u;
 
-        ssize_t
-          v;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        blur_traits=GetPixelChannelTraits(blur_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (blur_traits == UndefinedPixelTrait))
-          continue;
-        if ((blur_traits & CopyPixelTrait) != 0)
-          {
-            SetPixelChannel(blur_image,channel,p[center+i],q);
-            continue;
-          }
-        k=kernel;
-        pixel=0.0;
-        pixels=p;
-        luminance_pixels=l;
-        gamma=0.0;
-        if ((blur_traits & BlendPixelTrait) == 0)
-          {
-            for (v=0; v < (ssize_t) width; v++)
-            {
-              for (u=0; u < (ssize_t) width; u++)
-              {
-                contrast=GetPixelIntensity(luminance_image,luminance_pixels)-
-                  intensity;
-                if (fabs(contrast) < threshold)
-                  {
-                    pixel+=(*k)*(double) pixels[i];
-                    gamma+=(*k);
-                  }
-                k++;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-                luminance_pixels+=(ptrdiff_t) GetPixelChannels(luminance_image);
-              }
-              pixels+=(ptrdiff_t) GetPixelChannels(image)*image->columns;
-              luminance_pixels+=(ptrdiff_t) GetPixelChannels(luminance_image)*
-                luminance_image->columns;
-            }
-            if (fabs((double) gamma) < MagickEpsilon)
-              {
-                SetPixelChannel(blur_image,channel,p[center+i],q);
-                continue;
-              }
-            gamma=MagickSafeReciprocal(gamma);
-            SetPixelChannel(blur_image,channel,ClampToQuantum(gamma*pixel),q);
-            continue;
-          }
-        for (v=0; v < (ssize_t) width; v++)
+        luminance_pixels=luminance+v*(ssize_t) stride+x;
+        pixels=p+(v*(ssize_t) stride+x)*(ssize_t) channels;
+        for (u=0; u < (ssize_t) width; u++)
         {
-          for (u=0; u < (ssize_t) width; u++)
-          {
-            contrast=GetPixelIntensity(image,pixels)-intensity;
-            if (fabs(contrast) < threshold)
-              {
-                alpha=QuantumScale*(double) GetPixelAlpha(image,pixels);
-                pixel+=(*k)*alpha*(double) pixels[i];
-                gamma+=(*k)*alpha;
-              }
-            k++;
-            pixels+=(ptrdiff_t) GetPixelChannels(image);
-            luminance_pixels+=(ptrdiff_t) GetPixelChannels(luminance_image);
-          }
-          pixels+=(ptrdiff_t) GetPixelChannels(image)*image->columns;
-          luminance_pixels+=(ptrdiff_t) GetPixelChannels(luminance_image)*
-            luminance_image->columns;
+          if (fabs(luminance_pixels[u]-intensity) < threshold)
+            {
+              double
+                alpha;
+
+              alpha=(double) k[u]*QuantumScale*(double) GetPixelAlpha(image,
+                pixels);
+              WeightEffectPixel(actions,channels,pixels,(double) k[u],alpha,
+                pixel);
+              gamma+=(double) k[u];
+              alpha_gamma+=alpha;
+            }
+          pixels+=(ptrdiff_t) channels;
         }
-        if (fabs((double) gamma) < MagickEpsilon)
-          {
-            SetPixelChannel(blur_image,channel,p[center+i],q);
-            continue;
-          }
-        gamma=MagickSafeReciprocal(gamma);
-        SetPixelChannel(blur_image,channel,ClampToQuantum(gamma*pixel),q);
+        k+=(ptrdiff_t) width;
       }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      l+=(ptrdiff_t) GetPixelChannels(luminance_image);
+      /*
+        Copy the pixel if nothing is within the contrast threshold.
+      */
+      for (i=0; i < (ssize_t) channels; i++)
+      {
+        pixel_actions[i]=actions[i];
+        if (((actions[i] == WeightEffectAction) &&
+             (fabs(gamma) < MagickEpsilon)) ||
+            ((actions[i] == BlendEffectAction) &&
+             (fabs(alpha_gamma) < MagickEpsilon)))
+          pixel_actions[i]=CopyEffectAction;
+      }
+      SetEffectPixel(image,blur_image,pixel_actions,p+(center+x)*(ssize_t)
+        channels,pixel,gamma,alpha_gamma,q);
       q+=(ptrdiff_t) GetPixelChannels(blur_image);
     }
     sync=SyncCacheViewAuthenticPixels(blur_view,exception);
@@ -4803,6 +5101,7 @@ MagickExport Image *SelectiveBlurImage(const Image *image,const double radius,
   blur_view=DestroyCacheView(blur_view);
   luminance_view=DestroyCacheView(luminance_view);
   image_view=DestroyCacheView(image_view);
+  luminances=DestroyEffectTLS(number_threads,luminances);
   luminance_image=DestroyImage(luminance_image);
   kernel=(MagickRealType *) RelinquishAlignedMemory(kernel);
   if (status == MagickFalse)
@@ -4977,7 +5276,7 @@ MagickExport Image *ShadeImage(const Image *image,const MagickBooleanType gray,
         GetShadeIntensity(linear_image,pre+GetPixelChannels(linear_image)));
       if ((fabs(normal.x) <= MagickEpsilon) &&
           (fabs(normal.y) <= MagickEpsilon))
-        shade=light.z;
+        shade=MagickMax(light.z,0.0);
       else
         {
           shade=0.0;
@@ -5005,7 +5304,8 @@ MagickExport Image *ShadeImage(const Image *image,const MagickBooleanType gray,
         if ((traits == UndefinedPixelTrait) ||
             (shade_traits == UndefinedPixelTrait))
           continue;
-        if ((shade_traits & CopyPixelTrait) != 0)
+        if (((shade_traits & CopyPixelTrait) != 0) ||
+            (channel == AlphaPixelChannel))
           {
             SetPixelChannel(shade_image,channel,center[i],q);
             continue;
