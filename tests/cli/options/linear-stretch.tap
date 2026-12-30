@@ -1,0 +1,41 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the black and white point of -linear-stretch.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# A gradient of 100 grays from 20% to 80%.
+check() {
+  expected=$1
+  shift
+  actual=`${MAGICK} -size 1x100 'gradient:gray(80%)-gray(20%)' "$@" \
+    -format '%[fx:round(100*minima)] %[fx:round(100*mean)] %[fx:round(100*maxima)]' \
+    info: 2>/dev/null`
+  [ "X$actual" = "X$expected" ] && echo "ok" || \
+    echo "not ok # $*: $actual, expected $expected"
+}
+
+# As documented, 0 does nothing and 1 stretches the range.
+check "20 50 80" -linear-stretch 0
+check "0 50 100" -linear-stretch 1
+
+# Without a white point it is the same as the black point.
+check "0 50 100" -linear-stretch 5%
+check "0 50 100" -linear-stretch 5%x5%
+:

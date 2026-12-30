@@ -93,6 +93,7 @@ TESTS_TESTS = \
   tests/cli/coders/mat.tap \
   tests/cli/mogrify.tap \
   tests/cli/options/limit.tap \
+  tests/cli/options/linear-stretch.tap \
   tests/cli/options/montage-tile.tap \
   tests/cli/options/morphology.tap \
   tests/cli/coders/mat-compressed.tap \
