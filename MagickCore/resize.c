@@ -59,6 +59,7 @@
 #include "MagickCore/image.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/list.h"
+#include "MagickCore/locale-private.h"
 #include "MagickCore/memory_.h"
 #include "MagickCore/memory-private.h"
 #include "MagickCore/magick.h"
@@ -100,6 +101,10 @@ struct _ResizeFilter
     scale,          /* dimension scaling to fit window support (usually 1.0) */
     blur,           /* x-scale (blur-sharpen) */
     coefficient[7], /* cubic coefficients for BC-cubic filters */
+    gaussian_sigma, /* Gaussian: sigma */
+    gaussian_scale, /* Gaussian: 1/(2 sigma^2) */
+    kaiser_beta,    /* Kaiser: argument of I0() */
+    kaiser_scale,   /* Kaiser: normalization 1/I0(beta) */
     sharp_step,     /* Magic Kernel Sharp: spacing of the Sharp taps (1.0) */
     sharp_support;  /* Magic Kernel Sharp: support when sharp_step is 1.0 */
 
@@ -310,22 +315,21 @@ static double Gaussian(const double x,const ResizeFilter *resize_filter)
     normalization multiplier which is not needed or used when Gaussian is used
     as a filter.
 
-    The constants are pre-calculated...
+    The only constant needed is pre-calculated...
 
-        coeff[0]=sigma;
-        coeff[1]=1.0/(2.0*sigma^2);
-        coeff[2]=1.0/(sqrt(2*PI)*sigma^2);
+        gaussian_scale=1.0/(2.0*sigma^2);
 
-        exp( -coeff[1]*(x^2)) ) * coeff[2];
+        exp( -gaussian_scale*(x^2) )
 
-    However the multiplier coeff[1] is need, the others are informative only.
+    It has its own member, rather than using coefficient[], so that a Gaussian
+    filter can be combined with a Kaiser or cubic window (and vice versa).
 
     This separates the gaussian 'sigma' value from the 'blur/support'
     settings allowing for its use in special 'small sigma' gaussians,
     without the filter 'missing' pixels because the support becomes too
     small.
   */
-  return(exp((double)(-resize_filter->coefficient[1]*x*x)));
+  return(exp((double)(-resize_filter->gaussian_scale*x*x)));
 }
 
 static double Hann(const double x,
@@ -391,14 +395,14 @@ static double Kaiser(const double x,const ResizeFilter *resize_filter)
 
        I0( beta * sqrt( 1-x^2) ) / IO(0)
 
-    Beta (coeff[0]) is a free value from 5 to 8 (defaults to 6.5).
+    Beta (kaiser_beta) is a free value from 5 to 8 (defaults to 6.5).
     However it is typically defined in terms of Alpha*PI
 
-    The normalization factor (coeff[1]) is not actually needed,
+    The normalization factor (kaiser_scale) is not actually needed,
     but without it the filters has a large value at x=0 making it
     difficult to compare the function with other windowing functions.
   */
-  return(resize_filter->coefficient[1]*I0(resize_filter->coefficient[0]*
+  return(resize_filter->kaiser_scale*I0(resize_filter->kaiser_beta*
     sqrt((double) (1.0-x*x))));
 }
 
@@ -1194,7 +1198,9 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
         if (fabs(sigma) <= MagickMaximumValue)
           value=sigma;
       }
-    /* Define coefficients for Gaussian */
+    resize_filter->gaussian_sigma=value;
+    resize_filter->gaussian_scale=MagickSafeReciprocal(2.0*value*value);
+    /* Define coefficients for Gaussian (as read by the OpenCL kernels) */
     resize_filter->coefficient[0]=value;                 /* note sigma too */
     resize_filter->coefficient[1]=MagickSafeReciprocal(2.0*value*value); /* sigma scaling */
     resize_filter->coefficient[2]=MagickSafeReciprocal(Magick2PI*value*value);
@@ -1232,9 +1238,11 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
         if (IsKaiserBetaValid(beta) != MagickFalse)
           value=beta;
       }
-    /* Define coefficients for Kaiser Windowing Function */
+    resize_filter->kaiser_beta=value;
+    resize_filter->kaiser_scale=MagickSafeReciprocal(I0(value));
+    /* Define coefficients for Kaiser (as read by the OpenCL kernels) */
     resize_filter->coefficient[0]=value;         /* alpha */
-    resize_filter->coefficient[1]=MagickSafeReciprocal(I0(value));
+    resize_filter->coefficient[1]=resize_filter->kaiser_scale;
       /* normalization */
   }
 
@@ -1425,10 +1433,10 @@ MagickPrivate ResizeFilter *AcquireResizeFilter(const Image *image,
         GetMagickPrecision(),(double) resize_filter->blur);
       if ((filter_type == GaussianFilter) || (window_type == GaussianFilter))
         (void) FormatLocaleFile(stdout,"# gaussian-sigma = %.*g\n",
-          GetMagickPrecision(),(double) resize_filter->coefficient[0]);
+          GetMagickPrecision(),(double) resize_filter->gaussian_sigma);
       if ((filter_type == KaiserFilter) || (window_type == KaiserFilter))
         (void) FormatLocaleFile(stdout,"# kaiser-beta = %.*g\n",
-          GetMagickPrecision(),(double) resize_filter->coefficient[0]);
+          GetMagickPrecision(),(double) resize_filter->kaiser_beta);
       (void) FormatLocaleFile(stdout,"# practical-support = %.*g\n",
         GetMagickPrecision(), (double) support);
       if ((resize_filter->filter == MagicKernelSharp2013) ||
@@ -1992,7 +2000,10 @@ MagickExport Image *InterpolativeResizeImage(const Image *image,
     q=QueueCacheViewAuthenticPixels(resize_view,0,y,resize_image->columns,1,
       exception);
     if (q == (Quantum *) NULL)
-      continue;
+      {
+        status=MagickFalse;
+        continue;
+      }
     offset.y=((double) y+0.5)*scale.y-0.5;
     for (x=0; x < (ssize_t) resize_image->columns; x++)
     {
@@ -2091,8 +2102,7 @@ MagickExport Image *LiquidRescaleImage(const Image *image,const size_t columns,
     *rescale_image;
 
   int
-    x_offset,
-    y_offset;
+    line;
 
   LqrCarver
     *carver;
@@ -2101,6 +2111,7 @@ MagickExport Image *LiquidRescaleImage(const Image *image,const size_t columns,
     lqr_status;
 
   MagickBooleanType
+    by_row,
     status;
 
   MemoryInfo
@@ -2108,6 +2119,9 @@ MagickExport Image *LiquidRescaleImage(const Image *image,const size_t columns,
 
   gfloat
     *q;
+
+  size_t
+    length;
 
   ssize_t
     y;
@@ -2127,8 +2141,8 @@ MagickExport Image *LiquidRescaleImage(const Image *image,const size_t columns,
     return(CloneImage(image,0,0,MagickTrue,exception));
   if ((columns <= 2) || (rows <= 2))
     return(ResizeImage(image,columns,rows,image->filter,exception));
-  pixel_info=AcquireVirtualMemory(image->columns,image->rows*MaxPixelChannels*
-    sizeof(*pixels));
+  pixel_info=AcquireVirtualMemory(image->columns,image->rows*
+    GetPixelChannels(image)*sizeof(*pixels));
   if (pixel_info == (MemoryInfo *) NULL)
     ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
   pixels=(gfloat *) GetVirtualMemoryBlob(pixel_info);
@@ -2202,39 +2216,54 @@ MagickExport Image *LiquidRescaleImage(const Image *image,const size_t columns,
       return((Image *) NULL);
     }
   rescale_view=AcquireAuthenticCacheView(rescale_image,exception);
+  /*
+    Transfer whole lines: rows, or columns if the carver is transposed.
+  */
   (void) lqr_carver_scan_reset(carver);
-  while (lqr_carver_scan_ext(carver,&x_offset,&y_offset,(void **) &packet) != 0)
+  by_row=lqr_carver_scan_by_row(carver) != 0 ? MagickTrue : MagickFalse;
+  length=by_row != MagickFalse ? rescale_image->columns : rescale_image->rows;
+  while (lqr_carver_scan_line_ext(carver,&line,(void **) &packet) != 0)
   {
     Quantum
       *magick_restrict p;
 
     ssize_t
-      i;
+      x;
 
-    p=QueueCacheViewAuthenticPixels(rescale_view,x_offset,y_offset,1,1,
-      exception);
+    if (by_row != MagickFalse)
+      p=QueueCacheViewAuthenticPixels(rescale_view,0,line,length,1,exception);
+    else
+      p=QueueCacheViewAuthenticPixels(rescale_view,line,0,1,length,exception);
     if (p == (Quantum *) NULL)
       {
         status=MagickFalse;
         break;
       }
-    for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+    for (x=0; x < (ssize_t) length; x++)
     {
-      PixelChannel
-        channel;
+      ssize_t
+        i;
 
-      PixelTrait
-        rescale_traits,
-        traits;
+      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      {
+        PixelChannel
+          channel;
 
-      channel=GetPixelChannelChannel(image,i);
-      traits=GetPixelChannelTraits(image,channel);
-      rescale_traits=GetPixelChannelTraits(rescale_image,channel);
-      if ((traits == UndefinedPixelTrait) ||
-          (rescale_traits == UndefinedPixelTrait))
-        continue;
-      SetPixelChannel(rescale_image,channel,ClampToQuantum(QuantumRange*
-        packet[i]),p);
+        PixelTrait
+          rescale_traits,
+          traits;
+
+        channel=GetPixelChannelChannel(image,i);
+        traits=GetPixelChannelTraits(image,channel);
+        rescale_traits=GetPixelChannelTraits(rescale_image,channel);
+        if ((traits == UndefinedPixelTrait) ||
+            (rescale_traits == UndefinedPixelTrait))
+          continue;
+        SetPixelChannel(rescale_image,channel,ClampToQuantum(QuantumRange*
+          packet[i]),p);
+      }
+      packet+=(ptrdiff_t) GetPixelChannels(image);
+      p+=(ptrdiff_t) GetPixelChannels(rescale_image);
     }
     if (SyncCacheViewAuthenticPixels(rescale_view,exception) == MagickFalse)
       {
@@ -2325,7 +2354,7 @@ static inline void MixPixels(const Quantum *source,const ssize_t *source_offset,
 
     for (j=0; j < (ssize_t) source_size; j++)
       sum+=(double) source[source_offset[j]*(ssize_t) channels+i];
-    destination[(ssize_t) channels*destination_offset+i]=(Quantum) (sum/
+    destination[(ssize_t) channels*destination_offset+i]=ClampToQuantum(sum/
       (double) source_size);
   }
 }
@@ -2785,7 +2814,7 @@ static void Xbr2X(const Image *magick_unused(source),const Quantum *pixels,
   WeightVar(18,14)
   WeightVar(18,22)
   WeightVar(17,23)
-  WeightVar(17,19)
+  WeightVar(13,19)
 #undef WeightVar
 
   magick_unreferenced(source);
@@ -2816,7 +2845,7 @@ static void Xbr2X(const Image *magick_unused(source),const Quantum *pixels,
     CopyPixels(pixels,12,result,2,channels);
   if (
     w_12_8 + w_12_16 + w_18_14 + w_18_22 + (4 * w_13_17) <
-    w_11_17 + w_17_23 + w_17_19 + w_7_13 + (4 * w_12_18)
+    w_11_17 + w_17_23 + w_13_19 + w_7_13 + (4 * w_12_18)
   )
     Mix2Pixels(pixels,(ssize_t) (w_12_13 <= w_12_17 ? 13 : 17),12,result,3,
       channels);
@@ -2888,7 +2917,7 @@ static void Epbx2X(const Image *magick_unused(source),const Quantum *pixels,
         (
           !PixelsEqual(pixels,0,pixels,8,channels) ||
            PixelsEqual(pixels,4,pixels,6,channels) ||
-           PixelsEqual(pixels,3,pixels,2,channels)
+           PixelsEqual(pixels,4,pixels,2,channels)
         ) &&
         (
           !PixelsEqual(pixels,6,pixels,2,channels) ||
@@ -3073,14 +3102,33 @@ static inline void Scale3X(const Image *magick_unused(source),
     }
 }
 
+static inline void CopyNeighbors(const Quantum *magick_restrict source,
+  Quantum *magick_restrict destination,const size_t extent)
+{
+  /*
+    Constant sizes, for 1, 3, or 4 channels, let the compiler inline the copy.
+  */
+  switch (extent)
+  {
+    case 3: (void) memcpy(destination,source,3*sizeof(*source)); break;
+    case 9: (void) memcpy(destination,source,9*sizeof(*source)); break;
+    case 12: (void) memcpy(destination,source,12*sizeof(*source)); break;
+    default: (void) memcpy(destination,source,extent*sizeof(*source)); break;
+  }
+}
+
 MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
 {
 #define MagnifyImageTag  "Magnify/Image"
 #define MaxMagnification  9
+#define MaxMagnifyWidth  5
 
   CacheView
     *image_view,
     *magnify_view;
+
+  ChannelType
+    channel_mask;
 
   const char
     *option;
@@ -3128,7 +3176,7 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
   scaling_method=Scale2X;
   magnification=2;
   width=3;
-  switch (*option)
+  switch (LocaleToLowercase((int) ((unsigned char) *option)))
   {
     case 'e':
     {
@@ -3216,6 +3264,7 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
       break;
   }
   assert((magnification*magnification) <= MaxMagnification);
+  assert(width <= MaxMagnifyWidth);
   /*
     Make a working copy of the source image and convert it to RGB colorspace.
   */
@@ -3229,12 +3278,18 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
   rectangle.y=0;
   rectangle.width=image->columns;
   rectangle.height=image->rows;
+  /*
+    CopyImagePixels() skips channels excluded by the channel mask, which would
+    leave them uninitialized in the working copy.
+  */
+  channel_mask=SetPixelChannelMask(source_image,AllChannels);
   if (CopyImagePixels(source_image,image,&rectangle,&offset,exception) ==
       MagickFalse)
     {
       source_image=DestroyImage(source_image);
       return((Image *) NULL);
     }
+  (void) SetPixelChannelMask(source_image,channel_mask);
   if (IssRGBCompatibleColorspace(source_image->colorspace) == MagickFalse)
     if (TransformImageColorspace(source_image,sRGBColorspace,exception) ==
         MagickFalse)
@@ -3272,7 +3327,16 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
 #endif
   for (y=0; y < (ssize_t) source_image->rows; y++)
   {
+    const Quantum
+      *magick_restrict p;
+
+    const size_t
+      channels = GetPixelChannels(source_image),
+      extent = width*channels,
+      stride = (source_image->columns+2*(width/2))*channels;
+
     Quantum
+      pixels[MaxMagnifyWidth*MaxMagnifyWidth*MaxPixelChannels], /* neighbors */
       r[MaxMagnification*MaxPixelChannels];  /* result pixels */
 
     Quantum
@@ -3283,9 +3347,14 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
 
     if (status == MagickFalse)
       continue;
-    q=QueueCacheViewAuthenticPixels(magnify_view,0,magnification*y,
+    /*
+      Get the neighborhood of the whole row at once, not pixel by pixel.
+    */
+    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) (width/2)),y-(ssize_t)
+      (width/2),source_image->columns+2*(width/2),width,exception);
+    q=QueueCacheViewAuthenticPixels(magnify_view,0,(ssize_t) magnification*y,
       magnify_image->columns,magnification,exception);
-    if (q == (Quantum *) NULL)
+    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
@@ -3295,33 +3364,21 @@ MagickExport Image *MagnifyImage(const Image *image,ExceptionInfo *exception)
     */
     for (x=0; x < (ssize_t) source_image->columns; x++)
     {
-      const Quantum
-        *magick_restrict p;
-
-      size_t
-        channels;
-
       ssize_t
         i,
         j;
 
-      /* signed offsets: x-width/2 was computed in unsigned (size_t) math */
-      p=GetCacheViewVirtualPixels(image_view,x-(ssize_t) (width/2),
-        y-(ssize_t) (width/2),width,width,exception);
-      if (p == (const Quantum *) NULL)
-        {
-          status=MagickFalse;
-          break;  /* row has failed; stop instead of retrying every column */
-        }
-      channels=GetPixelChannels(source_image);
-      scaling_method(source_image,p,r,channels);
+      for (j=0; j < (ssize_t) width; j++)
+        CopyNeighbors(p+(size_t) j*stride,pixels+(size_t) j*extent,extent);
+      scaling_method(source_image,pixels,r,channels);
       /*
         Copy the result pixels into the final image.
       */
       for (j=0; j < (ssize_t) magnification; j++)
         for (i=0; i < (ssize_t) (channels*magnification); i++)
           q[j*(ssize_t) channels*(ssize_t) magnify_image->columns+i]=
-            r[j*magnification*(ssize_t) channels+i];
+            r[j*(ssize_t) magnification*(ssize_t) channels+i];
+      p+=(ptrdiff_t) channels;
       q+=(ptrdiff_t) magnification*GetPixelChannels(magnify_image);
     }
     if (SyncCacheViewAuthenticPixels(magnify_view,exception) == MagickFalse)
@@ -3609,13 +3666,274 @@ static void SetResizeFilterMagnification(ResizeFilter *resize_filter,
       (resize_filter->sharp_support-MagicKernelSupport);
 }
 
+/*
+  How each source channel is resized, worked out once per filter pass.
+*/
+typedef struct _FilterChannelMap
+{
+  MagickBooleanType
+    direct,   /* no copied channels or masks and both images share a layout */
+    ordered;  /* the typical layout: alpha last, every other channel blended */
+
+  PixelChannel
+    channel[MaxPixelChannels+1];  /* source channel */
+
+  PixelTrait
+    traits[MaxPixelChannels+1];  /* resize traits, undefined: skip channel */
+
+  ssize_t
+    alpha_offset,  /* -1: no alpha channel */
+    number_blend,
+    number_channels;
+} FilterChannelMap;
+
+static void GetFilterChannelMap(const Image *magick_restrict image,
+  const Image *magick_restrict resize_image,FilterChannelMap *map)
+{
+  ssize_t
+    i;
+
+  (void) memset(map,0,sizeof(*map));
+  map->alpha_offset=(-1);
+  if (GetPixelAlphaTraits(image) != UndefinedPixelTrait)
+    map->alpha_offset=GetPixelChannelOffset(image,AlphaPixelChannel);
+  map->number_channels=(ssize_t) GetPixelChannels(image);
+  map->direct=GetPixelChannels(resize_image) == GetPixelChannels(image) ?
+    MagickTrue : MagickFalse;
+  for (i=0; i < map->number_channels; i++)
+  {
+    map->channel[i]=GetPixelChannelChannel(image,i);
+    if (GetPixelChannelTraits(image,map->channel[i]) != UndefinedPixelTrait)
+      map->traits[i]=GetPixelChannelTraits(resize_image,map->channel[i]);
+    if ((map->traits[i] & BlendPixelTrait) != 0)
+      map->number_blend++;
+    if ((map->traits[i] == UndefinedPixelTrait) ||
+        ((map->traits[i] & CopyPixelTrait) != 0) ||
+        (GetPixelChannelOffset(resize_image,map->channel[i]) != i))
+      map->direct=MagickFalse;
+  }
+  if ((map->number_blend != 0) &&
+      (map->number_blend == (map->number_channels-1)) &&
+      ((map->traits[map->number_channels-1] & BlendPixelTrait) == 0) &&
+      (map->channel[map->number_channels-1] == AlphaPixelChannel))
+    map->ordered=MagickTrue;
+}
+
+/*
+  Store one filtered pixel: channels that are not updated, and every channel of
+  a write-masked pixel, are copied from the nearest source pixel instead.
+*/
+static inline void SetFilteredPixel(const Image *magick_restrict image,
+  const Image *magick_restrict resize_image,
+  const FilterChannelMap *magick_restrict map,
+  const Quantum *magick_restrict nearest,const double *magick_restrict pixel,
+  const double gamma,Quantum *magick_restrict q)
+{
+  double
+    scale;
+
+  MagickBooleanType
+    masked;
+
+  ssize_t
+    i;
+
+  scale=map->number_blend != 0 ? MagickSafeReciprocal(gamma) : 1.0;
+  if (map->direct != MagickFalse)
+    {
+      for (i=0; i < map->number_channels; i++)
+        q[i]=ClampToQuantum((map->traits[i] & BlendPixelTrait) != 0 ? scale*
+          pixel[i] : pixel[i]);
+      return;
+    }
+  SetPixelWriteMask(resize_image,GetPixelWriteMask(image,nearest),q);
+  masked=GetPixelWriteMask(resize_image,q) <= (QuantumRange/2) ? MagickTrue :
+    MagickFalse;
+  for (i=0; i < map->number_channels; i++)
+  {
+    const PixelTrait
+      traits = map->traits[i];
+
+    if (traits == UndefinedPixelTrait)
+      continue;
+    if (((traits & CopyPixelTrait) != 0) || (masked != MagickFalse))
+      SetPixelChannel(resize_image,map->channel[i],nearest[i],q);
+    else
+      if ((traits & BlendPixelTrait) == 0)
+        SetPixelChannel(resize_image,map->channel[i],ClampToQuantum(pixel[i]),
+          q);
+      else
+        SetPixelChannel(resize_image,map->channel[i],ClampToQuantum(scale*
+          pixel[i]),q);
+  }
+}
+
+/*
+  HorizontalFilterTaps() sums the taps of one output pixel.  The typical channel
+  counts accumulate in local variables, which the compiler keeps in registers.
+*/
+static inline void HorizontalFilterTaps(double *magick_restrict pixel,
+  const Quantum *magick_restrict p,const double *magick_restrict weights,
+  const ssize_t n,const ssize_t number_channels)
+{
+  double
+    a = 0.0,
+    b = 0.0,
+    c = 0.0,
+    d = 0.0;
+
+  ssize_t
+    i,
+    j;
+
+  switch (number_channels)
+  {
+    case 1:
+    {
+      for (j=0; j < n; j++)
+        a+=weights[j]*(double) p[j];
+      pixel[0]=a;
+      break;
+    }
+    case 3:
+    {
+      for (j=0; j < n; j++)
+      {
+        a+=weights[j]*(double) p[0];
+        b+=weights[j]*(double) p[1];
+        c+=weights[j]*(double) p[2];
+        p+=3;
+      }
+      pixel[0]=a;
+      pixel[1]=b;
+      pixel[2]=c;
+      break;
+    }
+    case 4:
+    {
+      for (j=0; j < n; j++)
+      {
+        a+=weights[j]*(double) p[0];
+        b+=weights[j]*(double) p[1];
+        c+=weights[j]*(double) p[2];
+        d+=weights[j]*(double) p[3];
+        p+=4;
+      }
+      pixel[0]=a;
+      pixel[1]=b;
+      pixel[2]=c;
+      pixel[3]=d;
+      break;
+    }
+    default:
+    {
+      for (i=0; i < number_channels; i++)
+        pixel[i]=0.0;
+      for (j=0; j < n; j++)
+      {
+        for (i=0; i < number_channels; i++)
+          pixel[i]+=weights[j]*(double) p[i];
+        p+=(ptrdiff_t) number_channels;
+      }
+      break;
+    }
+  }
+}
+
+/*
+  As above, weighting the blended channels by alpha.  Returns the sum of the
+  weighted alphas.
+*/
+static inline double HorizontalFilterBlendTaps(
+  const FilterChannelMap *magick_restrict map,double *magick_restrict pixel,
+  const Quantum *magick_restrict p,const double *magick_restrict weights,
+  const ssize_t n)
+{
+  const ssize_t
+    number_channels = map->number_channels;
+
+  double
+    alpha,
+    a = 0.0,
+    b = 0.0,
+    c = 0.0,
+    d = 0.0,
+    gamma = 0.0;
+
+  ssize_t
+    i,
+    j;
+
+  switch (map->ordered != MagickFalse ? number_channels : 0)
+  {
+    case 2:
+    {
+      for (j=0; j < n; j++)
+      {
+        alpha=weights[j]*QuantumScale*(double) p[1];
+        a+=alpha*(double) p[0];
+        d+=weights[j]*(double) p[1];
+        gamma+=alpha;
+        p+=2;
+      }
+      pixel[0]=a;
+      pixel[1]=d;
+      break;
+    }
+    case 4:
+    {
+      for (j=0; j < n; j++)
+      {
+        alpha=weights[j]*QuantumScale*(double) p[3];
+        a+=alpha*(double) p[0];
+        b+=alpha*(double) p[1];
+        c+=alpha*(double) p[2];
+        d+=weights[j]*(double) p[3];
+        gamma+=alpha;
+        p+=4;
+      }
+      pixel[0]=a;
+      pixel[1]=b;
+      pixel[2]=c;
+      pixel[3]=d;
+      break;
+    }
+    default:
+    {
+      for (i=0; i < number_channels; i++)
+        pixel[i]=0.0;
+      for (j=0; j < n; j++)
+      {
+        alpha=weights[j]*QuantumScale*(double) (map->alpha_offset >= 0 ?
+          p[map->alpha_offset] : OpaqueAlpha);
+        for (i=0; i < number_channels; i++)
+          pixel[i]+=((map->traits[i] & BlendPixelTrait) != 0 ? alpha :
+            weights[j])*(double) p[i];
+        gamma+=alpha;
+        p+=(ptrdiff_t) number_channels;
+      }
+      break;
+    }
+  }
+  return(gamma);
+}
+
 static MagickBooleanType HorizontalFilter(
   const ResizeFilter *magick_restrict resize_filter,
   const Image *magick_restrict image,Image *magick_restrict resize_image,
   const double x_factor,const MagickSizeType span,
   MagickOffsetType *magick_restrict progress,ExceptionInfo *exception)
 {
+#define MaxHorizontalWeights  (1UL << 20)
 #define ResizeImageTag  "Resize/Image"
+
+  typedef struct _TapInfo
+  {
+    ssize_t
+      nearest,  /* source column that contains the output pixel center */
+      number_taps,
+      start;    /* first source column */
+  } TapInfo;
 
   CacheView
     *image_view,
@@ -3624,21 +3942,27 @@ static MagickBooleanType HorizontalFilter(
   ClassType
     storage_class;
 
-  ContributionInfo
-    **magick_restrict contributions;
-
   double
     scale,
-    support;
+    support,
+    *weights;
+
+  FilterChannelMap
+    map;
 
   MagickBooleanType
     status;
 
   size_t
-    number_slots;
+    count,
+    tile_columns;
 
   ssize_t
-    x;
+    number_tiles,
+    tile;
+
+  TapInfo
+    *taps;
 
   /*
     Apply filter to resize horizontally from image to resize image.
@@ -3656,203 +3980,189 @@ static MagickBooleanType HorizontalFilter(
       support=(double) 0.5;
       scale=1.0;
     }
-  contributions=AcquireContributionTLS(ContributionCount(support,
-    image->columns),&number_slots);
-  if (contributions == (ContributionInfo **) NULL)
+  /*
+    The weights depend on the output column only: compute them once, then filter
+    row by row, the order in which pixels are stored.  Very wide filters or
+    images are split into tiles of columns to bound the size of the weights.
+  */
+  count=ContributionCount(support,image->columns);
+  tile_columns=MagickMin(MagickMax(MaxHorizontalWeights/count,1),
+    resize_image->columns);
+  number_tiles=(ssize_t) ((resize_image->columns+tile_columns-1)/tile_columns);
+  weights=(double *) AcquireQuantumMemory(tile_columns,count*sizeof(*weights));
+  taps=(TapInfo *) AcquireQuantumMemory(tile_columns,sizeof(*taps));
+  if ((weights == (double *) NULL) || (taps == (TapInfo *) NULL))
     {
+      if (weights != (double *) NULL)
+        weights=(double *) RelinquishMagickMemory(weights);
+      if (taps != (TapInfo *) NULL)
+        taps=(TapInfo *) RelinquishMagickMemory(taps);
       (void) ThrowMagickException(exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return(MagickFalse);
     }
+  GetFilterChannelMap(image,resize_image,&map);
   status=MagickTrue;
   scale=MagickSafeReciprocal(scale);
   image_view=AcquireVirtualCacheView(image,exception);
   resize_view=AcquireAuthenticCacheView(resize_image,exception);
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads_capped(image,resize_image,resize_image->columns,1, \
-      number_slots)
-#endif
-  for (x=0; x < (ssize_t) resize_image->columns; x++)
+  for (tile=0; tile < number_tiles; tile++)
   {
-    const int
-      id = GetOpenMPThreadId();
-
-    const Quantum
-      *magick_restrict p;
-
     const ssize_t
-      number_channels = (ssize_t) GetPixelChannels(image),
-      resize_channels = (ssize_t) GetPixelChannels(resize_image);
+      offset = tile*(ssize_t) tile_columns;
 
-    ContributionInfo
-      *magick_restrict contribution;
-
-    double
-      bisect,
-      density;
-
-    PixelChannel
-      channel_map[MaxPixelChannels+1];
-
-    PixelTrait
-      resize_traits_map[MaxPixelChannels+1],
-      traits_map[MaxPixelChannels+1];
-
-    Quantum
-      *magick_restrict q;
+    const size_t
+      columns = MagickMin(tile_columns,resize_image->columns-(size_t) offset);
 
     ssize_t
-      c,
-      n,
-      start,
-      stop,
+      first,
+      last,
+      x,
       y;
 
     if (status == MagickFalse)
-      continue;
-    bisect=(double) (x+0.5)/x_factor+MagickEpsilon;
-    start=(ssize_t) MagickMax(bisect-support+0.5,0.0);
-    stop=(ssize_t) MagickMin(bisect+support+0.5,(double) image->columns);
-    density=0.0;
-    contribution=contributions[id];
-    for (n=0; n < (stop-start); n++)
+      break;
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp parallel for schedule(static) \
+      magick_number_threads(image,resize_image,columns,1)
+#endif
+    for (x=0; x < (ssize_t) columns; x++)
     {
-      contribution[n].pixel=start+n;
-      contribution[n].weight=GetResizeFilterWeight(resize_filter,scale*
-        ((double) (start+n)-bisect+0.5));
-      density+=contribution[n].weight;
-    }
-    if (n == 0)
-      continue;
-    if ((density != 0.0) && (density != 1.0))
-      {
-        ssize_t
-          i;
+      double
+        bisect,
+        density,
+        *magick_restrict weight;
 
-        /*
-          Normalize.
-        */
-        density=MagickSafeReciprocal(density);
-        for (i=0; i < n; i++)
-          contribution[i].weight*=density;
-      }
-    p=GetCacheViewVirtualPixels(image_view,contribution[0].pixel,0,(size_t)
-      (contribution[n-1].pixel-contribution[0].pixel+1),image->rows,exception);
-    q=QueueCacheViewAuthenticPixels(resize_view,x,0,1,resize_image->rows,
-      exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
+      ssize_t
+        n,
+        start,
+        stop;
+
+      bisect=(double) ((offset+x)+0.5)/x_factor+MagickEpsilon;
+      start=(ssize_t) MagickMax(bisect-support+0.5,0.0);
+      stop=(ssize_t) MagickMin(bisect+support+0.5,(double) image->columns);
+      density=0.0;
+      weight=weights+(size_t) x*count;
+      for (n=0; n < (stop-start); n++)
       {
-        status=MagickFalse;
-        continue;
+        weight[n]=GetResizeFilterWeight(resize_filter,scale*((double) (start+n)-
+          bisect+0.5));
+        density+=weight[n];
       }
-    for (c=0; c < number_channels; c++)
-    {
-      channel_map[c]=GetPixelChannelChannel(image,c);
-      traits_map[c]=GetPixelChannelTraits(image,channel_map[c]);
-      resize_traits_map[c]=GetPixelChannelTraits(resize_image,channel_map[c]);
+      if ((density != 0.0) && (density != 1.0))
+        {
+          ssize_t
+            i;
+
+          /*
+            Normalize.
+          */
+          density=MagickSafeReciprocal(density);
+          for (i=0; i < n; i++)
+            weight[i]*=density;
+        }
+      taps[x].start=start;
+      taps[x].number_taps=n;
+      taps[x].nearest=(ssize_t) MagickMin(MagickMax(bisect,(double) start),
+        (double) stop-1.0);
     }
+    /*
+      Source columns that contribute to this tile.
+    */
+    first=(ssize_t) image->columns;
+    last=0;
+    for (x=0; x < (ssize_t) columns; x++)
+    {
+      if (taps[x].number_taps == 0)
+        continue;
+      first=MagickMin(first,taps[x].start);
+      last=MagickMax(last,taps[x].start+taps[x].number_taps);
+    }
+    if (first >= last)
+      continue;
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp parallel for schedule(static) shared(progress,status) \
+      magick_number_threads(image,resize_image,resize_image->rows,1)
+#endif
     for (y=0; y < (ssize_t) resize_image->rows; y++)
     {
+      const Quantum
+        *magick_restrict p;
+
+      const ssize_t
+        number_channels = map.number_channels,
+        resize_channels = (ssize_t) GetPixelChannels(resize_image);
+
+      Quantum
+        *magick_restrict q;
+
       ssize_t
-        i,
-        mask_offset;
+        i;
 
-      /*
-        Initialize the destination write mask from the nearest source pixel.
-      */
-      mask_offset=y*(contribution[n-1].pixel-contribution[0].pixel+1)+
-        (contribution[(ssize_t) (MagickMin(MagickMax(bisect,(double) start),
-        (double) stop-1.0)+0.5)-start].pixel-contribution[0].pixel);
-      SetPixelWriteMask(resize_image,GetPixelWriteMask(image,p+mask_offset*
-        number_channels),q);
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        double
-          alpha,
-          gamma,
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          resize_traits,
-          traits;
-
-        ssize_t
-          j,
-          k;
-
-        channel=channel_map[i];
-        traits=traits_map[i];
-        resize_traits=resize_traits_map[i];
-        if ((traits == UndefinedPixelTrait) ||
-            (resize_traits == UndefinedPixelTrait))
-          continue;
-        if (((resize_traits & CopyPixelTrait) != 0) ||
-            (GetPixelWriteMask(resize_image,q) <= (QuantumRange/2)))
-          {
-            j=(ssize_t) (MagickMin(MagickMax(bisect,(double) start),(double)
-              stop-1.0)+0.5);
-            k=y*(contribution[n-1].pixel-contribution[0].pixel+1)+
-              (contribution[j-start].pixel-contribution[0].pixel);
-            SetPixelChannel(resize_image,channel,p[k*number_channels+i],q);
-            continue;
-          }
-        pixel=0.0;
-        if ((resize_traits & BlendPixelTrait) == 0)
-          {
-            /*
-              No alpha blending.
-            */
-            for (j=0; j < n; j++)
-            {
-              k=y*(contribution[n-1].pixel-contribution[0].pixel+1)+
-                (contribution[j].pixel-contribution[0].pixel);
-              alpha=contribution[j].weight;
-              pixel+=alpha*(double) p[k*number_channels+i];
-            }
-            SetPixelChannel(resize_image,channel,ClampToQuantum(pixel),q);
-            continue;
-          }
-        /*
-          Alpha blending.
-        */
-        gamma=0.0;
-        for (j=0; j < n; j++)
+      if (status == MagickFalse)
+        continue;
+      p=GetCacheViewVirtualPixels(image_view,first,y,(size_t) (last-first),1,
+        exception);
+      q=QueueCacheViewAuthenticPixels(resize_view,offset,y,columns,1,
+        exception);
+      if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
         {
-          k=y*(contribution[n-1].pixel-contribution[0].pixel+1)+
-            (contribution[j].pixel-contribution[0].pixel);
-          alpha=contribution[j].weight*QuantumScale*
-            (double) GetPixelAlpha(image,p+k*number_channels);
-          pixel+=alpha*(double) p[k*number_channels+i];
-          gamma+=alpha;
+          status=MagickFalse;
+          continue;
         }
-        gamma=MagickSafeReciprocal(gamma);
-        SetPixelChannel(resize_image,channel,ClampToQuantum(gamma*pixel),q);
-      }
-      q+=(ptrdiff_t) resize_channels;
-    }
-    if (SyncCacheViewAuthenticPixels(resize_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      for (i=0; i < (ssize_t) columns; i++)
       {
-        MagickBooleanType
-          proceed;
+        const double
+          *magick_restrict weight = weights+(size_t) i*count;
+
+        const Quantum
+          *magick_restrict r = p+(taps[i].start-first)*number_channels;
+
+        const ssize_t
+          n = taps[i].number_taps;
+
+        double
+          gamma = 1.0,
+          pixel[MaxPixelChannels];
+
+        if (n == 0)
+          {
+            q+=(ptrdiff_t) resize_channels;
+            continue;
+          }
+        if (map.number_blend == 0)
+          HorizontalFilterTaps(pixel,r,weight,n,number_channels);
+        else
+          gamma=HorizontalFilterBlendTaps(&map,pixel,r,weight,n);
+        SetFilteredPixel(image,resize_image,&map,p+(taps[i].nearest-first)*
+          number_channels,pixel,gamma,q);
+        q+=(ptrdiff_t) resize_channels;
+      }
+      if (SyncCacheViewAuthenticPixels(resize_view,exception) == MagickFalse)
+        status=MagickFalse;
+      /*
+        Count each row once, spread evenly over the tiles.
+      */
+      if ((image->progress_monitor != (MagickProgressMonitor) NULL) &&
+          ((y % number_tiles) == tile))
+        {
+          MagickBooleanType
+            proceed;
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
+          #pragma omp atomic
 #endif
-        (*progress)++;
-        proceed=SetImageProgress(image,ResizeImageTag,*progress,span);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
-      }
+          (*progress)++;
+          proceed=SetImageProgress(image,ResizeImageTag,*progress,span);
+          if (proceed == MagickFalse)
+            status=MagickFalse;
+        }
+    }
   }
   resize_view=DestroyCacheView(resize_view);
   image_view=DestroyCacheView(image_view);
-  contributions=DestroyContributionTLS(contributions);
+  taps=(TapInfo *) RelinquishMagickMemory(taps);
+  weights=(double *) RelinquishMagickMemory(weights);
   return(status);
 }
 
@@ -3870,6 +4180,46 @@ static inline void VerticalFilterTap(double *magick_restrict pixel,
 
   for (i=0; i < samples; i++)
     pixel[i]+=alpha*(double) r[i];
+}
+
+/*
+  As above, weighting by alpha.  A non-negative alpha_offset asserts that alpha
+  is the only channel that is not blended.
+*/
+static inline void VerticalFilterBlendTap(
+  const FilterChannelMap *magick_restrict map,double *magick_restrict pixel,
+  double *magick_restrict gamma,const Quantum *magick_restrict r,
+  const double weight,const ssize_t tile,const ssize_t number_channels,
+  const ssize_t alpha_offset)
+{
+  const double
+    scale = weight*QuantumScale;
+
+  ssize_t
+    i,
+    offset,
+    t;
+
+  offset=alpha_offset >= 0 ? alpha_offset : map->alpha_offset;
+  for (t=0; t < tile; t++)
+  {
+    const double
+      alpha = scale*(offset >= 0 ? (double) r[offset] : (double) OpaqueAlpha);
+
+    gamma[t]+=alpha;
+    if (alpha_offset >= 0)
+      {
+        for (i=0; i < alpha_offset; i++)
+          pixel[i]+=alpha*(double) r[i];
+        pixel[alpha_offset]+=weight*(double) r[alpha_offset];
+      }
+    else
+      for (i=0; i < number_channels; i++)
+        pixel[i]+=((map->traits[i] & BlendPixelTrait) != 0 ? alpha : weight)*
+          (double) r[i];
+    pixel+=(ptrdiff_t) number_channels;
+    r+=(ptrdiff_t) number_channels;
+  }
 }
 
 static MagickBooleanType VerticalFilter(
@@ -3891,6 +4241,9 @@ static MagickBooleanType VerticalFilter(
   double
     scale,
     support;
+
+  FilterChannelMap
+    map;
 
   MagickBooleanType
     status;
@@ -3925,6 +4278,7 @@ static MagickBooleanType VerticalFilter(
         ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return(MagickFalse);
     }
+  GetFilterChannelMap(image,resize_image,&map);
   status=MagickTrue;
   scale=MagickSafeReciprocal(scale);
   image_view=AcquireVirtualCacheView(image,exception);
@@ -3953,21 +4307,10 @@ static MagickBooleanType VerticalFilter(
       bisect,
       density;
 
-    MagickBooleanType
-      blend;
-
-    PixelChannel
-      channel_map[MaxPixelChannels+1];
-
-    PixelTrait
-      resize_traits_map[MaxPixelChannels+1],
-      traits_map[MaxPixelChannels+1];
-
     Quantum
       *magick_restrict q;
 
     ssize_t
-      c,
       n,
       nearest,
       start,
@@ -4012,26 +4355,18 @@ static MagickBooleanType VerticalFilter(
         status=MagickFalse;
         continue;
       }
-    blend=MagickFalse;
-    for (c=0; c < number_channels; c++)
-    {
-      channel_map[c]=GetPixelChannelChannel(image,c);
-      traits_map[c]=GetPixelChannelTraits(image,channel_map[c]);
-      resize_traits_map[c]=GetPixelChannelTraits(resize_image,channel_map[c]);
-      if ((resize_traits_map[c] & BlendPixelTrait) != 0)
-        blend=MagickTrue;
-    }
-    nearest=(ssize_t) (MagickMin(MagickMax(bisect,(double) start),(double)
-      stop-1.0)+0.5)-start;
+    /*
+      The nearest source row is the one that contains bisect.
+    */
+    nearest=(ssize_t) MagickMin(MagickMax(bisect,(double) start),(double)
+      stop-1.0)-start;
     for (x=0; x < (ssize_t) resize_image->columns; x+=VerticalFilterTile)
     {
       double
-        alpha,
         gamma[VerticalFilterTile],
         pixel[VerticalFilterTile*MaxPixelChannels];
 
       ssize_t
-        i,
         j,
         t,
         tile;
@@ -4049,7 +4384,7 @@ static MagickBooleanType VerticalFilter(
 
         r=p+((contribution[j].pixel-contribution[0].pixel)*(ssize_t)
           image->columns+x)*number_channels;
-        if (blend == MagickFalse)
+        if (map.number_blend == 0)
           {
             /*
               The compiler vectorizes the tap only for a constant tile width.
@@ -4062,56 +4397,32 @@ static MagickBooleanType VerticalFilter(
                 number_channels);
             continue;
           }
-        for (t=0; t < tile; t++)
+        switch (map.ordered != MagickFalse ? number_channels : 0)
         {
-          alpha=contribution[j].weight*QuantumScale*(double)
-            GetPixelAlpha(image,r+t*number_channels);
-          gamma[t]+=alpha;
-          for (i=0; i < number_channels; i++)
-            pixel[t*number_channels+i]+=((resize_traits_map[i] &
-              BlendPixelTrait) != 0 ? alpha : contribution[j].weight)*
-              (double) r[t*number_channels+i];
+          case 2:
+          {
+            VerticalFilterBlendTap(&map,pixel,gamma,r,contribution[j].weight,
+              tile,2,1);
+            break;
+          }
+          case 4:
+          {
+            VerticalFilterBlendTap(&map,pixel,gamma,r,contribution[j].weight,
+              tile,4,3);
+            break;
+          }
+          default:
+          {
+            VerticalFilterBlendTap(&map,pixel,gamma,r,contribution[j].weight,
+              tile,number_channels,-1);
+            break;
+          }
         }
       }
       for (t=0; t < tile; t++)
-      {
-        const Quantum
-          *magick_restrict s;
-
-        Quantum
-          *magick_restrict d;
-
-        /*
-          Initialize the destination write mask from the nearest source pixel.
-        */
-        s=p+(nearest*(ssize_t) image->columns+x+t)*number_channels;
-        d=q+(x+t)*resize_channels;
-        SetPixelWriteMask(resize_image,GetPixelWriteMask(image,s),d);
-        for (i=0; i < number_channels; i++)
-        {
-          PixelTrait
-            resize_traits;
-
-          resize_traits=resize_traits_map[i];
-          if ((traits_map[i] == UndefinedPixelTrait) ||
-              (resize_traits == UndefinedPixelTrait))
-            continue;
-          if (((resize_traits & CopyPixelTrait) != 0) ||
-              (GetPixelWriteMask(resize_image,d) <= (QuantumRange/2)))
-            {
-              SetPixelChannel(resize_image,channel_map[i],s[i],d);
-              continue;
-            }
-          if ((resize_traits & BlendPixelTrait) == 0)
-            {
-              SetPixelChannel(resize_image,channel_map[i],ClampToQuantum(
-                pixel[t*number_channels+i]),d);
-              continue;
-            }
-          SetPixelChannel(resize_image,channel_map[i],ClampToQuantum(
-            MagickSafeReciprocal(gamma[t])*pixel[t*number_channels+i]),d);
-        }
-      }
+        SetFilteredPixel(image,resize_image,&map,p+(nearest*(ssize_t)
+          image->columns+x+t)*number_channels,pixel+t*number_channels,gamma[t],
+          q+(x+t)*resize_channels);
     }
     if (SyncCacheViewAuthenticPixels(resize_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -4231,7 +4542,7 @@ MagickExport Image *ResizeImage(const Image *image,const size_t columns,
   offset=0;
   if (x_factor > (CachePenaltyFactor*y_factor))
     {
-      span=(MagickSizeType) (filter_image->columns+rows);
+      span=(MagickSizeType) (filter_image->rows+rows);
       SetResizeFilterMagnification(resize_filter,x_factor);
       status=(MagickStatusType) HorizontalFilter(resize_filter,image,
         filter_image,x_factor,span,&offset,exception);
@@ -4244,7 +4555,7 @@ MagickExport Image *ResizeImage(const Image *image,const size_t columns,
     }
   else
     {
-      span=(MagickSizeType) (filter_image->rows+columns);
+      span=(MagickSizeType) (filter_image->rows+rows);
       SetResizeFilterMagnification(resize_filter,y_factor);
       status=(MagickStatusType) VerticalFilter(resize_filter,image,
         filter_image,y_factor,span,&offset,exception);
@@ -4696,6 +5007,353 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+/*
+  Row/ColumnScaleContributions() list, for each output row (or column), the
+  source rows (or columns) that contribute and by how much: offsets[i] to
+  offsets[i+1]-1 index the contributions of output i.  Pass a NULL contribution
+  to just count them.
+*/
+static size_t RowScaleContributions(const size_t rows,const size_t scale_rows,
+  ContributionInfo *contribution,size_t *offsets)
+{
+  const double
+    factor = (double) scale_rows/(double) rows;
+
+  double
+    scale,
+    span;
+
+  MagickBooleanType
+    next_row;
+
+  size_t
+    n;
+
+  ssize_t
+    number_rows,
+    y;
+
+  n=0;
+  next_row=MagickTrue;
+  number_rows=0;
+  scale=factor;
+  for (y=0; y < (ssize_t) scale_rows; y++)
+  {
+    offsets[y]=n;
+    span=1.0;
+    while (scale < span)
+    {
+      if ((next_row != MagickFalse) && (number_rows < (ssize_t) rows))
+        number_rows++;
+      if (contribution != (ContributionInfo *) NULL)
+        {
+          contribution[n].pixel=number_rows-1;
+          contribution[n].weight=scale;
+        }
+      n++;
+      span-=scale;
+      scale=factor;
+      next_row=MagickTrue;
+    }
+    if ((next_row != MagickFalse) && (number_rows < (ssize_t) rows))
+      {
+        number_rows++;
+        next_row=MagickFalse;
+      }
+    if (contribution != (ContributionInfo *) NULL)
+      {
+        contribution[n].pixel=number_rows-1;
+        contribution[n].weight=span;
+      }
+    n++;
+    scale-=span;
+    if (scale <= 0.0)
+      {
+        scale=factor;
+        next_row=MagickTrue;
+      }
+  }
+  offsets[scale_rows]=n;
+  return(n);
+}
+
+static size_t ColumnScaleContributions(const size_t columns,
+  const size_t scale_columns,ContributionInfo *contribution,size_t *offsets)
+{
+#define AddScaleContribution(source,amount) \
+{ \
+  while (t <= column) \
+    offsets[t++]=n; \
+  if (column < (ssize_t) scale_columns) \
+    { \
+      if (contribution != (ContributionInfo *) NULL) \
+        { \
+          contribution[n].pixel=(source); \
+          contribution[n].weight=(amount); \
+        } \
+      n++; \
+    } \
+}
+
+  double
+    span;
+
+  MagickBooleanType
+    next_column;
+
+  size_t
+    n;
+
+  ssize_t
+    column,  /* output column */
+    t,
+    x;
+
+  column=0;
+  n=0;
+  next_column=MagickFalse;
+  span=1.0;
+  t=0;
+  for (x=0; (x < (ssize_t) columns) && (column < (ssize_t) scale_columns); x++)
+  {
+    double
+      scale;
+
+    scale=(double) scale_columns/(double) columns;
+    while ((scale >= span) && (column < (ssize_t) scale_columns))
+    {
+      if (next_column != MagickFalse)
+        column++;
+      AddScaleContribution(x,span);
+      scale-=span;
+      span=1.0;
+      next_column=MagickTrue;
+    }
+    if (scale > 0.0)
+      {
+        if (next_column != MagickFalse)
+          {
+            next_column=MagickFalse;
+            column++;
+          }
+        AddScaleContribution(x,scale);
+        span-=scale;
+      }
+  }
+  if ((next_column == MagickFalse) && (span > 0.0))
+    AddScaleContribution((ssize_t) columns-1,span);
+  while (t <= (ssize_t) scale_columns)
+    offsets[t++]=n;
+#undef AddScaleContribution
+  return(n);
+}
+
+typedef struct _ScaleChannelMap
+{
+  MagickBooleanType
+    blend[MaxPixelChannels+1],  /* channel is premultiplied by alpha */
+    direct,   /* the scaled image has the same channels in the same order */
+    ordered;  /* alpha is last and every other channel is blended */
+
+  ssize_t
+    alpha_offset,  /* -1: no alpha channel */
+    number_channels,
+    target[MaxPixelChannels+1];  /* offset in scaled image, or -1 */
+} ScaleChannelMap;
+
+static void GetScaleChannelMap(const Image *image,const Image *scale_image,
+  ScaleChannelMap *map)
+{
+  ssize_t
+    i,
+    number_blend;
+
+  map->number_channels=(ssize_t) GetPixelChannels(image);
+  map->alpha_offset=(-1);
+  if (image->alpha_trait != UndefinedPixelTrait)
+    map->alpha_offset=GetPixelChannelOffset(image,AlphaPixelChannel);
+  map->direct=GetPixelChannels(scale_image) == GetPixelChannels(image) ?
+    MagickTrue : MagickFalse;
+  number_blend=0;
+  for (i=0; i < map->number_channels; i++)
+  {
+    PixelChannel
+      channel;
+
+    channel=GetPixelChannelChannel(image,i);
+    map->blend[i]=(GetPixelChannelTraits(image,channel) &
+      BlendPixelTrait) != 0 ? MagickTrue : MagickFalse;
+    if (map->blend[i] != MagickFalse)
+      number_blend++;
+    map->target[i]=(-1);
+    if (GetPixelChannelTraits(scale_image,channel) != UndefinedPixelTrait)
+      map->target[i]=GetPixelChannelOffset(scale_image,channel);
+    if (map->target[i] != i)
+      map->direct=MagickFalse;
+  }
+  map->ordered=(map->alpha_offset >= 0) &&
+    (map->alpha_offset == (map->number_channels-1)) &&
+    (map->blend[map->alpha_offset] == MagickFalse) &&
+    (number_blend == (map->number_channels-1)) ? MagickTrue : MagickFalse;
+}
+
+/*
+  Add a weighted source row to the scanline, with colors premultiplied by alpha.
+*/
+static void AccumulateScanline(const ScaleChannelMap *magick_restrict map,
+  const Quantum *magick_restrict p,const double weight,const ssize_t columns,
+  double *magick_restrict scanline)
+{
+  const ssize_t
+    number_channels = map->number_channels;
+
+  ssize_t
+    i,
+    x;
+
+  if (map->alpha_offset < 0)
+    {
+      for (x=0; x < (columns*number_channels); x++)
+        scanline[x]+=weight*(double) p[x];
+      return;
+    }
+  if ((map->ordered != MagickFalse) && (number_channels == 4))
+    {
+      for (x=0; x < columns; x++)
+      {
+        const double
+          alpha = QuantumScale*(double) p[3];
+
+        scanline[0]+=weight*(alpha*(double) p[0]);
+        scanline[1]+=weight*(alpha*(double) p[1]);
+        scanline[2]+=weight*(alpha*(double) p[2]);
+        scanline[3]+=weight*(double) p[3];
+        p+=4;
+        scanline+=4;
+      }
+      return;
+    }
+  for (x=0; x < columns; x++)
+  {
+    const double
+      alpha = QuantumScale*(double) p[map->alpha_offset];
+
+    for (i=0; i < number_channels; i++)
+      scanline[i]+=weight*(map->blend[i] != MagickFalse ? alpha*(double) p[i] :
+        (double) p[i]);
+    p+=(ptrdiff_t) number_channels;
+    scanline+=(ptrdiff_t) number_channels;
+  }
+}
+
+/*
+  Sum the scanline contributions to each pixel of an output row, and undo the
+  premultiplication by alpha.
+*/
+static void ScaleScanline(const ScaleChannelMap *magick_restrict map,
+  const ContributionInfo *magick_restrict contribution,
+  const size_t *magick_restrict offsets,const double *magick_restrict scanline,
+  const Image *magick_restrict scale_image,Quantum *magick_restrict q)
+{
+  const ssize_t
+    number_channels = map->number_channels,
+    scale_channels = (ssize_t) GetPixelChannels(scale_image);
+
+  int
+    layout;
+
+  ssize_t
+    i,
+    x;
+
+  /*
+    The typical layouts sum in local variables, which stay in registers.
+  */
+  layout=0;
+  if ((map->direct != MagickFalse) && (map->alpha_offset < 0) &&
+      ((number_channels == 1) || (number_channels == 3)))
+    layout=(int) number_channels;
+  if ((map->direct != MagickFalse) && (map->ordered != MagickFalse) &&
+      (number_channels == 4))
+    layout=4;
+  for (x=0; x < (ssize_t) scale_image->columns; x++)
+  {
+    const ContributionInfo
+      *magick_restrict c = contribution+offsets[x],
+      *magick_restrict end = contribution+offsets[x+1];
+
+    double
+      alpha = 1.0,
+      blue = 0.0,
+      green = 0.0,
+      opacity = 0.0,
+      red = 0.0;
+
+    switch (layout)
+    {
+      case 1:
+      {
+        for ( ; c < end; c++)
+          red+=c->weight*scanline[c->pixel];
+        q[0]=ClampToQuantum(red);
+        break;
+      }
+      case 3:
+      {
+        for ( ; c < end; c++)
+        {
+          const double *magick_restrict s = scanline+3*c->pixel;
+
+          red+=c->weight*s[0];
+          green+=c->weight*s[1];
+          blue+=c->weight*s[2];
+        }
+        q[0]=ClampToQuantum(red);
+        q[1]=ClampToQuantum(green);
+        q[2]=ClampToQuantum(blue);
+        break;
+      }
+      case 4:
+      {
+        for ( ; c < end; c++)
+        {
+          const double *magick_restrict s = scanline+4*c->pixel;
+
+          red+=c->weight*s[0];
+          green+=c->weight*s[1];
+          blue+=c->weight*s[2];
+          opacity+=c->weight*s[3];
+        }
+        alpha=MagickSafeReciprocal(QuantumScale*opacity);
+        q[0]=ClampToQuantum(alpha*red);
+        q[1]=ClampToQuantum(alpha*green);
+        q[2]=ClampToQuantum(alpha*blue);
+        q[3]=ClampToQuantum(opacity);
+        break;
+      }
+      default:
+      {
+        double
+          pixel[MaxPixelChannels+1] = { 0.0 };
+
+        for (i=0; i < number_channels; i++)
+          pixel[i]=0.0;
+        for ( ; c < end; c++)
+          for (i=0; i < number_channels; i++)
+            pixel[i]+=c->weight*scanline[number_channels*c->pixel+i];
+        if (map->alpha_offset >= 0)
+          alpha=MagickSafeReciprocal(QuantumScale*pixel[map->alpha_offset]);
+        for (i=0; i < number_channels; i++)
+          if (map->target[i] >= 0)
+            q[map->target[i]]=ClampToQuantum(map->blend[i] != MagickFalse ?
+              alpha*pixel[i] : pixel[i]);
+        break;
+      }
+    }
+    q+=(ptrdiff_t) scale_channels;
+  }
+}
+
 MagickExport Image *ScaleImage(const Image *image,const size_t columns,
   const size_t rows,ExceptionInfo *exception)
 {
@@ -4705,34 +5363,32 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
     *image_view,
     *scale_view;
 
+  ContributionInfo
+    *x_contribution,
+    *y_contribution;
+
   double
-    alpha,
-    pixel[CompositePixelChannel],
-    *scale_scanline,
-    *scanline,
-    *x_vector,
-    *y_vector;
+    *scanlines;
 
   Image
     *scale_image;
 
   MagickBooleanType
-    next_column,
-    next_row,
-    proceed,
     status;
 
-  PixelTrait
-    scale_traits;
+  MagickOffsetType
+    progress;
 
-  PointInfo
-    scale,
-    span;
+  ScaleChannelMap
+    map;
+
+  size_t
+    number_channels,
+    number_slots,
+    *x_offsets,
+    *y_offsets;
 
   ssize_t
-    i,
-    n,
-    number_rows,
     y;
 
   /*
@@ -4761,334 +5417,135 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
   /*
     Allocate memory.
   */
-  x_vector=(double *) AcquireQuantumMemory((size_t) image->columns,
-    MaxPixelChannels*sizeof(*x_vector));
-  scanline=x_vector;
-  if (image->rows != scale_image->rows)
-    scanline=(double *) AcquireQuantumMemory((size_t) image->columns,
-      MaxPixelChannels*sizeof(*scanline));
-  scale_scanline=(double *) AcquireQuantumMemory((size_t) scale_image->columns,
-    MaxPixelChannels*sizeof(*scale_scanline));
-  y_vector=(double *) AcquireQuantumMemory((size_t) image->columns,
-    MaxPixelChannels*sizeof(*y_vector));
-  if ((scanline == (double *) NULL) || (scale_scanline == (double *) NULL) ||
-      (x_vector == (double *) NULL) || (y_vector == (double *) NULL))
+  number_channels=GetPixelChannels(image);
+  number_slots=GetMagickThreadSlotCount(sizeof(*scanlines));
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  number_slots=(size_t) GetMagickNumberThreadsCapped(
+    scale_image->columns > image->columns ? scale_image : image,
+    scale_image->columns > image->columns ? image : scale_image,
+    MagickMax(image->rows,scale_image->rows),1,number_slots);
+#else
+  number_slots=1;
+#endif
+  x_contribution=(ContributionInfo *) NULL;
+  y_contribution=(ContributionInfo *) NULL;
+  scanlines=(double *) NULL;
+  x_offsets=(size_t *) AcquireQuantumMemory(scale_image->columns+1,
+    sizeof(*x_offsets));
+  y_offsets=(size_t *) AcquireQuantumMemory(scale_image->rows+1,
+    sizeof(*y_offsets));
+  if ((x_offsets != (size_t *) NULL) && (y_offsets != (size_t *) NULL))
     {
-      if ((image->rows != scale_image->rows) && (scanline != (double *) NULL))
-        scanline=(double *) RelinquishMagickMemory(scanline);
-      if (scale_scanline != (double *) NULL)
-        scale_scanline=(double *) RelinquishMagickMemory(scale_scanline);
-      if (x_vector != (double *) NULL)
-        x_vector=(double *) RelinquishMagickMemory(x_vector);
-      if (y_vector != (double *) NULL)
-        y_vector=(double *) RelinquishMagickMemory(y_vector);
+      x_contribution=(ContributionInfo *) AcquireQuantumMemory(
+        ColumnScaleContributions(image->columns,scale_image->columns,
+        (ContributionInfo *) NULL,x_offsets),sizeof(*x_contribution));
+      y_contribution=(ContributionInfo *) AcquireQuantumMemory(
+        RowScaleContributions(image->rows,scale_image->rows,
+        (ContributionInfo *) NULL,y_offsets),sizeof(*y_contribution));
+      scanlines=(double *) AcquireQuantumMemory(image->columns*number_slots,
+        number_channels*sizeof(*scanlines));
+    }
+  if ((x_contribution == (ContributionInfo *) NULL) ||
+      (y_contribution == (ContributionInfo *) NULL) ||
+      (scanlines == (double *) NULL))
+    {
+      if (scanlines != (double *) NULL)
+        scanlines=(double *) RelinquishMagickMemory(scanlines);
+      if (y_contribution != (ContributionInfo *) NULL)
+        y_contribution=(ContributionInfo *) RelinquishMagickMemory(
+          y_contribution);
+      if (x_contribution != (ContributionInfo *) NULL)
+        x_contribution=(ContributionInfo *) RelinquishMagickMemory(
+          x_contribution);
+      if (y_offsets != (size_t *) NULL)
+        y_offsets=(size_t *) RelinquishMagickMemory(y_offsets);
+      if (x_offsets != (size_t *) NULL)
+        x_offsets=(size_t *) RelinquishMagickMemory(x_offsets);
       scale_image=DestroyImage(scale_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
+  (void) ColumnScaleContributions(image->columns,scale_image->columns,
+    x_contribution,x_offsets);
+  (void) RowScaleContributions(image->rows,scale_image->rows,y_contribution,
+    y_offsets);
+  GetScaleChannelMap(image,scale_image,&map);
   /*
     Scale image.
   */
-  number_rows=0;
-  next_row=MagickTrue;
-  span.y=1.0;
-  scale.y=(double) scale_image->rows/(double) image->rows;
-  (void) memset(y_vector,0,(size_t) MaxPixelChannels*image->columns*
-    sizeof(*y_vector));
-  n=0;
   status=MagickTrue;
+  progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   scale_view=AcquireAuthenticCacheView(scale_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(progress,status) \
+    num_threads((int) number_slots)
+#endif
   for (y=0; y < (ssize_t) scale_image->rows; y++)
   {
-    const Quantum
-      *magick_restrict p;
+    const int
+      id = GetOpenMPThreadId();
+
+    double
+      *magick_restrict scanline;
 
     Quantum
       *magick_restrict q;
 
-    ssize_t
-      x;
+    size_t
+      n;
 
     if (status == MagickFalse)
-      break;
+      continue;
     q=QueueCacheViewAuthenticPixels(scale_view,0,y,scale_image->columns,1,
       exception);
     if (q == (Quantum *) NULL)
       {
         status=MagickFalse;
-        break;
+        continue;
       }
-    alpha=1.0;
-    if (scale_image->rows == image->rows)
-      {
-        /*
-          Read a new scanline.
-        */
-        p=GetCacheViewVirtualPixels(image_view,0,n++,image->columns,1,
-          exception);
-        if (p == (const Quantum *) NULL)
-          {
-            status=MagickFalse;
-            break;
-          }
-        for (x=0; x < (ssize_t) image->columns; x++)
-        {
-          if (image->alpha_trait != UndefinedPixelTrait)
-            alpha=QuantumScale*(double) GetPixelAlpha(image,p);
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & BlendPixelTrait) == 0)
-              {
-                x_vector[x*(ssize_t) GetPixelChannels(image)+i]=(double) p[i];
-                continue;
-              }
-            x_vector[x*(ssize_t) GetPixelChannels(image)+i]=alpha*(double) p[i];
-          }
-          p+=(ptrdiff_t) GetPixelChannels(image);
-        }
-      }
-    else
-      {
-        /*
-          Scale Y direction.
-        */
-        while (scale.y < span.y)
-        {
-          if ((next_row != MagickFalse) &&
-              (number_rows < (ssize_t) image->rows))
-            {
-              /*
-                Read a new scanline.
-              */
-              p=GetCacheViewVirtualPixels(image_view,0,n++,image->columns,1,
-                exception);
-              if (p == (const Quantum *) NULL)
-                {
-                  status=MagickFalse;
-                  break;
-                }
-              for (x=0; x < (ssize_t) image->columns; x++)
-              {
-                if (image->alpha_trait != UndefinedPixelTrait)
-                  alpha=QuantumScale*(double) GetPixelAlpha(image,p);
-                for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                {
-                  PixelChannel channel = GetPixelChannelChannel(image,i);
-                  PixelTrait traits = GetPixelChannelTraits(image,channel);
-                  if ((traits & BlendPixelTrait) == 0)
-                    {
-                      x_vector[x*(ssize_t) GetPixelChannels(image)+i]=
-                        (double) p[i];
-                      continue;
-                    }
-                  x_vector[x*(ssize_t) GetPixelChannels(image)+i]=alpha*
-                    (double) p[i];
-                }
-                p+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              number_rows++;
-            }
-          for (x=0; x < (ssize_t) image->columns; x++)
-            for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-              y_vector[x*(ssize_t) GetPixelChannels(image)+i]+=scale.y*
-                x_vector[x*(ssize_t) GetPixelChannels(image)+i];
-          span.y-=scale.y;
-          scale.y=(double) scale_image->rows/(double) image->rows;
-          next_row=MagickTrue;
-        }
-        if (status == MagickFalse)
-          break;
-        if ((next_row != MagickFalse) && (number_rows < (ssize_t) image->rows))
-          {
-            /*
-              Read a new scanline.
-            */
-            p=GetCacheViewVirtualPixels(image_view,0,n++,image->columns,1,
-              exception);
-            if (p == (const Quantum *) NULL)
-              {
-                status=MagickFalse;
-                break;
-              }
-            for (x=0; x < (ssize_t) image->columns; x++)
-            {
-              if (image->alpha_trait != UndefinedPixelTrait)
-                alpha=QuantumScale*(double) GetPixelAlpha(image,p);
-              for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-              {
-                PixelChannel channel = GetPixelChannelChannel(image,i);
-                PixelTrait traits = GetPixelChannelTraits(image,channel);
-                if ((traits & BlendPixelTrait) == 0)
-                  {
-                    x_vector[x*(ssize_t) GetPixelChannels(image)+i]=
-                      (double) p[i];
-                    continue;
-                  }
-                x_vector[x*(ssize_t) GetPixelChannels(image)+i]=alpha*
-                  (double) p[i];
-              }
-              p+=(ptrdiff_t) GetPixelChannels(image);
-            }
-            number_rows++;
-            next_row=MagickFalse;
-          }
-        for (x=0; x < (ssize_t) image->columns; x++)
-        {
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            pixel[i]=y_vector[x*(ssize_t) GetPixelChannels(image)+i]+span.y*
-              x_vector[x*(ssize_t) GetPixelChannels(image)+i];
-            scanline[x*(ssize_t) GetPixelChannels(image)+i]=pixel[i];
-            y_vector[x*(ssize_t) GetPixelChannels(image)+i]=0.0;
-          }
-        }
-        scale.y-=span.y;
-        if (scale.y <= 0)
-          {
-            scale.y=(double) scale_image->rows/(double) image->rows;
-            next_row=MagickTrue;
-          }
-        span.y=1.0;
-      }
-    if (scale_image->columns == image->columns)
-      {
-        /*
-          Transfer scanline to scaled image.
-        */
-        for (x=0; x < (ssize_t) scale_image->columns; x++)
-        {
-          if (image->alpha_trait != UndefinedPixelTrait)
-            {
-              alpha=QuantumScale*scanline[x*(ssize_t) GetPixelChannels(image)+
-                GetPixelChannelOffset(image,AlphaPixelChannel)];
-              alpha=MagickSafeReciprocal(alpha);
-            }
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            scale_traits=GetPixelChannelTraits(scale_image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                (scale_traits == UndefinedPixelTrait))
-              continue;
-            if ((traits & BlendPixelTrait) == 0)
-              {
-                SetPixelChannel(scale_image,channel,ClampToQuantum(
-                  scanline[x*(ssize_t) GetPixelChannels(image)+i]),q);
-                continue;
-              }
-            SetPixelChannel(scale_image,channel,ClampToQuantum(alpha*scanline[
-              x*(ssize_t) GetPixelChannels(image)+i]),q);
-          }
-          q+=(ptrdiff_t) GetPixelChannels(scale_image);
-        }
-      }
-    else
-      {
-        ssize_t
-          t;
+    /*
+      Scale Y direction, with colors premultiplied by alpha.
+    */
+    scanline=scanlines+(size_t) id*image->columns*number_channels;
+    (void) memset(scanline,0,image->columns*number_channels*sizeof(*scanline));
+    for (n=y_offsets[y]; n < y_offsets[y+1]; n++)
+    {
+      const double
+        weight = y_contribution[n].weight;
 
-        /*
-          Scale X direction.
-        */
-        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          pixel[i]=0.0;
-        next_column=MagickFalse;
-        span.x=1.0;
-        t=0;
-        for (x=0; x < (ssize_t) image->columns; x++)
+      const Quantum
+        *magick_restrict p;
+
+      p=GetCacheViewVirtualPixels(image_view,0,y_contribution[n].pixel,
+        image->columns,1,exception);
+      if (p == (const Quantum *) NULL)
         {
-          scale.x=(double) scale_image->columns/(double) image->columns;
-          while (scale.x >= span.x)
-          {
-            if (next_column != MagickFalse)
-              {
-                for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                  pixel[i]=0.0;
-                t++;
-              }
-            for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-            {
-              PixelChannel channel = GetPixelChannelChannel(image,i);
-              PixelTrait traits = GetPixelChannelTraits(image,channel);
-              if (traits == UndefinedPixelTrait)
-                continue;
-              pixel[i]+=span.x*scanline[x*(ssize_t) GetPixelChannels(image)+i];
-              scale_scanline[t*(ssize_t) GetPixelChannels(image)+i]=pixel[i];
-            }
-            scale.x-=span.x;
-            span.x=1.0;
-            next_column=MagickTrue;
-          }
-          if (scale.x > 0)
-            {
-              if (next_column != MagickFalse)
-                {
-                  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                    pixel[i]=0.0;
-                  next_column=MagickFalse;
-                  t++;
-                }
-              for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                pixel[i]+=scale.x*scanline[x*(ssize_t)
-                  GetPixelChannels(image)+i];
-              span.x-=scale.x;
-            }
+          status=MagickFalse;
+          break;
         }
-      if (span.x > 0)
-        {
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-            pixel[i]+=span.x*
-              scanline[(x-1)*(ssize_t) GetPixelChannels(image)+i];
-        }
-      if ((next_column == MagickFalse) && (t < (ssize_t) scale_image->columns))
-        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          scale_scanline[t*(ssize_t) GetPixelChannels(image)+i]=pixel[i];
-      /*
-        Transfer scanline to scaled image.
-      */
-      for (x=0; x < (ssize_t) scale_image->columns; x++)
-      {
-        if (image->alpha_trait != UndefinedPixelTrait)
-          {
-            alpha=QuantumScale*scale_scanline[x*(ssize_t)
-              GetPixelChannels(image)+
-              GetPixelChannelOffset(image,AlphaPixelChannel)];
-            alpha=MagickSafeReciprocal(alpha);
-          }
-        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-        {
-          PixelChannel channel = GetPixelChannelChannel(image,i);
-          PixelTrait traits = GetPixelChannelTraits(image,channel);
-          scale_traits=GetPixelChannelTraits(scale_image,channel);
-          if ((traits == UndefinedPixelTrait) ||
-              (scale_traits == UndefinedPixelTrait))
-            continue;
-          if ((traits & BlendPixelTrait) == 0)
-            {
-              SetPixelChannel(scale_image,channel,ClampToQuantum(
-                scale_scanline[x*(ssize_t) GetPixelChannels(image)+i]),q);
-              continue;
-            }
-          SetPixelChannel(scale_image,channel,ClampToQuantum(alpha*
-            scale_scanline[x*(ssize_t) GetPixelChannels(image)+i]),q);
-        }
-        q+=(ptrdiff_t) GetPixelChannels(scale_image);
-      }
+      AccumulateScanline(&map,p,weight,(ssize_t) image->columns,scanline);
     }
+    if (status == MagickFalse)
+      continue;
+    /*
+      Scale X direction.
+    */
+    ScaleScanline(&map,x_contribution,x_offsets,scanline,scale_image,q);
     if (SyncCacheViewAuthenticPixels(scale_view,exception) == MagickFalse)
+      status=MagickFalse;
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
-        status=MagickFalse;
-        break;
-      }
-    proceed=SetImageProgress(image,ScaleImageTag,(MagickOffsetType) y,
-      scale_image->rows);
-    if (proceed == MagickFalse)
-      {
-        status=MagickFalse;
-        break;
+        MagickBooleanType
+          proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        progress++;
+        proceed=SetImageProgress(image,ScaleImageTag,progress,
+          scale_image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
       }
   }
   scale_view=DestroyCacheView(scale_view);
@@ -5096,18 +5553,18 @@ MagickExport Image *ScaleImage(const Image *image,const size_t columns,
   /*
     Free allocated memory.
   */
-  y_vector=(double *) RelinquishMagickMemory(y_vector);
-  scale_scanline=(double *) RelinquishMagickMemory(scale_scanline);
-  if (scale_image->rows != image->rows)
-    scanline=(double *) RelinquishMagickMemory(scanline);
-  x_vector=(double *) RelinquishMagickMemory(x_vector);
+  scanlines=(double *) RelinquishMagickMemory(scanlines);
+  y_contribution=(ContributionInfo *) RelinquishMagickMemory(y_contribution);
+  x_contribution=(ContributionInfo *) RelinquishMagickMemory(x_contribution);
+  y_offsets=(size_t *) RelinquishMagickMemory(y_offsets);
+  x_offsets=(size_t *) RelinquishMagickMemory(x_offsets);
   scale_image->mask_trait=image->mask_trait;
   scale_image->type=image->type;
   if (status == MagickFalse)
     scale_image=DestroyImage(scale_image);
   return(scale_image);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
