@@ -99,6 +99,17 @@ static inline size_t fact(size_t n)
   return(f);
 }
 
+/*
+  A sum of kernel values is zero if it is no more than the rounding error of
+  values of the given magnitude (the sum of their absolute values).
+*/
+static inline MagickBooleanType IsZeroSum(const double sum,
+  const double magnitude)
+{
+  return(fabs(sum) <= (MagickEpsilon*MagickMax(magnitude,1.0)) ? MagickTrue :
+    MagickFalse);
+}
+
 /* Currently these are only internal to this module */
 static void
   CalcKernelMetaData(KernelInfo *),
@@ -2710,8 +2721,7 @@ static MagickBooleanType IsZeroSumKernel(const KernelInfo *kernel)
         sum+=(double) kernel->values[i];
         magnitude+=fabs((double) kernel->values[i]);
       }
-  return(fabs(sum) <= (MagickEpsilon*MagickMax(magnitude,1.0)) ? MagickTrue :
-    MagickFalse);
+  return(IsZeroSum(sum,magnitude));
 }
 
 static inline double ConvolveGamma(const double gamma,
@@ -3015,75 +3025,619 @@ static ssize_t MorphologyExtremaPrimitive(const Image *image,
 }
 
 /*
-  ConvolveSamples() computes the weighted sums of adjacent samples together, so
-  the compiler can vectorize the loop.  The sums add their terms in the order of
-  the reflected kernel.
+  A kernel term is an element of the kernel that takes part in a primitive.  Its
+  position is relative to the top left of the neighborhood, as an offset of
+  pixels and of samples.
 */
-#define ConvolveExtent  64
-
-static void ConvolveSamples(const KernelInfo *kernel,const double bias,
-  const size_t channels,const size_t stride,const Quantum *magick_restrict p,
-  double *magick_restrict sums)
+typedef struct _KernelTerm
 {
-  const MagickRealType
-    *magick_restrict k;
+  MagickRealType
+    value;
+
+  ssize_t
+    column,
+    row,
+    pixel,
+    sample;
+} KernelTerm;
+
+/*
+  How a primitive applies to an image, see AcquireMorphologyInfo().
+*/
+typedef struct _MorphologyInfo
+{
+  const Image
+    *image,
+    *morphology_image;
+
+  double
+    bias;
+
+  KernelTerm
+    *terms;
+
+  MagickBooleanType
+    blend,           /* does alpha blending apply to any channel? */
+    blends[MaxPixelChannels],  /* does alpha blending apply to this channel? */
+    updates[MaxPixelChannels], /* does the primitive apply to this channel? */
+    zero_sum;
+
+  MorphologyMethod
+    method;
+
+  OffsetInfo
+    offset;
+
+  size_t
+    channels,
+    foreground,      /* number of (hit and miss) terms that are foreground */
+    number_terms,
+    number_updates,  /* number of channels the primitive applies to */
+    region_channels; /* values per pixel of a region, zero if not needed */
+
+  ssize_t
+    alpha_offset,
+    offsets[MaxPixelChannels];  /* offset in a morphology image pixel or -1 */
+} MorphologyInfo;
+
+static inline MagickBooleanType IsIntensityMorphology(
+  const MorphologyMethod method)
+{
+  return((method == ErodeIntensityMorphology) ||
+    (method == DilateIntensityMorphology) ? MagickTrue : MagickFalse);
+}
+
+static inline MagickBooleanType IsHitAndMissMorphology(
+  const MorphologyMethod method)
+{
+  return((method == HitAndMissMorphology) || (method == ThinningMorphology) ||
+    (method == ThickenMorphology) ? MagickTrue : MagickFalse);
+}
+
+static size_t GetKernelTerms(const KernelInfo *kernel,
+  const MagickBooleanType reflect,const double minimum,const double maximum,
+  const size_t channels,const size_t columns,KernelTerm *terms)
+{
+  size_t
+    number_terms = 0;
 
   ssize_t
     i,
+    n,
     u,
     v;
 
-  k=(&kernel->values[kernel->width*kernel->height-1]);
-  for (i=0; i < ConvolveExtent; i++)
-    sums[i]=bias;
+  /*
+    Get the elements with a value in the range, in the order of the neighborhood.
+  */
+  n=(ssize_t) (kernel->width*kernel->height);
+  i=0;
   for (v=0; v < (ssize_t) kernel->height; v++)
-  {
-    const Quantum
-      *magick_restrict pixels = p+v*(ssize_t) stride;
-
     for (u=0; u < (ssize_t) kernel->width; u++)
     {
       const MagickRealType
-        weight = *k--;
+        value = kernel->values[reflect != MagickFalse ? n-i-1 : i];
 
-      if (!IsNaN(weight))
-        for (i=0; i < ConvolveExtent; i++)
-          sums[i]+=weight*(double) pixels[i];
-      pixels+=(ptrdiff_t) channels;
+      i++;
+      if (IsNaN(value) || (value < minimum) || (value > maximum))
+        continue;
+      terms[number_terms].value=value;
+      terms[number_terms].column=u;
+      terms[number_terms].row=v;
+      terms[number_terms].pixel=v*(ssize_t) columns+u;
+      terms[number_terms].sample=terms[number_terms].pixel*(ssize_t) channels;
+      number_terms++;
+    }
+  return(number_terms);
+}
+
+static KernelTerm *AcquireKernelTerms(const KernelInfo *kernel)
+{
+  return((KernelTerm *) AcquireQuantumMemory(kernel->width*kernel->height,
+    sizeof(KernelTerm)));
+}
+
+static MagickBooleanType AcquireMorphologyInfo(const Image *image,
+  const Image *morphology_image,const MorphologyMethod method,
+  const KernelInfo *kernel,const double bias,const size_t columns,
+  MorphologyInfo *info)
+{
+  MagickBooleanType
+    reflect;
+
+  ssize_t
+    i;
+
+  /*
+    Resolve everything that is the same for each pixel.  Columns is the width of
+    the region that holds the neighborhoods.
+  */
+  (void) memset(info,0,sizeof(*info));
+  info->image=image;
+  info->morphology_image=morphology_image;
+  info->method=method;
+  info->bias=bias;
+  info->channels=GetPixelChannels(image);
+  for (i=0; i < (ssize_t) info->channels; i++)
+  {
+    const PixelChannel
+      channel = GetPixelChannelChannel(image,i);
+
+    const PixelTrait
+      traits = GetPixelChannelTraits(image,channel),
+      morphology_traits = GetPixelChannelTraits(morphology_image,channel);
+
+    info->offsets[i]=(-1);
+    if ((traits == UndefinedPixelTrait) ||
+        (morphology_traits == UndefinedPixelTrait))
+      continue;
+    info->offsets[i]=GetPixelChannelOffset(morphology_image,channel);
+    if ((traits & CopyPixelTrait) != 0)
+      continue;
+    info->updates[i]=MagickTrue;
+    info->number_updates++;
+    if ((method == ConvolveMorphology) &&
+        (channel != AlphaPixelChannel) &&
+        ((image->alpha_trait & BlendPixelTrait) != 0) &&
+        ((morphology_traits & BlendPixelTrait) != 0))
+      {
+        info->blends[i]=MagickTrue;
+        info->blend=MagickTrue;
+      }
+  }
+  info->alpha_offset=GetPixelChannelOffset(image,AlphaPixelChannel);
+  if (IsIntensityMorphology(method) != MagickFalse)
+    info->region_channels=1;
+  if (method == ConvolveMorphology)
+    {
+      info->region_channels=info->channels;
+      info->zero_sum=IsZeroSumKernel(kernel);
+    }
+  /*
+    Some methods (including convolve) use a kernel that is reflected about its
+    origin.
+  */
+  reflect=(method == ConvolveMorphology) ||
+    (method == DilateIntensityMorphology) ||
+    (method == IterativeDistanceMorphology) ? MagickTrue : MagickFalse;
+  info->offset.x=kernel->x;
+  info->offset.y=kernel->y;
+  if (reflect != MagickFalse)
+    {
+      info->offset.x=(ssize_t) kernel->width-kernel->x-1;
+      info->offset.y=(ssize_t) kernel->height-kernel->y-1;
+    }
+  info->terms=AcquireKernelTerms(kernel);
+  if (info->terms == (KernelTerm *) NULL)
+    return(MagickFalse);
+  if (IsHitAndMissMorphology(method) != MagickFalse)
+    {
+      /*
+        Zero is background, one is foreground.  Anything between, or NaN, is not
+        relevant.
+      */
+      info->foreground=GetKernelTerms(kernel,reflect,nextafter(0.7,1.0),
+        HUGE_VAL,info->channels,columns,info->terms);
+      info->number_terms=info->foreground+GetKernelTerms(kernel,reflect,
+        -HUGE_VAL,nextafter(0.3,0.0),info->channels,columns,info->terms+
+        info->foreground);
+      return(MagickTrue);
+    }
+  info->number_terms=GetKernelTerms(kernel,reflect,
+    IsIntensityMorphology(method) != MagickFalse ? 0.5 : -HUGE_VAL,HUGE_VAL,
+    info->channels,columns,info->terms);
+  return(MagickTrue);
+}
+
+/*
+  The methods below compute at most MorphologyTile adjacent samples together.
+  They are inlined for a tile of constant size, so the compiler vectorizes the
+  loops, and for the remaining samples of a row.
+*/
+static inline void ConvolveSamples(const MorphologyInfo *info,
+  const double *magick_restrict p,const size_t step,const size_t samples,
+  double *magick_restrict pixels)
+{
+  double
+    sums[MorphologyTile];
+
+  size_t
+    i,
+    j;
+
+  /*
+    Weighted sum of the neighborhood, for every step samples.
+  */
+  for (i=0; i < samples; i++)
+    sums[i]=0.0;
+  for (j=0; j < info->number_terms; j++)
+  {
+    const double
+      *magick_restrict r = p+info->terms[j].sample,
+      value = (double) info->terms[j].value;
+
+    for (i=0; i < samples; i++)
+      sums[i]+=value*r[i*step];
+  }
+  for (i=0; i < samples; i++)
+    pixels[i*step]=sums[i];
+}
+
+static void ConvolveRow(const MorphologyInfo *info,
+  const double *magick_restrict p,const size_t columns,
+  double *magick_restrict pixels)
+{
+  const size_t
+    samples = columns*info->channels;
+
+  size_t
+    i,
+    x;
+
+  if ((2*info->number_updates) >= info->channels)
+    {
+      for (i=0; (i+MorphologyTile) <= samples; i+=MorphologyTile)
+        ConvolveSamples(info,p+i,1,MorphologyTile,pixels+i);
+      if (i < samples)
+        ConvolveSamples(info,p+i,1,samples-i,pixels+i);
+      return;
+    }
+  /*
+    Most channels do not change: only convolve those that do.
+  */
+  for (i=0; i < info->channels; i++)
+  {
+    if ((info->updates[i] == MagickFalse) &&
+        ((info->blend == MagickFalse) || ((ssize_t) i != info->alpha_offset)))
+      continue;
+    for (x=0; x < columns; x+=MorphologyTile)
+      ConvolveSamples(info,p+x*info->channels+i,info->channels,
+        MagickMin(MorphologyTile,columns-x),pixels+x*info->channels+i);
+  }
+}
+
+static inline void HitAndMissSamples(const MorphologyInfo *info,
+  const Quantum *magick_restrict p,const size_t samples,
+  double *magick_restrict pixels)
+{
+  Quantum
+    maximum[MorphologyTile],
+    minimum[MorphologyTile];
+
+  size_t
+    i,
+    j;
+
+  /*
+    Minimum of the foreground minus the maximum of the background, or zero if
+    negative.
+  */
+  for (i=0; i < samples; i++)
+  {
+    maximum[i]=(Quantum) 0;
+    minimum[i]=QuantumRange;
+  }
+  for (j=0; j < info->foreground; j++)
+  {
+    const Quantum
+      *magick_restrict r = p+info->terms[j].sample;
+
+    for (i=0; i < samples; i++)
+      minimum[i]=r[i] < minimum[i] ? r[i] : minimum[i];
+  }
+  for ( ; j < info->number_terms; j++)
+  {
+    const Quantum
+      *magick_restrict r = p+info->terms[j].sample;
+
+    for (i=0; i < samples; i++)
+      maximum[i]=r[i] > maximum[i] ? r[i] : maximum[i];
+  }
+  for (i=0; i < samples; i++)
+  {
+    pixels[i]=(double) minimum[i]-(double) maximum[i];
+    if (pixels[i] < 0.0)
+      pixels[i]=0.0;
+  }
+}
+
+static inline void DistanceSamples(const KernelTerm *terms,
+  const size_t number_terms,const Quantum *magick_restrict p,
+  const size_t samples,double *magick_restrict pixels)
+{
+  size_t
+    i,
+    j;
+
+  /*
+    Minimum of the given pixels, and the neighborhood plus the kernel values.
+  */
+  for (j=0; j < number_terms; j++)
+  {
+    const MagickRealType
+      value = terms[j].value;
+
+    const Quantum
+      *magick_restrict r = p+terms[j].sample;
+
+    for (i=0; i < samples; i++)
+    {
+      const double
+        distance = (double) (r[i]+value);
+
+      pixels[i]=distance < pixels[i] ? distance : pixels[i];
     }
   }
+}
+
+static void DistanceRow(const KernelTerm *terms,const size_t number_terms,
+  const Quantum *magick_restrict p,const size_t samples,
+  double *magick_restrict pixels)
+{
+  size_t
+    i;
+
+  for (i=0; (i+MorphologyTile) <= samples; i+=MorphologyTile)
+    DistanceSamples(terms,number_terms,p+i,MorphologyTile,pixels+i);
+  if (i < samples)
+    DistanceSamples(terms,number_terms,p+i,samples-i,pixels+i);
+}
+
+static void SetMorphologyRegion(const MorphologyInfo *info,
+  const Quantum *magick_restrict p,const size_t number_pixels,
+  double *magick_restrict region)
+{
+  size_t
+    i,
+    x;
+
+  /*
+    Get the values that each neighborhood of a pixel shares, to compute them
+    once: the intensity of a pixel, or its samples multiplied by alpha.
+  */
+  if (IsIntensityMorphology(info->method) != MagickFalse)
+    {
+      for (x=0; x < number_pixels; x++)
+      {
+        region[x]=(double) GetPixelIntensity(info->image,p);
+        p+=(ptrdiff_t) info->channels;
+      }
+      return;
+    }
+  if (info->blend == MagickFalse)
+    {
+      for (i=0; i < (number_pixels*info->channels); i++)
+        region[i]=(double) p[i];
+      return;
+    }
+  for (x=0; x < number_pixels; x++)
+  {
+    const double
+      alpha = QuantumScale*(double) p[info->alpha_offset];
+
+    for (i=0; i < info->channels; i++)
+      region[i]=(info->blends[i] != MagickFalse ? alpha : 1.0)*(double) p[i];
+    p+=(ptrdiff_t) info->channels;
+    region+=(ptrdiff_t) info->channels;
+  }
+}
+
+static size_t MorphologyIntensityRow(const MorphologyInfo *info,
+  const Quantum *magick_restrict p,const double *magick_restrict region,
+  const ssize_t center,const size_t columns,Quantum *magick_restrict q)
+{
+  size_t
+    changes = 0,
+    x;
+
+  /*
+    Replace a pixel with the first pixel of minimum or maximum intensity.
+  */
+  for (x=0; x < columns; x++)
+  {
+    const Quantum
+      *magick_restrict r = p+center;
+
+    double
+      intensity = 0.0;
+
+    size_t
+      i,
+      j;
+
+    for (j=0; j < info->number_terms; j++)
+    {
+      const double
+        weight = region[info->terms[j].pixel];
+
+      if ((j == 0) || (info->method == ErodeIntensityMorphology ?
+          weight < intensity : weight > intensity))
+        {
+          intensity=weight;
+          r=p+info->terms[j].sample;
+        }
+    }
+    for (i=0; i < info->channels; i++)
+    {
+      if (info->offsets[i] < 0)
+        continue;
+      if (info->updates[i] == MagickFalse)
+        {
+          q[info->offsets[i]]=p[center+(ssize_t) i];
+          continue;
+        }
+      if (r[i] != p[center+(ssize_t) i])
+        changes++;
+      q[info->offsets[i]]=r[i];
+    }
+    p+=(ptrdiff_t) info->channels;
+    q+=(ptrdiff_t) GetPixelChannels(info->morphology_image);
+    region++;
+  }
+  return(changes);
+}
+
+static size_t MorphologyRow(const MorphologyInfo *info,
+  const Quantum *magick_restrict p,const double *magick_restrict region,
+  const ssize_t center,const size_t columns,double *magick_restrict pixels,
+  Quantum *magick_restrict q)
+{
+  const size_t
+    samples = columns*info->channels;
+
+  size_t
+    changes = 0,
+    i,
+    x;
+
+  /*
+    Apply the primitive to a row of pixels and return the number of samples that
+    changed.  P is the neighborhood of the first pixel, whose origin is at the
+    center offset.  Pixels is a buffer for the results.
+  */
+  if (IsIntensityMorphology(info->method) != MagickFalse)
+    return(MorphologyIntensityRow(info,p,region,center,columns,q));
+  switch (info->method)
+  {
+    case ConvolveMorphology:
+    {
+      ConvolveRow(info,region,columns,pixels);
+      break;
+    }
+    case IterativeDistanceMorphology:
+    {
+      /*
+        Compute the iterative distance from the black edge of a white shape: the
+        minimum of the neighborhood after adding the kernel values to it.
+      */
+      for (i=0; i < samples; i++)
+        pixels[i]=(double) p[center+(ssize_t) i];
+      DistanceRow(info->terms,info->number_terms,p,samples,pixels);
+      break;
+    }
+    default:
+    {
+      for (i=0; (i+MorphologyTile) <= samples; i+=MorphologyTile)
+        HitAndMissSamples(info,p+i,MorphologyTile,pixels+i);
+      if (i < samples)
+        HitAndMissSamples(info,p+i,samples-i,pixels+i);
+      break;
+    }
+  }
+  p+=center;
+  for (x=0; x < columns; x++)
+  {
+    double
+      gamma = 1.0;
+
+    /*
+      The convolved alpha channel is the sum of the alpha region.
+    */
+    if (info->blend != MagickFalse)
+      gamma=ConvolveGamma(QuantumScale*pixels[info->alpha_offset],
+        info->zero_sum);
+    for (i=0; i < info->channels; i++)
+    {
+      double
+        pixel;
+
+      Quantum
+        quantum;
+
+      if (info->offsets[i] < 0)
+        continue;
+      if (info->updates[i] == MagickFalse)
+        {
+          q[info->offsets[i]]=p[i];
+          continue;
+        }
+      pixel=pixels[i];
+      switch (info->method)
+      {
+        case ConvolveMorphology:
+        {
+          if (info->blends[i] != MagickFalse)
+            pixel*=gamma;
+          pixel+=info->bias;
+          break;
+        }
+        /*
+          Do not thin a pixel below black, nor thicken it above white.
+          Otherwise a HDRI pixel changes every iteration and iterations=-1 never
+          converges.
+        */
+        case ThinningMorphology:
+        {
+          pixel=(double) p[i]-MagickMin(pixel,MagickMax((double) p[i],0.0));
+          break;
+        }
+        case ThickenMorphology:
+        {
+          pixel=(double) p[i]+MagickMin(pixel,MagickMax((double) QuantumRange-
+            (double) p[i],0.0));
+          break;
+        }
+        default:
+          break;
+      }
+      /*
+        Compare the stored pixel, otherwise rounding counts as a change.
+      */
+      quantum=ClampToQuantum(pixel);
+      if (quantum != p[i])
+        changes++;
+      q[info->offsets[i]]=quantum;
+    }
+    p+=(ptrdiff_t) info->channels;
+    q+=(ptrdiff_t) GetPixelChannels(info->morphology_image);
+    pixels+=(ptrdiff_t) info->channels;
+  }
+  return(changes);
 }
 
 static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   const MorphologyMethod method,const KernelInfo *kernel,const double bias,
   ExceptionInfo *exception)
 {
+#define ColumnBlockExtent  32
+
   CacheView
     *image_view,
     *morphology_view;
 
+  const MagickBooleanType
+    vertical = (method == ConvolveMorphology) && (kernel->width == 1) ?
+      MagickTrue : MagickFalse;
+
+  double
+    *buffers;
+
+  int
+    number_threads;
+
   MagickBooleanType
-    batch,
-    status,
-    zero_sum;
+    status;
 
   MagickOffsetType
     progress;
 
-  OffsetInfo
-    offset;
-
-  ssize_t
-    y;
+  MorphologyInfo
+    info;
 
   size_t
+    block_extent,
     changed,
+    columns,
+    extent,
+    height,
+    samples,
+    span,
     width;
 
-  /*
-    Some methods (including convolve) needs to use a reflected kernel.
-    Adjust 'origin' offsets to loop though kernel as a reflection.
-  */
+  ssize_t
+    center,
+    n;
+
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   assert(morphology_image != (Image *) NULL);
@@ -3092,213 +3646,162 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   assert(kernel->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
-  if ((method == ErodeMorphology) || (method == DilateMorphology))
-    return(MorphologyExtremaPrimitive(image,morphology_image,method,kernel,
-      exception));
-  status=MagickTrue;
-  progress=0;
-  image_view=AcquireVirtualCacheView(image,exception);
-  morphology_view=AcquireAuthenticCacheView(morphology_image,exception);
-  width=image->columns+kernel->width-1;
-  offset.x=0;
-  offset.y=0;
   switch (method)
   {
+    case ErodeMorphology:
+    case DilateMorphology:
+      return(MorphologyExtremaPrimitive(image,morphology_image,method,kernel,
+        exception));
     case ConvolveMorphology:
+    case ErodeIntensityMorphology:
     case DilateIntensityMorphology:
     case IterativeDistanceMorphology:
-    {
-      /*
-        Kernel needs to use a reflection about origin.
-      */
-      offset.x=(ssize_t) kernel->width-kernel->x-1;
-      offset.y=(ssize_t) kernel->height-kernel->y-1;
-      break;
-    }
-    case ErodeIntensityMorphology:
     case HitAndMissMorphology:
     case ThinningMorphology:
     case ThickenMorphology:
-    {
-      /*
-        Use kernel as is, not reflection required.
-      */
-      offset.x=kernel->x;
-      offset.y=kernel->y;
       break;
-    }
     default:
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "InvalidOption","`%s'","not a primitive morphology method");
-      morphology_view=DestroyCacheView(morphology_view);
-      image_view=DestroyCacheView(image_view);
       return(-1);
     }
   }
-  changed=0;
-  zero_sum=MagickFalse;
-  if (method == ConvolveMorphology)
-    zero_sum=IsZeroSumKernel(kernel);
   /*
-    Convolve samples together if at least half of the channels change.
+    A block is a number of rows.  Special handling (for speed) of vertical (blur)
+    kernels: a block is a number of columns, as each pixel needs a lot of rows.
+    Do not use a single column: a strided single-column transfer is a cache miss
+    per pixel in memory and a system call per pixel on disk.
   */
-  batch=((image->alpha_trait & BlendPixelTrait) == 0) &&
-    ((2*GetImageChannels(image)) >= GetPixelChannels(image)) ? MagickTrue :
-    MagickFalse;
-  if ((method == ConvolveMorphology) && (kernel->width == 1))
+  if (vertical != MagickFalse)
     {
-#define ColumnBlockExtent  32
+      span=image->columns;
+      number_threads=GetMagickNumberThreads(image,morphology_image,span,1);
+      block_extent=ColumnBlockExtent;
+      columns=MagickMin(block_extent,span);
+      width=columns;
+      height=image->rows+kernel->height-1;
+    }
+  else
+    {
+      span=image->rows;
+      number_threads=GetMagickNumberThreads(image,morphology_image,span,1);
+      block_extent=MagickMax((span+(size_t) number_threads-1)/(size_t)
+        number_threads,1);
+      columns=image->columns;
+      width=columns+kernel->width-1;
+      height=kernel->height;
+    }
+  /*
+    Each thread has a buffer for a row of results and the values of a region.
+  */
+  buffers=(double *) NULL;
+  samples=0;
+  extent=0;
+  if (AcquireMorphologyInfo(image,morphology_image,method,kernel,bias,width,
+      &info) != MagickFalse)
+    {
+      size_t
+        region_extent = 0;
 
-      ssize_t
-        x;
-
-      /*
-        Special handling (for speed) of vertical (blur) kernels.  This performs
-        its handling in columns rather than in rows.  This is only done
-        for convolve as it is the only method that generates very large 1-D
-        vertical kernels (such as a 'BlurKernel').  Process a block of columns
-        at a time: a strided single-column transfer is a cache miss per pixel
-        in memory and a system call per pixel on disk.
-     */
+      samples=columns*info.channels;
+      if ((HeapOverflowSanityCheckGetSize(width*MagickMax(
+            info.region_channels,1),height,&region_extent) == MagickFalse) &&
+          (region_extent < ((size_t) MAGICK_SSIZE_MAX-samples)))
+        {
+          extent=samples+(info.region_channels != 0 ? region_extent : 0);
+          if (HeapOverflowSanityCheckGetSize(extent,sizeof(*buffers),
+              &region_extent) == MagickFalse)
+            buffers=(double *) AcquireQuantumMemory((size_t) number_threads,
+              region_extent);
+        }
+    }
+  if (buffers == (double *) NULL)
+    {
+      if (info.terms != (KernelTerm *) NULL)
+        info.terms=(KernelTerm *) RelinquishMagickMemory(info.terms);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return(-1);
+    }
+  center=((ssize_t) width*info.offset.y+info.offset.x)*(ssize_t) info.channels;
+  status=MagickTrue;
+  progress=0;
+  changed=0;
+  image_view=AcquireVirtualCacheView(image,exception);
+  morphology_view=AcquireAuthenticCacheView(morphology_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static) shared(changed,progress,status) \
-        magick_number_threads(image,morphology_image,image->columns,1)
+  #pragma omp parallel for schedule(static) shared(changed,progress,status) \
+    num_threads(number_threads)
 #endif
-      for (x=0; x < (ssize_t) image->columns; x+=ColumnBlockExtent)
+  for (n=0; n < (ssize_t) span; n+=(ssize_t) block_extent)
+  {
+    const int
+      id = GetOpenMPThreadId();
+
+    const size_t
+      block = MagickMin(block_extent,span-(size_t) n);
+
+    double
+      *pixels,
+      *region;
+
+    size_t
+      changes = 0,
+      region_row;
+
+    ssize_t
+      y;
+
+    if (status == MagickFalse)
+      continue;
+    pixels=buffers+(size_t) id*extent;
+    region=pixels+samples;
+    if (vertical != MagickFalse)
       {
-        const size_t
-          block_extent = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
-
-        const ssize_t
-          samples = batch == MagickFalse ? 0 : (ssize_t) (image->rows*
-            block_extent*GetPixelChannels(image));
-
-        double
-          sums[ConvolveExtent];
-
-        size_t
-          changes = 0;
-
         const Quantum
           *magick_restrict p;
 
         Quantum
           *magick_restrict q;
 
-        ssize_t
-          center,
-          first = -ConvolveExtent,
-          r;
+        const ssize_t
+          stride = (ssize_t) width;
 
-        if (status == MagickFalse)
-          continue;
-        p=GetCacheViewVirtualPixels(image_view,x,-offset.y,block_extent,image->rows+
-          kernel->height-1,exception);
-        q=GetCacheViewAuthenticPixels(morphology_view,x,0,block_extent,morphology_image->rows,
+        /*
+          The neighborhoods assume a region of the same width, so the last block
+          includes some of the previous one.
+        */
+        const ssize_t
+          x = MagickMin(n,(ssize_t) (span-width)),
+          skip = n-x;
+
+        p=GetCacheViewVirtualPixels(image_view,x,-info.offset.y,width,height,
+          exception);
+        q=GetCacheViewAuthenticPixels(morphology_view,n,0,block,image->rows,
           exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
             continue;
           }
-        center=(ssize_t) (GetPixelChannels(image)*block_extent)*offset.y;
-        for (r=0; r < (ssize_t) (image->rows*block_extent); r++)
+        if (info.region_channels != 0)
+          SetMorphologyRegion(&info,p,width*height,region);
+        for (y=0; y < (ssize_t) image->rows; y++)
         {
-          ssize_t
-            i;
+          const ssize_t
+            offset = (y*stride+skip)*(ssize_t) info.channels;
 
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            double
-              alpha,
-              gamma,
-              pixel;
-
-            PixelChannel
-              channel;
-
-            PixelTrait
-              morphology_traits,
-              traits;
-
-            const MagickRealType
-              *magick_restrict k;
-
-            const Quantum
-              *magick_restrict pixels;
-
-            ssize_t
-              v;
-
-            channel=GetPixelChannelChannel(image,i);
-            traits=GetPixelChannelTraits(image,channel);
-            morphology_traits=GetPixelChannelTraits(morphology_image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                (morphology_traits == UndefinedPixelTrait))
-              continue;
-            if ((traits & CopyPixelTrait) != 0)
-              {
-                SetPixelChannel(morphology_image,channel,p[center+i],q);
-                continue;
-              }
-            k=(&kernel->values[kernel->height-1]);
-            pixels=p;
-            pixel=bias;
-            gamma=1.0;
-            if (samples >= ConvolveExtent)
-              {
-                const ssize_t
-                  n = r*(ssize_t) GetPixelChannels(image)+i;
-
-                if (n >= (first+ConvolveExtent))
-                  {
-                    first=MagickMin(n,samples-ConvolveExtent);
-                    ConvolveSamples(kernel,bias,GetPixelChannels(image),
-                      block_extent*GetPixelChannels(image),p+i-(n-first),sums);
-                  }
-                pixel=sums[n-first];
-              }
-            else if (((image->alpha_trait & BlendPixelTrait) == 0) ||
-                ((morphology_traits & BlendPixelTrait) == 0))
-              for (v=0; v < (ssize_t) kernel->height; v++)
-              {
-                if (!IsNaN(*k))
-                  pixel+=(*k)*(double) pixels[i];
-                k--;
-                pixels+=(ptrdiff_t) (GetPixelChannels(image)*block_extent);
-              }
-            else
-              {
-                gamma=0.0;
-                for (v=0; v < (ssize_t) kernel->height; v++)
-                {
-                  if (!IsNaN(*k))
-                    {
-                      alpha=(double) (QuantumScale*(double)
-                        GetPixelAlpha(image,pixels));
-                      pixel+=alpha*(*k)*(double) pixels[i];
-                      gamma+=alpha*(*k);
-                    }
-                  k--;
-                  pixels+=(ptrdiff_t) (GetPixelChannels(image)*block_extent);
-                }
-              }
-            if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
-              changes++;
-            gamma=ConvolveGamma(gamma,zero_sum);
-            SetPixelChannel(morphology_image,channel,ClampToQuantum(gamma*
-              pixel),q);
-          }
-          p+=(ptrdiff_t) GetPixelChannels(image);
-          q+=(ptrdiff_t) GetPixelChannels(morphology_image);
+          changes+=MorphologyRow(&info,p+offset,info.region_channels != 0 ?
+            region+offset : (const double *) NULL,center,block,pixels,q);
+          q+=(ptrdiff_t) (block*GetPixelChannels(morphology_image));
         }
+        if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
+          status=MagickFalse;
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
         #pragma omp atomic
 #endif
         changed+=changes;
-        if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
-          status=MagickFalse;
         if (image->progress_monitor != (MagickProgressMonitor) NULL)
           {
             MagickBooleanType
@@ -3307,418 +3810,85 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
             #pragma omp atomic
 #endif
-            progress+=block_extent;
-            proceed=SetImageProgress(image,MorphologyTag,progress,
-              image->columns);
+            progress+=(MagickOffsetType) block;
+            proceed=SetImageProgress(image,MorphologyTag,progress,span);
             if (proceed == MagickFalse)
               status=MagickFalse;
           }
-      }
-      morphology_image->type=image->type;
-      morphology_view=DestroyCacheView(morphology_view);
-      image_view=DestroyCacheView(image_view);
-      return(status ? ChangedPixels(image,changed) : -1);
-    }
-  /*
-    Normal handling of horizontal or rectangular kernels (row by row).
-  */
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(changed,progress,status) \
-    magick_number_threads(image,morphology_image,image->rows,1)
-#endif
-  for (y=0; y < (ssize_t) image->rows; y++)
-  {
-    const ssize_t
-      samples = batch == MagickFalse ? 0 : (ssize_t) (image->columns*
-        GetPixelChannels(image));
-
-    double
-      sums[ConvolveExtent];
-
-    size_t
-      changes = 0;
-
-    const Quantum
-      *magick_restrict p;
-
-    Quantum
-      *magick_restrict q;
-
-    ssize_t
-      x;
-
-    ssize_t
-      center,
-      first = -ConvolveExtent;
-
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(image_view,-offset.x,y-offset.y,width,
-      kernel->height,exception);
-    q=GetCacheViewAuthenticPixels(morphology_view,0,y,morphology_image->columns,
-      1,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      {
-        status=MagickFalse;
         continue;
       }
-    center=(ssize_t) ((ssize_t) GetPixelChannels(image)*(ssize_t) width*
-      offset.y+(ssize_t) GetPixelChannels(image)*offset.x);
-    for (x=0; x < (ssize_t) image->columns; x++)
+    region_row=width*info.region_channels;
+    for (y=n; y < (n+(ssize_t) block); y++)
     {
-      ssize_t
-        i;
+      const Quantum
+        *magick_restrict p;
 
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        double
-          alpha,
-          gamma,
-          intensity,
-          maximum,
-          minimum,
-          pixel;
+      Quantum
+        *magick_restrict q;
 
-        PixelChannel
-          channel;
-
-        PixelTrait
-          morphology_traits,
-          traits;
-
-        const MagickRealType
-          *magick_restrict k;
-
-        const Quantum
-          *magick_restrict pixels,
-          *magick_restrict quantum_pixels;
-
-        ssize_t
-          u;
-
-        ssize_t
-          v;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        morphology_traits=GetPixelChannelTraits(morphology_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (morphology_traits == UndefinedPixelTrait))
-          continue;
-        if ((traits & CopyPixelTrait) != 0)
-          {
-            SetPixelChannel(morphology_image,channel,p[center+i],q);
-            continue;
-          }
-        pixels=p;
-        quantum_pixels=(const Quantum *) NULL;
-        maximum=0.0;
-        minimum=(double) QuantumRange;
-        switch (method)
+      if (status == MagickFalse)
+        break;
+      p=GetCacheViewVirtualPixels(image_view,-info.offset.x,y-info.offset.y,
+        width,height,exception);
+      q=GetCacheViewAuthenticPixels(morphology_view,0,y,
+        morphology_image->columns,1,exception);
+      if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
         {
-          case ConvolveMorphology:
-          {
-            pixel=bias;
-            break;
-          }
-          default:
-          {
-            pixel=(double) p[center+i];
-            break;
-          }
+          status=MagickFalse;
+          break;
         }
-        gamma=1.0;
-        switch (method)
+      if (region_row != 0)
         {
-          case ConvolveMorphology:
-          {
-            /*
-               Weighted Average of pixels using reflected kernel
+          size_t
+            rows = 0;
 
-               For correct working of this operation for asymmetrical kernels,
-               the kernel needs to be applied in its reflected form.  That is
-               its values needs to be reversed.
-
-               Correlation is actually the same as this but without reflecting
-               the kernel, and thus 'lower-level' that Convolution.  However as
-               Convolution is the more common method used, and it does not
-               really cost us much in terms of processing to use a reflected
-               kernel, so it is Convolution that is implemented.
-
-               Correlation will have its kernel reflected before calling this
-               function to do a Convolve.
-
-               For more details of Correlation vs Convolution see
-                 http://www.cs.umd.edu/~djacobs/CMSC426/Convolution.pdf
-            */
-            if (samples >= ConvolveExtent)
-              {
-                const ssize_t
-                  n = x*(ssize_t) GetPixelChannels(image)+i;
-
-                if (n >= (first+ConvolveExtent))
-                  {
-                    first=MagickMin(n,samples-ConvolveExtent);
-                    ConvolveSamples(kernel,bias,GetPixelChannels(image),
-                      width*GetPixelChannels(image),p+i-(n-first),sums);
-                  }
-                pixel=sums[n-first];
-                break;
-              }
-            k=(&kernel->values[kernel->width*kernel->height-1]);
-            if (((image->alpha_trait & BlendPixelTrait) == 0) ||
-                ((morphology_traits & BlendPixelTrait) == 0))
-              {
-                /*
-                  No alpha blending.
-                */
-                for (v=0; v < (ssize_t) kernel->height; v++)
-                {
-                  for (u=0; u < (ssize_t) kernel->width; u++)
-                  {
-                    if (!IsNaN(*k))
-                      pixel+=(*k)*(double) pixels[i];
-                    k--;
-                    pixels+=(ptrdiff_t) GetPixelChannels(image);
-                  }
-                  pixels+=(image->columns-1)*GetPixelChannels(image);
-                }
-                break;
-              }
-            /*
-              Alpha blending.
-            */
-            gamma=0.0;
-            for (v=0; v < (ssize_t) kernel->height; v++)
+          /*
+            All but the last row were part of the previous neighborhoods.
+          */
+          if (y > n)
             {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    alpha=(double) (QuantumScale*(double)
-                      GetPixelAlpha(image,pixels));
-                    pixel+=alpha*(*k)*(double) pixels[i];
-                    gamma+=alpha*(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
+              rows=height-1;
+              (void) memmove(region,region+region_row,rows*region_row*
+                sizeof(*region));
             }
-            break;
-          }
-          case HitAndMissMorphology:
-          case ThinningMorphology:
-          case ThickenMorphology:
-          {
-            /*
-               Minimum of foreground pixel minus maximum of background pixels.
-
-               The kernel is not reflected for this operation, and consists
-               of both foreground and background pixel neighbourhoods, 0.0 for
-               background, and 1.0 for foreground with either Nan or 0.5 values
-               for don't care.
-
-               This never produces a meaningless negative result.  Such results
-               cause Thinning/Thicken to not work correctly when used against a
-               greyscale image.
-            */
-            k=kernel->values;
-            for (v=0; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (*k > 0.7)
-                      {
-                        if ((double) pixels[i] < minimum)
-                          minimum=(double) pixels[i];
-                      }
-                    else
-                      if (*k < 0.3)
-                        {
-                          if ((double) pixels[i] > maximum)
-                            maximum=(double) pixels[i];
-                        }
-                  }
-                k++;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            minimum-=maximum;
-            if (minimum < 0.0)
-              minimum=0.0;
-            pixel=minimum;
-            if (method == ThinningMorphology)
-              pixel=(double) p[center+i]-minimum;
-            else
-              if (method == ThickenMorphology)
-                pixel=(double) p[center+i]+minimum;
-            break;
-          }
-          case ErodeIntensityMorphology:
-          {
-            /*
-              Select pixel with minimum intensity within kernel neighbourhood.
-
-              The kernel is not reflected for this operation.
-
-              Start above any possible intensity: a neighbourhood of pure
-              white has intensity == QuantumRange (give or take rounding) and
-              would otherwise never be selected, yielding black.
-            */
-            minimum=MagickMaximumValue;
-            k=kernel->values;
-            for (v=0; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k) && (*k >= 0.5))
-                  {
-                    intensity=(double) GetPixelIntensity(image,pixels);
-                    if (intensity < minimum)
-                      {
-                        quantum_pixels=pixels;
-                        pixel=(double) pixels[i];
-                        minimum=intensity;
-                      }
-                  }
-                k++;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            break;
-          }
-          case DilateIntensityMorphology:
-          {
-            /*
-              Select pixel with maximum intensity within kernel neighbourhood.
-
-              The kernel is reflected for this operation.
-
-              Start below any possible intensity (mirrors the Erode case), so
-              an all-black neighbourhood still selects a real neighbour.
-            */
-            maximum=(-MagickMaximumValue);
-            k=(&kernel->values[kernel->width*kernel->height-1]);
-            for (v=0; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k) && (*k >= 0.5))
-                  {
-                    intensity=(double) GetPixelIntensity(image,pixels);
-                    if (intensity > maximum)
-                      {
-                        pixel=(double) pixels[i];
-                        quantum_pixels=pixels;
-                        maximum=intensity;
-                      }
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            break;
-          }
-          case IterativeDistanceMorphology:
-          {
-            /*
-               Compute th iterative distance from black edge of a white image
-               shape.  Essentially white values are decreased to the smallest
-               'distance from edge' it can find.
-
-               It works by adding kernel values to the neighbourhood, and
-               select the minimum value found. The kernel is rotated before
-               use, so kernel distances match resulting distances, when a user
-               provided asymmetric kernel is applied.
-
-               This code is nearly identical to True GrayScale Morphology but
-               not quite.
-
-               GreyDilate Kernel values added, maximum value found Kernel is
-               rotated before use.
-
-               GrayErode:  Kernel values subtracted and minimum value found No
-               kernel rotation used.
-
-               Note the Iterative Distance method is essentially a
-               GrayErode, but with negative kernel values, and kernel rotation
-               applied.
-            */
-            k=(&kernel->values[kernel->width*kernel->height-1]);
-            for (v=0; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (((double) pixels[i]+(*k)) < pixel)
-                      pixel=(double) pixels[i]+(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            break;
-          }
-          case UndefinedMorphology:
-          default:
-            break;
+          SetMorphologyRegion(&info,p+rows*width*info.channels,(height-rows)*
+            width,region+rows*region_row);
         }
-        if (quantum_pixels != (const Quantum *) NULL)
-          {
-            /*
-              Count the change too, otherwise intensity methods always
-              report 0 changes and iterations=-1 stops after one pass.
-            */
-            if (quantum_pixels[i] != p[center+i])
-              changes++;
-            SetPixelChannel(morphology_image,channel,quantum_pixels[i],q);
-            continue;
-          }
-        gamma=ConvolveGamma(gamma,zero_sum);
-        SetPixelChannel(morphology_image,channel,ClampToQuantum(gamma*pixel),q);
-        if (fabs(pixel-(double) p[center+i]) >= MagickEpsilon)
-          changes++;
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(morphology_image);
+      changes+=MorphologyRow(&info,p,region,center,columns,pixels,q);
+      if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
+        status=MagickFalse;
+      if (image->progress_monitor != (MagickProgressMonitor) NULL)
+        {
+          MagickBooleanType
+            proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+          #pragma omp atomic
+#endif
+          progress++;
+          proceed=SetImageProgress(image,MorphologyTag,progress,span);
+          if (proceed == MagickFalse)
+            status=MagickFalse;
+        }
     }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp atomic
 #endif
     changed+=changes;
-    if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,MorphologyTag,progress,image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
-      }
   }
   morphology_view=DestroyCacheView(morphology_view);
   image_view=DestroyCacheView(image_view);
+  if (vertical != MagickFalse)
+    morphology_image->type=image->type;
+  buffers=(double *) RelinquishMagickMemory(buffers);
+  info.terms=(KernelTerm *) RelinquishMagickMemory(info.terms);
   return(status ? ChangedPixels(image,changed) : -1);
 }
 
 /*
-  This is almost identical to the MorphologyPrimitive() function above, but
-  applies the primitive directly to the actual image using two passes, once in
-  each direction, with the results of the previous (and current) row being
+  This computes a distance, like the iterative distance of MorphologyPrimitive()
+  above, but applies the primitive directly to the actual image using two passes,
+  once in each direction, with the results of the previous (and current) row being
   re-used.
 
   That is after each row is 'Sync'ed' into the image, the next row makes use of
@@ -3728,16 +3898,19 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   Because of this 're-use of results' this function can not make use of multi-
   threaded, parallel processing.
 */
-static ssize_t MorphologyPrimitiveDirect(Image *image,
-  const MorphologyMethod method,const KernelInfo *kernel,
+static ssize_t MorphologyPrimitiveDirect(Image *image,const KernelInfo *kernel,
   ExceptionInfo *exception)
 {
-  CacheView
-    *morphology_view,
-    *image_view;
+  double
+    *pixels;
+
+  KernelTerm
+    *row_terms,
+    *terms;
 
   MagickBooleanType
-    status;
+    status,
+    updates[MaxPixelChannels];
 
   MagickOffsetType
     progress;
@@ -3746,11 +3919,15 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
     offset;
 
   size_t
-    width,
-    changed;
+    changed,
+    channels,
+    number_terms,
+    samples,
+    width;
 
   ssize_t
-    y;
+    direction,
+    i;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -3758,366 +3935,198 @@ static ssize_t MorphologyPrimitiveDirect(Image *image,
   assert(kernel->signature == MagickCoreSignature);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
+  /*
+    Kernel reflected about origin.
+  */
+  offset.x=(ssize_t) kernel->width-kernel->x-1;
+  offset.y=(ssize_t) kernel->height-kernel->y-1;
+  width=image->columns+kernel->width-1;
+  channels=GetPixelChannels(image);
+  samples=image->columns*channels;
+  terms=AcquireKernelTerms(kernel);
+  row_terms=AcquireKernelTerms(kernel);
+  pixels=(double *) AcquireQuantumMemory(samples,sizeof(*pixels));
+  if ((terms == (KernelTerm *) NULL) || (row_terms == (KernelTerm *) NULL) ||
+      (pixels == (double *) NULL))
+    {
+      if (row_terms != (KernelTerm *) NULL)
+        row_terms=(KernelTerm *) RelinquishMagickMemory(row_terms);
+      if (terms != (KernelTerm *) NULL)
+        terms=(KernelTerm *) RelinquishMagickMemory(terms);
+      if (pixels != (double *) NULL)
+        pixels=(double *) RelinquishMagickMemory(pixels);
+      (void) ThrowMagickException(exception,GetMagickModule(),
+        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      return(-1);
+    }
+  number_terms=GetKernelTerms(kernel,MagickTrue,-HUGE_VAL,HUGE_VAL,channels,
+    width,terms);
+  for (i=0; i < (ssize_t) channels; i++)
+  {
+    const PixelTrait
+      traits = GetPixelChannelTraits(image,GetPixelChannelChannel(image,i));
+
+    updates[i]=(traits != UndefinedPixelTrait) &&
+      ((traits & CopyPixelTrait) == 0) ? MagickTrue : MagickFalse;
+  }
   status=MagickTrue;
   changed=0;
   progress=0;
-  switch(method)
+  for (direction=1; direction >= -1; direction-=2)
   {
-    case DistanceMorphology:
-    case VoronoiMorphology:
+    CacheView
+      *image_view,
+      *morphology_view;
+
+    size_t
+      first,
+      last,
+      number_row_terms;
+
+    ssize_t
+      n,
+      region_offset,
+      region_rows;
+
+    /*
+      The first pass goes down and only uses the top half of the kernel, the
+      second pass goes up and only uses the bottom half.  Both include the row of
+      the origin.
+    */
+    first=0;
+    last=number_terms;
+    if (direction > 0)
+      {
+        region_offset=offset.y;
+        region_rows=offset.y+1;
+        while ((last > 0) && (terms[last-1].row > offset.y))
+          last--;
+      }
+    else
+      {
+        region_offset=0;
+        region_rows=kernel->y+1;
+        while ((first < last) && (terms[first].row < offset.y))
+          first++;
+        for (i=(ssize_t) first; i < (ssize_t) last; i++)
+          terms[i].sample-=offset.y*(ssize_t) (width*channels);
+      }
+    /*
+      Get the terms that refer to previous pixels of the same row, relative to
+      the origin.
+    */
+    number_row_terms=0;
+    for (i=(ssize_t) first; i < (ssize_t) last; i++)
+      if ((terms[i].row == offset.y) &&
+          (((terms[i].column-offset.x)*direction) < 0))
+        {
+          row_terms[number_row_terms]=terms[i];
+          row_terms[number_row_terms].column-=offset.x;
+          row_terms[number_row_terms].sample=
+            row_terms[number_row_terms].column*(ssize_t) channels;
+          number_row_terms++;
+        }
+    /*
+      Two views into same image, do not thread.
+    */
+    image_view=AcquireVirtualCacheView(image,exception);
+    morphology_view=AcquireAuthenticCacheView(image,exception);
+    for (n=0; n < (ssize_t) image->rows; n++)
     {
+      const Quantum
+        *magick_restrict p;
+
+      const ssize_t
+        y = direction > 0 ? n : (ssize_t) image->rows-n-1;
+
+      Quantum
+        *q;
+
+      ssize_t
+        j,
+        x;
+
       /*
-        Kernel reflected about origin.
+        Read virtual pixels, and authentic pixels, from the same image!  We read
+        using virtual to get virtual pixel handling, but write back into the same
+        image.
       */
-      offset.x=(ssize_t) kernel->width-kernel->x-1;
-      offset.y=(ssize_t) kernel->height-kernel->y-1;
-      break;
-    }
-    default:
-    {
-      offset.x=kernel->x;
-      offset.y=kernel->y;
-      break;
-    }
-  }
-  /*
-    Two views into same image, do not thread.
-  */
-  image_view=AcquireVirtualCacheView(image,exception);
-  morphology_view=AcquireAuthenticCacheView(image,exception);
-  width=image->columns+kernel->width-1;
-  for (y=0; y < (ssize_t) image->rows; y++)
-  {
-    const Quantum
-      *magick_restrict p;
-
-    Quantum
-      *magick_restrict q;
-
-    ssize_t
-      x;
-
-    /*
-      Read virtual pixels, and authentic pixels, from the same image!  We read
-      using virtual to get virtual pixel handling, but write back into the same
-      image.
-
-      Only top half of kernel is processed as we do a single pass downward
-      through the image iterating the distance function as we go.
-    */
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(image_view,-offset.x,y-offset.y,width,(size_t)
-      offset.y+1,exception);
-    q=GetCacheViewAuthenticPixels(morphology_view,0,y,image->columns,1,
-      exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      {
-        status=MagickFalse;
-        continue;
-      }
-    for (x=0; x < (ssize_t) image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        double
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          traits;
-
-        const MagickRealType
-          *magick_restrict k;
-
-        const Quantum
-          *magick_restrict pixels;
-
-        ssize_t
-          u;
-
-        ssize_t
-          v;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
-        if ((traits & CopyPixelTrait) != 0)
-          continue;
-        pixels=p;
-        pixel=(double) QuantumRange;
-        switch (method)
+      if (status == MagickFalse)
+        break;
+      p=GetCacheViewVirtualPixels(image_view,-offset.x,y-region_offset,width,
+        (size_t) region_rows,exception);
+      q=GetCacheViewAuthenticPixels(morphology_view,0,y,image->columns,1,
+        exception);
+      if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
         {
-          case DistanceMorphology:
-          {
-            k=(&kernel->values[kernel->width*kernel->height-1]);
-            for (v=0; v <= offset.y; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (((double) pixels[i]+(*k)) < pixel)
-                      pixel=(double) pixels[i]+(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
-            pixels=q-offset.x*(ssize_t) GetPixelChannels(image);
-            for (u=0; u < offset.x; u++)
-            {
-              if (!IsNaN(*k) && ((x+u-offset.x) >= 0))
-                {
-                  if (((double) pixels[i]+(*k)) < pixel)
-                    pixel=(double) pixels[i]+(*k);
-                }
-              k--;
-              pixels+=(ptrdiff_t) GetPixelChannels(image);
-            }
-            break;
-          }
-          case VoronoiMorphology:
-          {
-            k=(&kernel->values[kernel->width*kernel->height-1]);
-            /*
-              Include the origin row, otherwise the pixel itself is ignored and
-              isolated seeds are lost.
-            */
-            for (v=0; v <= offset.y; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (((double) pixels[i]+(*k)) < pixel)
-                      pixel=(double) pixels[i]+(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
-            pixels=q-offset.x*(ssize_t) GetPixelChannels(image);
-            for (u=0; u < offset.x; u++)
-            {
-              if (!IsNaN(*k) && ((x+u-offset.x) >= 0))
-                {
-                  if (((double) pixels[i]+(*k)) < pixel)
-                    pixel=(double) pixels[i]+(*k);
-                }
-              k--;
-              pixels+=(ptrdiff_t) GetPixelChannels(image);
-            }
-            break;
-          }
-          default:
-            break;
-        }
-        if (fabs(pixel-(double) q[i]) > MagickEpsilon)
-          changed++;
-        q[i]=ClampToQuantum(pixel);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(image);
-    }
-    if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,MorphologyTag,progress,2*image->rows);
-        if (proceed == MagickFalse)
           status=MagickFalse;
-      }
-  }
-  morphology_view=DestroyCacheView(morphology_view);
-  image_view=DestroyCacheView(image_view);
-  /*
-    Do the reverse pass through the image.
-  */
-  image_view=AcquireVirtualCacheView(image,exception);
-  morphology_view=AcquireAuthenticCacheView(image,exception);
-  for (y=(ssize_t) image->rows-1; y >= 0; y--)
-  {
-    const Quantum
-      *magick_restrict p;
-
-    Quantum
-      *magick_restrict q;
-
-    ssize_t
-      x;
-
-    /*
-       Read virtual pixels, and authentic pixels, from the same image.  We
-       read using virtual to get virtual pixel handling, but write back
-       into the same image.
-
-       Only the bottom half of the kernel is processed as we up the image.
-    */
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(image_view,-offset.x,y,width,(size_t)
-      kernel->y+1,exception);
-    q=GetCacheViewAuthenticPixels(morphology_view,0,y,image->columns,1,
-      exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
+          break;
+        }
+      for (i=0; i < (ssize_t) samples; i++)
+        pixels[i]=(double) QuantumRange;
+      DistanceRow(terms+first,last-first,p,samples,pixels);
+      /*
+        Include the results for the previous pixels of this row.
+      */
+      for (j=0; j < (ssize_t) image->columns; j++)
       {
-        status=MagickFalse;
-        continue;
-      }
-    p+=(ptrdiff_t) (image->columns-1)*GetPixelChannels(image);
-    q+=(ptrdiff_t) (image->columns-1)*GetPixelChannels(image);
-    for (x=(ssize_t) image->columns-1; x >= 0; x--)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        double
-          pixel;
-
-        PixelChannel
-          channel;
-
-        PixelTrait
-          traits;
-
-        const MagickRealType
-          *magick_restrict k;
-
-        const Quantum
-          *magick_restrict pixels;
-
-        ssize_t
-          u;
-
-        ssize_t
-          v;
-
-        channel=GetPixelChannelChannel(image,i);
-        traits=GetPixelChannelTraits(image,channel);
-        if (traits == UndefinedPixelTrait)
-          continue;
-        if ((traits & CopyPixelTrait) != 0)
-          continue;
-        pixels=p;
-        pixel=(double) QuantumRange;
-        switch (method)
+        x=direction > 0 ? j : (ssize_t) image->columns-j-1;
+        for (i=0; i < (ssize_t) channels; i++)
         {
-          case DistanceMorphology:
-          {
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
-            for (v=offset.y; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (((double) pixels[i]+(*k)) < pixel)
-                      pixel=(double) pixels[i]+(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            k=(&kernel->values[(ssize_t) kernel->width*kernel->y+kernel->x-1]);
-            pixels=q;
-            for (u=offset.x+1; u < (ssize_t) kernel->width; u++)
-            {
-              pixels+=(ptrdiff_t) GetPixelChannels(image);
-              if (!IsNaN(*k) && ((x+u-offset.x) < (ssize_t) image->columns))
-                {
-                  if (((double) pixels[i]+(*k)) < pixel)
-                    pixel=(double) pixels[i]+(*k);
-                }
-              k--;
-            }
-            break;
-          }
-          case VoronoiMorphology:
-          {
-            k=(&kernel->values[(ssize_t) kernel->width*(kernel->y+1)-1]);
-            for (v=offset.y; v < (ssize_t) kernel->height; v++)
-            {
-              for (u=0; u < (ssize_t) kernel->width; u++)
-              {
-                if (!IsNaN(*k))
-                  {
-                    if (((double) pixels[i]+(*k)) < pixel)
-                      pixel=(double) pixels[i]+(*k);
-                  }
-                k--;
-                pixels+=(ptrdiff_t) GetPixelChannels(image);
-              }
-              pixels+=(image->columns-1)*GetPixelChannels(image);
-            }
-            /*
-              Reflected kernel element for u=offset.x+1 on the origin row is
-              width*y+x-1 (same as the Distance case above); starting at
-              width*(y+1)-1 applied the wrong weights to the right-hand
-              neighbours.
-            */
-            k=(&kernel->values[(ssize_t) kernel->width*kernel->y+kernel->x-1]);
-            pixels=q;
-            for (u=offset.x+1; u < (ssize_t) kernel->width; u++)
-            {
-              pixels+=(ptrdiff_t) GetPixelChannels(image);
-              if (!IsNaN(*k) && ((x+u-offset.x) < (ssize_t) image->columns))
-                {
-                  if (((double) pixels[i]+(*k)) < pixel)
-                    pixel=(double) pixels[i]+(*k);
-                }
-              k--;
-            }
-            break;
-          }
-          default:
-            break;
-        }
-        if (fabs(pixel-(double) q[i]) > MagickEpsilon)
-          changed++;
-        q[i]=ClampToQuantum(pixel);
-      }
-      p-=(ptrdiff_t)GetPixelChannels(image);
-      q-=GetPixelChannels(image);
-    }
-    if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
+          double
+            pixel;
 
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,MorphologyTag,progress,2*image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
+          Quantum
+            quantum;
+
+          ssize_t
+            k,
+            sample;
+
+          if (updates[i] == MagickFalse)
+            continue;
+          sample=x*(ssize_t) channels+i;
+          pixel=pixels[sample];
+          for (k=0; k < (ssize_t) number_row_terms; k++)
+          {
+            double
+              distance;
+
+            const ssize_t
+              column = x+row_terms[k].column;
+
+            if ((column < 0) || (column >= (ssize_t) image->columns))
+              continue;
+            distance=(double) (q[sample+row_terms[k].sample]+
+              row_terms[k].value);
+            if (distance < pixel)
+              pixel=distance;
+          }
+          quantum=ClampToQuantum(pixel);
+          if (quantum != q[sample])
+            changed++;
+          q[sample]=quantum;
+        }
       }
+      if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
+        status=MagickFalse;
+      if (image->progress_monitor != (MagickProgressMonitor) NULL)
+        {
+          MagickBooleanType
+            proceed;
+
+          progress++;
+          proceed=SetImageProgress(image,MorphologyTag,progress,2*image->rows);
+          if (proceed == MagickFalse)
+            status=MagickFalse;
+        }
+    }
+    morphology_view=DestroyCacheView(morphology_view);
+    image_view=DestroyCacheView(image_view);
   }
-  morphology_view=DestroyCacheView(morphology_view);
-  image_view=DestroyCacheView(image_view);
+  pixels=(double *) RelinquishMagickMemory(pixels);
+  row_terms=(KernelTerm *) RelinquishMagickMemory(row_terms);
+  terms=(KernelTerm *) RelinquishMagickMemory(terms);
   return(status ? ChangedPixels(image,changed) : -1);
 }
 
@@ -4246,7 +4255,7 @@ MagickPrivate Image *MorphologyApply(const Image *image,
       if (SetImageStorageClass(rslt_image,DirectClass,exception) == MagickFalse)
         goto error_cleanup;
 
-      changed=MorphologyPrimitiveDirect(rslt_image,method,kernel,exception);
+      changed=MorphologyPrimitiveDirect(rslt_image,kernel,exception);
 
       if (verbose != MagickFalse)
         (void) FormatLocaleFile(stderr,
@@ -4274,6 +4283,16 @@ MagickPrivate Image *MorphologyApply(const Image *image,
     rslt_compose = compose;  /* override default composition for method */
   if ( rslt_compose == UndefinedCompositeOp )
     rslt_compose = NoCompositeOp; /* still not defined! Then re-iterate */
+
+  /* If the kernel results are merged, each method iteration starts with the
+   * original image and generates the same results.  Merging those again does
+   * nothing if the compose method selects one of its (opaque) operands.
+   */
+  if ( (kernel->next != (KernelInfo *) NULL) &&
+       (image->alpha_trait == UndefinedPixelTrait) &&
+       ((rslt_compose == LightenCompositeOp) ||
+        (rslt_compose == DarkenCompositeOp)) )
+    method_limit=1;
 
   /* Some methods require a reflected kernel to use with primitives.
    * Create the reflected kernel for those methods. */
@@ -4794,11 +4813,16 @@ static void RotateKernelInfo(KernelInfo *kernel, double angle)
 
     /* These may be rotatable at non-90 angles in the future */
     /* but simply rotating them in multiples of 90 degrees is useless */
-    case SquareKernel:
     case DiamondKernel:
     case PlusKernel:
     case CrossKernel:
       return;
+
+    /* A fractional radius generates an even size, whose origin is off center */
+    case SquareKernel:
+      if ( (kernel->width & 0x01) != 0 )
+        return;
+      break;
 
     /* These only allows a +/-90 degree rotation (by transpose) */
     /* A 180 degree rotation is useless */
@@ -5091,7 +5115,8 @@ MagickExport void ScaleKernelInfo(KernelInfo *kernel,
   /* Normalization of Kernel */
   pos_scale = 1.0;
   if ( (normalize_flags&NormalizeValue) != 0 ) {
-    if ( fabs(kernel->positive_range + kernel->negative_range) >= MagickEpsilon )
+    if ( IsZeroSum(kernel->positive_range+kernel->negative_range,
+           fabs(kernel->positive_range)+fabs(kernel->negative_range)) == MagickFalse )
       /* non-zero-summing kernel (generally positive) */
       pos_scale = fabs(kernel->positive_range + kernel->negative_range);
     else
@@ -5193,7 +5218,8 @@ MagickPrivate void ShowKernelInfo(const KernelInfo *kernel)
     (void) FormatLocaleFile(stderr, "Forming a output range from %.*lg to %.*lg",
           GetMagickPrecision(), k->negative_range,
           GetMagickPrecision(), k->positive_range);
-    if ( fabs(k->positive_range+k->negative_range) < MagickEpsilon )
+    if ( IsZeroSum(k->positive_range+k->negative_range,
+           fabs(k->positive_range)+fabs(k->negative_range)) != MagickFalse )
       (void) FormatLocaleFile(stderr, " (Zero-Summing)\n");
     else if ( fabs(k->positive_range+k->negative_range-1.0) < MagickEpsilon )
       (void) FormatLocaleFile(stderr, " (Normalized)\n");
