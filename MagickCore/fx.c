@@ -4412,10 +4412,6 @@ static MagickBooleanType IsFoldable (const ElementT * pel)
 
 static MagickBooleanType EvaluateConstant (const FxInfo * pfx, ElementT * Elements,
   int nElements, fxFltType * val)
-/* Executes a sequence of constants and one foldable operation.
-   Returns false if that raises any exception, eg divide by zero. The caller
-   then leaves the sequence alone so the exception, if any, occurs at run-time.
-*/
 {
   ExceptionInfo * exception;
   FxInfo fx_info;
@@ -4424,6 +4420,10 @@ static MagickBooleanType EvaluateConstant (const FxInfo * pfx, ElementT * Elemen
   MagickBooleanType status;
   Quantum pixel[MaxPixelChannels];
 
+  /* Executes a sequence of constants and one foldable operation.
+     Returns false if that raises any exception, eg divide by zero. The caller
+     then leaves the sequence alone so the exception, if any, occurs at run-time.
+  */
   if (nElements > (int) (sizeof (ValStack) / sizeof (*ValStack))) return MagickFalse;
 
   (void) memset (pixel, 0, sizeof (pixel));
