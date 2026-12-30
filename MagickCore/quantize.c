@@ -70,10 +70,11 @@
 %  This corresponds to bisecting the parent cube with planes passing
 %  through the midpoints of each edge.
 %
-%  The basic algorithm operates in three phases: Classification,
-%  Reduction, and Assignment.  Classification builds a color description
+%  The basic algorithm operates in four phases: Classification,
+%  Reduction, Refinement, and Assignment.  Classification builds a color description
 %  tree for the image.  Reduction collapses the tree until the number it
 %  represents, at most, the number of colors desired in the output image.
+%  Refinement moves these colors to where they best represent the image.
 %  Assignment defines the output image's color map and sets each pixel's
 %  color by reclassification in the reduced tree.  Our goal is to minimize
 %  the numerical discrepancies between the original colors and quantized
@@ -161,10 +162,12 @@
 %  color of all pixels that classify no lower than this node.  Each of
 %  these colors becomes an entry in the color map.
 %
-%  Finally,  the assignment phase reclassifies each pixel in the pruned
-%  tree to identify the deepest node containing the pixel's color.  The
-%  pixel's value in the pixel array becomes the index of this node's mean
-%  color in the color map.
+%  If the tree was reduced, the colors were refined as described for
+%  RefineImageColors() and these define the color map instead.
+%
+%  Finally,  the assignment phase identifies the color map entry closest to
+%  each pixel's color.  The pixel's value in the pixel array becomes the index
+%  of this entry.
 %
 %  This method is based on a similar algorithm written by Paul Raveling.
 %
@@ -217,10 +220,13 @@
 #endif
 #define CacheBlockShift  9
 #define CacheBlocks  ((size_t) 1UL << (4*(8-CacheShift)-CacheBlockShift))
+#define ColorsInALeaf  8
 #define ErrorQueueLength  16
 #define ErrorRelativeWeight  MagickSafeReciprocal(16)
 #define MaxQNodes  266817
+#define MaxRefineIterations  16
 #define MaxTreeDepth  8
+#define MinTreeDepth  5
 #define QNodesInAList  1920
 
 /*
@@ -251,9 +257,6 @@ typedef struct _QNodeInfo
     quantize_error;
 
   size_t
-    color_number,
-    first_color,  /* colormap entries of the subtree start here, */
-    last_color,  /* and end before this one */
     id,
     level;
 } QNodeInfo;
@@ -267,6 +270,48 @@ typedef struct _QNodes
     *next;
 } QNodes;
 
+typedef struct _ColorCluster
+{
+  DoublePixelPacket
+    total_color;
+
+  MagickSizeType
+    number_unique;
+
+  double
+    distortion,  /* sum of the squared distances to the color of the cluster */
+    worst_distortion;
+
+  size_t
+    number_leaves,
+    path,
+    worst_leaf;
+} ColorCluster;
+
+typedef struct _ColorSplit
+{
+  double
+    value;
+
+  size_t
+    axis;
+} ColorSplit;
+
+typedef struct _ColorSearch
+{
+  double
+    (*colors)[4];  /* red, green, blue, and alpha, in the order of the tree */
+
+  size_t
+    *indexes,  /* the colormap index of each color */
+    number_colors,
+    number_axes,
+    levels;
+
+  ColorSplit
+    *splits;  /* children of split i are 2*i and 2*i+1, the root is 1 */
+} ColorSearch;
+
 typedef struct _QCubeInfo
 {
   QNodeInfo
@@ -276,24 +321,13 @@ typedef struct _QCubeInfo
     colors,
     maximum_colors;
 
-  ssize_t
-    transparent_index;
-
-  MagickSizeType
-    transparent_pixels;
-
-  DoublePixelPacket
-    target;
-
   double
-    distance,
     pruning_threshold,
     next_threshold;
 
   size_t
     nodes,
-    free_nodes,
-    color_number;
+    free_nodes;
 
   QNodeInfo
     *next_node;
@@ -304,8 +338,16 @@ typedef struct _QCubeInfo
   ssize_t
     **cache;
 
+  ColorCluster
+    *clusters;  /* the refined colors, NULL if the tree defines the colormap */
+
+  size_t
+    number_clusters;
+
+  ColorSearch
+    search;
+
   DoublePixelPacket
-    *colormap,  /* image colormap, associated with alpha */
     error[ErrorQueueLength];
 
   double
@@ -353,7 +395,6 @@ static MagickBooleanType
   SetImageColormap(Image *,QCubeInfo *,ExceptionInfo *);
 
 static void
-  ClosestColor(QCubeInfo *,const QNodeInfo *),
   DefineImageColormap(Image *,QCubeInfo *,QNodeInfo *),
   DestroyQCubeInfo(QCubeInfo *),
   PruneLevel(QCubeInfo *,const QNodeInfo *),
@@ -410,6 +451,314 @@ MagickExport QuantizeInfo *AcquireQuantizeInfo(const ImageInfo *image_info)
 %                                                                             %
 %                                                                             %
 %                                                                             %
++   C l o s e s t C o l o r                                                   %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  ClosestColor() returns the index of the color that best represents the
+%  target color.  Both the target and the colors are associated with alpha.
+%
+%  The colors are held in a balanced k-d tree: each split divides the colors in
+%  halves along the axis where they differ most.  A branch is only visited if it
+%  may hold a color that is closer than the best one found so far, the result is
+%  the same as that of an exhaustive search.
+%
+%  The format of the ClosestColor method is:
+%
+%      size_t ClosestColor(const ColorSearch *search,
+%        const DoublePixelPacket *target,double *distortion)
+%
+%  A description of each parameter follows.
+%
+%    o search: the colors to search.
+%
+%    o target: the color to match.
+%
+%    o distortion: return the squared distance to the closest color here.
+%
+*/
+
+static size_t ClosestColor(const ColorSearch *search,
+  const DoublePixelPacket *target,double *distortion)
+{
+  typedef struct _BranchInfo
+  {
+    double
+      distance,
+      offsets[4];  /* squared distance to the branch along each axis */
+
+    size_t
+      extent,
+      node,
+      offset;
+  } BranchInfo;
+
+  BranchInfo
+    branch,
+    branches[8*sizeof(size_t)];
+
+  const double
+    color[4] = { target->red, target->green, target->blue, target->alpha };
+
+  double
+    closest;
+
+  size_t
+    index,
+    number_branches;
+
+  closest=MagickMaximumValue;
+  index=0;
+  (void) memset(&branch,0,sizeof(branch));
+  branch.extent=search->number_colors;
+  branch.node=1;
+  number_branches=0;
+  for ( ; ; )
+  {
+    size_t
+      i;
+
+    /*
+      Descend to the leaf nearest to the target, note the other branches.
+    */
+    while ((branch.node >> search->levels) == 0)
+    {
+      const ColorSplit
+        *split = search->splits+branch.node;
+
+      BranchInfo
+        *sibling = branches+number_branches;
+
+      double
+        distance;
+
+      size_t
+        middle;
+
+      distance=color[split->axis]-split->value;
+      middle=branch.offset+(branch.extent-branch.offset)/2;
+      distance*=distance;
+      distance+=branch.distance-branch.offsets[split->axis];
+      if (distance < closest)
+        {
+          *sibling=branch;
+          sibling->distance=distance;
+          sibling->offsets[split->axis]+=distance-branch.distance;
+          number_branches++;
+        }
+      branch.node*=2;
+      if (color[split->axis] < split->value)
+        {
+          sibling->node=branch.node+1;
+          sibling->offset=middle;
+          branch.extent=middle;
+        }
+      else
+        {
+          sibling->node=branch.node;
+          sibling->extent=middle;
+          branch.offset=middle;
+          branch.node++;
+        }
+    }
+    for (i=branch.offset; i < branch.extent; i++)
+    {
+      const double
+        *p = search->colors[i];
+
+      double
+        distance;
+
+      distance=(p[0]-color[0])*(p[0]-color[0])+(p[1]-color[1])*(p[1]-color[1])+
+        (p[2]-color[2])*(p[2]-color[2]);
+      if (search->number_axes > 3)
+        distance+=(p[3]-color[3])*(p[3]-color[3]);
+      if (distance < closest)
+        {
+          closest=distance;
+          index=search->indexes[i];
+        }
+    }
+    /*
+      Continue with the most recent branch that may hold a closer color.
+    */
+    while ((number_branches > 0) &&
+           (branches[number_branches-1].distance >= closest))
+      number_branches--;
+    if (number_branches == 0)
+      break;
+    branch=branches[--number_branches];
+  }
+  if (distortion != (double *) NULL)
+    *distortion=closest;
+  return(index);
+}
+
+static void DestroyColorSearch(ColorSearch *search)
+{
+  if (search->colors != NULL)
+    search->colors=(double (*)[4]) RelinquishMagickMemory(search->colors);
+  if (search->indexes != (size_t *) NULL)
+    search->indexes=(size_t *) RelinquishMagickMemory(search->indexes);
+  if (search->splits != (ColorSplit *) NULL)
+    search->splits=(ColorSplit *) RelinquishMagickMemory(search->splits);
+}
+
+static MagickBooleanType AcquireColorSearch(const QCubeInfo *cube_info,
+  const size_t maximum_colors,ColorSearch *search)
+{
+  DestroyColorSearch(search);
+  (void) memset(search,0,sizeof(*search));
+  search->number_axes=cube_info->associate_alpha == MagickFalse ? 3 : 4;
+  search->colors=(double (*)[4]) AcquireQuantumMemory(maximum_colors+1,
+    sizeof(*search->colors));
+  search->indexes=(size_t *) AcquireQuantumMemory(maximum_colors+1,
+    sizeof(*search->indexes));
+  search->splits=(ColorSplit *) AcquireQuantumMemory(maximum_colors+1,
+    sizeof(*search->splits));
+  if ((search->colors == NULL) || (search->indexes == (size_t *) NULL) ||
+      (search->splits == (ColorSplit *) NULL))
+    {
+      DestroyColorSearch(search);
+      return(MagickFalse);
+    }
+  return(MagickTrue);
+}
+
+static inline void SetSearchColor(ColorSearch *search,const size_t index,
+  const DoublePixelPacket *color)
+{
+  search->colors[index][0]=color->red;
+  search->colors[index][1]=color->green;
+  search->colors[index][2]=color->blue;
+  search->colors[index][3]=color->alpha;
+  search->indexes[index]=index;
+}
+
+static inline void SwapSearchColors(ColorSearch *search,const ssize_t i,
+  const ssize_t j)
+{
+  double
+    color[4];
+
+  size_t
+    index;
+
+  (void) memcpy(color,search->colors[i],sizeof(color));
+  (void) memcpy(search->colors[i],search->colors[j],sizeof(color));
+  (void) memcpy(search->colors[j],color,sizeof(color));
+  index=search->indexes[i];
+  search->indexes[i]=search->indexes[j];
+  search->indexes[j]=index;
+}
+
+static void SplitSearchColors(ColorSearch *search,const size_t node,
+  const size_t offset,const size_t extent)
+{
+  double
+    range;
+
+  size_t
+    axis,
+    i,
+    middle;
+
+  ssize_t
+    high,
+    low;
+
+  if ((node >> search->levels) != 0)
+    return;
+  /*
+    Split along the axis where the colors differ most.
+  */
+  axis=0;
+  range=(-1.0);
+  for (i=0; i < search->number_axes; i++)
+  {
+    double
+      maximum,
+      minimum;
+
+    size_t
+      j;
+
+    maximum=search->colors[offset][i];
+    minimum=maximum;
+    for (j=offset+1; j < extent; j++)
+    {
+      maximum=MagickMax(maximum,search->colors[j][i]);
+      minimum=MagickMin(minimum,search->colors[j][i]);
+    }
+    if ((maximum-minimum) > range)
+      {
+        range=maximum-minimum;
+        axis=i;
+      }
+  }
+  /*
+    Partition the colors around their median.
+  */
+  middle=offset+(extent-offset)/2;
+  low=(ssize_t) offset;
+  high=(ssize_t) extent-1;
+  while (low < high)
+  {
+    const double
+      pivot = search->colors[low+(high-low)/2][axis];
+
+    ssize_t
+      p = low,
+      q = high;
+
+    while (p <= q)
+    {
+      while (search->colors[p][axis] < pivot)
+        p++;
+      while (search->colors[q][axis] > pivot)
+        q--;
+      if (p <= q)
+        SwapSearchColors(search,p++,q--);
+    }
+    if ((ssize_t) middle <= q)
+      high=q;
+    else
+      if ((ssize_t) middle >= p)
+        low=p;
+      else
+        break;
+  }
+  search->splits[node].axis=axis;
+  search->splits[node].value=search->colors[middle][axis];
+  SplitSearchColors(search,2*node,offset,middle);
+  SplitSearchColors(search,2*node+1,middle,extent);
+}
+
+static void SetColorSearch(ColorSearch *search,const size_t number_colors)
+{
+  /*
+    All leaves are at the same level and hold at most ColorsInALeaf colors.
+  */
+  search->number_colors=number_colors;
+  search->levels=0;
+  while (((number_colors-1) >> search->levels) >= ColorsInALeaf)
+    search->levels++;
+  SplitSearchColors(search,1,0,number_colors);
+}
+
+static inline size_t FindClosestColor(const QCubeInfo *cube_info,
+  const DoublePixelPacket *pixel)
+{
+  return(ClosestColor(&cube_info->search,pixel,(double *) NULL));
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 +   A s s i g n I m a g e C o l o r s                                         %
 %                                                                             %
 %                                                                             %
@@ -428,10 +777,12 @@ MagickExport QuantizeInfo *AcquireQuantizeInfo(const ImageInfo *image_info)
 %  color of all pixels that classify no lower than this node.  Each of
 %  these colors becomes an entry in the color map.
 %
-%  Finally,  the assignment phase reclassifies each pixel in the pruned
-%  tree to identify the deepest node containing the pixel's color.  The
-%  pixel's value in the pixel array becomes the index of this node's mean
-%  color in the color map.
+%  If the tree was reduced, the colors were refined as described for
+%  RefineImageColors() and these define the color map instead.
+%
+%  Finally,  the assignment phase identifies the color map entry closest to
+%  each pixel's color.  The pixel's value in the pixel array becomes the index
+%  of this entry.
 %
 %  The format of the AssignImageColors() method is:
 %
@@ -523,42 +874,6 @@ static inline size_t QNodePathToId(const size_t path,const size_t index)
   return((path >> (4*index)) & 0x0f);
 }
 
-static inline size_t FindClosestColor(QCubeInfo *cube_info,
-  const DoublePixelPacket *pixel)
-{
-  const QNodeInfo
-    *node_info;
-
-  size_t
-    path;
-
-  ssize_t
-    index;
-
-  /*
-    Identify the deepest node containing the pixel's color.
-  */
-  path=ColorToQNodePath(cube_info,pixel);
-  node_info=cube_info->root;
-  for (index=MaxTreeDepth-1; index > 0; index--)
-  {
-    const QNodeInfo
-      *child;
-
-    child=node_info->child[QNodePathToId(path,(size_t) index)];
-    if (child == (const QNodeInfo *) NULL)
-      break;
-    node_info=child;
-  }
-  /*
-    Find closest color among siblings and their children.
-  */
-  cube_info->target=(*pixel);
-  cube_info->distance=(double) (4.0*((double) QuantumRange+1.0)*((double) QuantumRange+1.0)+1.0);
-  ClosestColor(cube_info,node_info->parent);
-  return(cube_info->color_number);
-}
-
 static inline double ClampColor(const double value)
 {
   /*
@@ -622,8 +937,6 @@ static MagickBooleanType AssignImageColors(Image *image,QCubeInfo *cube_info,Exc
   colorspace=image->colorspace;
   if (cube_info->quantize_info->colorspace != UndefinedColorspace)
     (void) TransformImageColorspace(image,cube_info->quantize_info->colorspace,exception);
-  cube_info->transparent_pixels=0;
-  cube_info->transparent_index=(-1);
   if (SetImageColormap(image,cube_info,exception) == MagickFalse)
     return(MagickFalse);
   /*
@@ -1162,98 +1475,6 @@ MagickExport QuantizeInfo *CloneQuantizeInfo(const QuantizeInfo *quantize_info)
 %                                                                             %
 %                                                                             %
 %                                                                             %
-+   C l o s e s t C o l o r                                                   %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%
-%  ClosestColor() determines which colormap entry, at or below a particular
-%  node of the color cube tree, best represents the input color.
-%
-%  DefineImageColormap() numbers the colormap in the order it traverses the
-%  tree, the entries of any subtree are therefore adjacent and are searched
-%  without visiting its nodes.
-%
-%  The format of the ClosestColor method is:
-%
-%      void ClosestColor(QCubeInfo *cube_info,const QNodeInfo *node_info)
-%
-%  A description of each parameter follows.
-%
-%    o cube_info: A pointer to the Cube structure.
-%
-%    o node_info: the address of a structure of type QNodeInfo which points to a
-%      node in the color cube tree that is to be searched.
-%
-*/
-static void ClosestColor(QCubeInfo *cube_info,const QNodeInfo *node_info)
-{
-  const DoublePixelPacket
-    *magick_restrict p;
-
-  const DoublePixelPacket
-    target = cube_info->target;
-
-  const MagickBooleanType
-    associate_alpha = cube_info->associate_alpha;
-
-  double
-    beta,
-    blue,
-    closest,
-    green,
-    red;
-
-  size_t
-    color_number,
-    i;
-
-  beta=1.0;
-  if (associate_alpha != MagickFalse)
-    beta=(double) (QuantumScale*target.alpha);
-  red=beta*target.red;
-  green=beta*target.green;
-  blue=beta*target.blue;
-  closest=cube_info->distance;
-  color_number=cube_info->color_number;
-  p=cube_info->colormap+node_info->first_color;
-  for (i=node_info->first_color; i < node_info->last_color; i++)
-  {
-    double
-      distance,
-      pixel;
-
-    /*
-      Determine if this color is "closest".
-    */
-    pixel=p->red-red;
-    distance=pixel*pixel;
-    pixel=p->green-green;
-    distance+=pixel*pixel;
-    pixel=p->blue-blue;
-    distance+=pixel*pixel;
-    if (associate_alpha != MagickFalse)
-      {
-        pixel=p->alpha-target.alpha;
-        distance+=pixel*pixel;
-      }
-    if (distance <= closest)
-      {
-        closest=distance;
-        color_number=i;
-      }
-    p++;
-  }
-  cube_info->distance=closest;
-  cube_info->color_number=color_number;
-}
-
-/*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
 %   C o m p r e s s I m a g e C o l o r m a p                                 %
 %                                                                             %
 %                                                                             %
@@ -1324,6 +1545,34 @@ MagickExport MagickBooleanType CompressImageColormap(Image *image,
 %      node in the color cube tree that is to be pruned.
 %
 */
+
+static void SetColormapEntry(const QCubeInfo *cube_info,
+  const DoublePixelPacket *total_color,const MagickSizeType number_unique,
+  PixelInfo *magick_restrict q)
+{
+  double
+    alpha,
+    gamma;
+
+  /*
+    Colormap entry is defined by the mean of the colors it represents.
+  */
+  alpha=(double) ((MagickOffsetType) number_unique);
+  alpha=(double) QuantumRange*MagickSafeReciprocal(alpha);
+  q->alpha=(double) OpaqueAlpha;
+  if (cube_info->associate_alpha != MagickFalse)
+    q->alpha=(double) ClampToQuantum(alpha*total_color->alpha);
+  gamma=1.0;
+  if (q->alpha != (double) OpaqueAlpha)
+    {
+      gamma=(double) (QuantumScale*q->alpha);
+      gamma=MagickSafeReciprocal(gamma);
+    }
+  q->red=(double) ClampToQuantum(alpha*gamma*total_color->red);
+  q->green=(double) ClampToQuantum(alpha*gamma*total_color->green);
+  q->blue=(double) ClampToQuantum(alpha*gamma*total_color->blue);
+}
+
 static void DefineImageColormap(Image *image,QCubeInfo *cube_info,
   QNodeInfo *node_info)
 {
@@ -1336,73 +1585,16 @@ static void DefineImageColormap(Image *image,QCubeInfo *cube_info,
   /*
     Traverse any children.
   */
-  node_info->first_color=image->colors;
   number_children=cube_info->associate_alpha == MagickFalse ? 8UL : 16UL;
   for (i=0; i < (ssize_t) number_children; i++)
     if (node_info->child[i] != (QNodeInfo *) NULL)
       DefineImageColormap(image,cube_info,node_info->child[i]);
   if (node_info->number_unique != 0)
     {
-      double
-        alpha;
-
-      PixelInfo
-        *magick_restrict q;
-
-      /*
-        Colormap entry is defined by the mean color in this cube.
-      */
-      q=image->colormap+image->colors;
-      alpha=(double) ((MagickOffsetType) node_info->number_unique);
-      alpha=MagickSafeReciprocal(alpha);
-      if (cube_info->associate_alpha == MagickFalse)
-        {
-          q->red=(double) ClampToQuantum(alpha*(double) QuantumRange*node_info->total_color.red);
-          q->green=(double) ClampToQuantum(alpha*(double) QuantumRange*
-            node_info->total_color.green);
-          q->blue=(double) ClampToQuantum(alpha*(double) QuantumRange*node_info->total_color.blue);
-          q->alpha=(double) OpaqueAlpha;
-        }
-      else
-        {
-          double
-            opacity;
-
-          opacity=(double) (alpha*(double) QuantumRange*
-            node_info->total_color.alpha);
-          q->alpha=(double) ClampToQuantum(opacity);
-          if (q->alpha == (double) OpaqueAlpha)
-            {
-              q->red=(double) ClampToQuantum(alpha*(double) QuantumRange*
-                node_info->total_color.red);
-              q->green=(double) ClampToQuantum(alpha*(double) QuantumRange*
-                node_info->total_color.green);
-              q->blue=(double) ClampToQuantum(alpha*(double) QuantumRange*
-                node_info->total_color.blue);
-            }
-          else
-            {
-              double
-                gamma;
-
-              gamma=(double) (QuantumScale*q->alpha);
-              gamma=MagickSafeReciprocal(gamma);
-              q->red=(double) ClampToQuantum(alpha*gamma*(double) QuantumRange*
-                node_info->total_color.red);
-              q->green=(double) ClampToQuantum(alpha*gamma*(double)
-                QuantumRange*node_info->total_color.green);
-              q->blue=(double) ClampToQuantum(alpha*gamma*(double) QuantumRange*
-                node_info->total_color.blue);
-              if (node_info->number_unique > cube_info->transparent_pixels)
-                {
-                  cube_info->transparent_pixels=node_info->number_unique;
-                  cube_info->transparent_index=(ssize_t) image->colors;
-                }
-            }
-        }
-      node_info->color_number=image->colors++;
+      SetColormapEntry(cube_info,&node_info->total_color,
+        node_info->number_unique,image->colormap+image->colors);
+      image->colors++;
     }
-  node_info->last_color=image->colors;
 }
 
 /*
@@ -1453,8 +1645,10 @@ static void DestroyQCubeInfo(QCubeInfo *cube_info)
           cube_info->cache[i]=(ssize_t *) RelinquishMagickMemory(cube_info->cache[i]);
       cube_info->cache=(ssize_t **) RelinquishMagickMemory(cube_info->cache);
     }
-  if (cube_info->colormap != (DoublePixelPacket *) NULL)
-    cube_info->colormap=(DoublePixelPacket *) RelinquishMagickMemory(cube_info->colormap);
+  if (cube_info->clusters != (ColorCluster *) NULL)
+    cube_info->clusters=(ColorCluster *) RelinquishMagickMemory(
+      cube_info->clusters);
+  DestroyColorSearch(&cube_info->search);
   cube_info->quantize_info=DestroyQuantizeInfo(cube_info->quantize_info);
   cube_info=(QCubeInfo *) RelinquishMagickMemory(cube_info);
 }
@@ -1676,14 +1870,15 @@ static MagickBooleanType FloydSteinbergDither(Image *image,QCubeInfo *cube_info,
       entry=GetCacheEntry(&cube,&pixel);
       if ((entry == (ssize_t *) NULL) || (*entry < 0))
         {
-          (void) FindClosestColor(&cube,&pixel);
+          index=FindClosestColor(&cube,&pixel);
           if (entry != (ssize_t *) NULL)
-            *entry=(ssize_t) cube.color_number;
+            *entry=(ssize_t) index;
         }
+      else
+        index=(size_t) *entry;
       /*
         Assign pixel to closest colormap entry.
       */
-      index=(entry != (ssize_t *) NULL) ? (size_t) *entry : cube.color_number;
       if (image->storage_class == PseudoClass)
         SetPixelIndex(image,(Quantum) index,q+u*(ssize_t) GetPixelChannels(image));
       if (cube.quantize_info->measure_error == MagickFalse)
@@ -1783,14 +1978,15 @@ static MagickBooleanType RiemersmaDither(Image *image,CacheView *image_view,
       entry=GetCacheEntry(p,&pixel);
       if ((entry == (ssize_t *) NULL) || (*entry < 0))
         {
-          (void) FindClosestColor(p,&pixel);
+          index=FindClosestColor(p,&pixel);
           if (entry != (ssize_t *) NULL)
-            *entry=(ssize_t) p->color_number;
+            *entry=(ssize_t) index;
         }
+      else
+        index=(size_t) *entry;
       /*
         Assign pixel to closest colormap entry.
       */
-      index=(entry != (ssize_t *) NULL) ? (size_t) *entry : p->color_number;
       if (image->storage_class == PseudoClass)
         SetPixelIndex(image,(Quantum) index,q);
       if (cube_info->quantize_info->measure_error == MagickFalse)
@@ -3485,6 +3681,10 @@ MagickExport MagickBooleanType QuantizeImage(const QuantizeInfo *quantize_info,I
         depth--;
       if ((image->alpha_trait != UndefinedPixelTrait) && (depth > 5))
         depth--;
+      /*
+        A few colors still need enough leaves to refine them.
+      */
+      depth=MagickMax(depth,MinTreeDepth);
       if (IsGrayImageType(type) != MagickFalse)
         depth=MaxTreeDepth;
     }
@@ -3606,6 +3806,7 @@ MagickExport MagickBooleanType QuantizeImages(const QuantizeInfo *quantize_info,
         colors>>=2;
       if (quantize_info->dither_method != NoDitherMethod)
         depth--;
+      depth=MagickMax(depth,MinTreeDepth);
     }
   /*
     Initialize color cube.
@@ -3783,6 +3984,269 @@ static void Reduce(QCubeInfo *cube_info,const QNodeInfo *node_info)
 %                                                                             %
 %                                                                             %
 %                                                                             %
++   R e f i n e I m a g e C o l o r s                                         %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  RefineImageColors() minimizes the quantization error of the reduced colors.
+%
+%  Reduction can only merge colors that share a node of the tree.  Similar
+%  colors on either side of a cube boundary remain separate and pruning often
+%  leaves fewer colors than requested.  Starting from the reduced colors, each
+%  leaf of the tree, as it was before reduction, is repeatedly assigned to its
+%  closest color and each color is then moved to the mean of its leaves (this
+%  is Lloyd's algorithm, weighted by the number of pixels of a leaf).  A color
+%  that is not in use is assigned to the worst represented leaf of one of the
+%  colors with the largest error.  The cost depends on the number of leaves,
+%  not on the number of pixels.
+%
+%  The format of the RefineImageColors method is:
+%
+%      RefineImageColors(QCubeInfo *cube_info,const ColorCluster *leaves,
+%        const size_t number_leaves)
+%
+%  A description of each parameter follows.
+%
+%    o cube_info: A pointer to the Cube structure.
+%
+%    o leaves: the leaves of the color cube tree before it was reduced.
+%
+%    o number_leaves: the number of leaves.
+%
+*/
+
+static size_t GetTreeColors(const QCubeInfo *cube_info,
+  const QNodeInfo *node_info,ColorCluster *colors)
+{
+  size_t
+    n,
+    number_children;
+
+  ssize_t
+    i;
+
+  /*
+    Copy any node that defines a color, at most one for each node of the tree.
+  */
+  n=0;
+  number_children=cube_info->associate_alpha == MagickFalse ? 8UL : 16UL;
+  for (i=0; i < (ssize_t) number_children; i++)
+    if (node_info->child[i] != (QNodeInfo *) NULL)
+      n+=GetTreeColors(cube_info,node_info->child[i],colors+n);
+  if (node_info->number_unique != 0)
+    {
+      (void) memset(colors+n,0,sizeof(*colors));
+      colors[n].total_color=node_info->total_color;
+      colors[n].number_unique=node_info->number_unique;
+      n++;
+    }
+  return(n);
+}
+
+static inline void GetClusterColor(const ColorCluster *cluster,
+  DoublePixelPacket *color)
+{
+  double
+    gamma;
+
+  gamma=(double) QuantumRange*MagickSafeReciprocal((double)
+    ((MagickOffsetType) cluster->number_unique));
+  color->red=gamma*cluster->total_color.red;
+  color->green=gamma*cluster->total_color.green;
+  color->blue=gamma*cluster->total_color.blue;
+  color->alpha=gamma*cluster->total_color.alpha;
+}
+
+static inline void AddClusterColor(ColorCluster *cluster,
+  const ColorCluster *leaf)
+{
+  cluster->total_color.red+=leaf->total_color.red;
+  cluster->total_color.green+=leaf->total_color.green;
+  cluster->total_color.blue+=leaf->total_color.blue;
+  cluster->total_color.alpha+=leaf->total_color.alpha;
+  cluster->number_unique+=leaf->number_unique;
+  cluster->number_leaves++;
+}
+
+static int ClusterDistortionCompare(const void *x,const void *y)
+{
+  const ColorCluster
+    *p = (const ColorCluster *) x,
+    *q = (const ColorCluster *) y;
+
+  /*
+    Largest distortion first, clusters without any color last.  The worst leaf
+    of a cluster is unique, it makes the order independent of the sort.
+  */
+  if ((p->number_unique == 0) || (q->number_unique == 0))
+    return((p->number_unique == 0 ? 1 : 0)-(q->number_unique == 0 ? 1 : 0));
+  if (p->distortion != q->distortion)
+    return(p->distortion > q->distortion ? -1 : 1);
+  return(p->worst_leaf < q->worst_leaf ? -1 : p->worst_leaf > q->worst_leaf ? 1 : 0);
+}
+
+static int ClusterPathCompare(const void *x,const void *y)
+{
+  const ColorCluster
+    *p = (const ColorCluster *) x,
+    *q = (const ColorCluster *) y;
+
+  return(p->path < q->path ? -1 : p->path > q->path ? 1 : 0);
+}
+
+static void SortClusters(const QCubeInfo *cube_info,ColorCluster *clusters,
+  const size_t number_clusters)
+{
+  size_t
+    i;
+
+  /*
+    Order the colors as the tree does, neighbors have similar colors.
+  */
+  for (i=0; i < number_clusters; i++)
+  {
+    DoublePixelPacket
+      color;
+
+    GetClusterColor(clusters+i,&color);
+    clusters[i].path=ColorToQNodePath(cube_info,&color);
+  }
+  qsort(clusters,number_clusters,sizeof(*clusters),ClusterPathCompare);
+}
+
+static void RefineImageColors(QCubeInfo *cube_info,const ColorCluster *leaves,
+  const size_t number_leaves)
+{
+  ColorCluster
+    *clusters;
+
+  ColorSearch
+    search;
+
+  double
+    previous_distortion;
+
+  size_t
+    i,
+    maximum_colors,
+    n,
+    number_clusters;
+
+  maximum_colors=MagickMin(cube_info->maximum_colors,number_leaves);
+  n=MagickMax(cube_info->nodes,maximum_colors);
+  clusters=(ColorCluster *) AcquireQuantumMemory(n,sizeof(*clusters));
+  if (clusters == (ColorCluster *) NULL)
+    return;
+  (void) memset(clusters,0,n*sizeof(*clusters));
+  (void) memset(&search,0,sizeof(search));
+  number_clusters=GetTreeColors(cube_info,cube_info->root,clusters);
+  if ((number_clusters == 0) || (number_clusters > maximum_colors) ||
+      (AcquireColorSearch(cube_info,maximum_colors,&search) == MagickFalse))
+    {
+      /*
+        The reduced tree defines the colormap.
+      */
+      clusters=(ColorCluster *) RelinquishMagickMemory(clusters);
+      return;
+    }
+  previous_distortion=MagickMaximumValue;
+  for (n=0; n < MaxRefineIterations; n++)
+  {
+    double
+      distortion;
+
+    size_t
+      donor;
+
+    for (i=0; i < number_clusters; i++)
+    {
+      DoublePixelPacket
+        color;
+
+      GetClusterColor(clusters+i,&color);
+      SetSearchColor(&search,i,&color);
+    }
+    SetColorSearch(&search,number_clusters);
+    /*
+      Assign each leaf to its closest color.
+    */
+    (void) memset(clusters,0,maximum_colors*sizeof(*clusters));
+    distortion=0.0;
+    for (i=0; i < number_leaves; i++)
+    {
+      ColorCluster
+        *p;
+
+      double
+        distance;
+
+      DoublePixelPacket
+        color;
+
+      GetClusterColor(leaves+i,&color);
+      p=clusters+ClosestColor(&search,&color,&distance);
+      distance*=QuantumScale*QuantumScale*(double) ((MagickOffsetType)
+        leaves[i].number_unique);
+      AddClusterColor(p,leaves+i);
+      p->distortion+=distance;
+      if (distance > p->worst_distortion)
+        {
+          p->worst_distortion=distance;
+          p->worst_leaf=i;
+        }
+      distortion+=distance;
+    }
+    /*
+      Assign unused colors to the worst represented leaves.
+    */
+    qsort(clusters,maximum_colors,sizeof(*clusters),ClusterDistortionCompare);
+    for (number_clusters=maximum_colors; number_clusters > 0; number_clusters--)
+      if (clusters[number_clusters-1].number_unique != 0)
+        break;
+    donor=0;
+    for (i=number_clusters; i < maximum_colors; i++)
+    {
+      const ColorCluster
+        *leaf;
+
+      ColorCluster
+        *p;
+
+      while ((donor < number_clusters) &&
+             ((clusters[donor].number_leaves < 2) ||
+              (clusters[donor].worst_distortion <= 0.0)))
+        donor++;
+      if (donor == number_clusters)
+        break;
+      p=clusters+donor++;
+      leaf=leaves+p->worst_leaf;
+      p->total_color.red-=leaf->total_color.red;
+      p->total_color.green-=leaf->total_color.green;
+      p->total_color.blue-=leaf->total_color.blue;
+      p->total_color.alpha-=leaf->total_color.alpha;
+      p->number_unique-=leaf->number_unique;
+      p->number_leaves--;
+      AddClusterColor(clusters+i,leaf);
+    }
+    if ((i == number_clusters) &&
+        ((previous_distortion-distortion) <= (0.001*previous_distortion)))
+      break;
+    number_clusters=i;
+    previous_distortion=distortion;
+  }
+  DestroyColorSearch(&search);
+  SortClusters(cube_info,clusters,number_clusters);
+  cube_info->clusters=clusters;
+  cube_info->number_clusters=number_clusters;
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 +   R e d u c e I m a g e C o l o r s                                         %
 %                                                                             %
 %                                                                             %
@@ -3852,6 +4316,9 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
 {
 #define ReduceImageTag  "Reduce/Image"
 
+  ColorCluster
+    *leaves;
+
   MagickBooleanType
     proceed;
 
@@ -3859,8 +4326,25 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
     offset;
 
   size_t
+    number_leaves,
     span;
 
+  leaves=(ColorCluster *) NULL;
+  number_leaves=0;
+  if (cube_info->colors > cube_info->maximum_colors)
+    {
+      /*
+        Note the colors before the tree is reduced.  Pruning the tree to its
+        depth merges colors, there may be fewer of them than were classified.
+      */
+      leaves=(ColorCluster *) AcquireQuantumMemory(cube_info->nodes+1,
+        sizeof(*leaves));
+      if (leaves != (ColorCluster *) NULL)
+        {
+          number_leaves=GetTreeColors(cube_info,cube_info->root,leaves);
+          cube_info->colors=number_leaves;
+        }
+    }
   cube_info->next_threshold=0.0;
   if (cube_info->colors > cube_info->maximum_colors)
     {
@@ -3895,6 +4379,12 @@ static void ReduceImageColors(const Image *image,QCubeInfo *cube_info)
     if (proceed == MagickFalse)
       break;
   }
+  if (leaves != (ColorCluster *) NULL)
+    {
+      if (number_leaves > cube_info->maximum_colors)
+        RefineImageColors(cube_info,leaves,number_leaves);
+      leaves=(ColorCluster *) RelinquishMagickMemory(leaves);
+    }
 }
 
 /*
@@ -4325,7 +4815,15 @@ MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,ExceptionIn
   if (AcquireImageColormap(image,number_colors,exception) == MagickFalse)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   image->colors=0;
-  DefineImageColormap(image,cube_info,cube_info->root);
+  if (cube_info->clusters == (ColorCluster *) NULL)
+    DefineImageColormap(image,cube_info,cube_info->root);
+  else
+    for (i=0; i < (ssize_t) cube_info->number_clusters; i++)
+    {
+      SetColormapEntry(cube_info,&cube_info->clusters[i].total_color,
+        cube_info->clusters[i].number_unique,image->colormap+i);
+      image->colors++;
+    }
   if (image->colors != number_colors)
     {
       image->colormap=(PixelInfo *) ResizeQuantumMemory(image->colormap,
@@ -4336,13 +4834,16 @@ MagickBooleanType SetImageColormap(Image *image,QCubeInfo *cube_info,ExceptionIn
   /*
     Associate the colormap with alpha to accelerate the closest color search.
   */
-  if (cube_info->colormap != (DoublePixelPacket *) NULL)
-    cube_info->colormap=(DoublePixelPacket *) RelinquishMagickMemory(cube_info->colormap);
-  cube_info->colormap=(DoublePixelPacket *) AcquireQuantumMemory(image->colors+1,
-    sizeof(*cube_info->colormap));
-  if (cube_info->colormap == (DoublePixelPacket *) NULL)
+  if (AcquireColorSearch(cube_info,image->colors,&cube_info->search) == MagickFalse)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   for (i=0; i < (ssize_t) image->colors; i++)
-    AssociateAlphaPixelInfo(cube_info,image->colormap+i,cube_info->colormap+i);
+  {
+    DoublePixelPacket
+      color;
+
+    AssociateAlphaPixelInfo(cube_info,image->colormap+i,&color);
+    SetSearchColor(&cube_info->search,(size_t) i,&color);
+  }
+  SetColorSearch(&cube_info->search,image->colors);
   return(MagickTrue);
 }

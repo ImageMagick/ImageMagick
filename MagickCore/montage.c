@@ -69,6 +69,7 @@
 #include "MagickCore/resize.h"
 #include "MagickCore/resource_.h"
 #include "MagickCore/string_.h"
+#include "MagickCore/transform.h"
 #include "MagickCore/utility.h"
 #include "MagickCore/utility-private.h"
 #include "MagickCore/version.h"
@@ -903,17 +904,43 @@ MagickExport Image *MontageImageList(const ImageInfo *image_info,
           */
           if (montage_info->shadow != MagickFalse)
             {
+#define MontageShadowBorder  10
+
               Image
                 *shadow_image;
 
               /*
-                Shadow image.
+                Shadow image.  The tile covers its top left corner, so its
+                border is how far the shadow falls below and to the right of the
+                tile.
               */
               (void) QueryColorCompliance("#0000",AllCompliance,
                 &image->background_color,exception);
               shadow_image=ShadowImage(image,30.0,5.0,5,5,exception);
               if (shadow_image != (Image *) NULL)
                 {
+                  RectangleInfo
+                    shave_info;
+
+                  SetGeometry(shadow_image,&shave_info);
+                  shave_info.width=(shadow_image->columns-image->columns)/2;
+                  shave_info.height=(shadow_image->rows-image->rows)/2;
+                  if ((shave_info.width > MontageShadowBorder) &&
+                      (shave_info.height > MontageShadowBorder))
+                    {
+                      Image
+                        *shave_image;
+
+                      shave_info.width-=MontageShadowBorder;
+                      shave_info.height-=MontageShadowBorder;
+                      shave_image=ShaveImage(shadow_image,&shave_info,
+                        exception);
+                      if (shave_image != (Image *) NULL)
+                        {
+                          shadow_image=DestroyImage(shadow_image);
+                          shadow_image=shave_image;
+                        }
+                    }
                   (void) CompositeImage(shadow_image,image,OverCompositeOp,
                     MagickTrue,0,0,exception);
                   image=DestroyImage(image);

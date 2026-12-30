@@ -37,11 +37,10 @@
 %  components and identifying units that are homogeneous with the fuzzy
 %  c-means technique.  The scale-space filter analyzes the histograms of
 %  the three color components of the image and identifies a set of
-%  classes.  The extents of each class is used to coarsely segment the
-%  image with thresholding.  The color associated with each class is
-%  determined by the mean color of all pixels within the extents of a
-%  particular class.  Finally, any unclassified pixels are assigned to
-%  the closest class with the fuzzy c-means technique.
+%  classes.  The mean color of all pixels within the extents of a particular
+%  class is the initial color associated with the class.  The class colors are
+%  refined with the fuzzy c-means technique and overlapping classes are merged.
+%  Finally, each pixel is assigned to the closest class.
 %
 %  The fuzzy c-Means algorithm can be summarized as follows:
 %
@@ -55,14 +54,14 @@
 %
 %    o The fingerprint defines intervals on the axis of the histogram.
 %      Each interval contains either a minima or a maxima in the original
-%      signal.  If each color component lies within the maxima interval,
-%      that pixel is considered ''classified'' and is assigned an unique
-%      class number.
+%      signal.  Split the axis midway between adjacent maxima intervals into
+%      one region per maxima.  Each combination of a red, green, and blue
+%      region that contains enough pixels is a class.
 %
-%    o Any pixel that fails to be classified in the above thresholding
-%      pass is classified using the fuzzy c-Means technique.  It is
-%      assigned to one of the classes discovered in the histogram analysis
-%      phase.
+%    o Starting with the mean color of each class, iterate the fuzzy c-Means
+%      technique to refine the class centers.  Merge any classes that overlap
+%      because the regions split a single group of colors.  Finally, assign
+%      each pixel to the class of which its fuzzy membership is greatest.
 %
 %  The fuzzy c-Means technique attempts to cluster a pixel by finding
 %  the local minima of the generalized within group sum of squared error
@@ -109,16 +108,14 @@
 /*
   Define declarations.
 */
+#define ColorCells  32768
+#define MaxClusters  256
 #define MaxDimension  3
 #define DeltaTau  0.5f
-#if defined(FastClassify)
+#define MinimumTau  5.0
+#define ReferenceExtent  1048576.0
+#define Tau  15.0f
 #define WeightingExponent  2.0
-#define SegmentPower(ratio) (ratio)
-#else
-#define WeightingExponent  2.5
-#define SegmentPower(ratio) pow(ratio,(double) (1.0/(weighting_exponent-1.0)));
-#endif
-#define Tau  5.2f
 
 /*
   Typedef declarations.
@@ -148,6 +145,18 @@ typedef struct _Cluster
     count,
     id;
 } Cluster;
+
+typedef struct _ClusterCell
+{
+  double
+    red,
+    green,
+    blue;
+
+  ssize_t
+    count,
+    id;
+} ClusterCell;
 
 typedef struct _IntervalTree
 {
@@ -194,15 +203,56 @@ static double
   OptimalTau(const ssize_t *,const double,const double,const double,
     const double,short *);
 
+static size_t
+  DefineRegions(const short *,ExtentPacket *,short *),
+  MergeClusters(const ClusterCell *,const size_t,const size_t,
+    double (*)[MaxDimension],size_t *,ssize_t *);
+
 static ssize_t
   DefineRegion(const short *,ExtentPacket *);
 
 static void
   FreeNodes(IntervalTree *),
   InitializeHistogram(const Image *,ssize_t **,ExceptionInfo *),
+  RefineCenters(const Image *,const ClusterCell *,const size_t,const size_t,
+    double (*)[MaxDimension]),
   ScaleSpace(const ssize_t *,const double,double *),
   ZeroCrossHistogram(double *,const double,short *);
 
+static inline void AccumulateColor(ClusterCell *cell,const ssize_t red,
+  const ssize_t green,const ssize_t blue)
+{
+  cell->red+=(double) red;
+  cell->green+=(double) green;
+  cell->blue+=(double) blue;
+  cell->count++;
+}
+
+static inline double CenterDistance(const double *center,const double red,
+  const double green,const double blue)
+{
+  double
+    delta,
+    distance;
+
+  delta=red-center[Red];
+  distance=delta*delta;
+  delta=green-center[Green];
+  distance+=delta*delta;
+  delta=blue-center[Blue];
+  distance+=delta*delta;
+  return(distance);
+}
+
+static inline size_t ColorCellIndex(const ssize_t red,const ssize_t green,
+  const ssize_t blue)
+{
+  /*
+    Index the coarse color histogram: 5 bits per color component.
+  */
+  return((size_t) (((red >> 3) << 10) | ((green >> 3) << 5) | (blue >> 3)));
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -214,15 +264,17 @@ static void
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  Classify() defines one or more classes.  Each pixel is thresholded to
-%  determine which class it belongs to.  If the class is not identified it is
-%  assigned to the closest class based on the fuzzy c-Means technique.
+%  Classify() defines one or more classes.  Each combination of a red, green,
+%  and blue histogram region that holds enough pixels seeds a class.  The fuzzy
+%  c-Means technique refines the class centers, classes that overlap are merged,
+%  and each pixel is then assigned to the class of which it has the greatest
+%  membership.
 %
 %  The format of the Classify method is:
 %
 %      MagickBooleanType Classify(Image *image,short **extrema,
-%        const double cluster_threshold,const double weighting_exponent,
-%        const MagickBooleanType verbose,ExceptionInfo *exception)
+%        const double cluster_threshold,const MagickBooleanType verbose,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -236,8 +288,6 @@ static void
 %      pixels contained in a hexahedra before it can be considered valid
 %      (expressed as a percentage).
 %
-%    o weighting_exponent: Specifies the membership weighting exponent.
-%
 %    o verbose:  A value greater than zero prints detailed information about
 %      the identified classes.
 %
@@ -245,133 +295,82 @@ static void
 %
 */
 static MagickBooleanType Classify(Image *image,short **extrema,
-  const double cluster_threshold,const double weighting_exponent,
-  const MagickBooleanType verbose,ExceptionInfo *exception)
+  const double cluster_threshold,const MagickBooleanType verbose,
+  ExceptionInfo *exception)
 {
 #define SegmentImageTag  "Segment/Image"
 #define ThrowClassifyException(severity,tag,label) \
 {\
-  for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster) \
-  { \
-    next_cluster=cluster->next; \
-    cluster=(Cluster *) RelinquishMagickMemory(cluster); \
-  } \
-  if (squares != (double *) NULL) \
-    { \
-      squares-=255; \
-      free_squares=squares; \
-      free_squares=(double *) RelinquishMagickMemory(free_squares); \
-    } \
+  if (colors != (ClusterCell *) NULL) \
+    colors=(ClusterCell *) RelinquishMagickMemory(colors); \
+  if (cells != (ClusterCell *) NULL) \
+    cells=(ClusterCell *) RelinquishMagickMemory(cells); \
   ThrowBinaryException(severity,tag,label); \
 }
 
   CacheView
     *image_view;
 
-  Cluster
-    *cluster,
-    *head,
-    *last_cluster,
-    *next_cluster;
+  ClusterCell
+    *cells,
+    *colors,
+    total;
 
   double
-    *free_squares;
+    centers[MaxClusters][MaxDimension],
+    threshold_count;
 
   ExtentPacket
-    blue,
-    green,
-    red;
+    regions[MaxDimension][256];
 
   MagickBooleanType
+    status,
     time_limit_exceeded;
 
   MagickOffsetType
     progress;
 
-  MagickStatusType
-    status;
-
-  ssize_t
-    i;
-
-  double
-    *squares;
+  short
+    map[MaxDimension][256];
 
   size_t
-    number_clusters;
+    counts[MaxClusters],
+    number_cells,
+    number_clusters,
+    number_colors,
+    number_regions[MaxDimension],
+    number_seeds;
 
   ssize_t
-    count,
+    i,
+    labels[MaxClusters],
     y;
 
   /*
-    Form clusters.
+    Form clusters: each cell is the intersection of a red, green, and blue
+    region.
   */
-  cluster=(Cluster *) NULL;
-  head=(Cluster *) NULL;
-  squares=(double *) NULL;
-  (void) memset(&red,0,sizeof(red));
-  (void) memset(&green,0,sizeof(green));
-  (void) memset(&blue,0,sizeof(blue));
-  while (DefineRegion(extrema[Red],&red) != 0)
+  cells=(ClusterCell *) NULL;
+  colors=(ClusterCell *) NULL;
+  number_cells=1;
+  for (i=0; i < MaxDimension; i++)
   {
-    green.index=0;
-    while (DefineRegion(extrema[Green],&green) != 0)
-    {
-      blue.index=0;
-      while (DefineRegion(extrema[Blue],&blue) != 0)
-      {
-        /*
-          Allocate a new class.
-        */
-        if (head != (Cluster *) NULL)
-          {
-            cluster->next=(Cluster *) AcquireQuantumMemory(1,
-              sizeof(*cluster->next));
-            cluster=cluster->next;
-          }
-        else
-          {
-            cluster=(Cluster *) AcquireQuantumMemory(1,sizeof(*cluster));
-            head=cluster;
-          }
-        if (cluster == (Cluster *) NULL)
-          ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
-            image->filename);
-        /*
-          Initialize a new class.
-        */
-        (void) memset(cluster,0,sizeof(*cluster));
-        cluster->red=red;
-        cluster->green=green;
-        cluster->blue=blue;
-      }
-    }
+    number_regions[i]=DefineRegions(extrema[i],regions[i],map[i]);
+    number_cells*=number_regions[i];
   }
-  if (head == (Cluster *) NULL)
-    {
-      /*
-        No classes were identified-- create one.
-      */
-      cluster=(Cluster *) AcquireQuantumMemory(1,sizeof(*cluster));
-      if (cluster == (Cluster *) NULL)
-        ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
-          image->filename);
-      /*
-        Initialize a new class.
-      */
-      (void) memset(cluster,0,sizeof(*cluster));
-      cluster->red=red;
-      cluster->green=green;
-      cluster->blue=blue;
-      head=cluster;
-    }
+  cells=(ClusterCell *) AcquireQuantumMemory(number_cells,sizeof(*cells));
+  colors=(ClusterCell *) AcquireQuantumMemory(ColorCells,sizeof(*colors));
+  if ((cells == (ClusterCell *) NULL) || (colors == (ClusterCell *) NULL))
+    ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
+      image->filename);
+  (void) memset(cells,0,number_cells*sizeof(*cells));
+  (void) memset(colors,0,ColorCells*sizeof(*colors));
+  (void) memset(&total,0,sizeof(total));
   /*
-    Count the pixels for each cluster.
+    Count the pixels for each cluster and accumulate a coarse color histogram.
   */
   status=MagickTrue;
   time_limit_exceeded=MagickFalse;
-  count=0;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   if (image_view == (CacheView *) NULL)
@@ -396,105 +395,116 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      PixelInfo
-        pixel;
+      ssize_t
+        blue,
+        cell,
+        green,
+        red;
 
-      pixel.red=(double) ScaleQuantumToChar(GetPixelRed(image,p));
-      pixel.green=(double) ScaleQuantumToChar(GetPixelGreen(image,p));
-      pixel.blue=(double) ScaleQuantumToChar(GetPixelBlue(image,p));
-      for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
-        if ((pixel.red >= (double) (cluster->red.left-SafeMargin)) &&
-            (pixel.red <= (double) (cluster->red.right+SafeMargin)) &&
-            (pixel.green >= (double) (cluster->green.left-SafeMargin)) &&
-            (pixel.green <= (double) (cluster->green.right+SafeMargin)) &&
-            (pixel.blue >= (double) (cluster->blue.left-SafeMargin)) &&
-            (pixel.blue <= (double) (cluster->blue.right+SafeMargin)))
-          {
-            /*
-              Count this pixel.
-            */
-            count++;
-            cluster->red.center+=pixel.red;
-            cluster->green.center+=pixel.green;
-            cluster->blue.center+=pixel.blue;
-            cluster->count++;
-            break;
-          }
+      red=(ssize_t) ScaleQuantumToChar(GetPixelRed(image,p));
+      green=(ssize_t) ScaleQuantumToChar(GetPixelGreen(image,p));
+      blue=(ssize_t) ScaleQuantumToChar(GetPixelBlue(image,p));
+      cell=((ssize_t) map[Red][red]*(ssize_t) number_regions[Green]+
+        (ssize_t) map[Green][green])*(ssize_t) number_regions[Blue]+
+        (ssize_t) map[Blue][blue];
+      AccumulateColor(cells+cell,red,green,blue);
+      AccumulateColor(colors+ColorCellIndex(red,green,blue),red,green,blue);
+      AccumulateColor(&total,red,green,blue);
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
         progress++;
-        proceed=SetImageProgress(image,SegmentImageTag,progress,2*image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
+        status=SetImageProgress(image,SegmentImageTag,progress,2*image->rows);
+        if (status == MagickFalse)
+          break;
       }
   }
   image_view=DestroyCacheView(image_view);
   if (time_limit_exceeded != MagickFalse)
     ThrowClassifyException(ResourceLimitError,"TimeLimitExceeded",
       image->filename);
+  if (status == MagickFalse)
+    {
+      colors=(ClusterCell *) RelinquishMagickMemory(colors);
+      cells=(ClusterCell *) RelinquishMagickMemory(cells);
+      return(MagickFalse);
+    }
   /*
     Remove clusters that do not meet minimum cluster threshold.
   */
+  threshold_count=(double) total.count*cluster_threshold/100.0;
+  number_clusters=0;
+  for (i=0; i < (ssize_t) number_cells; i++)
   {
-    double
-      threshold_count;
-
-    threshold_count=(double) count*cluster_threshold/100.0;
-    count=0;
-    last_cluster=head;
-    next_cluster=head;
-    for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
-    {
-      next_cluster=cluster->next;
-      if ((cluster->count > 0) &&
-          ((double) cluster->count >= threshold_count))
-        {
-          /*
-            Initialize cluster.
-          */
-          cluster->id=count;
-          cluster->red.center/=cluster->count;
-          cluster->green.center/=cluster->count;
-          cluster->blue.center/=cluster->count;
-          count++;
-          last_cluster=cluster;
-          continue;
-        }
-      /*
-        Delete cluster.
-      */
-      if (cluster == head)
-        head=next_cluster;
-      else
-        last_cluster->next=next_cluster;
-      cluster=(Cluster *) RelinquishMagickMemory(cluster);
-    }
+    if ((cells[i].count == 0) || ((double) cells[i].count < threshold_count))
+      {
+        cells[i].id=(-1);
+        continue;
+      }
+    cells[i].red/=(double) cells[i].count;
+    cells[i].green/=(double) cells[i].count;
+    cells[i].blue/=(double) cells[i].count;
+    cells[i].id=(ssize_t) number_clusters++;
   }
-  if (head == (Cluster *) NULL)
+  if (number_clusters == 0)
     {
       /*
-        Ensure at least one fallback cluster exists.
+        No cluster qualifies: the image is a single class whose color is the
+        mean of the image.
       */
-      cluster=(Cluster *) AcquireQuantumMemory(1,sizeof(*cluster));
-      if (cluster == (Cluster *) NULL)
-        ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
-          image->filename);
-      (void) memset(cluster,0,sizeof(*cluster));
-      head=cluster;
-      count=1;
+      for (i=0; i < MaxDimension; i++)
+      {
+        number_regions[i]=1;
+        regions[i][0].left=0;
+        regions[i][0].right=255;
+      }
+      number_cells=1;
+      number_clusters=1;
+      cells[0]=total;
+      cells[0].red/=(double) total.count;
+      cells[0].green/=(double) total.count;
+      cells[0].blue/=(double) total.count;
     }
-  number_clusters=(size_t) count;
+  if (number_clusters > MaxClusters)
+    ThrowClassifyException(ImageError,"TooManyClusters",image->filename);
+  /*
+    Refine the cluster centers, merge the clusters that overlap, and refine the
+    centers of those that remain.
+  */
+  for (i=0; i < (ssize_t) number_cells; i++)
+    if (cells[i].id >= 0)
+      {
+        centers[cells[i].id][Red]=cells[i].red;
+        centers[cells[i].id][Green]=cells[i].green;
+        centers[cells[i].id][Blue]=cells[i].blue;
+      }
+  number_colors=0;
+  for (i=0; i < ColorCells; i++)
+  {
+    if (colors[i].count == 0)
+      continue;
+    colors[number_colors].red=colors[i].red/(double) colors[i].count;
+    colors[number_colors].green=colors[i].green/(double) colors[i].count;
+    colors[number_colors].blue=colors[i].blue/(double) colors[i].count;
+    colors[number_colors].count=colors[i].count;
+    number_colors++;
+  }
+  RefineCenters(image,colors,number_colors,number_clusters,centers);
+  number_seeds=number_clusters;
+  number_clusters=MergeClusters(colors,number_colors,number_seeds,centers,
+    counts,labels);
+  if (number_clusters != number_seeds)
+    RefineCenters(image,colors,number_colors,number_clusters,centers);
+  for (i=0; i < (ssize_t) number_cells; i++)
+    if (cells[i].id >= 0)
+      cells[i].id=labels[cells[i].id];
   if (verbose != MagickFalse)
     {
       /*
@@ -505,7 +515,7 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       (void) FormatLocaleFile(stdout,"\tCluster Threshold = %g\n",(double)
         cluster_threshold);
       (void) FormatLocaleFile(stdout,"\tWeighting Exponent = %g\n",(double)
-        weighting_exponent);
+        WeightingExponent);
       (void) FormatLocaleFile(stdout,"\tTotal Number of Clusters = %.17g\n\n",
         (double) number_clusters);
       /*
@@ -513,24 +523,43 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       */
       (void) FormatLocaleFile(stdout,"\n\nNumber of Vectors Per Cluster\n");
       (void) FormatLocaleFile(stdout,"=============================\n\n");
-      for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
-        (void) FormatLocaleFile(stdout,"Cluster #%.17g = %.17g\n",(double)
-          cluster->id,(double) cluster->count);
+      for (i=0; i < (ssize_t) number_clusters; i++)
+        (void) FormatLocaleFile(stdout,"Cluster #%.17g = %.17g\n",(double) i,
+          (double) counts[i]);
       /*
         Print the cluster extents.
       */
       (void) FormatLocaleFile(stdout,
         "\n\n\nCluster Extents:        (Vector Size: %d)\n",MaxDimension);
       (void) FormatLocaleFile(stdout,"================");
-      for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
+      for (i=0; i < (ssize_t) number_clusters; i++)
       {
-        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double)
-          cluster->id);
-        (void) FormatLocaleFile(stdout,
-          "%.17g-%.17g  %.17g-%.17g  %.17g-%.17g\n",(double)
-          cluster->red.left,(double) cluster->red.right,(double)
-          cluster->green.left,(double) cluster->green.right,(double)
-          cluster->blue.left,(double) cluster->blue.right);
+        ssize_t
+          j;
+
+        /*
+          A cluster may be the union of several regions.
+        */
+        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double) i);
+        for (j=0; j < (ssize_t) number_cells; j++)
+        {
+          const ExtentPacket
+            *blue,
+            *green,
+            *red;
+
+          if (cells[j].id != i)
+            continue;
+          blue=regions[Blue]+(size_t) j % number_regions[Blue];
+          green=regions[Green]+((size_t) j/number_regions[Blue]) %
+            number_regions[Green];
+          red=regions[Red]+(size_t) j/number_regions[Blue]/
+            number_regions[Green];
+          (void) FormatLocaleFile(stdout,
+            "%.17g-%.17g  %.17g-%.17g  %.17g-%.17g\n",(double) red->left,
+            (double) red->right,(double) green->left,(double) green->right,
+            (double) blue->left,(double) blue->right);
+        }
       }
       /*
         Print the cluster center values.
@@ -538,47 +567,32 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       (void) FormatLocaleFile(stdout,
         "\n\n\nCluster Center Values:        (Vector Size: %d)\n",MaxDimension);
       (void) FormatLocaleFile(stdout,"=====================");
-      for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
+      for (i=0; i < (ssize_t) number_clusters; i++)
       {
-        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double)
-          cluster->id);
-        (void) FormatLocaleFile(stdout,"%g  %g  %g\n",(double)
-          cluster->red.center,(double) cluster->green.center,(double)
-          cluster->blue.center);
+        (void) FormatLocaleFile(stdout,"\n\nCluster #%.17g\n\n",(double) i);
+        (void) FormatLocaleFile(stdout,"%g  %g  %g\n",centers[i][Red],
+          centers[i][Green],centers[i][Blue]);
       }
       (void) FormatLocaleFile(stdout,"\n");
     }
-  if (number_clusters > 256)
-    ThrowClassifyException(ImageError,"TooManyClusters",image->filename);
-  /*
-    Speed up distance calculations.
-  */
-  squares=(double *) AcquireQuantumMemory(513UL,sizeof(*squares));
-  if (squares == (double *) NULL)
-    ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
-  squares+=255;
-  for (i=(-255); i <= 255; i++)
-    squares[i]=(double) i*(double) i;
   /*
     Allocate image colormap.
   */
   if (AcquireImageColormap(image,number_clusters,exception) == MagickFalse)
     ThrowClassifyException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
-  i=0;
-  for (cluster=head; cluster != (Cluster *) NULL; cluster=cluster->next)
+  for (i=0; i < (ssize_t) number_clusters; i++)
   {
     image->colormap[i].red=(double) ScaleCharToQuantum((unsigned char)
-      (cluster->red.center+0.5));
+      (centers[i][Red]+0.5));
     image->colormap[i].green=(double) ScaleCharToQuantum((unsigned char)
-      (cluster->green.center+0.5));
+      (centers[i][Green]+0.5));
     image->colormap[i].blue=(double) ScaleCharToQuantum((unsigned char)
-      (cluster->blue.center+0.5));
-    i++;
+      (centers[i][Blue]+0.5));
   }
   /*
-    Do coarse grain classes.
+    Assign each pixel to the class with the greatest fuzzy membership.  For
+    fixed centers that is always the class with the nearest center.
   */
   image_view=AcquireAuthenticCacheView(image,exception);
   if (image_view == (CacheView *) NULL)
@@ -590,17 +604,11 @@ static MagickBooleanType Classify(Image *image,short **extrema,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    Cluster
-      *c;
-
-    const PixelInfo
-      *magick_restrict p;
+    Quantum
+      *magick_restrict q;
 
     ssize_t
       x;
-
-    Quantum
-      *magick_restrict q;
 
     if (status == MagickFalse)
       continue;
@@ -618,85 +626,37 @@ static MagickBooleanType Classify(Image *image,short **extrema,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      PixelInfo
-        pixel;
+      double
+        blue,
+        green,
+        minimum_distance,
+        red;
 
-      SetPixelIndex(image,(Quantum) 0,q);
-      pixel.red=(double) ScaleQuantumToChar(GetPixelRed(image,q));
-      pixel.green=(double) ScaleQuantumToChar(GetPixelGreen(image,q));
-      pixel.blue=(double) ScaleQuantumToChar(GetPixelBlue(image,q));
-      for (c=head; c != (Cluster *) NULL; c=c->next)
+      ssize_t
+        id,
+        j;
+
+      red=(double) ScaleQuantumToChar(GetPixelRed(image,q));
+      green=(double) ScaleQuantumToChar(GetPixelGreen(image,q));
+      blue=(double) ScaleQuantumToChar(GetPixelBlue(image,q));
+      id=0;
+      minimum_distance=CenterDistance(centers[0],red,green,blue);
+      for (j=1; j < (ssize_t) number_clusters; j++)
       {
-        if ((pixel.red >= (double) (c->red.left-SafeMargin)) &&
-            (pixel.red <= (double) (c->red.right+SafeMargin)) &&
-            (pixel.green >= (double) (c->green.left-SafeMargin)) &&
-            (pixel.green <= (double) (c->green.right+SafeMargin)) &&
-            (pixel.blue >= (double) (c->blue.left-SafeMargin)) &&
-            (pixel.blue <= (double) (c->blue.right+SafeMargin)))
+        double
+          distance;
+
+        distance=CenterDistance(centers[j],red,green,blue);
+        if (distance < minimum_distance)
           {
-            /*
-              Classify this pixel.
-            */
-            SetPixelIndex(image,(Quantum) c->id,q);
-            break;
+            minimum_distance=distance;
+            id=j;
           }
       }
-      if (c == (Cluster *) NULL)
-        {
-          double
-            distance_squared,
-            local_minima,
-            numerator,
-            ratio,
-            sum;
-
-          ssize_t
-            j,
-            k;
-
-          /*
-            Compute fuzzy membership.
-          */
-          local_minima=0.0;
-          for (j=0; j < (ssize_t) image->colors; j++)
-          {
-            sum=0.0;
-            p=image->colormap+j;
-            distance_squared=
-              squares[(ssize_t) (pixel.red-ScaleQuantumToChar((const Quantum) p->red))]+
-              squares[(ssize_t) (pixel.green-ScaleQuantumToChar((const Quantum) p->green))]+
-              squares[(ssize_t) (pixel.blue-ScaleQuantumToChar((const Quantum) p->blue))];
-            if (distance_squared == 0.0)
-              {
-                SetPixelIndex(image,(Quantum) j,q);
-                break;
-              }
-            numerator=distance_squared;
-            for (k=0; k < (ssize_t) image->colors; k++)
-            {
-              p=image->colormap+k;
-              distance_squared=
-                squares[(ssize_t) (pixel.red-ScaleQuantumToChar((const Quantum) p->red))]+
-                squares[(ssize_t) (pixel.green-ScaleQuantumToChar((const Quantum) p->green))]+
-                squares[(ssize_t) (pixel.blue-ScaleQuantumToChar((const Quantum) p->blue))];
-              if (distance_squared == 0.0)
-                {
-                  sum=0.0;
-                  break;
-                }
-              ratio=numerator/distance_squared;
-              sum+=SegmentPower(ratio);
-            }
-            if ((sum != 0.0) && ((1.0/sum) > local_minima))
-              {
-                /*
-                  Classify this pixel.
-                */
-                local_minima=1.0/sum;
-                SetPixelIndex(image,(Quantum) j,q);
-              }
-          }
-        }
+      /*
+        Classify this pixel.
+      */
+      SetPixelIndex(image,(Quantum) id,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
@@ -720,21 +680,16 @@ static MagickBooleanType Classify(Image *image,short **extrema,
     (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
       "TimeLimitExceeded","`%s'",image->filename);
   else
-    status&=(MagickStatusType) SyncImage(image,exception);
+    if (SyncImage(image,exception) == MagickFalse)
+      status=MagickFalse;
   /*
     Relinquish resources.
   */
-  for (cluster=head; cluster != (Cluster *) NULL; cluster=next_cluster)
-  {
-    next_cluster=cluster->next;
-    cluster=(Cluster *) RelinquishMagickMemory(cluster);
-  }
-  squares-=255;
-  free_squares=squares;
-  free_squares=(double *) RelinquishMagickMemory(free_squares);
-  return(status != MagickFalse ? MagickTrue : MagickFalse);
+  colors=(ClusterCell *) RelinquishMagickMemory(colors);
+  cells=(ClusterCell *) RelinquishMagickMemory(cells);
+  return(status);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -746,8 +701,9 @@ static MagickBooleanType Classify(Image *image,short **extrema,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ConsolidateCrossings() guarantees that an even number of zero crossings
-%  always lie between two crossings.
+%  ConsolidateCrossings() traces each zero crossing to the next finer scale.  A
+%  crossing only matches one with the same direction, and matches never pass one
+%  another, so that peaks and valleys keep their identity across scales.
 %
 %  The format of the ConsolidateCrossings method is:
 %
@@ -765,93 +721,51 @@ static MagickBooleanType Classify(Image *image,short **extrema,
 static void ConsolidateCrossings(ZeroCrossing *zero_crossing,
   const size_t number_crossings)
 {
+  short
+    crossings[256];
+
   ssize_t
     i,
     j,
-    k,
-    l;
-
-  ssize_t
-    center,
-    correct,
-    count,
-    left,
-    right;
+    k;
 
   /*
     Consolidate zero crossings.
   */
   for (i=(ssize_t) number_crossings-1; i >= 0; i--)
+  {
+    ssize_t
+      previous;
+
+    previous=(-1);
+    (void) memset(crossings,0,sizeof(crossings));
     for (j=0; j <= 255; j++)
     {
+      ssize_t
+        nearest;
+
       if (zero_crossing[i].crossings[j] == 0)
         continue;
       /*
-        Find the entry that is closest to j and still preserves the
-        property that there are an even number of crossings between
-        intervals.
+        Find the entry that is closest to j, crosses zero in the same direction,
+        and is to the right of the previous match.
       */
-      for (k=j-1; k > 0; k--)
-        if (zero_crossing[i+1].crossings[k] != 0)
-          break;
-      left=MagickMax(k,0);
-      center=j;
-      for (k=j+1; k < 255; k++)
-        if (zero_crossing[i+1].crossings[k] != 0)
-          break;
-      right=MagickMin(k,255);
-      /*
-        K is the zero crossing just left of j.
-      */
-      for (k=j-1; k >= 0; k--)
-        if (zero_crossing[i].crossings[k] != 0)
-          break;
-      if (k < 0)
-        k=0;
-      /*
-        Check center for an even number of crossings between k and j.
-      */
-      correct=(-1);
-      if (zero_crossing[i+1].crossings[j] != 0)
-        {
-          count=0;
-          for (l=k+1; l < center; l++)
-            if (zero_crossing[i+1].crossings[l] != 0)
-              count++;
-          if (((count % 2) == 0) && (center != k))
-            correct=center;
-        }
-      /*
-        Check left for an even number of crossings between k and j.
-      */
-      if (correct == -1)
-        {
-          count=0;
-          for (l=k+1; l < left; l++)
-            if (zero_crossing[i+1].crossings[l] != 0)
-              count++;
-          if (((count % 2) == 0) && (left != k))
-            correct=left;
-        }
-      /*
-        Check right for an even number of crossings between k and j.
-      */
-      if (correct == -1)
-        {
-          count=0;
-          for (l=k+1; l < right; l++)
-            if (zero_crossing[i+1].crossings[l] != 0)
-              count++;
-          if (((count % 2) == 0) && (right != k))
-            correct=right;
-        }
-      l=(ssize_t) zero_crossing[i].crossings[j];
-      zero_crossing[i].crossings[j]=0;
-      if (correct != -1)
-        zero_crossing[i].crossings[correct]=(short) l;
+      nearest=(-1);
+      for (k=previous+1; k <= 255; k++)
+        if ((zero_crossing[i+1].crossings[k] ==
+             zero_crossing[i].crossings[j]) &&
+            ((nearest < 0) || (MagickAbsoluteValue(k-j) <
+             MagickAbsoluteValue(nearest-j))))
+          nearest=k;
+      if (nearest < 0)
+        continue;
+      crossings[nearest]=zero_crossing[i].crossings[j];
+      previous=nearest;
     }
+    (void) memcpy(zero_crossing[i].crossings,crossings,sizeof(crossings));
+  }
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -905,7 +819,70 @@ static ssize_t DefineRegion(const short *extrema,ExtentPacket *extents)
   extents->right=extents->index-1;
   return(MagickTrue);
 }
-
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   D e f i n e R e g i o n s                                                 %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  DefineRegions() partitions the intensity range of a color component into one
+%  region for each peak.  Neighboring regions meet halfway across the valley
+%  between their peaks so that every intensity belongs to exactly one region.
+%  The number of regions is returned.
+%
+%  The format of the DefineRegions method is:
+%
+%      size_t DefineRegions(const short *extrema,ExtentPacket *regions,
+%        short *map)
+%
+%  A description of each parameter follows.
+%
+%    o extrema:  Specifies a pointer to an array of integers.  They
+%      represent the peaks and valleys of the histogram for each color
+%      component.  At least one peak is required.
+%
+%    o regions:  return the extents of each region here.  The array must have
+%      at least 256 elements.
+%
+%    o map:  return the region index of each of the 256 intensities here.
+%
+*/
+static size_t DefineRegions(const short *extrema,ExtentPacket *regions,
+  short *map)
+{
+  ExtentPacket
+    region;
+
+  size_t
+    number_regions;
+
+  ssize_t
+    i,
+    j;
+
+  number_regions=0;
+  (void) memset(&region,0,sizeof(region));
+  while (DefineRegion(extrema,&region) != 0)
+    regions[number_regions++]=region;
+  regions[0].left=0;
+  for (i=1; i < (ssize_t) number_regions; i++)
+  {
+    regions[i-1].right=(regions[i-1].right+regions[i].left)/2;
+    regions[i].left=regions[i-1].right+1;
+  }
+  regions[number_regions-1].right=255;
+  for (i=0; i < (ssize_t) number_regions; i++)
+    for (j=regions[i].left; j <= regions[i].right; j++)
+      map[j]=(short) i;
+  return(number_regions);
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -985,7 +962,8 @@ static void DerivativeHistogram(const double *histogram,
 %
 %    o smooth_threshold: the smoothing threshold eliminates noise in the second
 %      derivative of the histogram.  As the value is increased, you can expect a
-%      smoother second derivative.
+%      smoother second derivative.  The threshold is relative to an image of
+%      one megapixel (1024x1024) and scales with the number of pixels.
 %
 %    o pixel: return the dynamic threshold here.
 %
@@ -1562,6 +1540,192 @@ static IntervalTree *InitializeIntervalTree(const ZeroCrossing *zero_crossing,
 %                                                                             %
 %                                                                             %
 %                                                                             %
++   M e r g e C l u s t e r s                                                 %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  MergeClusters() merges clusters that overlap.  The regions of the individual
+%  color components can split one group of colors into several clusters.  Two
+%  clusters overlap if their centers are closer than the sum of their radii (the
+%  root mean square distance of the colors of a cluster to its center), that is,
+%  if their Davies-Bouldin similarity exceeds 1.  Merge the most similar pair
+%  first and repeat until no clusters overlap.  Clusters without any colors are
+%  dropped.  The number of remaining clusters is returned.
+%
+%  The format of the MergeClusters method is:
+%
+%      size_t MergeClusters(const ClusterCell *colors,
+%        const size_t number_colors,const size_t number_clusters,
+%        double (*centers)[MaxDimension],size_t *counts,ssize_t *labels)
+%
+%  A description of each parameter follows.
+%
+%    o colors: the mean color and pixel count of each occupied cell of the
+%      color histogram.
+%
+%    o number_colors: the number of occupied cells.
+%
+%    o number_clusters: the number of clusters.
+%
+%    o centers: the cluster centers, the merged centers are returned here.
+%
+%    o counts: return the number of pixels in each remaining cluster here.
+%
+%    o labels: return the index of the remaining cluster that each original
+%      cluster is now part of here, or -1 if it was dropped.
+%
+*/
+static size_t MergeClusters(const ClusterCell *colors,
+  const size_t number_colors,const size_t number_clusters,
+  double (*centers)[MaxDimension],size_t *counts,ssize_t *labels)
+{
+  double
+    radii[MaxClusters],
+    sums[MaxClusters][MaxDimension],
+    variances[MaxClusters];
+
+  size_t
+    number_merged;
+
+  ssize_t
+    i,
+    j,
+    k;
+
+  /*
+    Assign each color to the nearest center and compute cluster statistics.
+  */
+  (void) memset(sums,0,sizeof(sums));
+  (void) memset(variances,0,sizeof(variances));
+  (void) memset(counts,0,number_clusters*sizeof(*counts));
+  for (i=0; i < (ssize_t) number_colors; i++)
+  {
+    double
+      count,
+      minimum_distance;
+
+    k=0;
+    minimum_distance=CenterDistance(centers[0],colors[i].red,colors[i].green,
+      colors[i].blue);
+    for (j=1; j < (ssize_t) number_clusters; j++)
+    {
+      double
+        distance;
+
+      distance=CenterDistance(centers[j],colors[i].red,colors[i].green,
+        colors[i].blue);
+      if (distance < minimum_distance)
+        {
+          minimum_distance=distance;
+          k=j;
+        }
+    }
+    count=(double) colors[i].count;
+    sums[k][Red]+=count*colors[i].red;
+    sums[k][Green]+=count*colors[i].green;
+    sums[k][Blue]+=count*colors[i].blue;
+    variances[k]+=count*minimum_distance;
+    counts[k]+=(size_t) colors[i].count;
+  }
+  number_merged=0;
+  for (i=0; i < (ssize_t) number_clusters; i++)
+  {
+    double
+      count,
+      mean[MaxDimension];
+
+    labels[i]=(-1);
+    if (counts[i] == 0)
+      continue;
+    /*
+      The variance is about the old center, shift it to the mean.
+    */
+    count=(double) counts[i];
+    for (k=0; k < MaxDimension; k++)
+      mean[k]=sums[i][k]/count;
+    j=(ssize_t) number_merged++;
+    variances[j]=MagickMax(variances[i]/count-CenterDistance(centers[i],
+      mean[Red],mean[Green],mean[Blue]),0.0);
+    radii[j]=sqrt(variances[j]);
+    counts[j]=counts[i];
+    (void) memcpy(centers[j],mean,sizeof(mean));
+    labels[i]=j;
+  }
+  /*
+    Merge the most similar pair of clusters until none overlap.
+  */
+  while (number_merged > 1)
+  {
+    double
+      distance,
+      similarity,
+      total;
+
+    ssize_t
+      last,
+      left,
+      right;
+
+    left=(-1);
+    right=(-1);
+    similarity=1.0;
+    for (i=0; i < (ssize_t) number_merged; i++)
+      for (j=i+1; j < (ssize_t) number_merged; j++)
+      {
+        distance=sqrt(CenterDistance(centers[i],centers[j][Red],
+          centers[j][Green],centers[j][Blue]));
+        if ((radii[i]+radii[j]) > (similarity*distance))
+          {
+            left=i;
+            right=j;
+            if (distance <= 0.0)
+              break;
+            similarity=(radii[i]+radii[j])/distance;
+          }
+      }
+    if (left < 0)
+      break;
+    distance=CenterDistance(centers[left],centers[right][Red],
+      centers[right][Green],centers[right][Blue]);
+    total=(double) counts[left]+(double) counts[right];
+    variances[left]=((double) counts[left]*variances[left]+(double)
+      counts[right]*variances[right])/total+((double) counts[left]/total)*
+      ((double) counts[right]/total)*distance;
+    radii[left]=sqrt(variances[left]);
+    for (k=0; k < MaxDimension; k++)
+      centers[left][k]=((double) counts[left]*centers[left][k]+(double)
+        counts[right]*centers[right][k])/total;
+    counts[left]+=counts[right];
+    /*
+      Move the last cluster to the slot that is now free.
+    */
+    last=(ssize_t) --number_merged;
+    if (right != last)
+      {
+        variances[right]=variances[last];
+        radii[right]=radii[last];
+        counts[right]=counts[last];
+        (void) memcpy(centers[right],centers[last],sizeof(centers[right]));
+      }
+    for (i=0; i < (ssize_t) number_clusters; i++)
+    {
+      if (labels[i] == right)
+        labels[i]=left;
+      else
+        if (labels[i] == last)
+          labels[i]=right;
+    }
+  }
+  return(number_merged);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
 +   O p t i m a l T a u                                                       %
 %                                                                             %
 %                                                                             %
@@ -1623,6 +1787,7 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
     *derivative,
     *second_derivative,
     tau,
+    threshold,
     value;
 
   IntervalTree
@@ -1650,6 +1815,18 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
   ZeroCrossing
     *zero_crossing;
 
+  /*
+    Until a peak is found, treat the entire intensity range as one region.
+    Scale the smoothing threshold by the number of pixels so that it does not
+    depend on the size of the image.
+  */
+  threshold=0.0;
+  for (i=0; i <= 255; i++)
+  {
+    extrema[i]=1;
+    threshold+=(double) histogram[i];
+  }
+  threshold*=smooth_threshold/ReferenceExtent;
   /*
     Allocate interval tree.
   */
@@ -1694,7 +1871,7 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
     ScaleSpace(histogram,tau,zero_crossing[i].histogram);
     DerivativeHistogram(zero_crossing[i].histogram,derivative);
     DerivativeHistogram(derivative,second_derivative);
-    ZeroCrossHistogram(second_derivative,smooth_threshold,
+    ZeroCrossHistogram(second_derivative,threshold,
       zero_crossing[i].crossings);
     i++;
   }
@@ -1706,7 +1883,7 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
     zero_crossing[i].histogram[j]=(double) histogram[j];
   DerivativeHistogram(zero_crossing[i].histogram,derivative);
   DerivativeHistogram(derivative,second_derivative);
-  ZeroCrossHistogram(second_derivative,smooth_threshold,
+  ZeroCrossHistogram(second_derivative,threshold,
     zero_crossing[i].crossings);
   number_crossings=(size_t) i;
   derivative=(double *) RelinquishMagickMemory(derivative);
@@ -1761,9 +1938,10 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
       if (zero_crossing[j].tau == node->tau)
         k=j;
     /*
-      Find the value of the peak.
+      Find the value of the peak.  The histogram is concave, a peak, over the
+      interval if its second derivative turns positive at the right boundary.
     */
-    peak=zero_crossing[k].crossings[node->right] == -1 ? MagickTrue :
+    peak=zero_crossing[k].crossings[node->right] == 1 ? MagickTrue :
       MagickFalse;
     index=node->left;
     value=zero_crossing[k].histogram[index];
@@ -1794,6 +1972,18 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
         extrema[x]=(short) (-index);
     }
   }
+  for (i=0; i <= 255; i++)
+    if (extrema[i] > 0)
+      break;
+  if (i > 255)
+    {
+      /*
+        This component does not have a peak (e.g. its histogram is flat), so it
+        cannot tell one class from another: use the entire range.
+      */
+      for (i=0; i <= 255; i++)
+        extrema[i]=1;
+    }
   /*
     Determine the average tau.
   */
@@ -1810,6 +2000,122 @@ static double OptimalTau(const ssize_t *histogram,const double max_tau,
   return(average_tau);
 }
 
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   R e f i n e C e n t e r s                                                 %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  RefineCenters() refines the cluster centers with the fuzzy c-Means technique.
+%  Each iteration computes the membership of every color in every cluster and
+%  moves each center to the membership weighted mean of the colors.  To make the
+%  cost independent of the image size, iterate over a coarse color histogram
+%  rather than the pixels.
+%
+%  The format of the RefineCenters method is:
+%
+%      RefineCenters(const Image *image,const ClusterCell *colors,
+%        const size_t number_colors,const size_t number_clusters,
+%        double (*centers)[MaxDimension])
+%
+%  A description of each parameter follows.
+%
+%    o image: the image.
+%
+%    o colors: the mean color and pixel count of each occupied cell of the
+%      color histogram.
+%
+%    o number_colors: the number of occupied cells.
+%
+%    o number_clusters: the number of clusters.
+%
+%    o centers: the initial cluster centers, the refined centers are returned
+%      here.
+%
+*/
+static void RefineCenters(const Image *image,const ClusterCell *colors,
+  const size_t number_colors,const size_t number_clusters,
+  double (*centers)[MaxDimension])
+{
+#define MaxRefineIterations  20
+#define RefineTolerance  0.05
+
+  double
+    membership[MaxClusters],
+    sums[MaxClusters][MaxDimension],
+    weights[MaxClusters];
+
+  ssize_t
+    i,
+    iteration,
+    j;
+
+  for (iteration=0; iteration < MaxRefineIterations; iteration++)
+  {
+    double
+      shift;
+
+    if (IsImageTTLExpired(image) != MagickFalse)
+      break;
+    (void) memset(sums,0,sizeof(sums));
+    (void) memset(weights,0,sizeof(weights));
+    for (i=0; i < (ssize_t) number_colors; i++)
+    {
+      double
+        sum;
+
+      /*
+        With a weighting exponent of 2, the membership of a color in a cluster
+        is inversely proportional to the squared distance to its center.
+      */
+      sum=0.0;
+      for (j=0; j < (ssize_t) number_clusters; j++)
+      {
+        membership[j]=1.0/(CenterDistance(centers[j],colors[i].red,
+          colors[i].green,colors[i].blue)+1.0e-6);
+        sum+=membership[j];
+      }
+      for (j=0; j < (ssize_t) number_clusters; j++)
+      {
+        double
+          weight;
+
+        weight=membership[j]/sum;
+        weight*=weight*(double) colors[i].count;
+        sums[j][Red]+=weight*colors[i].red;
+        sums[j][Green]+=weight*colors[i].green;
+        sums[j][Blue]+=weight*colors[i].blue;
+        weights[j]+=weight;
+      }
+    }
+    shift=0.0;
+    for (j=0; j < (ssize_t) number_clusters; j++)
+    {
+      double
+        blue,
+        green,
+        red;
+
+      if (weights[j] <= 0.0)
+        continue;
+      red=sums[j][Red]/weights[j];
+      green=sums[j][Green]/weights[j];
+      blue=sums[j][Blue]/weights[j];
+      shift=MagickMax(shift,CenterDistance(centers[j],red,green,blue));
+      centers[j][Red]=red;
+      centers[j][Green]=green;
+      centers[j][Blue]=blue;
+    }
+    if (shift < (RefineTolerance*RefineTolerance))
+      break;
+  }
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -1913,7 +2219,8 @@ static void ScaleSpace(const ssize_t *histogram,const double tau,
 %
 %    o smooth_threshold: the smoothing threshold eliminates noise in the second
 %      derivative of the histogram.  As the value is increased, you can expect a
-%      smoother second derivative.
+%      smoother second derivative.  The threshold is relative to an image of
+%      one megapixel (1024x1024) and scales with the number of pixels.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1925,6 +2232,9 @@ MagickExport MagickBooleanType SegmentImage(Image *image,
 {
   ColorspaceType
     previous_colorspace;
+
+  double
+    tau;
 
   MagickBooleanType
     status;
@@ -1968,17 +2278,35 @@ MagickExport MagickBooleanType SegmentImage(Image *image,
   if (status != MagickFalse)
     {
       InitializeHistogram(image,histogram,exception);
-      (void) OptimalTau(histogram[Red],Tau,0.2,DeltaTau,
-        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Red]);
-      (void) OptimalTau(histogram[Green],Tau,0.2,DeltaTau,
-        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Green]);
-      (void) OptimalTau(histogram[Blue],Tau,0.2,DeltaTau,
-        smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[Blue]);
+      /*
+        Find the peaks of each color component.  If not even one component has
+        more than a single peak, look again starting from a finer scale.
+      */
+      for (tau=Tau; ; tau*=0.5)
+      {
+        ExtentPacket
+          regions[256];
+
+        short
+          map[256];
+
+        size_t
+          number_cells;
+
+        number_cells=1;
+        for (i=0; i < MaxDimension; i++)
+        {
+          (void) OptimalTau(histogram[i],tau,0.2,DeltaTau,
+            smooth_threshold == 0.0 ? 1.0 : smooth_threshold,extrema[i]);
+          number_cells*=DefineRegions(extrema[i],regions,map);
+        }
+        if ((number_cells > 1) || ((0.5*tau) < MinimumTau))
+          break;
+      }
       /*
         Classify using the fuzzy c-Means technique.
       */
-      status=Classify(image,extrema,cluster_threshold,WeightingExponent,verbose,
-        exception);
+      status=Classify(image,extrema,cluster_threshold,verbose,exception);
     }
   if (TransformImageColorspace(image,previous_colorspace,exception) == MagickFalse)
     status=MagickFalse;
@@ -2050,14 +2378,14 @@ static void ZeroCrossHistogram(double *second_derivative,
       {
         if (parity > 0)
           crossings[i]=(-1);
-        parity=1;
+        parity=(-1);
       }
     else
       if (second_derivative[i] > 0.0)
         {
           if (parity < 0)
             crossings[i]=1;
-          parity=(-1);
+          parity=1;
         }
   }
 }

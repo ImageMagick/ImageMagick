@@ -2432,6 +2432,7 @@ MagickExport Image *MeanShiftImage(const Image *image,const size_t width,
         sum_location.x=0.0;
         sum_location.y=0.0;
         GetPixelInfo(image,&sum_pixel);
+        sum_pixel.alpha=0.0;
         previous_location=mean_location;
         previous_pixel=mean_pixel;
         count=0;
