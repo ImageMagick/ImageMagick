@@ -19,7 +19,7 @@
 
 Magick::BlobRef::BlobRef(const void* data_,const size_t length_)
   : allocator(Magick::Blob::NewAllocator),
-    length(length_),
+    length(data_ != (const void*) NULL ? length_ : 0),
     data((void*) NULL),
     _mutexLock(),
     _refCount(1)

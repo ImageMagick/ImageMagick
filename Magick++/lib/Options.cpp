@@ -297,17 +297,23 @@ Magick::Color Magick::Options::fillColor(void) const
 
 void Magick::Options::fillPattern(const MagickCore::Image *fillPattern_)
 {
-  if (_drawInfo->fill_pattern)
-    _drawInfo->fill_pattern=DestroyImageList(_drawInfo->fill_pattern);
+  // Clone first; fillPattern_ may be the pattern we already own
+  MagickCore::Image
+    *previous=_drawInfo->fill_pattern;
 
+  _drawInfo->fill_pattern=(MagickCore::Image *) NULL;
   if (fillPattern_)
     {
       GetPPException;
       _drawInfo->fill_pattern=CloneImage(const_cast<MagickCore::Image*>(
         fillPattern_),0,0,static_cast<MagickBooleanType>(MagickTrue),
         exceptionInfo);
+      if (previous != (MagickCore::Image *) NULL)
+        previous=DestroyImageList(previous);
       ThrowPPException(_quiet);
     }
+  else if (previous != (MagickCore::Image *) NULL)
+    previous=DestroyImageList(previous);
 }
 
 const MagickCore::Image *Magick::Options::fillPattern(void) const
@@ -627,9 +633,11 @@ Magick::Color Magick::Options::strokeColor(void) const
 
 void Magick::Options::strokeDashArray(const double *strokeDashArray_)
 {
-  _drawInfo->dash_pattern=(double *) RelinquishMagickMemory(
-    _drawInfo->dash_pattern);
+  // Copy first; strokeDashArray_ may be the array we already own
+  double
+    *previous=_drawInfo->dash_pattern;
 
+  _drawInfo->dash_pattern=(double *) NULL;
   if(strokeDashArray_)
     {
       size_t
@@ -640,8 +648,11 @@ void Magick::Options::strokeDashArray(const double *strokeDashArray_)
       _drawInfo->dash_pattern=static_cast<double*>(AcquireMagickMemory((x+1)*
         sizeof(double)));
       if (!_drawInfo->dash_pattern)
-        throwExceptionExplicit(MagickCore::ResourceLimitError,
-          "Unable to allocate dash-pattern memory");
+        {
+          _drawInfo->dash_pattern=previous;
+          throwExceptionExplicit(MagickCore::ResourceLimitError,
+            "Unable to allocate dash-pattern memory");
+        }
       else
         {
           (void) memcpy(_drawInfo->dash_pattern,strokeDashArray_,
@@ -649,6 +660,7 @@ void Magick::Options::strokeDashArray(const double *strokeDashArray_)
           _drawInfo->dash_pattern[x]=0.0;
         }
     }
+  previous=(double *) RelinquishMagickMemory(previous);
 }
 
 const double *Magick::Options::strokeDashArray(void) const
@@ -698,16 +710,22 @@ size_t Magick::Options::strokeMiterLimit(void) const
 
 void Magick::Options::strokePattern(const MagickCore::Image *strokePattern_)
 {
-  if (_drawInfo->stroke_pattern)
-    _drawInfo->stroke_pattern=DestroyImageList(_drawInfo->stroke_pattern);
+  // Clone first; strokePattern_ may be the pattern we already own
+  MagickCore::Image
+    *previous=_drawInfo->stroke_pattern;
 
+  _drawInfo->stroke_pattern=(MagickCore::Image *) NULL;
   if (strokePattern_)
     {
       GetPPException;
       _drawInfo->stroke_pattern=CloneImage(const_cast<MagickCore::Image*>(
         strokePattern_),0,0,MagickTrue,exceptionInfo);
+      if (previous != (MagickCore::Image *) NULL)
+        previous=DestroyImageList(previous);
       ThrowPPException(_quiet);
     }
+  else if (previous != (MagickCore::Image *) NULL)
+    previous=DestroyImageList(previous);
 }
 
 const MagickCore::Image *Magick::Options::strokePattern(void) const

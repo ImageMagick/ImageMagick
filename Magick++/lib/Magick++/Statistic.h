@@ -10,6 +10,7 @@
 #define Magick_ChannelMoments_header
 
 #include "Magick++/Include.h"
+#include <string>
 #include <vector>
 
 namespace Magick

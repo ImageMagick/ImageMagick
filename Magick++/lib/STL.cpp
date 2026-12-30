@@ -781,12 +781,10 @@ void Magick::oilPaintImage::operator()( Magick::Image &image_ ) const
   image_.oilPaint( _radius );
 }
 
-// Set or attenuate the image alpha channel. If the image pixels are
-// opaque then they are set to the specified alpha value, otherwise
-// they are blended with the supplied alpha value.  The value of
-// alpha_ ranges from 0 (completely opaque) to QuantumRange. The defines
-// OpaqueAlpha and TransparentAlpha are available to specify
-// completely opaque or completely transparent, respectively.
+// Set the alpha channel of every pixel to the specified alpha value, which
+// ranges from 0 (completely transparent) to QuantumRange (completely
+// opaque). The defines OpaqueAlpha and TransparentAlpha are available to
+// specify completely opaque or completely transparent, respectively.
 Magick::alphaImage::alphaImage( const unsigned int alpha_ )
   : _alpha( alpha_ )
 {
@@ -929,12 +927,35 @@ void Magick::reduceNoiseImage::operator()( Image &image_ ) const
   image_.reduceNoise( _order );
 }
 
+// Enhance color, contrast, and shadow detail with a multiscale retinex
+Magick::retinexImage::retinexImage( const double contrast_,
+                                    const double brightness_,
+                                    const double maxBlur_,
+                                    const size_t numberBlurs_ )
+  : _contrast( contrast_ ),
+    _brightness( brightness_ ),
+    _maxBlur( maxBlur_ ),
+    _numberBlurs( numberBlurs_ )
+{
+}
+void Magick::retinexImage::operator()( Magick::Image &image_ ) const
+{
+  image_.retinex( _contrast, _brightness, _maxBlur, _numberBlurs );
+}
+
 // Roll image (rolls image vertically and horizontally) by specified
 // number of columns and rows)
 Magick::rollImage::rollImage( const Magick::Geometry &roll_ )
-  : _columns( static_cast<ssize_t>(roll_.width()) ),
-    _rows( static_cast<ssize_t>(roll_.height()) )
+  : _columns( roll_.xOff() ),
+    _rows( roll_.yOff() )
 {
+  // Image::roll(Geometry) uses the offsets ("+10+20").  Keep accepting the
+  // "10x20" form, which is all this function object used to support.
+  if ((_columns == 0) && (_rows == 0))
+    {
+      _columns=static_cast<ssize_t>(roll_.width());
+      _rows=static_cast<ssize_t>(roll_.height());
+    }
 }
 Magick::rollImage::rollImage( const ssize_t columns_,
                               const ssize_t rows_ )
@@ -947,7 +968,8 @@ void Magick::rollImage::operator()( Magick::Image &image_ ) const
   image_.roll( _columns, _rows );
 }
 
-// Rotate image counter-clockwise by specified number of degrees.
+// Rotate image clockwise by specified number of degrees. Specify a
+// negative number for degrees to rotate counter-clockwise.
 Magick::rotateImage::rotateImage( const double degrees_ )
   : _degrees( degrees_ )
 {

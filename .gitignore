@@ -36,6 +36,7 @@
 /Magick++/tests/morphImages
 /Magick++/tests/readWriteBlob
 /Magick++/tests/readWriteImages
+/Magick++/tests/retinex
 
 /MagickCore/MagickCore-config
 /MagickCore/magick-baseconfig.h

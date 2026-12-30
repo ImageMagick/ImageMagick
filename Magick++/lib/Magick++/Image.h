@@ -176,7 +176,8 @@ namespace Magick
     void colorFuzz(const double fuzz_);
     double colorFuzz(void) const;
 
-    // Colormap size (number of colormap entries)
+    // Colormap size (number of colormap entries). Existing entries keep
+    // their color when the colormap is resized.
     void colorMapSize(const size_t entries_);
     size_t colorMapSize(void) const;
 
@@ -581,12 +582,10 @@ namespace Magick
     // Transform image by specified affine (or free transform) matrix.
     void affineTransform(const DrawableAffine &affine);
 
-    // Set or attenuate the alpha channel in the image. If the image
-    // pixels are opaque then they are set to the specified alpha
-    // value, otherwise they are blended with the supplied alpha
-    // value.  The value of alpha_ ranges from 0 (completely opaque)
-    // to QuantumRange. The defines OpaqueAlpha and TransparentAlpha are
-    // available to specify completely opaque or completely
+    // Set the alpha channel of every pixel to the specified alpha value,
+    // which ranges from 0 (completely transparent) to QuantumRange
+    // (completely opaque). The defines OpaqueAlpha and TransparentAlpha
+    // are available to specify completely opaque or completely
     // transparent, respectively.
     void alpha(const unsigned int alpha_);
 
@@ -893,7 +892,8 @@ namespace Magick
     void evaluate(const ChannelType channel_,const MagickFunction function_,
       const size_t number_parameters_,const double *parameters_);
 
-    // Apply a value with an arithmetic, relational, or logical operator.
+    // Apply a value with an arithmetic, relational, or logical operator to
+    // a region of the image, specified in pixel coordinates.
     void evaluate(const ChannelType channel_,const ::ssize_t x_,
       const ::ssize_t y_,const size_t columns_,const size_t rows_,
       const MagickEvaluateOperator operator_,const double rvalue_);
@@ -925,8 +925,9 @@ namespace Magick
     void floodFillColor(const ::ssize_t x_,const ::ssize_t y_,
       const Color &fillColor_,const bool invert_=false);
 
-    // Flood-fill color across pixels starting at target-pixel and
-    // stopping at pixels matching specified border color.
+    // Flood-fill color across pixels starting at target-pixel. Set
+    // invert_ to true to stop at pixels matching the specified border color;
+    // by default only pixels that match that color are filled.
     // Uses current fuzz setting when determining color match.
     void floodFillColor(const Geometry &point_,const Color &fillColor_,
       const Color &borderColor_,const bool invert_=false);
@@ -942,8 +943,9 @@ namespace Magick
     void floodFillTexture(const ::ssize_t x_,const ::ssize_t y_,
       const Image &texture_,const bool invert_=false);
 
-    // Flood-fill texture across pixels starting at target-pixel and
-    // stopping at pixels matching specified border color.
+    // Flood-fill texture across pixels starting at target-pixel. Set
+    // invert_ to true to stop at pixels matching the specified border color;
+    // by default only pixels that match that color are filled.
     // Uses current fuzz setting when determining color match.
     void floodFillTexture(const Geometry &point_,const Image &texture_,
       const Color &borderColor_,const bool invert_=false);
@@ -1286,6 +1288,22 @@ namespace Magick
 
     // Resize image to specified size.
     void resize(const Geometry &geometry_);
+
+    // Enhance the color, contrast, and shadow detail of the image with a
+    // multiscale retinex with a color boost. The default arguments match
+    // those of the -retinex command-line option.
+    //   contrast_: gain of the contrast stretch, 0 to 10 (0 stretches the
+    //     entire range without clipping)
+    //   brightness_: gamma applied after the stretch, greater than 0 to 10
+    //   maxBlur_: sigma of the largest blur in pixels, 16 to 250
+    //   numberBlurs_: number of blurs, 1 to 8
+    // Set the artifact "retinex:level-spread" to balanced (the default), low,
+    // or high to choose the distribution of the blurs.
+    void retinex(const double contrast_=1.0,const double brightness_=1.0,
+      const double maxBlur_=240.0,const size_t numberBlurs_=3);
+    void retinexChannel(const ChannelType channel_,const double contrast_=1.0,
+      const double brightness_=1.0,const double maxBlur_=240.0,
+      const size_t numberBlurs_=3);
 
     // Roll image (rolls image vertically and horizontally) by specified
     // number of columns and rows)

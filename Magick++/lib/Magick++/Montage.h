@@ -32,10 +32,6 @@ namespace Magick
     void backgroundColor(const Color &backgroundColor_);
     Color backgroundColor(void) const;
 
-    // Composition algorithm to use (e.g. ReplaceCompositeOp)
-    void compose(CompositeOperator compose_);
-    CompositeOperator compose(void) const;
-
     // Filename to save montages to
     void fileName(const std::string &fileName_);
     std::string fileName(void) const;

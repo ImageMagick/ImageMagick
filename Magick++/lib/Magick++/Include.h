@@ -163,6 +163,7 @@ namespace Magick
   using MagickCore::DisassociateAlphaChannel;
   using MagickCore::ExtractAlphaChannel;
   using MagickCore::OffAlphaChannel;
+  using MagickCore::OffIfOpaqueAlphaChannel;
   using MagickCore::OnAlphaChannel;
   using MagickCore::OpaqueAlphaChannel;
   using MagickCore::RemoveAlphaChannel;
@@ -218,8 +219,11 @@ namespace Magick
   // Color-space types
   using MagickCore::ColorspaceType;
   using MagickCore::UndefinedColorspace;
+  using MagickCore::Adobe98Colorspace;
+  using MagickCore::CAT02LMSColorspace;
   using MagickCore::CMYColorspace;
   using MagickCore::CMYKColorspace;
+  using MagickCore::DisplayP3Colorspace;
   using MagickCore::GRAYColorspace;
   using MagickCore::HCLColorspace;
   using MagickCore::HCLpColorspace;
@@ -228,6 +232,7 @@ namespace Magick
   using MagickCore::HSLColorspace;
   using MagickCore::HSVColorspace;
   using MagickCore::HWBColorspace;
+  using MagickCore::JzazbzColorspace;
   using MagickCore::LabColorspace;
   using MagickCore::LCHColorspace;
   using MagickCore::LCHabColorspace;
@@ -236,6 +241,9 @@ namespace Magick
   using MagickCore::LMSColorspace;
   using MagickCore::LuvColorspace;
   using MagickCore::OHTAColorspace;
+  using MagickCore::OklabColorspace;
+  using MagickCore::OklchColorspace;
+  using MagickCore::ProPhotoColorspace;
   using MagickCore::Rec601YCbCrColorspace;
   using MagickCore::Rec709YCbCrColorspace;
   using MagickCore::RGBColorspace;
@@ -290,6 +298,7 @@ namespace Magick
   using MagickCore::DisplaceCompositeOp;
   using MagickCore::DissolveCompositeOp;
   using MagickCore::DistortCompositeOp;
+  using MagickCore::DivideCompositeOp;
   using MagickCore::DivideDstCompositeOp;
   using MagickCore::DivideSrcCompositeOp;
   using MagickCore::DstAtopCompositeOp;
@@ -298,11 +307,13 @@ namespace Magick
   using MagickCore::DstOutCompositeOp;
   using MagickCore::DstOverCompositeOp;
   using MagickCore::ExclusionCompositeOp;
+  using MagickCore::FreezeCompositeOp;
   using MagickCore::HardLightCompositeOp;
   using MagickCore::HardMixCompositeOp;
   using MagickCore::HueCompositeOp;
   using MagickCore::InCompositeOp;
   using MagickCore::IntensityCompositeOp;
+  using MagickCore::InterpolateCompositeOp;
   using MagickCore::LightenCompositeOp;
   using MagickCore::LightenIntensityCompositeOp;
   using MagickCore::LinearBurnCompositeOp;
@@ -316,6 +327,7 @@ namespace Magick
   using MagickCore::ModulusAddCompositeOp;
   using MagickCore::ModulusSubtractCompositeOp;
   using MagickCore::MultiplyCompositeOp;
+  using MagickCore::NegateCompositeOp;
   using MagickCore::NoCompositeOp;
   using MagickCore::OutCompositeOp;
   using MagickCore::OverCompositeOp;
@@ -323,15 +335,23 @@ namespace Magick
   using MagickCore::PegtopLightCompositeOp;
   using MagickCore::PinLightCompositeOp;
   using MagickCore::PlusCompositeOp;
+  using MagickCore::ReflectCompositeOp;
   using MagickCore::ReplaceCompositeOp;
+  using MagickCore::RMSECompositeOp;
+  using MagickCore::SaliencyBlendCompositeOp;
   using MagickCore::SaturateCompositeOp;
   using MagickCore::ScreenCompositeOp;
+  using MagickCore::SeamlessBlendCompositeOp;
+  using MagickCore::SoftBurnCompositeOp;
+  using MagickCore::SoftDodgeCompositeOp;
   using MagickCore::SoftLightCompositeOp;
   using MagickCore::SrcAtopCompositeOp;
   using MagickCore::SrcCompositeOp;
   using MagickCore::SrcInCompositeOp;
   using MagickCore::SrcOutCompositeOp;
   using MagickCore::SrcOverCompositeOp;
+  using MagickCore::StampCompositeOp;
+  using MagickCore::StereoCompositeOp;
   using MagickCore::ThresholdCompositeOp;
   using MagickCore::UndefinedCompositeOp;
   using MagickCore::VividLightCompositeOp;
@@ -340,6 +360,8 @@ namespace Magick
   // Compression algorithms
   using MagickCore::CompressionType;
   using MagickCore::UndefinedCompression;
+  using MagickCore::BC5Compression;
+  using MagickCore::LERCCompression;
   using MagickCore::NoCompression;
   using MagickCore::B44ACompression;
   using MagickCore::B44Compression;
@@ -380,6 +402,7 @@ namespace Magick
   using MagickCore::UndefinedDirection;
   using MagickCore::RightToLeftDirection;
   using MagickCore::LeftToRightDirection;
+  using MagickCore::TopToBottomDirection;
 
   // Dispose methods
   using MagickCore::DisposeType;
@@ -393,6 +416,7 @@ namespace Magick
   using MagickCore::UndefinedDistortion;
   using MagickCore::AffineDistortion;
   using MagickCore::AffineProjectionDistortion;
+  using MagickCore::RigidAffineDistortion;
   using MagickCore::ScaleRotateTranslateDistortion;
   using MagickCore::PerspectiveDistortion;
   using MagickCore::PerspectiveProjectionDistortion;
@@ -441,6 +465,7 @@ namespace Magick
   using MagickCore::ExponentialEvaluateOperator;
   using MagickCore::GaussianNoiseEvaluateOperator;
   using MagickCore::ImpulseNoiseEvaluateOperator;
+  using MagickCore::InverseLogEvaluateOperator;
   using MagickCore::LaplacianNoiseEvaluateOperator;
   using MagickCore::LeftShiftEvaluateOperator;
   using MagickCore::LogEvaluateOperator;
@@ -474,6 +499,9 @@ namespace Magick
   // Filter types
   using MagickCore::FilterType;
   using MagickCore::UndefinedFilter;
+  using MagickCore::CubicSplineFilter;
+  using MagickCore::MagicKernelSharp2013Filter;
+  using MagickCore::MagicKernelSharp2021Filter;
   using MagickCore::PointFilter;
   using MagickCore::BoxFilter;
   using MagickCore::TriangleFilter;
@@ -676,6 +704,7 @@ namespace Magick
   using MagickCore::MetricType;
   using MagickCore::UndefinedErrorMetric;
   using MagickCore::AbsoluteErrorMetric;
+  using MagickCore::DotProductCorrelationErrorMetric;
   using MagickCore::FuzzErrorMetric;
   using MagickCore::MeanAbsoluteErrorMetric;
   using MagickCore::MeanErrorPerPixelErrorMetric;
@@ -684,7 +713,11 @@ namespace Magick
   using MagickCore::PeakAbsoluteErrorMetric;
   using MagickCore::PeakSignalToNoiseRatioErrorMetric;
   using MagickCore::PerceptualHashErrorMetric;
+  using MagickCore::PhaseCorrelationErrorMetric;
+  using MagickCore::PixelDifferenceCountErrorMetric;
   using MagickCore::RootMeanSquaredErrorMetric;
+  using MagickCore::StructuralDissimilarityErrorMetric;
+  using MagickCore::StructuralSimilarityErrorMetric;
 
   // Morphology methods
   using MagickCore::MorphologyMethod;
@@ -715,6 +748,7 @@ namespace Magick
   // Noise types
   using MagickCore::NoiseType;
   using MagickCore::UndefinedNoise;
+  using MagickCore::RandomNoise;
   using MagickCore::UniformNoise;
   using MagickCore::GaussianNoise;
   using MagickCore::MultiplicativeGaussianNoise;
@@ -809,6 +843,7 @@ namespace Magick
   using MagickCore::CoderPolicyDomain;
   using MagickCore::DelegatePolicyDomain;
   using MagickCore::FilterPolicyDomain;
+  using MagickCore::ModulePolicyDomain;
   using MagickCore::PathPolicyDomain;
   using MagickCore::ResourcePolicyDomain;
   using MagickCore::SystemPolicyDomain;
@@ -868,6 +903,7 @@ namespace Magick
   // Pixel mask types
   using MagickCore::PixelMask;
   using MagickCore::UndefinedPixelMask;
+  using MagickCore::CompositePixelMask;
   using MagickCore::ReadPixelMask;
   using MagickCore::WritePixelMask;
 
@@ -914,6 +950,7 @@ namespace Magick
   // Statistic type
   using MagickCore::StatisticType;
   using MagickCore::UndefinedStatistic;
+  using MagickCore::ContrastStatistic;
   using MagickCore::GradientStatistic;
   using MagickCore::MaximumStatistic;
   using MagickCore::MeanStatistic;
@@ -952,6 +989,7 @@ namespace Magick
   // StyleType type
   using MagickCore::StyleType;
   using MagickCore::UndefinedStyle;
+  using MagickCore::BoldStyle;
   using MagickCore::NormalStyle;
   using MagickCore::ItalicStyle;
   using MagickCore::ObliqueStyle;

@@ -126,7 +126,7 @@ namespace Magick
     // Returns pixel type of the color
     Magick::Color::PixelType pixelType(void) const;
 
-    // Alpha level (range OpaqueAlpha=0 to TransparentAlpha=QuantumRange)
+    // Alpha level (range TransparentAlpha=0 to OpaqueAlpha=QuantumRange)
     void quantumAlpha(const Quantum alpha_);
     Quantum quantumAlpha(void) const;
 
@@ -169,7 +169,7 @@ namespace Magick
     //  red     = red   (range 0 to QuantumRange)
     //  green   = green (range 0 to QuantumRange)
     //  blue    = blue  (range 0 to QuantumRange)
-    //  alpha   = alpha (range OpaqueAlpha=0 to TransparentAlpha=QuantumRange)
+    //  alpha   = alpha (range TransparentAlpha=0 to OpaqueAlpha=QuantumRange)
     //  index   = PseudoColor colormap index
     PixelInfo *_pixel;
 

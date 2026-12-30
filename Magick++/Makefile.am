@@ -175,7 +175,8 @@ MAGICKPP_CHECK_PGRMS_OPT = \
   Magick++/tests/montageImages \
   Magick++/tests/morphImages \
   Magick++/tests/readWriteBlob \
-  Magick++/tests/readWriteImages
+  Magick++/tests/readWriteImages \
+  Magick++/tests/retinex
 
 Magick___demo_analyze_SOURCES   = Magick++/demo/analyze.cpp
 Magick___demo_analyze_LDADD     = $(MAGICKPP_LDADD)
@@ -268,5 +269,9 @@ Magick___tests_readWriteBlob_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 Magick___tests_readWriteImages_SOURCES  = Magick++/tests/readWriteImages.cpp
 Magick___tests_readWriteImages_LDADD    = $(MAGICKPP_LDADD)
 Magick___tests_readWriteImages_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
+
+Magick___tests_retinex_SOURCES  = Magick++/tests/retinex.cpp
+Magick___tests_retinex_LDADD    = $(MAGICKPP_LDADD)
+Magick___tests_retinex_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 
 MAGICKPP_LOCAL_TARGETS = www/magick++/index.html

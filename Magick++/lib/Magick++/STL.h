@@ -24,6 +24,7 @@
 #include "Magick++/CoderInfo.h"
 #include "Magick++/Drawable.h"
 #include "Magick++/Exception.h"
+#include "Magick++/Image.h"
 #include "Magick++/Montage.h"
 
 namespace Magick
@@ -483,16 +484,17 @@ namespace Magick
 
   {
   public:
-    // Flood-fill color across pixels starting at target-pixel and
-    // stopping at pixels matching specified border color.
+    // Flood-fill color across pixels that match the color of the
+    // target pixel and are neighbors of the target pixel.
     // Uses current fuzz setting when determining color match.
     floodFillColorImage(const Geometry &point_,const Color &fillColor_,
       const bool invert_=false);
     floodFillColorImage(const ::ssize_t x_,const ::ssize_t y_,
       const Color &fillColor_,const bool invert_=false);
 
-    // Flood-fill color across pixels starting at target-pixel and
-    // stopping at pixels matching specified border color.
+    // Flood-fill color across pixels starting at target-pixel. Set invert_
+    // to true to stop at pixels matching the specified border color; by
+    // default only pixels that match that color are filled.
     // Uses current fuzz setting when determining color match.
     floodFillColorImage(const Geometry &point_,const Color &fillColor_,
       const Color &borderColor_,const bool invert_=false);
@@ -523,8 +525,9 @@ namespace Magick
     floodFillTextureImage(const Geometry &point_,const Image &texture_,
       const bool invert_=false);
 
-    // Flood-fill texture across pixels starting at target-pixel and
-    // stopping at pixels matching specified border color.
+    // Flood-fill texture across pixels starting at target-pixel. Set
+    // invert_ to true to stop at pixels matching the specified border color;
+    // by default only pixels that match that color are filled.
     // Uses current fuzz setting when determining color match.
     floodFillTextureImage(const ::ssize_t x_,const ::ssize_t y_,
       const Image &texture_,const Color &borderColor_,
@@ -822,11 +825,9 @@ namespace Magick
     double _radius;
   };
 
-  // Set or attenuate the image alpha channel. If the image pixels
-  // are opaque then they are set to the specified alpha value,
-  // otherwise they are blended with the supplied alpha value.  The
-  // value of alpha_ ranges from 0 (completely opaque) to
-  // QuantumRange. The defines OpaqueAlpha and TransparentAlpha are
+  // Set the alpha channel of every pixel to the specified alpha value,
+  // which ranges from 0 (completely transparent) to QuantumRange
+  // (completely opaque). The defines OpaqueAlpha and TransparentAlpha are
   // available to specify completely opaque or completely transparent,
   // respectively.
   class MagickPPExport alphaImage
@@ -955,8 +956,28 @@ namespace Magick
     Geometry _geometry;
   };
 
+  // Enhance the color, contrast, and shadow detail of the image with a
+  // multiscale retinex with a color boost.  See Image::retinex.
+  class MagickPPExport retinexImage
+  {
+  public:
+    retinexImage( const double contrast_ = 1.0,
+                  const double brightness_ = 1.0,
+                  const double maxBlur_ = 240.0,
+                  const size_t numberBlurs_ = 3 );
+
+    void operator()( Image &image_ ) const;
+
+  private:
+    double _contrast;
+    double _brightness;
+    double _maxBlur;
+    size_t _numberBlurs;
+  };
+
   // Roll image (rolls image vertically and horizontally) by specified
-  // number of columns and rows)
+  // number of columns and rows). A geometry supplies them as offsets
+  // ("+10+20"), or as width and height ("10x20") when it has no offsets.
   class MagickPPExport rollImage
   {
   public:
@@ -971,7 +992,8 @@ namespace Magick
     ssize_t _rows;
   };
 
-  // Rotate image counter-clockwise by specified number of degrees.
+  // Rotate image clockwise by specified number of degrees. Specify a
+  // negative number for degrees to rotate counter-clockwise.
   class MagickPPExport rotateImage
   {
   public:
@@ -1608,30 +1630,6 @@ namespace Magick
     bool _monochromeFlag;
   };
 
-  // Pen color
-  class MagickPPExport penColorImage
-  {
-  public:
-    penColorImage( const Color &penColor_ );
-
-    void operator()( Image &image_ ) const;
-
-  private:
-    Color _penColor;
-  };
-
-  // Pen texture image.
-  class MagickPPExport penTextureImage
-  {
-  public:
-    penTextureImage( const Image &penTexture_ );
-
-    void operator()( Image &image_ ) const;
-
-  private:
-    Image _penTexture;
-  };
-
   // Set pixel color at location x & y.
   class MagickPPExport pixelColorImage
   {
@@ -1895,7 +1893,6 @@ namespace Magick
 
   // Insert images in image list into existing container (appending to container)
   // The images should not be deleted since only the image ownership is passed.
-  // The options are copied into the object.
   template<class Container>
   void insertImages(Container *sequence_,MagickCore::Image* images_)
   {
@@ -2255,15 +2252,13 @@ namespace Magick
     size_t colors=0;
     MagickCore::PixelInfo *histogram_array =
       MagickCore::GetImageHistogram( image.constImage(), &colors, exceptionInfo );
-    ThrowPPException(image.quiet());
 
     // Clear out container
     histogram_->clear();
 
-    if (histogram_array == (MagickCore::PixelInfo *) NULL)
-      return;
-
     // Transfer histogram array to container
+    if (histogram_array == (MagickCore::PixelInfo *) NULL)
+      colors=0;
     for ( size_t i=0; i < colors; i++)
       {
         histogram_->insert( histogram_->end(), std::pair<const Color,size_t>
@@ -2273,6 +2268,9 @@ namespace Magick
     // Deallocate histogram array
     histogram_array=(MagickCore::PixelInfo *)
       MagickCore::RelinquishMagickMemory(histogram_array);
+
+    // Report any error
+    ThrowPPException(image.quiet());
   }
 
   // Combines one or more images into a single image. The grayscale value of
@@ -2467,40 +2465,26 @@ namespace Magick
     MagickCore::RemapImages(&quantizeInfo,first_->image(),
       (mapImage_.isValid() ? mapImage_.constImage() :
       (const MagickCore::Image*) NULL),exceptionInfo);
-    if (exceptionInfo->severity != MagickCore::UndefinedException)
-      {
-        unlinkImages(first_,last_);
-        throwException(exceptionInfo,mapImage_.quiet());
-      }
 
+    // The list must stay linked while it is walked; a warning does not stop
+    // the remaining images from being processed.
     image=first_->image();
-    while(image != (MagickCore::Image *) NULL)
+    while((image != (MagickCore::Image *) NULL) &&
+          (exceptionInfo->severity < MagickCore::ErrorException))
       {
         // Calculate quantization error
         if (measureError_)
-          {
-            MagickCore::GetImageQuantizeError(image,exceptionInfo);
-            if (exceptionInfo->severity > MagickCore::UndefinedException)
-              {
-                unlinkImages(first_,last_);
-                throwException(exceptionInfo,mapImage_.quiet());
-              }
-          }
+          MagickCore::GetImageQuantizeError(image,exceptionInfo);
 
         // Update DirectClass representation of pixels
         MagickCore::SyncImage(image,exceptionInfo);
-        if (exceptionInfo->severity > MagickCore::UndefinedException)
-          {
-            unlinkImages(first_,last_);
-            throwException(exceptionInfo,mapImage_.quiet());
-          }
 
         // Next image
         image=image->next;
       }
 
     unlinkImages(first_,last_);
-    (void) MagickCore::DestroyExceptionInfo(exceptionInfo);
+    ThrowPPException(mapImage_.quiet());
   }
 
   // Composes all the image layers from the current given
@@ -2538,6 +2522,12 @@ namespace Magick
 
     montageInfo=static_cast<MagickCore::MontageInfo*>(
       MagickCore::AcquireMagickMemory(sizeof(MagickCore::MontageInfo)));
+    if (montageInfo == (MagickCore::MontageInfo *) NULL)
+      {
+        unlinkImages(first_,last_);
+        throwExceptionExplicit(MagickCore::ResourceLimitError,
+          "Unable to allocate montage memory");
+      }
 
     // Update montage options with those set in montageOpts_
     options_.updateMontageInfo(*montageInfo);

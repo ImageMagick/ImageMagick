@@ -20,6 +20,16 @@
 
 using namespace std;
 
+// Images created while a temporary channel mask is in effect inherit that mask
+// (see CloneImage()).  Put the original mask back so that later operations on
+// the new image are not silently limited to the temporary channels.
+static inline void restoreChannelMask(MagickCore::Image *image_,
+  const MagickCore::ChannelType channelMask_)
+{
+  if (image_ != (MagickCore::Image *) NULL)
+    (void) MagickCore::SetPixelChannelMask(image_,channelMask_);
+}
+
 #define MagickPI     3.1415926535897932384626433832795028841971693993751058209749445923078164062
 #define DegreesToRadians(x)  (MagickPI*(x)/180.0)
 #define ThrowImageException ThrowPPException(quiet())
@@ -542,13 +552,28 @@ double Magick::Image::colorFuzz(void) const
 
 void Magick::Image::colorMapSize(const size_t entries_)
 {
+  size_t
+    i;
+
+  std::vector<PixelInfo>
+    colormap;
+
   if (entries_ >MaxColormapSize)
     throwExceptionExplicit(MagickCore::OptionError,
       "Colormap entries must not exceed MaxColormapSize");
 
   modifyImage();
+
+  // AcquireImageColormap() resets every entry to a gray ramp, so preserve the
+  // existing colors across the resize.
+  if (constImage()->colormap != (PixelInfo *) NULL)
+    colormap.assign(constImage()->colormap,constImage()->colormap+
+      (constImage()->colors < entries_ ? constImage()->colors : entries_));
+
   GetPPException;
-  (void) AcquireImageColormap(image(),entries_,exceptionInfo);
+  if (AcquireImageColormap(image(),entries_,exceptionInfo) != MagickFalse)
+    for (i=0; i < colormap.size(); i++)
+      image()->colormap[i]=colormap[i];
   ThrowImageException;
 }
 
@@ -1786,6 +1811,7 @@ void Magick::Image::adaptiveSharpenChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=AdaptiveSharpenImage(constImage(),radius_,sigma_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -1825,6 +1851,7 @@ void Magick::Image::addNoiseChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=AddNoiseImage(constImage(),noiseType_,attenuate_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -1891,6 +1918,9 @@ void Magick::Image::annotate(const std::string &text_,
   DrawInfo
     *drawInfo;
 
+  GravityType
+    ogravity;
+
   modifyImage();
 
   drawInfo=options()->drawInfo();
@@ -1913,6 +1943,7 @@ void Magick::Image::annotate(const std::string &text_,
       drawInfo->geometry=boundingArea;
     }
 
+  ogravity=drawInfo->gravity;
   drawInfo->gravity=gravity_;
 
   oaffine=drawInfo->affine;
@@ -1948,6 +1979,7 @@ void Magick::Image::annotate(const std::string &text_,
 
   // Restore original values
   drawInfo->affine=oaffine;
+  drawInfo->gravity=ogravity;
   drawInfo->text=(char *) NULL;
   drawInfo->geometry=(char *) NULL;
 
@@ -1960,17 +1992,22 @@ void Magick::Image::annotate(const std::string &text_,
   DrawInfo
     *drawInfo;
 
+  GravityType
+    ogravity;
+
   modifyImage();
 
   drawInfo=options()->drawInfo();
   drawInfo->text=DestroyString(drawInfo->text);
   drawInfo->text=const_cast<char *>(text_.c_str());
+  ogravity=drawInfo->gravity;
   drawInfo->gravity=gravity_;
 
   GetPPException;
   AnnotateImage(image(),drawInfo,exceptionInfo);
 
-  drawInfo->gravity=NorthWestGravity;
+  // Restore original values
+  drawInfo->gravity=ogravity;
   drawInfo->text=(char *) NULL;
 
   ThrowImageException;
@@ -2136,6 +2173,7 @@ void Magick::Image::blurChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=BlurImage(constImage(),radius_,sigma_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -2229,6 +2267,7 @@ void Magick::Image::charcoalChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=CharcoalImage(image(),radius_,sigma_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -2520,11 +2559,12 @@ Magick::Image Magick::Image::compare(const Image &reference_,
   GetPPException;
   newImage=CompareImages(image(),reference_.constImage(),metric_,distortion,
     exceptionInfo);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (newImage != (MagickCore::Image *) NULL)
+    result=Magick::Image(newImage);
   ThrowImageException;
-  if (newImage == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(newImage));
+  return(result);
 }
 
 Magick::Image Magick::Image::compareChannel(const ChannelType channel_,
@@ -2538,11 +2578,13 @@ Magick::Image Magick::Image::compareChannel(const ChannelType channel_,
   newImage=CompareImages(image(),reference_.constImage(),metric_,distortion,
     exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (newImage != (MagickCore::Image *) NULL)
+    result=Magick::Image(newImage);
   ThrowImageException;
-  if (newImage == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(newImage));
+  return(result);
 }
 
 void Magick::Image::composite(const Image &compositeImage_,
@@ -2947,7 +2989,8 @@ void Magick::Image::evaluate(const ChannelType channel_,const ssize_t x_,
   const MagickEvaluateOperator operator_,const double rvalue_)
 {
   RectangleInfo
-    geometry;
+    geometry,
+    page;
 
   MagickCore::Image
     *cropImage;
@@ -2958,16 +3001,28 @@ void Magick::Image::evaluate(const ChannelType channel_,const ssize_t x_,
   geometry.x = x_;
   geometry.y = y_;
 
+  // The region is in pixel coordinates (it is composited back that way below),
+  // whereas CropImage() works relative to the virtual canvas; ignore the page
+  // while cropping.
+  page=image()->page;
+  image()->page=RectangleInfo();
   GetPPException;
   cropImage=CropImage(image(),&geometry,exceptionInfo);
+  image()->page=page;
   if (cropImage != (MagickCore::Image *) NULL)
     {
-      GetAndSetPPChannelMask(channel_);
+      MagickCore::ChannelType
+        channel_mask;
+
+      // The mask has to be set on the image that is evaluated
+      channel_mask=MagickCore::SetImageChannelMask(cropImage,channel_);
       EvaluateImage(cropImage,operator_,rvalue_,exceptionInfo);
-      RestorePPChannelMask;
-      (void) CompositeImage(image(),cropImage,image()->alpha_trait ==
-        BlendPixelTrait ? OverCompositeOp : CopyCompositeOp,MagickFalse,
-        geometry.x,geometry.y,exceptionInfo );
+      restoreChannelMask(cropImage,channel_mask);
+      // Replace the region; blending it with itself would alter the alpha.
+      // CropImage() clips a negative offset, so the result starts at 0.
+      (void) CompositeImage(image(),cropImage,CopyCompositeOp,MagickFalse,
+        geometry.x < 0 ? 0 : geometry.x,geometry.y < 0 ? 0 : geometry.y,
+        exceptionInfo);
       cropImage=DestroyImageList(cropImage);
     }
   ThrowImageException;
@@ -3028,6 +3083,44 @@ void Magick::Image::flip(void)
   ThrowImageException;
 }
 
+namespace Magick
+{
+// Give the pixels that match target_ the specified alpha.  FloodfillPaintImage()
+// takes the replacement alpha from the fill color, target_ is only used to
+// decide which pixels match.
+static void floodFillAlphaTarget(Magick::Image &image_,const ssize_t x_,
+  const ssize_t y_,const unsigned int alpha_,const PixelInfo *target_,
+  const bool invert_)
+{
+  DrawInfo
+    *drawInfo;
+
+  MagickCore::ChannelType
+    channel_mask;
+
+  MagickCore::Image
+    *fillPattern;
+
+  PixelInfo
+    fill;
+
+  drawInfo=image_.options()->drawInfo();
+  fill=drawInfo->fill;
+  fillPattern=drawInfo->fill_pattern;
+  drawInfo->fill.alpha=(MagickRealType) alpha_;
+  drawInfo->fill.alpha_trait=BlendPixelTrait;
+  drawInfo->fill_pattern=(MagickCore::Image *) NULL;
+  GetPPException;
+  channel_mask=MagickCore::SetImageChannelMask(image_.image(),AlphaChannel);
+  (void) FloodfillPaintImage(image_.image(),drawInfo,target_,x_,y_,
+    invert_ ? MagickTrue : MagickFalse,exceptionInfo);
+  restoreChannelMask(image_.image(),channel_mask);
+  drawInfo->fill=fill;
+  drawInfo->fill_pattern=fillPattern;
+  ThrowPPException(image_.quiet());
+}
+}
+
 void Magick::Image::floodFillAlpha(const ssize_t x_,const ssize_t y_,
   const unsigned int alpha_,const bool invert_)
 {
@@ -3037,13 +3130,7 @@ void Magick::Image::floodFillAlpha(const ssize_t x_,const ssize_t y_,
   modifyImage();
 
   target=static_cast<PixelInfo>(pixelColor(x_,y_));
-  target.alpha=alpha_;
-  GetPPException;
-  GetAndSetPPChannelMask(AlphaChannel);
-  FloodfillPaintImage(image(),options()->drawInfo(),&target,x_,y_,
-    (MagickBooleanType)invert_,exceptionInfo);
-  RestorePPChannelMask;
-  ThrowImageException;
+  floodFillAlphaTarget(*this,x_,y_,alpha_,&target,invert_);
 }
 
 void Magick::Image::floodFillAlpha(const ssize_t x_,const ssize_t y_,
@@ -3055,13 +3142,7 @@ void Magick::Image::floodFillAlpha(const ssize_t x_,const ssize_t y_,
   modifyImage();
 
   target=static_cast<PixelInfo>(target_);
-  target.alpha=alpha_;
-  GetPPException;
-  GetAndSetPPChannelMask(AlphaChannel);
-  FloodfillPaintImage(image(),options()->drawInfo(),&target,x_,y_,
-    (MagickBooleanType)invert_,exceptionInfo);
-  RestorePPChannelMask;
-  ThrowImageException;
+  floodFillAlphaTarget(*this,x_,y_,alpha_,&target,invert_);
 }
 
 void Magick::Image::floodFillColor(const Geometry &point_,
@@ -3246,6 +3327,7 @@ void Magick::Image::fx(const std::string expression_,
   GetAndSetPPChannelMask(channel_);
   newImage=FxImage(constImage(),expression_.c_str(),exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -3294,6 +3376,7 @@ void Magick::Image::gaussianBlurChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=GaussianBlurImage(constImage(),radius_,sigma_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -3335,6 +3418,7 @@ void Magick::Image::guidedFilterChannel(const ChannelType channel_,
   newImage=GuidedFilterImage(constImage(),(const MagickCore::Image *) NULL,
     radius_,epsilon_,subsampling_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -3351,6 +3435,7 @@ void Magick::Image::guidedFilterChannel(const ChannelType channel_,
   newImage=GuidedFilterImage(constImage(),guide_.constImage(),radius_,
     epsilon_,subsampling_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -3499,8 +3584,9 @@ void Magick::Image::kuwaharaChannel(const ChannelType channel_,
   GetPPException;
   GetAndSetPPChannelMask(channel_);
   newImage=KuwaharaImage(constImage(),radius_,sigma_,exceptionInfo);
-  replaceImage(newImage);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
+  replaceImage(newImage);
   ThrowImageException;
 }
 
@@ -3633,6 +3719,7 @@ void Magick::Image::localContrastChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=LocalContrastImage(constImage(),radius_,strength_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -3792,6 +3879,7 @@ void Magick::Image::morphologyChannel(const ChannelType channel_,
   newImage=MorphologyImage(constImage(),method_,iterations_,kernel,
     exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   kernel=DestroyKernelInfo(kernel);
   ThrowImageException;
@@ -3953,6 +4041,8 @@ void Magick::Image::ping(const std::string &imageSpec_)
   MagickCore::Image
     *newImage;
 
+  // The options are shared between copies; detach before changing them
+  modifyImage();
   GetPPException;
   options()->fileName(imageSpec_);
   newImage=PingImage(imageInfo(),exceptionInfo);
@@ -4201,6 +4291,8 @@ void Magick::Image::read(const std::string &imageSpec_)
   MagickCore::Image
     *newImage;
 
+  // The options are shared between copies; detach before changing them
+  modifyImage();
   GetPPException;
   options()->fileName(imageSpec_);
   newImage=ReadImage(imageInfo(),exceptionInfo);
@@ -4296,6 +4388,29 @@ void Magick::Image::resize(const Geometry &geometry_)
   ThrowImageException;
 }
 
+void Magick::Image::retinex(const double contrast_,const double brightness_,
+  const double maxBlur_,const size_t numberBlurs_)
+{
+  modifyImage();
+  GetPPException;
+  (void) RetinexImage(image(),contrast_,brightness_,maxBlur_,numberBlurs_,
+    exceptionInfo);
+  ThrowImageException;
+}
+
+void Magick::Image::retinexChannel(const ChannelType channel_,
+  const double contrast_,const double brightness_,const double maxBlur_,
+  const size_t numberBlurs_)
+{
+  modifyImage();
+  GetPPException;
+  GetAndSetPPChannelMask(channel_);
+  (void) RetinexImage(image(),contrast_,brightness_,maxBlur_,numberBlurs_,
+    exceptionInfo);
+  RestorePPChannelMask;
+  ThrowImageException;
+}
+
 void Magick::Image::roll(const Geometry &roll_)
 {
   MagickCore::Image
@@ -4350,6 +4465,7 @@ void Magick::Image::rotationalBlurChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=RotationalBlurImage(constImage(),angle_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -4434,6 +4550,7 @@ void Magick::Image::selectiveBlurChannel(const ChannelType channel_,
   newImage=SelectiveBlurImage(constImage(),radius_,sigma_,threshold_,
     exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -4445,11 +4562,12 @@ Magick::Image Magick::Image::separate(const ChannelType channel_) const
 
   GetPPException;
   image=SeparateImage(constImage(),channel_,exceptionInfo);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (image != (MagickCore::Image *) NULL)
+    result=Magick::Image(image);
   ThrowImageException;
-  if (image == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(image));
+  return(result);
 }
 
 void Magick::Image::sepiaTone(const double threshold_)
@@ -4539,6 +4657,7 @@ void Magick::Image::sharpenChannel(const ChannelType channel_,
   GetAndSetPPChannelMask(channel_);
   newImage=SharpenImage(constImage(),radius_,sigma_,exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -4615,6 +4734,7 @@ void Magick::Image::sparseColor(const ChannelType channel_,
   newImage=SparseColorImage(constImage(),method_,numberArguments_,arguments_,
     exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -4707,13 +4827,14 @@ Magick::Image Magick::Image::subImageSearch(const Image &reference_,
   GetPPException;
   newImage=SimilarityImage(image(),reference_.constImage(),metric_,
     similarityThreshold,&offset,similarityMetric_,exceptionInfo);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (newImage != (MagickCore::Image *) NULL)
+    result=Magick::Image(newImage);
   ThrowImageException;
   if (offset_ != (Geometry *) NULL)
     *offset_=offset;
-  if (newImage == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(newImage));
+  return(result);
 }
 
 void Magick::Image::swirl(const double degrees_)
@@ -4897,11 +5018,12 @@ Magick::Image Magick::Image::uniqueColors(void) const
 
   GetPPException;
   image=UniqueImageColors(constImage(),exceptionInfo);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (image != (MagickCore::Image *) NULL)
+    result=Magick::Image(image);
   ThrowImageException;
-  if (image == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(image));
+  return(result);
 }
 
 void Magick::Image::unsharpmask(const double radius_,const double sigma_,
@@ -4929,6 +5051,7 @@ void Magick::Image::unsharpmaskChannel(const ChannelType channel_,
   newImage=UnsharpMaskImage(constImage(),radius_,sigma_,amount_,threshold_,
     exceptionInfo);
   RestorePPChannelMask;
+  restoreChannelMask(newImage,channel_mask);
   replaceImage(newImage);
   ThrowImageException;
 }
@@ -5275,10 +5398,10 @@ Magick::Image Magick::Image::mask(const PixelMask type) const
 
   GetPPException;
   image = GetImageMask(constImage(),type,exceptionInfo);
+  // Take ownership before reporting, so that a throw does not leak the image
+  Magick::Image result;
+  if (image != (MagickCore::Image *) NULL)
+    result=Magick::Image(image);
   ThrowImageException;
-
-  if (image == (MagickCore::Image *) NULL)
-    return(Magick::Image());
-  else
-    return(Magick::Image(image));
+  return(result);
 }

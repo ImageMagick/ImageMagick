@@ -191,7 +191,7 @@ void Magick::Montage::updateMontageInfo(MontageInfo &montageInfo_ ) const
   // border_width
   montageInfo_.border_width=0;
   // filename
-  if (_font.length() != 0)
+  if (_fileName.length() != 0)
     {
       size_t n = _fileName.copy(montageInfo_.filename,MagickPathExtent-1);
       montageInfo_.filename[n] = 0; // null terminate

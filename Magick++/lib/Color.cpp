@@ -256,6 +256,9 @@ const Magick::Color& Magick::Color::operator=(const std::string &color_)
   if (QueryColorCompliance(color_.c_str(),AllCompliance,&target_color,
       exceptionInfo))
     {
+      // initPixel() derives the colorspace from the pixel type, so set the type
+      // of the new color first
+      setPixelType(target_color);
       initPixel();
 
       quantumAlpha((Magick::Quantum ) target_color.alpha);
@@ -768,6 +771,11 @@ double Magick::ColorHSL::saturation(void) const
     &lightness);
 
   return(saturation);
+}
+
+Magick::ColorHSL::ColorHSL(PixelInfo *rep_,PixelType pixelType_)
+  : Color(rep_,pixelType_)
+{
 }
 
 Magick::ColorMono::ColorMono(void)
