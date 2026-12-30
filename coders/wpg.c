@@ -309,6 +309,15 @@ static inline ssize_t WPGClampToSSize(const double value)
   return((ssize_t) value);
 }
 
+static inline unsigned short WPGClampToResolution(const double value)
+{
+  if ((value != value) || (value < 0.5))
+    return(75);
+  if (value >= 65535.0)
+    return(65535);
+  return((unsigned short) (value+0.5));
+}
+
 static inline size_t WPGClampToSize(const double value)
 {
   if (value <= 0.0)
@@ -1258,9 +1267,9 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
               if(BitmapHeader1.HorzRes && BitmapHeader1.VertRes)
                 {
-                  image->units=PixelsPerCentimeterResolution;
-                  image->resolution.x=BitmapHeader1.HorzRes/470.0;
-                  image->resolution.y=BitmapHeader1.VertRes/470.0;
+                  image->units=PixelsPerInchResolution;
+                  image->resolution.x=(double) BitmapHeader1.HorzRes;
+                  image->resolution.y=(double) BitmapHeader1.VertRes;
                 }
               image->columns=BitmapHeader1.Width;
               image->rows=BitmapHeader1.Height;
@@ -1320,7 +1329,6 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
               BitmapHeader2.HorzRes=ReadBlobLSBShort(image);
               BitmapHeader2.VertRes=ReadBlobLSBShort(image);
 
-              image->units=PixelsPerCentimeterResolution;
               image->page.width=WPGClampToSize(
                 ((double) BitmapHeader2.LowLeftX-
                 (double) BitmapHeader2.UpRightX)/470.0);
@@ -1331,8 +1339,9 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
               image->page.y=WPGClampToSSize(BitmapHeader2.LowLeftY/470.0);
               if(BitmapHeader2.HorzRes && BitmapHeader2.VertRes)
                 {
-                  image->resolution.x=BitmapHeader2.HorzRes/470.0;
-                  image->resolution.y=BitmapHeader2.VertRes/470.0;
+                  image->units=PixelsPerInchResolution;
+                  image->resolution.x=(double) BitmapHeader2.HorzRes;
+                  image->resolution.y=(double) BitmapHeader2.VertRes;
                 }
               image->columns=BitmapHeader2.Width;
               image->rows=BitmapHeader2.Height;
@@ -1942,6 +1951,9 @@ static void WPGInitializeRLE(WPGRLEInfo *rle_info)
 static MagickBooleanType WriteWPGImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
+  double
+    scale;
+
   MagickBooleanType
     status;
 
@@ -2058,8 +2070,13 @@ static MagickBooleanType WriteWPGImage(const ImageInfo *image_info,Image *image,
   (void) WriteBlobLSBShort(image,(unsigned short) image->columns);
   (void) WriteBlobLSBShort(image,(unsigned short) image->rows);
   (void) WriteBlobLSBShort(image,(unsigned char) image->depth);
-  (void) WriteBlobLSBShort(image,75);  /* resolution */
-  (void) WriteBlobLSBShort(image,75);
+  scale=1.0;
+  if (image->units == PixelsPerCentimeterResolution)
+    scale=2.54;
+  (void) WriteBlobLSBShort(image,WPGClampToResolution(scale*
+    image->resolution.x));  /* pixels per inch */
+  (void) WriteBlobLSBShort(image,WPGClampToResolution(scale*
+    image->resolution.y));
   /*
     Write WPG image pixels.
   */
