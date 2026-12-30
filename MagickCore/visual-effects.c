@@ -1899,18 +1899,65 @@ MagickExport MagickBooleanType PlasmaImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
-  const char *caption,const double angle,const PixelInterpolateMethod method,
+
+static Image *PolaroidShadowImage(const Image *image,const double scale,
   ExceptionInfo *exception)
+{
+#define PolaroidShadowAlpha  80.0
+#define PolaroidShadowOffset  3
+#define PolaroidShadowSigma  2.0
+
+  Image
+    *flop_image,
+    *scale_image,
+    *shadow_image;
+
+  size_t
+    columns,
+    rows;
+
+  /*
+    Return the mirrored shadow of a picture, blurred by scale*PolaroidShadowSigma pixels.  A
+    blurred shadow has no fine detail, so blur a reduced picture and enlarge the result.  This
+    keeps the cost of the blur small no matter how large the picture is.
+  */
+  scale_image=ScaleImage(image,CastDoubleToSizeT(ceil((double) image->columns/scale)),
+    CastDoubleToSizeT(ceil((double) image->rows/scale)),exception);
+  if (scale_image == (Image *) NULL)
+    return((Image *) NULL);
+  shadow_image=ShadowImage(scale_image,PolaroidShadowAlpha,PolaroidShadowSigma,
+    PolaroidShadowOffset,PolaroidShadowOffset,exception);
+  if (shadow_image == (Image *) NULL)
+    {
+      scale_image=DestroyImage(scale_image);
+      return((Image *) NULL);
+    }
+  columns=CastDoubleToSizeT((double) shadow_image->columns*image->columns/scale_image->columns+
+    0.5);
+  rows=CastDoubleToSizeT((double) shadow_image->rows*image->rows/scale_image->rows+0.5);
+  scale_image=DestroyImage(scale_image);
+  flop_image=FlopImage(shadow_image,exception);
+  shadow_image=DestroyImage(shadow_image);
+  if (flop_image == (Image *) NULL)
+    return((Image *) NULL);
+  shadow_image=ResizeImage(flop_image,columns,rows,TriangleFilter,exception);
+  flop_image=DestroyImage(flop_image);
+  return(shadow_image);
+}
+
+MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,const char *caption,
+  const double angle,const PixelInterpolateMethod method,ExceptionInfo *exception)
 {
   Image
     *bend_image,
     *caption_image,
-    *flop_image,
     *picture_image,
     *polaroid_image,
     *rotate_image,
     *trim_image;
+
+  OffsetInfo
+    offset;
 
   size_t
     height;
@@ -1927,8 +1974,7 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  quantum=(ssize_t) MagickMax(MagickMax((double) image->columns,(double)
-    image->rows)/25.0,10.0);
+  quantum=(ssize_t) MagickMax(MagickMax((double) image->columns,(double) image->rows)/25.0,10.0);
   height=(size_t) ((ssize_t) image->rows+2*quantum);
   caption_image=(Image *) NULL;
   if (caption != (const char *) NULL)
@@ -1963,11 +2009,10 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
 
           annotate_info=CloneDrawInfo((const ImageInfo *) NULL,draw_info);
           (void) CloneString(&annotate_info->text,text);
-          count=FormatMagickCaption(caption_image,annotate_info,MagickTrue,
-            &metrics,&text,exception);
-          status=SetImageExtent(caption_image,image->columns,
-            CastDoubleToSizeT((count+1)*(metrics.ascent-metrics.descent)+0.5),
+          count=FormatMagickCaption(caption_image,annotate_info,MagickTrue,&metrics,&text,
             exception);
+          status=SetImageExtent(caption_image,image->columns,
+            CastDoubleToSizeT((count+1)*(metrics.ascent-metrics.descent)+0.5),exception);
           if (status == MagickFalse)
             caption_image=DestroyImage(caption_image);
           else
@@ -1975,8 +2020,7 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
               caption_image->background_color=image->border_color;
               (void) SetImageBackgroundColor(caption_image,exception);
               (void) CloneString(&annotate_info->text,text);
-              (void) FormatLocaleString(geometry,MagickPathExtent,"+0+%.17g",
-                metrics.ascent);
+              (void) FormatLocaleString(geometry,MagickPathExtent,"+0+%.17g",metrics.ascent);
               if (annotate_info->gravity == UndefinedGravity)
                 (void) CloneString(&annotate_info->geometry,geometry);
               (void) AnnotateImage(caption_image,annotate_info,exception);
@@ -1986,8 +2030,8 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
           text=DestroyString(text);
         }
     }
-  picture_image=CloneImage(image,(size_t) ((ssize_t) image->columns+2*quantum),
-    height,MagickTrue,exception);
+  picture_image=CloneImage(image,(size_t) ((ssize_t) image->columns+2*quantum),height,MagickTrue,
+    exception);
   if (picture_image == (Image *) NULL)
     {
       if (caption_image != (Image *) NULL)
@@ -1996,24 +2040,22 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
     }
   picture_image->background_color=image->border_color;
   (void) SetImageBackgroundColor(picture_image,exception);
-  (void) CompositeImage(picture_image,image,OverCompositeOp,MagickTrue,quantum,
-    quantum,exception);
+  (void) CompositeImage(picture_image,image,OverCompositeOp,MagickTrue,quantum,quantum,exception);
   if (caption_image != (Image *) NULL)
     {
       (void) CompositeImage(picture_image,caption_image,OverCompositeOp,
         MagickTrue,quantum,((ssize_t) image->rows+3*quantum/2),exception);
       caption_image=DestroyImage(caption_image);
     }
-  (void) QueryColorCompliance("none",AllCompliance,
-    &picture_image->background_color,exception);
+  (void) QueryColorCompliance("none",AllCompliance,&picture_image->background_color,exception);
   (void) SetImageAlphaChannel(picture_image,OpaqueAlphaChannel,exception);
   rotate_image=RotateImage(picture_image,90.0,exception);
   picture_image=DestroyImage(picture_image);
   if (rotate_image == (Image *) NULL)
     return((Image *) NULL);
   picture_image=rotate_image;
-  bend_image=WaveImage(picture_image,0.01*picture_image->rows,2.0*
-    picture_image->columns,method,exception);
+  bend_image=WaveImage(picture_image,0.01*picture_image->rows,2.0*picture_image->columns,method,
+    exception);
   picture_image=DestroyImage(picture_image);
   if (bend_image == (Image *) NULL)
     return((Image *) NULL);
@@ -2023,27 +2065,28 @@ MagickExport Image *PolaroidImage(const Image *image,const DrawInfo *draw_info,
   if (rotate_image == (Image *) NULL)
     return((Image *) NULL);
   picture_image=rotate_image;
-  picture_image->background_color=image->background_color;
-  polaroid_image=ShadowImage(picture_image,80.0,2.0,quantum/3,quantum/3,
+  /*
+    Cast a shadow whose softness and offset are both proportional to the frame.
+  */
+  ConformPixelInfo(picture_image,&image->background_color,&picture_image->background_color,
     exception);
+  polaroid_image=PolaroidShadowImage(picture_image,(double) quantum/10.0,exception);
   if (polaroid_image == (Image *) NULL)
     {
       picture_image=DestroyImage(picture_image);
-      return(picture_image);
+      return((Image *) NULL);
     }
-  flop_image=FlopImage(polaroid_image,exception);
-  polaroid_image=DestroyImage(polaroid_image);
-  if (flop_image == (Image *) NULL)
-    {
-      picture_image=DestroyImage(picture_image);
-      return(picture_image);
-    }
-  polaroid_image=flop_image;
-  (void) CompositeImage(polaroid_image,picture_image,OverCompositeOp,
-    MagickTrue,(ssize_t) (-0.01*picture_image->columns/2.0),0L,exception);
+  /*
+    The shadow is padded on all sides to make room for the blur.  Position the
+    picture so the shadow falls quantum/3 pixels below and to the right of it.
+  */
+  offset.x=((ssize_t) polaroid_image->columns-(ssize_t) picture_image->columns)/2-quantum/3-
+    (ssize_t) (0.01*picture_image->columns/2.0);
+  offset.y=((ssize_t) polaroid_image->rows-(ssize_t) picture_image->rows)/2-quantum/3;
+  (void) CompositeImage(polaroid_image,picture_image,OverCompositeOp,MagickTrue,offset.x,offset.y,
+    exception);
   picture_image=DestroyImage(picture_image);
-  (void) QueryColorCompliance("none",AllCompliance,
-    &polaroid_image->background_color,exception);
+  (void) QueryColorCompliance("none",AllCompliance,&polaroid_image->background_color,exception);
   rotate_image=RotateImage(polaroid_image,angle,exception);
   polaroid_image=DestroyImage(polaroid_image);
   if (rotate_image == (Image *) NULL)
