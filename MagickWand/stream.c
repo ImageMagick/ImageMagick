@@ -235,6 +235,20 @@ do { \
           return(MagickTrue);
         }
     }
+  if ((argc == 3) && (LocaleCompare("-list",argv[1]) == 0))
+    {
+      /*
+        List the option arguments, there is no output file to open.
+      */
+      if (ParseCommandOption(MagickListOptions,MagickFalse,argv[2]) < 0)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
+            "UnrecognizedListType","`%s'",argv[2]);
+          return(MagickFalse);
+        }
+      return(MogrifyImageInfo(image_info,argc-1,(const char **) argv+1,
+        exception));
+    }
   if (argc < 3)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,

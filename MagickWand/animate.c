@@ -288,6 +288,9 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
   if (argc == 2)
     {
       option=argv[1];
+      if ((LocaleCompare("help",option+1) == 0) ||
+          (LocaleCompare("-help",option+1) == 0))
+        return(AnimateUsage());
       if ((LocaleCompare("version",option+1) == 0) ||
           (LocaleCompare("-version",option+1) == 0))
         {
@@ -353,9 +356,13 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
   XGetResourceInfo(image_info,resource_database,GetClientName(),
     &resource_info);
   quantize_info=resource_info.quantize_info;
-  image_info->density=XGetResourceInstance(resource_database,GetClientName(),
+  resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "density",(char *) NULL);
-  if (image_info->density == (char *) NULL)
+  if (image_info->density != (char *) NULL)
+    image_info->density=DestroyString(image_info->density);
+  if (resource_value != (char *) NULL)
+    image_info->density=ConstantString(resource_value);
+  else
     image_info->density=XGetScreenDensity(display);
   resource_value=XGetResourceInstance(resource_database,GetClientName(),
     "interlace","none");
@@ -539,12 +546,15 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
             Image
               *clone_images;
 
+            /*
+              Apply pending operators first, they may replace the image list.
+            */
+            FireImageStack(MagickFalse,MagickTrue,MagickTrue);
             clone_images=image;
             if (k != 0)
               clone_images=image_stack[k-1].image;
             if (clone_images == (Image *) NULL)
               ThrowAnimateException(ImageError,"UnableToCloneImage",option);
-            FireImageStack(MagickFalse,MagickTrue,MagickTrue);
             if (*option == '+')
               clone_images=CloneImages(clone_images,"-1",exception);
             else
@@ -851,7 +861,9 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
           }
         if (LocaleCompare("geometry",option+1) == 0)
           {
-            resource_info.image_geometry=(char *) NULL;
+            if (resource_info.image_geometry != (char *) NULL)
+              resource_info.image_geometry=DestroyString(
+                resource_info.image_geometry);
             if (*option == '+')
               break;
             i++;
@@ -1075,7 +1087,8 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
       {
         if (LocaleCompare("name",option+1) == 0)
           {
-            resource_info.name=(char *) NULL;
+            if (resource_info.name != (char *) NULL)
+              resource_info.name=DestroyString(resource_info.name);
             if (*option == '+')
               break;
             i++;
@@ -1279,6 +1292,8 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
         if (LocaleCompare("support",option+1) == 0)
           {
             i++;  /* deprecated */
+            if (i == (ssize_t) argc)
+              ThrowAnimateException(OptionError,"MissingArgument",option);
             break;
           }
         ThrowAnimateException(OptionError,"UnrecognizedOption",option);

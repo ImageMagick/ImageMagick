@@ -112,7 +112,7 @@ static MagickBooleanType ConjureUsage(void)
   (void) puts(miscellaneous);
   (void) printf("\nIn addition, define any key value pairs required by "
     "your script.  For\nexample,\n\n");
-  (void) printf("    conjure -size 100x100 -color blue -foo bar script.msl\n");
+  (void) printf("    conjure -size 100x100 -color blue -foo bar msl:script.msl\n");
   return(MagickTrue);
 }
 
@@ -172,6 +172,19 @@ WandExport MagickBooleanType ConjureImageCommand(ImageInfo *image_info,
   assert(exception != (ExceptionInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+  if (argc == 2)
+    {
+      option=argv[1];
+      if ((LocaleCompare("help",option+1) == 0) ||
+          (LocaleCompare("-help",option+1) == 0))
+        return(ConjureUsage());
+      if ((LocaleCompare("version",option+1) == 0) ||
+          (LocaleCompare("-version",option+1) == 0))
+        {
+          ListMagickVersion(stdout);
+          return(MagickTrue);
+        }
+    }
   if (argc < 2)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
@@ -236,6 +249,24 @@ WandExport MagickBooleanType ConjureImageCommand(ImageInfo *image_info,
               }
             continue;
           }
+        if (LocaleCompare("list",option+1) == 0)
+          {
+            ssize_t
+              list;
+
+            if (*option == '+')
+              continue;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowConjureException(OptionError,"MissingArgument",option);
+            list=ParseCommandOption(MagickListOptions,MagickFalse,argv[i]);
+            if (list < 0)
+              ThrowConjureException(OptionError,"UnrecognizedListType",argv[i]);
+            status=(MagickStatusType) MogrifyImageInfo(image_info,2,
+              (const char **) argv+i-1,exception);
+            DestroyConjure();
+            return(status == 0 ? MagickFalse : MagickTrue);
+          }
         if (LocaleCompare("log",option+1) == 0)
           {
             if (*option == '-')
@@ -247,21 +278,30 @@ WandExport MagickBooleanType ConjureImageCommand(ImageInfo *image_info,
               }
             continue;
           }
-        if (LocaleCompare("monitor",option+1) == 0)
-          continue;
-        if (LocaleCompare("quiet",option+1) == 0)
-          continue;
+        if ((LocaleCompare("monitor",option+1) == 0) ||
+            (LocaleCompare("quiet",option+1) == 0))
+          {
+            (void) MogrifyImageInfo(image_info,1,(const char **) argv+i,
+              exception);
+            continue;
+          }
         if (LocaleCompare("regard-warnings",option+1) == 0)
           continue;
         if (LocaleCompare("seed",option+1) == 0)
           {
             if (*option == '+')
-              continue;
+              {
+                (void) MogrifyImageInfo(image_info,1,(const char **) argv+i,
+                  exception);
+                continue;
+              }
             i++;
             if (i == (ssize_t) argc)
               ThrowConjureException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowConjureInvalidArgumentException(option,argv[i]);
+            (void) MogrifyImageInfo(image_info,2,(const char **) argv+i-1,
+              exception);
             continue;
           }
         if (LocaleCompare("verbose",option+1) == 0)

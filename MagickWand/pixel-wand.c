@@ -113,7 +113,8 @@ WandExport void ClearPixelWand(PixelWand *wand)
   if (wand->debug != MagickFalse)
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   ClearMagickException(wand->exception);
-  wand->pixel.colorspace=sRGBColorspace;
+  GetPixelInfo((Image *) NULL,&wand->pixel);
+  wand->count=0;
   wand->debug=IsEventLogging();
 }
 
@@ -1228,7 +1229,8 @@ WandExport PixelInfo PixelGetPixel(const PixelWand *wand)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  PixelGetQuantumPacket() gets the packet of the pixel wand as a PixelInfo.
+%  PixelGetQuantumPacket() gets the packet of the pixel wand as a PixelInfo.  A
+%  CMYK pixel wand is returned as its RGB equivalent.
 %
 %  The format of the PixelGetQuantumPacket method is:
 %
@@ -1256,8 +1258,13 @@ WandExport void PixelGetQuantumPacket(const PixelWand *wand,PixelInfo *packet)
   packet->index=wand->pixel.index;
   packet->alpha=(double) ClampToQuantum(wand->pixel.alpha);
   packet->alpha_trait=wand->pixel.alpha_trait;
+  packet->black=0.0;
   if (wand->pixel.colorspace == CMYKColorspace)
     {
+      /*
+        The components are converted to RGB, tag the packet accordingly.
+      */
+      packet->colorspace=sRGBColorspace;
       packet->red=(double) ClampToQuantum((double) QuantumRange-(QuantumScale*
         wand->pixel.red*((double) QuantumRange-wand->pixel.black)+
         wand->pixel.black));
@@ -1267,7 +1274,6 @@ WandExport void PixelGetQuantumPacket(const PixelWand *wand,PixelInfo *packet)
       packet->blue=(double) ClampToQuantum((double) QuantumRange-(QuantumScale*
         wand->pixel.blue*((double) QuantumRange-wand->pixel.black)+
         wand->pixel.black));
-      packet->black=(double) ClampToQuantum(wand->pixel.black);
       return;
     }
   packet->red=(double) ClampToQuantum(wand->pixel.red);
@@ -1309,6 +1315,17 @@ WandExport void PixelGetQuantumPixel(const Image *image,const PixelWand *wand,
     (void) LogMagickEvent(WandEvent,GetMagickModule(),"%s",wand->name);
   assert(pixel != (Quantum *) NULL);
   SetPixelAlpha(image,ClampToQuantum(wand->pixel.alpha),pixel);
+  if (image->colorspace == CMYKColorspace)
+    {
+      /*
+        The image stores CMYK components, set them without conversion.
+      */
+      SetPixelCyan(image,ClampToQuantum(wand->pixel.red),pixel);
+      SetPixelMagenta(image,ClampToQuantum(wand->pixel.green),pixel);
+      SetPixelYellow(image,ClampToQuantum(wand->pixel.blue),pixel);
+      SetPixelBlack(image,ClampToQuantum(wand->pixel.black),pixel);
+      return;
+    }
   if (wand->pixel.colorspace == CMYKColorspace)
     {
       SetPixelRed(image,ClampToQuantum((double) QuantumRange-

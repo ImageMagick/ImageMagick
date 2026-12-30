@@ -452,11 +452,11 @@ WandExport char *GetWandViewException(const WandView *wand_view,
         MagickPathExtent);
   if (wand_view->exception->description != (char *) NULL)
     {
-      (void) ConcatenateMagickString(description," (",MagickPathExtent);
+      (void) ConcatenateMagickString(description," (",2UL*MagickPathExtent);
       (void) ConcatenateMagickString(description,GetLocaleExceptionMessage(
         wand_view->exception->severity,wand_view->exception->description),
-        MagickPathExtent);
-      (void) ConcatenateMagickString(description,")",MagickPathExtent);
+        2UL*MagickPathExtent);
+      (void) ConcatenateMagickString(description,")",2UL*MagickPathExtent);
     }
   return(description);
 }
@@ -768,6 +768,12 @@ WandExport WandView *NewWandView(MagickWand *wand)
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
+  if (wand->images == (Image *) NULL)
+    {
+      (void) ThrowMagickException(wand->exception,GetMagickModule(),WandError,
+        "ContainsNoImages","`%s'",wand->name);
+      return((WandView *) NULL);
+    }
   wand_view=(WandView *) AcquireCriticalMemory(sizeof(*wand_view));
   (void) memset(wand_view,0,sizeof(*wand_view));
   wand_view->id=AcquireWandId();
@@ -830,6 +836,12 @@ WandExport WandView *NewWandViewExtent(MagickWand *wand,const ssize_t x,
 
   assert(wand != (MagickWand *) NULL);
   assert(wand->signature == MagickWandSignature);
+  if (wand->images == (Image *) NULL)
+    {
+      (void) ThrowMagickException(wand->exception,GetMagickModule(),WandError,
+        "ContainsNoImages","`%s'",wand->name);
+      return((WandView *) NULL);
+    }
   wand_view=(WandView *) AcquireCriticalMemory(sizeof(*wand_view));
   (void) memset(wand_view,0,sizeof(*wand_view));
   wand_view->id=AcquireWandId();

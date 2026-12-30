@@ -288,6 +288,9 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
   if (argc == 2)
     {
       option=argv[1];
+      if ((LocaleCompare("help",option+1) == 0) ||
+          (LocaleCompare("-help",option+1) == 0))
+        return(ImportUsage());
       if ((LocaleCompare("version",option+1) == 0) ||
           (LocaleCompare("-version",option+1) == 0))
         {
@@ -495,7 +498,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
       {
         if (LocaleCompare("border",option+1) == 0)
           {
-            (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+            (void) CopyMagickString(argv[i]+1,"sans0",MagickPathExtent);
             ximage_info.borders=(*option == '-') ? MagickTrue : MagickFalse;
             break;
           }
@@ -1191,6 +1194,8 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
         if (LocaleCompare("support",option+1) == 0)
           {
             i++;  /* deprecated */
+            if (i == (ssize_t) argc)
+              ThrowImportException(OptionError,"MissingArgument",option);
             break;
           }
         if (LocaleCompare("synchronize",option+1) == 0)
@@ -1282,6 +1287,23 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
             (LocaleCompare("-version",option+1) == 0))
           {
             ListMagickVersion(stdout);
+            break;
+          }
+        if (LocaleCompare("virtual-pixel",option+1) == 0)
+          {
+            ssize_t
+              method;
+
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowImportException(OptionError,"MissingArgument",option);
+            method=ParseCommandOption(MagickVirtualPixelOptions,MagickFalse,
+              argv[i]);
+            if (method < 0)
+              ThrowImportException(OptionError,"UnrecognizedVirtualPixelMethod",
+                argv[i]);
             break;
           }
         ThrowImportException(OptionError,"UnrecognizedOption",option);

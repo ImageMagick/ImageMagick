@@ -236,6 +236,9 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
   if (argc == 2)
     {
       option=argv[1];
+      if ((LocaleCompare("help",option+1) == 0) ||
+          (LocaleCompare("-help",option+1) == 0))
+        return(IdentifyUsage());
       if ((LocaleCompare("version",option+1) == 0) ||
           (LocaleCompare("-version",option+1) == 0))
         {
@@ -567,6 +570,17 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
             if (endian < 0)
               ThrowIdentifyException(OptionError,"UnrecognizedEndianType",
                 argv[i]);
+            break;
+          }
+        if (LocaleCompare("extract",option+1) == 0)
+          {
+            if (*option == '+')
+              break;
+            i++;
+            if (i == (ssize_t) argc)
+              ThrowIdentifyException(OptionError,"MissingArgument",option);
+            if (IsGeometry(argv[i]) == MagickFalse)
+              ThrowIdentifyInvalidArgumentException(option,argv[i]);
             break;
           }
         ThrowIdentifyException(OptionError,"UnrecognizedOption",option)
