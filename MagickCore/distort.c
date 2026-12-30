@@ -2568,6 +2568,9 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
     ResampleFilter
       **magick_restrict resample_filter;
 
+    size_t
+      number_slots;
+
     ssize_t
       j;
 
@@ -2575,11 +2578,12 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
     progress=0;
     GetPixelInfo(distort_image,&zero);
     resample_filter=AcquireResampleFilterTLS(image,UndefinedVirtualPixelMethod,
-      MagickFalse,exception);
+      MagickFalse,&number_slots,exception);
     distort_view=AcquireAuthenticCacheView(distort_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
     #pragma omp parallel for schedule(static) shared(progress,status) \
-      magick_number_threads(image,distort_image,distort_image->rows,1)
+      magick_number_threads_capped(image,distort_image,distort_image->rows,1, \
+        number_slots)
 #endif
     for (j=0; j < (ssize_t) distort_image->rows; j++)
     {
