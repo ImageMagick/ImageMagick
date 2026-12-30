@@ -787,7 +787,8 @@ LosslessReduceDepthOK(Image *image,ExceptionInfo *exception)
           }
 
         if ((ok_to_reduce != MagickFalse) &&
-            (image->storage_class != PseudoClass))
+            ((image->storage_class != PseudoClass) ||
+             (image->alpha_trait != UndefinedPixelTrait)))
           {
             ssize_t
               y;
@@ -810,7 +811,9 @@ LosslessReduceDepthOK(Image *image,ExceptionInfo *exception)
                 ok_to_reduce=
                    QuantumToCharToQuantumEqQuantum(GetPixelRed(image,p)) &&
                    QuantumToCharToQuantumEqQuantum(GetPixelGreen(image,p)) &&
-                   QuantumToCharToQuantumEqQuantum(GetPixelBlue(image,p)) ?
+                   QuantumToCharToQuantumEqQuantum(GetPixelBlue(image,p)) &&
+                   ((image->alpha_trait == UndefinedPixelTrait) ||
+                   QuantumToCharToQuantumEqQuantum(GetPixelAlpha(image,p))) ?
                    MagickTrue : MagickFalse;
 
                 if (ok_to_reduce == MagickFalse)
