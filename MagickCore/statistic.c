@@ -743,9 +743,13 @@ MagickExport Image *EvaluateImages(const Image *images,
               if (((traits & UpdatePixelTrait) == 0) ||
                   ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
+              /*
+                RMS adds the square of each pixel, also of the first one.
+              */
               evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(random_info[id],
-                GetPixelChannel(next,channel,p[j]),j == 0 ? AddEvaluateOperator : op,
-                evaluate_pixel[x].channel[i]);
+                GetPixelChannel(next,channel,p[j]),(j == 0) &&
+                (op != RootMeanSquareEvaluateOperator) ? AddEvaluateOperator :
+                op,evaluate_pixel[x].channel[i]);
             }
             p[j]+=(ptrdiff_t) GetPixelChannels(next);
           }
