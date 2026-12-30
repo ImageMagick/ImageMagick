@@ -5,7 +5,7 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..5"
+echo "1..8"
 
 # 50% soft-light 50% leaves the backdrop unchanged
 r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
@@ -26,4 +26,16 @@ test "X$r" = "X1" && echo "ok" || echo "not ok # pegtoplight: $r"
 # pegtop-light: with a source alpha of 50%, halfway between 0.5 and 0.65
 r=`${MAGICK} -size 1x1 'xc:gray(50%)' 'xc:rgba(80%,80%,80%,0.5)' -compose PegtopLight -composite -format '%[fx:abs(u.r-0.575)<0.01]' info:`
 test "X$r" = "X1" && echo "ok" || echo "not ok # pegtoplight alpha: $r"
+
+# copy: the color stays the same if the overlay sticks out of the canvas
+r=`${MAGICK} -size 2x2 xc:none 'xc:rgba(100%,50%,0%,0.5)' -geometry -1-1 -compose Copy -composite -format '%[fx:abs(u.p{0,0}.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # copy: $r"
+
+# replace: the result is the source
+r=`${MAGICK} -size 1x1 xc:none 'xc:rgba(100%,50%,0%,0.5)' -compose Replace -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # replace: $r"
+
+# coalesce: the first frame keeps its color if it is larger than the canvas
+r=`${MAGICK} -size 2x2 'xc:rgba(100%,50%,0%,0.5)' -repage 1x1+0+0 -coalesce -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # coalesce: $r"
 :
