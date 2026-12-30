@@ -113,6 +113,7 @@ typedef struct _AsepriteChunk
 typedef struct _AsepriteLayer
 {
   MagickBooleanType visible;
+  MagickBooleanType background;
   uint16_t blend_mode;
   uint8_t opacity;
 } AsepriteLayer;
@@ -442,11 +443,14 @@ static MagickBooleanType ReadASELayerChunk(const Image *image,
     }
   layer=layers->layers+layers->count;
   layer->visible=MagickTrue;
+  layer->background=MagickFalse;
   layer->blend_mode=0;
   layer->opacity=255;
   if (payload_size >= 18)
     {
       layer->visible=((chunk_data[0] & 0x01) != 0) ? MagickTrue : MagickFalse;
+      layer->background=((chunk_data[0] & 0x08) != 0) ? MagickTrue :
+        MagickFalse;
       layer->blend_mode=(uint16_t) (chunk_data[10] | (chunk_data[11] << 8));
       layer->opacity=(opacity_is_valid != MagickFalse) ? chunk_data[12] : 255;
     }
@@ -1175,9 +1179,27 @@ static Image *ReadASEImage(const ImageInfo *image_info,ExceptionInfo *exception)
       }
       default:
       {
+        MagickBooleanType
+          opaque;
+
+        size_t
+          layer_index;
+
         unsigned char
           *p;
 
+        /*
+          The header names the palette entry that is transparent, whatever its
+          alpha, unless a visible background layer covers the canvas.
+        */
+        opaque=MagickFalse;
+        for (layer_index=0; layer_index < layers.count; layer_index++)
+          if ((layers.layers[layer_index].visible != MagickFalse) &&
+              (layers.layers[layer_index].background != MagickFalse))
+            opaque=MagickTrue;
+        if (opaque == MagickFalse)
+          frame_image->colormap[ase_header.palette_index].alpha=
+            (MagickRealType) TransparentAlpha;
         p=pixels;
         for (y=0; y < (ssize_t) frame_image->rows; y++)
         {
@@ -1391,6 +1413,7 @@ static MagickBooleanType WriteASEImage(const ImageInfo *image_info,
     *p;
 
   MagickBooleanType
+    has_transparent,
     is_indexed,
     status;
 
@@ -1448,6 +1471,7 @@ static MagickBooleanType WriteASEImage(const ImageInfo *image_info,
     everything else is written as 32bpp RGBA.
   */
   is_indexed=IsASEColormapShared(image);
+  has_transparent=MagickFalse;
   color_depth=(is_indexed != MagickFalse) ? 8 : 32;
   bytes_per_pixel=color_depth/8;
   pixel_count=image->columns*image->rows;
@@ -1463,6 +1487,7 @@ static MagickBooleanType WriteASEImage(const ImageInfo *image_info,
       if (image->colormap[i].alpha == (MagickRealType) TransparentAlpha)
         {
           transparent_index=(uint8_t) i;
+          has_transparent=MagickTrue;
           break;
         }
   file_size_offset=TellBlob(image);
@@ -1509,7 +1534,12 @@ static MagickBooleanType WriteASEImage(const ImageInfo *image_info,
         */
         (void) WriteBlobLSBLong(image,24);
         (void) WriteBlobLSBShort(image,0x2004);
-        (void) WriteBlobLSBShort(image,1);  /* flags: visible */
+        /*
+          Every palette entry of a background layer is opaque; use one if the
+          palette has no transparent entry, or index 0 would be transparent.
+        */
+        (void) WriteBlobLSBShort(image,(unsigned short) ((is_indexed !=
+          MagickFalse) && (has_transparent == MagickFalse) ? 0x09 : 0x01));
         (void) WriteBlobLSBShort(image,0);  /* layer type: normal */
         (void) WriteBlobLSBShort(image,0);  /* child level */
         (void) WriteBlobLSBShort(image,0);  /* default width (ignored) */

@@ -1754,15 +1754,15 @@ static void util_set_brush(wmfAPI *API, wmfDC *dc,const BrushApply brush_apply)
     *brush = WMF_DC_BRUSH(dc);
 
   /* Set polygon fill rule */
-  switch (WMF_DC_POLYFILL(dc))  /* Is this correct ?? */
+  switch (WMF_DC_POLYFILL(dc))
     {
     case WINDING:
-      DrawSetClipRule(WmfDrawingWand,NonZeroRule);
+      DrawSetFillRule(WmfDrawingWand,NonZeroRule);
       break;
 
     case ALTERNATE:
     default:
-      DrawSetClipRule(WmfDrawingWand,EvenOddRule);
+      DrawSetFillRule(WmfDrawingWand,EvenOddRule);
       break;
     }
 
@@ -2687,6 +2687,7 @@ static Image *ReadWMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
           (void) LogMagickEvent(CoderEvent,GetMagickModule(),
             "leave ReadWMFImage()");
         }
+      ipa_device_close(API);
       wmf_api_destroy(API);
       ThrowFileException(exception,FileOpenError,"UnableToOpenFile",
         image->filename);

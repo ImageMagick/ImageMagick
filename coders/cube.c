@@ -188,6 +188,33 @@ static void SampleCube(const CubePixel *cube,const size_t level,
     CubeLerp(CubeLerp(c001->b,c101->b,fr),CubeLerp(c011->b,c111->b,fr),fg),fb);
 }
 
+static void SampleLUT(const CubePixel *lut,const size_t extent,const double r,
+  const double g,const double b,CubePixel *result)
+{
+  double
+    offset;
+
+  ssize_t
+    i,
+    j;
+
+  /*
+    Each channel of a 1D LUT is an independent linearly interpolated curve.
+  */
+  offset=MagickMin(MagickMax(r,0.0),(double) extent-1.0);
+  i=(ssize_t) floor(offset);
+  j=MagickMin(i+1,(ssize_t) extent-1);
+  result->r=CubeLerp(lut[i].r,lut[j].r,(float) (offset-(double) i));
+  offset=MagickMin(MagickMax(g,0.0),(double) extent-1.0);
+  i=(ssize_t) floor(offset);
+  j=MagickMin(i+1,(ssize_t) extent-1);
+  result->g=CubeLerp(lut[i].g,lut[j].g,(float) (offset-(double) i));
+  offset=MagickMin(MagickMax(b,0.0),(double) extent-1.0);
+  i=(ssize_t) floor(offset);
+  j=MagickMin(i+1,(ssize_t) extent-1);
+  result->b=CubeLerp(lut[i].b,lut[j].b,(float) (offset-(double) i));
+}
+
 static Image *ReadCUBEImage(const ImageInfo *image_info,
   ExceptionInfo *exception)
 {
@@ -203,6 +230,7 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
     *image;
 
   MagickBooleanType
+    is_lut,
     status;
 
   MemoryInfo
@@ -216,7 +244,8 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
 
   size_t
     cube_level,
-    hald_level;
+    hald_level,
+    number_entries;
 
   ssize_t
     b,
@@ -243,6 +272,8 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
   cube_level=0;
   cube_info=(MemoryInfo *) NULL;
   cube=(CubePixel *) NULL;
+  is_lut=MagickFalse;
+  number_entries=0;
   n=0;
   buffer=AcquireString("");
   *buffer='\0';
@@ -262,22 +293,25 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
       {
         (void) GetNextToken(q,&q,MagickPathExtent,value);
         cube_level=(size_t) StringToLong(value);
-        if (LocaleCompare(token,"LUT_1D_SIZE") == 0)
-          cube_level=(size_t) ceil(pow((double) cube_level,1.0/3.0));
-        if ((cube_level < 2) || (cube_level > 256))
+        is_lut=LocaleCompare(token,"LUT_1D_SIZE") == 0 ? MagickTrue :
+          MagickFalse;
+        if ((cube_level < 2) ||
+            (cube_level > (size_t) (is_lut != MagickFalse ? 65536 : 256)))
           {
             buffer=DestroyString(buffer);
             ThrowReaderException(CorruptImageError,"ImproperImageHeader");
           }
-        cube_info=AcquireVirtualMemory(cube_level*cube_level,cube_level*
-          sizeof(*cube));
+        number_entries=cube_level;
+        if (is_lut == MagickFalse)
+          number_entries=cube_level*cube_level*cube_level;
+        cube_info=AcquireVirtualMemory(number_entries,sizeof(*cube));
         if (cube_info == (MemoryInfo *) NULL)
           {
             buffer=DestroyString(buffer);
             ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
           }
         cube=(CubePixel *) GetVirtualMemoryBlob(cube_info);
-        (void) memset(cube,0,cube_level*cube_level*cube_level*sizeof(*cube));
+        (void) memset(cube,0,number_entries*sizeof(*cube));
       }
     else
       if (LocaleCompare(token,"TITLE") == 0)
@@ -298,7 +332,7 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
             if ((isdigit((int) ((unsigned char) *token)) == 0) &&
                 (*token != '-') && (*token != '+') && (*token != '.'))
               continue;
-            if (n >= (ssize_t) (cube_level*cube_level*cube_level))
+            if (n >= (ssize_t) number_entries)
               break;
             r=p;
             cube[n].r=CubeSanitize(StringToFloat(r,&r));
@@ -317,7 +351,7 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
         cube_info=RelinquishVirtualMemory(cube_info);
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
-  if (n < (ssize_t) (cube_level*cube_level*cube_level))
+  if (n < (ssize_t) number_entries)
     (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageWarning,
       "InsufficientImageDataInFile","`%s'",image->filename);
   /*
@@ -368,8 +402,12 @@ static Image *ReadCUBEImage(const ImageInfo *image_info,
         CubePixel
           result;
 
-        SampleCube(cube,cube_level,scale*(double) r,scale*(double) g,
-          scale*(double) b,&result);
+        if (is_lut != MagickFalse)
+          SampleLUT(cube,cube_level,scale*(double) r,scale*(double) g,
+            scale*(double) b,&result);
+        else
+          SampleCube(cube,cube_level,scale*(double) r,scale*(double) g,
+            scale*(double) b,&result);
         SetPixelRed(image,ClampToQuantum(QuantumRange*result.r),q);
         SetPixelGreen(image,ClampToQuantum(QuantumRange*result.g),q);
         SetPixelBlue(image,ClampToQuantum(QuantumRange*result.b),q);

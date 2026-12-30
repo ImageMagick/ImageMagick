@@ -128,8 +128,10 @@ static Image *ReadCLIPBOARDImage(const ImageInfo *image_info,
     total_size;
 
   size_t
+    bits_per_pixel,
     header_size,
     image_size,
+    number_colors,
     offset;
 
   void
@@ -178,7 +180,7 @@ static Image *ReadCLIPBOARDImage(const ImageInfo *image_info,
   p=(unsigned char *) clip_data;
   p+=(ptrdiff_t) BMP_HEADER_SIZE;
   (void) memcpy(p,clip_mem,clip_size);
-  (void) GlobalUnlock(clip_mem);
+  (void) GlobalUnlock(clip_handle);
   (void) CloseClipboard();
   memset(clip_data,0,BMP_HEADER_SIZE);
   header_size=(size_t) p[0] | ((size_t) p[1] << 8) | ((size_t) p[2] << 16) |
@@ -189,6 +191,19 @@ static Image *ReadCLIPBOARDImage(const ImageInfo *image_info,
       ThrowReaderException(CorruptImageError,"ImproperImageHeader");
     }
   offset=header_size;
+  bits_per_pixel=(size_t) p[14] | ((size_t) p[15] << 8);
+  if (bits_per_pixel <= 8)
+    {
+      /*
+        The pixels of a palette image follow its color table.
+      */
+      number_colors=(size_t) p[32] | ((size_t) p[33] << 8) |
+        ((size_t) p[34] << 16) | ((size_t) p[35] << 24);
+      if ((number_colors == 0) ||
+          (number_colors > ((size_t) 1 << bits_per_pixel)))
+        number_colors=(size_t) 1 << bits_per_pixel;
+      offset+=4*number_colors;
+    }
   if ((header_size == BMP_INFO_HEADER_SIZE) && (p[16] == BI_BITFIELDS))
     offset+=12;
   else
@@ -378,7 +393,7 @@ static MagickBooleanType WriteCLIPBOARDImage(const ImageInfo *image_info,
   p=(unsigned char *) clip_data;
   p+=(ptrdiff_t) BMP_HEADER_SIZE;
   (void) memcpy(clip_mem,p,length-BMP_HEADER_SIZE);
-  (void) GlobalUnlock(clip_mem);
+  (void) GlobalUnlock(clip_handle);
   clip_data=RelinquishMagickMemory(clip_data);
   if (!OpenClipboard(NULL))
     {

@@ -16,9 +16,12 @@
 
 #include "coders/coders-private.h"
 
-#define MagickWMFHeaders
+#define MagickWMFHeaders \
+  MagickCoderHeader("WMF", 0, "\327\315\306\232") \
+  MagickCoderHeader("WMF", 0, "\001\000\011\000")
 
-#define MagickWMFAliases
+#define MagickWMFAliases \
+  MagickCoderAlias("WMF", "WMZ")
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {

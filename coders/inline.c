@@ -133,8 +133,15 @@ static Image *ReadINLINEImage(const ImageInfo *image_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
-  if (LocaleNCompare(image_info->filename,"data:",5) == 0)
+  if ((LocaleNCompare(image_info->filename,"data:",5) == 0) ||
+      ((LocaleCompare(image_info->magick,"DATA") == 0) &&
+       (strchr(image_info->filename,',') != (char *) NULL) &&
+       (IsInlineFileAccessible(image_info->filename) == MagickFalse)))
     {
+      /*
+        The data: scheme of a data URI is stripped from the filename when it is
+        interpreted as the image format; restore it.
+      */
       char
         *filename;
 
@@ -333,7 +340,8 @@ static MagickBooleanType WriteINLINEImage(const ImageInfo *image_info,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   write_info=CloneImageInfo(image_info);
   (void) SetImageInfo(write_info,1,exception);
-  if (LocaleCompare(write_info->magick,"INLINE") == 0)
+  if ((LocaleCompare(write_info->magick,"INLINE") == 0) ||
+      (LocaleCompare(write_info->magick,"DATA") == 0))
     (void) CopyMagickString(write_info->magick,image->magick,MagickPathExtent);
   magick_info=GetMagickInfo(write_info->magick,exception);
   if ((magick_info == (const MagickInfo *) NULL) ||

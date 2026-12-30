@@ -96,7 +96,7 @@ static MagickBooleanType IsHTML(const unsigned char *magick,const size_t length)
 {
   if (length < 6)
     return(MagickFalse);
-  if (LocaleNCompare((char *) magick+1,"html",5) == 0)
+  if (LocaleNCompare((char *) magick+1,"html",4) == 0)
     return(MagickTrue);
   return(MagickFalse);
 }
@@ -234,7 +234,7 @@ static ssize_t WriteURLComponent(Image *image,const int c)
   
   html5=isalnum(c) != 0 || (c == '-') || (c == '_') || (c == '.') ||
     (c == '!') || (c == '~') || (c == '*') || (c == '\'') || (c == '(') ||
-    (c == ')') ?  (char) c : 0;
+    (c == ')') || (c == '/') ?  (char) c : 0;
   if (html5 != 0)
     (void) FormatLocaleString(encoding,MagickPathExtent,"%c",html5);
   else

@@ -61,6 +61,7 @@
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
 #include "MagickCore/thread-private.h"
+#include "MagickCore/transform.h"
 #include "MagickCore/utility.h"
 #include "MagickCore/xwindow.h"
 #include "MagickCore/xwindow-private.h"
@@ -721,7 +722,25 @@ static Image *ASHLARImage(ImageInfo *image_info,Image *image,
   if ((status != MagickFalse) && ((extent.width == 0) || (extent.height == 0)))
     status=MagickFalse;
   if (status != MagickFalse)
-    status=SetImageExtent(ashlar_image,extent.width,extent.height,exception);
+    {
+      Image
+        *extent_image;
+
+      /*
+        The label margin may lie below the canvas: extend it with the background
+        color, SetImageExtent() leaves new rows uninitialized.
+      */
+      extent.x=0;
+      extent.y=0;
+      extent_image=ExtentImage(ashlar_image,&extent,exception);
+      if (extent_image == (Image *) NULL)
+        status=MagickFalse;
+      else
+        {
+          ashlar_image=DestroyImage(ashlar_image);
+          ashlar_image=extent_image;
+        }
+    }
   nodes=(NodeInfo *) RelinquishMagickMemory(nodes);
   tiles=(CanvasInfo *) RelinquishMagickMemory(tiles);
   if (status == MagickFalse)

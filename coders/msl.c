@@ -462,6 +462,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           if (noise_image == (Image *) NULL)
             break;
+          (void) SetPixelChannelMask(noise_image,channel_mask);
           msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=noise_image;
           break;
@@ -504,22 +505,22 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                         *p;
 
                       p=value;
-                      draw_info->affine.sx=StringToDouble(p,&p);
+                      affine.sx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.rx=StringToDouble(p,&p);
+                      affine.rx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ry=StringToDouble(p,&p);
+                      affine.ry=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.sy=StringToDouble(p,&p);
+                      affine.sy=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.tx=StringToDouble(p,&p);
+                      affine.tx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ty=StringToDouble(p,&p);
+                      affine.ty=StringToDouble(p,&p);
                       break;
                     }
                   if (LocaleCompare(keyword,"align") == 0)
@@ -704,7 +705,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     }
                   if (LocaleCompare(keyword,"strokewidth") == 0)
                     {
-                      draw_info->stroke_width=(double) StringToLong(value);
+                      draw_info->stroke_width=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   if (LocaleCompare(keyword,"style") == 0)
@@ -974,7 +976,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"radius") == 0)
                     {
-                      geometry_info.rho=StringToDouble(value,(char **) NULL);
+                      geometry_info.rho=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -986,7 +989,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"sigma") == 0)
                     {
-                      geometry_info.sigma=StringToLong(value);
+                      geometry_info.sigma=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -1007,6 +1011,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           if (blur_image == (Image *) NULL)
             break;
+          (void) SetPixelChannelMask(blur_image,channel_mask);
           msl_info->image[n]=DestroyImageList(msl_info->image[n]);
           msl_info->image[n]=blur_image;
           break;
@@ -1246,7 +1251,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             {
               if (LocaleCompare(keyword,"sigma") == 0)
               {
-                sigma = StringToLong( value );
+                sigma = StringToDouble(value,(char **) NULL);
                 break;
               }
               ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
@@ -1400,6 +1405,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             }
           draw_info=CloneDrawInfo(msl_info->image_info[n],
             msl_info->draw_info[n]);
+          GetPixelInfo(msl_info->image[n],&target);
           SetGeometry(msl_info->image[n],&geometry);
           paint_method=FloodfillMethod;
           if (attributes != (const xmlChar **) NULL)
@@ -1454,9 +1460,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                         &geometry,exception);
                       if ((flags & HeightValue) == 0)
                         geometry.height=geometry.width;
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -1469,9 +1472,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"x") == 0)
                     {
                       geometry.x=StringToLong(value);
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -1484,9 +1484,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"y") == 0)
                     {
                       geometry.y=StringToLong(value);
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -1501,6 +1498,9 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
+          if (paint_method == FloodfillMethod)
+            (void) GetOneVirtualPixelInfo(msl_info->image[n],
+              TileVirtualPixelMethod,geometry.x,geometry.y,&target,exception);
           (void) FloodfillPaintImage(msl_info->image[n],draw_info,&target,
             geometry.x,geometry.y,paint_method == FloodfillMethod ?
             MagickFalse : MagickTrue,msl_info->exception);
@@ -1798,7 +1798,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                           break;
                         }
                       tile=(MagickBooleanType) option;
-                      (void) tile;
+                      if (tile == MagickFalse)
+                        break;
                       if (rotate_image != (Image *) NULL)
                         (void) SetImageArtifact(rotate_image,
                           "compose:outside-overlay","false");
@@ -2192,22 +2193,22 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                         *p;
 
                       p=value;
-                      draw_info->affine.sx=StringToDouble(p,&p);
+                      affine.sx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.rx=StringToDouble(p,&p);
+                      affine.rx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ry=StringToDouble(p,&p);
+                      affine.ry=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.sy=StringToDouble(p,&p);
+                      affine.sy=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.tx=StringToDouble(p,&p);
+                      affine.tx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ty=StringToDouble(p,&p);
+                      affine.ty=StringToDouble(p,&p);
                       break;
                     }
                   if (LocaleCompare(keyword,"align") == 0)
@@ -2382,13 +2383,13 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"skewX") == 0)
                     {
                       angle=StringToDouble(value,(char **) NULL);
-                      affine.ry=cos(DegreesToRadians(fmod(angle,360.0)));
+                      affine.ry=tan(DegreesToRadians(fmod(angle,360.0)));
                       break;
                     }
                   if (LocaleCompare(keyword,"skewY") == 0)
                     {
                       angle=StringToDouble(value,(char **) NULL);
-                      affine.rx=cos(DegreesToRadians(fmod(angle,360.0)));
+                      affine.rx=tan(DegreesToRadians(fmod(angle,360.0)));
                       break;
                     }
                   if (LocaleCompare(keyword,"stretch") == 0)
@@ -2413,7 +2414,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     }
                   if (LocaleCompare(keyword,"strokewidth") == 0)
                     {
-                      draw_info->stroke_width=(double) StringToLong(value);
+                      draw_info->stroke_width=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   if (LocaleCompare(keyword,"style") == 0)
@@ -2578,7 +2580,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"radius") == 0)
                     {
-                      geometry_info.rho=StringToDouble(value,(char **) NULL);
+                      geometry_info.rho=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -2657,7 +2660,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"sigma") == 0)
                     {
-                      geometry_info.sigma=StringToLong(value);
+                      geometry_info.sigma=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -3007,10 +3011,9 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 (const char *) tag);
               break;
             }
-          channel=UndefinedChannel;
-          pixel.red=0.0;
-          pixel.green=0.0;
-          pixel.blue=0.0;
+          pixel.red=1.0;
+          pixel.green=1.0;
+          pixel.blue=1.0;
           *gamma='\0';
           if (attributes != (const xmlChar **) NULL)
             for (i=0; (attributes[i] != (const xmlChar *) NULL); i++)
@@ -3091,11 +3094,25 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
-          if (*gamma == '\0')
-            (void) FormatLocaleString(gamma,MagickPathExtent,"%g,%g,%g",
-              (double) pixel.red,(double) pixel.green,(double) pixel.blue);
-          (void) GammaImage(msl_info->image[n],strtod(gamma,(char **) NULL),
-            msl_info->exception);
+          if (*gamma != '\0')
+            {
+              channel_mask=SetImageChannelMask(msl_info->image[n],channel);
+              (void) GammaImage(msl_info->image[n],StringToDouble(gamma,
+                (char **) NULL),msl_info->exception);
+            }
+          else
+            {
+              channel_mask=SetImageChannelMask(msl_info->image[n],RedChannel);
+              (void) GammaImage(msl_info->image[n],pixel.red,
+                msl_info->exception);
+              (void) SetImageChannelMask(msl_info->image[n],GreenChannel);
+              (void) GammaImage(msl_info->image[n],pixel.green,
+                msl_info->exception);
+              (void) SetImageChannelMask(msl_info->image[n],BlueChannel);
+              (void) GammaImage(msl_info->image[n],pixel.blue,
+                msl_info->exception);
+            }
+          (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           break;
         }
       else if (LocaleCompare((const char *) tag,"get") == 0)
@@ -3535,6 +3552,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 (const char *) tag);
               break;
             }
+          GetPixelInfo(msl_info->image[n],&target);
           SetGeometry(msl_info->image[n],&geometry);
           paint_method=FloodfillMethod;
           if (attributes != (const xmlChar **) NULL)
@@ -3583,9 +3601,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                         &geometry,exception);
                       if ((flags & HeightValue) == 0)
                         geometry.height=geometry.width;
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -3610,9 +3625,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"x") == 0)
                     {
                       geometry.x=StringToLong(value);
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -3625,9 +3637,6 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"y") == 0)
                     {
                       geometry.y=StringToLong(value);
-                      (void) GetOneVirtualPixelInfo(msl_info->image[n],
-                        TileVirtualPixelMethod,geometry.x,geometry.y,&target,
-                        exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -3642,6 +3651,9 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
+          if (paint_method == FloodfillMethod)
+            (void) GetOneVirtualPixelInfo(msl_info->image[n],
+              TileVirtualPixelMethod,geometry.x,geometry.y,&target,exception);
           draw_info=CloneDrawInfo(msl_info->image_info[n],
             msl_info->draw_info[n]);
           draw_info->fill.alpha=ClampToQuantum(opacity);
@@ -3684,7 +3696,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       flags=ParseGeometry(value,&geometry_info);
                       if ((flags & SigmaValue) == 0)
-                        geometry_info.sigma=1.0;
+                        geometry_info.sigma=geometry_info.rho;
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -3712,6 +3724,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
+          if (geometry_info.sigma == 0.0)
+            geometry_info.sigma=geometry_info.rho;
           median_image=StatisticImage(msl_info->image[n],MedianStatistic,
             (size_t) geometry_info.rho,(size_t) geometry_info.sigma,
             msl_info->exception);
@@ -3807,6 +3821,10 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"factor") == 0)
                     {
                       flags=ParseGeometry(value,&geometry_info);
+                      if ((flags & SigmaValue) == 0)
+                        geometry_info.sigma=100.0;
+                      if ((flags & XiValue) == 0)
+                        geometry_info.xi=100.0;
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -4014,8 +4032,10 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
+          channel_mask=SetImageChannelMask(msl_info->image[n],channel);
           (void) NormalizeImage(msl_info->image[n],
             msl_info->exception);
+          (void) SetPixelChannelMask(msl_info->image[n],channel_mask);
           break;
         }
       ThrowMSLException(OptionError,"UnrecognizedElement",(const char *) tag);
@@ -4134,6 +4154,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                           break;
                         }
                       channel=(ChannelType) option;
+                      break;
+                    }
+                  if (LocaleCompare(keyword,"color") == 0)
+                    {
+                      (void) QueryColorCompliance(value,AllCompliance,
+                        &target,exception);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -4475,22 +4501,22 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                         *p;
 
                       p=value;
-                      draw_info->affine.sx=StringToDouble(p,&p);
+                      affine.sx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.rx=StringToDouble(p,&p);
+                      affine.rx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ry=StringToDouble(p,&p);
+                      affine.ry=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.sy=StringToDouble(p,&p);
+                      affine.sy=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.tx=StringToDouble(p,&p);
+                      affine.tx=StringToDouble(p,&p);
                       if (*p ==',')
                         p++;
-                      draw_info->affine.ty=StringToDouble(p,&p);
+                      affine.ty=StringToDouble(p,&p);
                       break;
                     }
                   if (LocaleCompare(keyword,"align") == 0)
@@ -4645,13 +4671,13 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                   if (LocaleCompare(keyword,"skewX") == 0)
                     {
                       angle=StringToDouble(value,(char **) NULL);
-                      affine.ry=cos(DegreesToRadians(fmod(angle,360.0)));
+                      affine.ry=tan(DegreesToRadians(fmod(angle,360.0)));
                       break;
                     }
                   if (LocaleCompare(keyword,"skewY") == 0)
                     {
                       angle=StringToDouble(value,(char **) NULL);
-                      affine.rx=cos(DegreesToRadians(fmod(angle,360.0)));
+                      affine.rx=tan(DegreesToRadians(fmod(angle,360.0)));
                       break;
                     }
                   if (LocaleCompare(keyword,"stretch") == 0)
@@ -4676,7 +4702,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     }
                   if (LocaleCompare(keyword,"strokewidth") == 0)
                     {
-                      draw_info->stroke_width=(double) StringToLong(value);
+                      draw_info->stroke_width=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   if (LocaleCompare(keyword,"style") == 0)
@@ -5025,7 +5052,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     {
                       flags=ParseGeometry(value,&geometry_info);
                       if ((flags & SigmaValue) == 0)
-                        geometry_info.sigma=1.0;
+                        geometry_info.sigma=geometry_info.rho;
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -5053,6 +5080,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 }
               }
             }
+          if (geometry_info.sigma == 0.0)
+            geometry_info.sigma=geometry_info.rho;
           paint_image=StatisticImage(msl_info->image[n],NonpeakStatistic,
             (size_t) geometry_info.rho,(size_t) geometry_info.sigma,
             msl_info->exception);
@@ -5221,7 +5250,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               {
                 flags=ParseGeometry(value,&geometry_info);
                 if ((flags & SigmaValue) == 0)
-                  geometry_info.sigma*=geometry_info.rho;
+                  geometry_info.sigma=geometry_info.rho;
                 x_resolution=geometry_info.rho;
                 y_resolution=geometry_info.sigma;
                 break;
@@ -5281,6 +5310,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->image[n]->filter,msl_info->exception);
         if (resample_image == (Image *) NULL)
           break;
+        resample_image->resolution.x=x_resolution/factor;
+        resample_image->resolution.y=y_resolution/factor;
         msl_info->image[n]=DestroyImageList(msl_info->image[n]);
         msl_info->image[n]=resample_image;
       }
@@ -5534,6 +5565,12 @@ static void MSLStartElement(void *context,const xmlChar *tag,
           msl_info->image[n]=rotate_image;
           break;
         }
+      ThrowMSLException(OptionError,"UnrecognizedElement",(const char *) tag);
+      break;
+    }
+    case 'S':
+    case 's':
+    {
       if (LocaleCompare((const char *) tag,"sample") == 0)
         {
           Image
@@ -5938,6 +5975,9 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                     (double) page_geometry.height,(double) page_geometry.x,
                     (double) page_geometry.y);
                 (void) SetImageOption(msl_info->image_info[n],keyword,page);
+                if (msl_info->image_info[n]->page != (char *) NULL)
+                  msl_info->image_info[n]->page=DestroyString(
+                    msl_info->image_info[n]->page);
                 msl_info->image_info[n]->page=GetPageGeometry(page);
                 break;
               }
@@ -6097,7 +6137,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"opacity") == 0)
                     {
-                      geometry_info.rho=StringToLong(value);
+                      geometry_info.rho=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -6109,7 +6150,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"sigma") == 0)
                     {
-                      geometry_info.sigma=StringToLong(value);
+                      geometry_info.sigma=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   break;
@@ -6132,7 +6174,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"y") == 0)
                     {
-                      geometry_info.psi=StringToLong(value);
+                      geometry_info.psi=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -6198,7 +6241,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
             {
               if (LocaleCompare(keyword,"sigma") == 0)
               {
-                sigma = StringToLong( value );
+                sigma = StringToDouble(value,(char **) NULL);
                 break;
               }
               ThrowMSLException(OptionError,"UnrecognizedAttribute",keyword);
@@ -6387,7 +6430,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
                 {
                   if (LocaleCompare(keyword,"y") == 0)
                     {
-                      geometry_info.sigma=StringToLong(value);
+                      geometry_info.sigma=StringToDouble(value,
+                        (char **) NULL);
                       break;
                     }
                   ThrowMSLException(OptionError,"UnrecognizedAttribute",
@@ -6753,14 +6797,14 @@ static void MSLStartElement(void *context,const xmlChar *tag,
               attribute=DestroyString(attribute);
               switch (*keyword)
               {
-                case 'G':
-                case 'g':
+                case 'I':
+                case 'i':
                 {
                   if (LocaleCompare(keyword,"indexes") == 0)
                     {
                       flags=ParseGeometry(value,&geometry_info);
                       index=(ssize_t) geometry_info.rho;
-                      if ((flags & SigmaValue) == 0)
+                      if ((flags & SigmaValue) != 0)
                         swap_index=(ssize_t) geometry_info.sigma;
                       break;
                     }
@@ -6905,7 +6949,7 @@ static void MSLStartElement(void *context,const xmlChar *tag,
     case 'T':
     case 't':
     {
-      if (LocaleCompare((const char *) tag,"map") == 0)
+      if (LocaleCompare((const char *) tag,"texture") == 0)
         {
           Image
             *texture_image;
@@ -7071,14 +7115,8 @@ static void MSLStartElement(void *context,const xmlChar *tag,
         {
           Image
             *newImage;
-          RectangleInfo
-            rectInfo;
 
-          /* all zeros on a crop == trim edges! */
-          rectInfo.height = rectInfo.width = 0;
-          rectInfo.x =  rectInfo.y = 0;
-
-          newImage=CropImage(msl_info->image[n],&rectInfo, msl_info->exception);
+          newImage=TrimImage(msl_info->image[n],msl_info->exception);
           if (newImage == (Image *) NULL)
             break;
           msl_info->image[n]=DestroyImageList(msl_info->image[n]);

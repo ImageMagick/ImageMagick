@@ -88,7 +88,6 @@ typedef struct _JP2CompsInfo
 
   ssize_t
     addition,
-    pad,
     y_index;
 } JP2CompsInfo;
 #endif
@@ -342,11 +341,8 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
     Initialize JP2 codec.
   */
   if (ReadBlob(image,sizeof(magick),magick) != sizeof(magick))
-    {
-      image=DestroyImageList(image);
-      return((Image *) NULL);
-    }
-  (void) SeekBlob(image,SEEK_SET,0);
+    ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+  (void) SeekBlob(image,0,SEEK_SET);
   if (LocaleCompare(image_info->magick,"JPT") == 0)
     jp2_codec=opj_create_decompress(OPJ_CODEC_JPT);
   else
@@ -417,8 +413,13 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
           (OPJ_INT32) (image->extract_info.x+(ssize_t) image->columns),
           (OPJ_INT32) (image->extract_info.y+(ssize_t) image->rows));
       else
-        jp2_status=opj_set_decode_area(jp2_codec,jp2_image,0,0,
-          (int) jp2_image->comps[0].w,(int) jp2_image->comps[0].h);
+        /*
+          The decode area is in reference grid units: the size of the first
+          component is smaller if it is subsampled, offset, or reduced.
+        */
+        jp2_status=opj_set_decode_area(jp2_codec,jp2_image,
+          (OPJ_INT32) jp2_image->x0,(OPJ_INT32) jp2_image->y0,
+          (OPJ_INT32) jp2_image->x1,(OPJ_INT32) jp2_image->y1);
       if (jp2_status == OPJ_FALSE)
         {
           opj_stream_destroy(jp2_stream);
@@ -550,7 +551,6 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
       ((MagickULLConstant(1) << jp2_image->comps[i].prec)-1);
     comps_info[i].addition=(jp2_image->comps[i].sgnd ?
       MagickULLConstant(1) << (jp2_image->comps[i].prec-1) : 0);
-    comps_info[i].pad=(ssize_t) image->columns % jp2_image->comps[i].dx;
   }
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -562,8 +562,13 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
 
     for (i=0; i < (ssize_t) jp2_image->numcomps; i++)
     {
-      comps_info[i].y_index=y/jp2_image->comps[i].dy*((ssize_t) image->columns+
-        comps_info[i].pad);
+      /*
+        Image rows are samples of the first component: map them to this
+        component by the ratio of their subsampling factors.
+      */
+      comps_info[i].y_index=(ssize_t) jp2_image->comps[i].w*MagickMin(y*
+        (ssize_t) jp2_image->comps[0].dy/(ssize_t) jp2_image->comps[i].dy,
+        (ssize_t) jp2_image->comps[i].h-1);
     }
     q=GetAuthenticPixels(image,0,y,image->columns,1,exception);
     if (q == (Quantum *) NULL)
@@ -578,10 +583,11 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
         ssize_t
           index;
 
-        index=comps_info[i].y_index/jp2_image->comps[i].dx+x/
-          jp2_image->comps[i].dx;
-        if ((index < 0) ||
-            (index >= (ssize_t) (jp2_image->comps[i].h*jp2_image->comps[i].w)))
+        index=comps_info[i].y_index+MagickMin(x*(ssize_t)
+          jp2_image->comps[0].dx/(ssize_t) jp2_image->comps[i].dx,(ssize_t)
+          jp2_image->comps[i].w-1);
+        if ((index < 0) || (index >= ((ssize_t) jp2_image->comps[i].h*
+            (ssize_t) jp2_image->comps[i].w)))
           {
             opj_destroy_codec(jp2_codec);
             opj_image_destroy(jp2_image);
@@ -611,10 +617,15 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
           }
           case 1:
           {
-            if ((jp2_image->numcomps == 2) && (jp2_image->comps[i].alpha != 0))
+            if (jp2_image->numcomps == 2)
               {
-                SetPixelAlpha(image,ClampToQuantum(pixel),q);
-                break;
+                if ((image->alpha_trait & BlendPixelTrait) != 0)
+                  {
+                    SetPixelAlpha(image,ClampToQuantum(pixel),q);
+                    break;
+                  }
+                if (IsGrayColorspace(image->colorspace) != MagickFalse)
+                  break;  /* do not overwrite the gray channel */
               }
             SetPixelGreen(image,ClampToQuantum(pixel),q);
             break;
@@ -807,6 +818,7 @@ ModuleExport void UnregisterJP2Image(void)
   (void) UnregisterMagickInfo("JPM");
   (void) UnregisterMagickInfo("JP2");
   (void) UnregisterMagickInfo("J2K");
+  (void) UnregisterMagickInfo("J2C");
 }
 
 #if defined(MAGICKCORE_LIBOPENJP2_DELEGATE)
@@ -1196,40 +1208,37 @@ static MagickBooleanType WriteJP2Image(const ImageInfo *image_info,Image *image,
 
         scale=(double) (((size_t) MagickULLConstant(1) <<
           jp2_image->comps[i].prec)-1)/(double) QuantumRange;
-        q=jp2_image->comps[i].data+(ssize_t) (y*MagickSafeReciprocal(
-          jp2_image->comps[i].dy)*image->columns*MagickSafeReciprocal(
-          jp2_image->comps[i].dx)+x*MagickSafeReciprocal(
-          jp2_image->comps[i].dx));
+        q=jp2_image->comps[i].data+y*(ssize_t) jp2_image->comps[i].w+x;
         switch (i)
         {
           case 0:
           {
             if (jp2_colorspace == OPJ_CLRSPC_GRAY)
               {
-                *q=(int) (scale*(double) GetPixelGray(image,p));
+                *q=(int) (scale*ClampToQuantum(GetPixelGray(image,p))+0.5);
                 break;
               }
-            *q=(int) (scale*(double) GetPixelRed(image,p));
+            *q=(int) (scale*ClampToQuantum(GetPixelRed(image,p))+0.5);
             break;
           }
           case 1:
           {
             if (jp2_colorspace == OPJ_CLRSPC_GRAY)
               {
-                *q=(int) (scale*(double) GetPixelAlpha(image,p));
+                *q=(int) (scale*ClampToQuantum(GetPixelAlpha(image,p))+0.5);
                 break;
               }
-            *q=(int) (scale*(double) GetPixelGreen(image,p));
+            *q=(int) (scale*ClampToQuantum(GetPixelGreen(image,p))+0.5);
             break;
           }
           case 2:
           {
-            *q=(int) (scale*(double) GetPixelBlue(image,p));
+            *q=(int) (scale*ClampToQuantum(GetPixelBlue(image,p))+0.5);
             break;
           }
           case 3:
           {
-            *q=(int) (scale*(double) GetPixelAlpha(image,p));
+            *q=(int) (scale*ClampToQuantum(GetPixelAlpha(image,p))+0.5);
             break;
           }
         }
@@ -1244,7 +1253,9 @@ static MagickBooleanType WriteJP2Image(const ImageInfo *image_info,Image *image,
   if (LocaleCompare(image_info->magick,"JPT") == 0)
     jp2_codec=opj_create_compress(OPJ_CODEC_JPT);
   else
-    if (LocaleCompare(image_info->magick,"J2K") == 0)
+    if ((LocaleCompare(image_info->magick,"J2K") == 0) ||
+        (LocaleCompare(image_info->magick,"J2C") == 0) ||
+        (LocaleCompare(image_info->magick,"JPC") == 0))
       jp2_codec=opj_create_compress(OPJ_CODEC_J2K);
     else
       jp2_codec=opj_create_compress(OPJ_CODEC_JP2);

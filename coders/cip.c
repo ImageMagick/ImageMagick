@@ -265,7 +265,7 @@ static MagickBooleanType WriteCIPImage(const ImageInfo *image_info,Image *image,
       byte=0;
       for (i=0; (i < 4) && ((x+i) < (ssize_t) image->columns); i++)
       {
-        byte|=(unsigned char) ((((size_t) (3*ClampToQuantum(GetPixelLuma(
+        byte|=(unsigned char) ((((size_t) (3.0*ClampToQuantum(GetPixelLuma(
           image,p))/QuantumRange)) & 0x03) << (2*i));
         p+=(ptrdiff_t) GetPixelChannels(image);
       }

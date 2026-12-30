@@ -102,9 +102,6 @@ static SemaphoreInfo
 */
 static Image *ReadDOTImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
-  char
-    command[MagickPathExtent];
-
   const char
     *option;
 
@@ -116,6 +113,9 @@ static Image *ReadDOTImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   ImageInfo
     *read_info;
+
+  int
+    dot_status;
 
   MagickBooleanType
     status;
@@ -135,12 +135,12 @@ static Image *ReadDOTImage(const ImageInfo *image_info,ExceptionInfo *exception)
   status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(DestroyImageList(image));
+  if (GetBlobFileHandle(image) == (FILE *) NULL)
+    ThrowReaderException(CoderError,"CoderDoesNotSupportThisStreamType");
   read_info=CloneImageInfo(image_info);
   SetImageInfoBlob(read_info,(void *) NULL,0);
   (void) CopyMagickString(read_info->magick,"SVG",MagickPathExtent);
   (void) AcquireUniqueFilename(read_info->filename);
-  (void) FormatLocaleString(command,MagickPathExtent,"-Tsvg -o%s %s",
-    read_info->filename,image_info->filename);
   LockSemaphoreInfo(dot_semaphore);
 #if !defined(WITH_CGRAPH)
   graph=agread(GetBlobFileHandle(image));
@@ -152,17 +152,26 @@ static Image *ReadDOTImage(const ImageInfo *image_info,ExceptionInfo *exception)
       UnlockSemaphoreInfo(dot_semaphore);
       (void) RelinquishUniqueFileResource(read_info->filename);
       read_info=DestroyImageInfo(read_info);
-      return(DestroyImageList(image));
+      ThrowReaderException(CorruptImageError,"UnableToReadImageData");
     }
   option=GetImageOption(image_info,"dot:layout-engine");
   if (option == (const char *) NULL)
-    gvLayout(graphic_context,graph,(char *) "dot");
-  else
-    gvLayout(graphic_context,graph,(char *) option);
-  gvRenderFilename(graphic_context,graph,(char *) "svg",read_info->filename);
-  gvFreeLayout(graphic_context,graph);
+    option="dot";
+  dot_status=gvLayout(graphic_context,graph,(char *) option);
+  if (dot_status == 0)
+    {
+      dot_status=gvRenderFilename(graphic_context,graph,(char *) "svg",
+        read_info->filename);
+      (void) gvFreeLayout(graphic_context,graph);
+    }
   agclose(graph);
   UnlockSemaphoreInfo(dot_semaphore);
+  if (dot_status != 0)
+    {
+      (void) RelinquishUniqueFileResource(read_info->filename);
+      read_info=DestroyImageInfo(read_info);
+      ThrowReaderException(DelegateError,"FailedToRenderFile");
+    }
   image=DestroyImageList(image);
   /*
     Read SVG graph.

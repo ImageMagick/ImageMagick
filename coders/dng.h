@@ -18,7 +18,7 @@
 
 #define MagickDNGHeaders \
   MagickCoderHeader("CR2", 0, "MM\x00\x2a\x00\x10\x00\x00RC\x02") \
-  MagickCoderHeader("CR2", 0, "II\x2a\x00\x10\x00\x00\x00CR\x02") \
+  MagickCoderHeader("CR2", 0, "II\x2a\x00\x10\x00\x00\x00" "CR\x02") \
   MagickCoderHeader("CR3", 4, "ftypcrx ") \
   MagickCoderHeader("CRW", 0, "II\x1a\x00\x00\x00HEAPCCDR") \
   MagickCoderHeader("ORF", 0, "IIRO\x08\x00\x00\x00") \

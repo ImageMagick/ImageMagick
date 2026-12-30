@@ -413,12 +413,17 @@ static MagickBooleanType WriteMAPImage(const ImageInfo *image_info,Image *image,
     (2 when colors > 256).  Sizing it by the quantum depth under-allocated
     the row for 8-bit images with more than 256 colors (heap overflow).
   */
-  depth=GetImageQuantumDepth(image,MagickTrue);
-  (void) depth;
   packet_size=(size_t) (image->colors > 256 ? 2UL : 1UL);
   pixels=(unsigned char *) AcquireQuantumMemory(image->columns,packet_size*
     sizeof(*pixels));
-  packet_size=(size_t) (image->colors > 256 ? 6UL : 3UL);
+  /*
+    Colormap samples are 16-bit if the image depth is greater than 8, as
+    ReadMAPImage() expects (or if a 16-bit index requires it).
+  */
+  depth=GetImageQuantumDepth(image,MagickTrue);
+  if (image->colors > 256)
+    depth=16;
+  packet_size=(size_t) (depth > 8 ? 6UL : 3UL);
   colormap=(unsigned char *) AcquireQuantumMemory(image->colors,packet_size*
     sizeof(*colormap));
   if ((pixels == (unsigned char *) NULL) ||
@@ -434,7 +439,7 @@ static MagickBooleanType WriteMAPImage(const ImageInfo *image_info,Image *image,
     Write colormap to file.
   */
   q=colormap;
-  if (image->colors <= 256)
+  if (depth <= 8)
     for (i=0; i < (ssize_t) image->colors; i++)
     {
       *q++=(unsigned char) ScaleQuantumToChar((Quantum) image->colormap[i].red);

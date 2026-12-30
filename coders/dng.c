@@ -503,10 +503,10 @@ static MagickBooleanType UnpackLibRawImage(Image *image,const ImageInfo *image_i
   unsigned short
     *p;
 
+  SetLibRawParams(image_info,image,raw_info);  /* unpack honors raw limits */
   *errcode=libraw_unpack(raw_info);
   if (*errcode != LIBRAW_SUCCESS)
     return(MagickFalse);
-  SetLibRawParams(image_info,image,raw_info);
   *errcode=libraw_dcraw_process(raw_info);
   if (*errcode != LIBRAW_SUCCESS)
     return(MagickFalse);

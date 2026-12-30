@@ -415,9 +415,12 @@ static Image *ReadPANGOImage(const ImageInfo *image_info,
           caption=DestroyString(caption);
           ThrowReaderException(OptionError,"InvalidGeometry");
         }
-      image->columns=(size_t) width;
-      pango_layout_set_width(layout,ScalePangoValue((double) image->columns,
-        image->resolution.x));
+      /*
+        Layout extents are device pixels, not points: do not scale them by the
+        resolution.  The page offsets are margins inside the requested size.
+      */
+      pango_layout_set_width(layout,(int) MagickMin((double) width*PANGO_SCALE,
+        (double) INT_MAX));
     }
   if (image->rows == 0)
     {
@@ -436,9 +439,8 @@ static Image *ReadPANGOImage(const ImageInfo *image_info,
           caption=DestroyString(caption);
           ThrowReaderException(OptionError,"InvalidGeometry");
         }
-      image->rows=(size_t) height;
-      pango_layout_set_height(layout,ScalePangoValue((double) image->rows,
-        image->resolution.y));
+      pango_layout_set_height(layout,(int) MagickMin((double) height*
+        PANGO_SCALE,(double) INT_MAX));
     }
   status=SetImageExtent(image,image->columns,image->rows,exception);
   if (status == MagickFalse)

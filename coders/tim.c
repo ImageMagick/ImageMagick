@@ -174,13 +174,17 @@ static Image *ReadTIMImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->depth=8;
     if (has_clut != 0)
       {
+        size_t
+          clut_colors,
+          clut_size;
+
         unsigned char
           *tim_colormap;
 
         /*
           Read TIM raster colormap.
         */
-        (void) ReadBlobLSBLong(image);
+        clut_size=(size_t) ReadBlobLSBLong(image);
         (void) ReadBlobLSBShort(image);
         (void) ReadBlobLSBShort(image);
         width=ReadBlobLSBShort(image);
@@ -193,8 +197,12 @@ static Image *ReadTIMImage(const ImageInfo *image_info,ExceptionInfo *exception)
           2UL*sizeof(*tim_colormap));
         if (tim_colormap == (unsigned char *) NULL)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        count=ReadBlob(image,2*image->colors,tim_colormap);
-        if (count != (ssize_t) (2*image->colors))
+        (void) memset(tim_colormap,0,2*image->colors*sizeof(*tim_colormap));
+        clut_colors=image->colors;
+        if ((width*height) != 0)
+          clut_colors=MagickMin(clut_colors,width*height);
+        count=ReadBlob(image,2*clut_colors,tim_colormap);
+        if (count != (ssize_t) (2*clut_colors))
           {
             tim_colormap=(unsigned char *) RelinquishMagickMemory(tim_colormap);
             ThrowReaderException(CorruptImageError,
@@ -213,7 +221,26 @@ static Image *ReadTIMImage(const ImageInfo *image_info,ExceptionInfo *exception)
             ScaleColor5to8(1UL*word & 0x1f));
         }
         tim_colormap=(unsigned char *) RelinquishMagickMemory(tim_colormap);
+        /*
+          The CLUT block (12 byte header plus entries) may hold several palettes:
+          use the first and skip the rest to reach the image block.
+        */
+        if (clut_size > (12+2*clut_colors))
+          if (DiscardBlobBytes(image,(MagickSizeType) (clut_size-12-2*
+                clut_colors)) == MagickFalse)
+            ThrowReaderException(CorruptImageError,
+              "InsufficientImageDataInFile");
       }
+    else
+      if (bits_per_pixel <= 8)
+        {
+          /*
+            No CLUT: interpret the indexes as gray levels.
+          */
+          if (AcquireImageColormap(image,pixel_mode == 1 ? 256UL : 16UL,
+                exception) == MagickFalse)
+            ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
+        }
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
       if (image->scene >= (image_info->scene+image_info->number_scenes-1))
         break;

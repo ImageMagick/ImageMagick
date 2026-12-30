@@ -126,7 +126,7 @@ static unsigned char *SFWScan(const unsigned char *p,const unsigned char *q,
   ssize_t
     i;
 
-  while ((p+length) < q)
+  while ((p+length) <= q)  /* q is one past the last byte */
   {
     for (i=0; i < (ssize_t) length; i++)
       if (p[i] != target[i])
@@ -269,7 +269,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
   /*
     Find the start of the JFIF data
   */
-  header=SFWScan(buffer,buffer+count-1,(const unsigned char *)
+  header=SFWScan(buffer,buffer+count,(const unsigned char *)
     "\377\310\377\320",4);
   if ((header == (unsigned char *) NULL) ||
       ((header+140) > (buffer+count)))
@@ -298,7 +298,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
     offset+=(((size_t) offset[2]) << 8)+(size_t) offset[3]+2;
   }
   offset--;
-  data=SFWScan(offset,buffer+count-1,(const unsigned char *) "\377\311",2);
+  data=SFWScan(offset,buffer+count,(const unsigned char *) "\377\311",2);
   if (data == (unsigned char *) NULL)
     {
       buffer=(unsigned char *) RelinquishMagickMemory(buffer);
@@ -313,10 +313,15 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
   file=(FILE *) NULL;
   unique_file=AcquireUniqueFileResource(read_info->filename);
   if (unique_file != -1)
-    file=fopen_utf8(read_info->filename,"wb");
+    file=fopen_utf8(read_info->filename,"wb+");  /* the JPEG coder reads it */
   if ((unique_file == -1) || (file == (FILE *) NULL))
     {
       buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+      if (unique_file != -1)
+        {
+          (void) close_utf8(unique_file);
+          (void) RelinquishUniqueFileResource(read_info->filename);
+        }
       (void) CopyMagickString(image->filename,read_info->filename,
         MagickPathExtent);
       read_info=DestroyImageInfo(read_info);
@@ -340,7 +345,7 @@ static Image *ReadSFWImage(const ImageInfo *image_info,ExceptionInfo *exception)
         *message;
 
       (void) fclose(file);
-      (void) remove_utf8(read_info->filename);
+      (void) RelinquishUniqueFileResource(read_info->filename);
       read_info=DestroyImageInfo(read_info);
       message=GetExceptionMessage(errno);
       (void) ThrowMagickException(exception,GetMagickModule(),FileOpenError,
