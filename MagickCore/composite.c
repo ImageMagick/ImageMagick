@@ -2822,15 +2822,11 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             pixel=gamma*(source_dissolve*Sa*Sc+canvas_dissolve*Da*Dc);
             break;
           }
-          case CopyCompositeOp:
-          case ReplaceCompositeOp:
-          {
-            pixel=(double) QuantumRange*Sca;
-            break;
-          }
           case BlurCompositeOp:
+          case CopyCompositeOp:
           case DisplaceCompositeOp:
           case DistortCompositeOp:
+          case ReplaceCompositeOp:
           case SrcCompositeOp:
           {
             pixel=Sc;
