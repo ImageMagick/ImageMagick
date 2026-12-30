@@ -2870,8 +2870,7 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
               white_point*=(double) _image->columns*_image->rows/100.0;
             }
           if ((flags & SigmaValue) == 0)
-            white_point=(double) _image->columns*_image->rows-
-              black_point;
+            white_point=black_point;
           (void) LinearStretchImage(_image,black_point,white_point,_exception);
           break;
         }

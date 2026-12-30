@@ -10812,7 +10812,7 @@ Mogrify(ref,...)
                    white_point*=(double) image->columns*image->rows/100.0;
                  }
                if ((flags & SigmaValue) == 0)
-                 white_point=(double) image->columns*image->rows-black_point;
+                 white_point=black_point;
              }
           if (attribute_flag[1] != 0)
             black_point=argument_list[1].real_reference;
