@@ -3683,7 +3683,18 @@ MagickExport Image *TintImage(const Image *image,const char *blend,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  VignetteImage() softens the edges of the image in vignette style.
+%  VignetteImage() softens the edges of the image in vignette style.  The image
+%  fades to the background color outside an ellipse centered on the image.
+%
+%  The opacity mask is a Gaussian convolved with the ellipse.  Rather than draw
+%  the ellipse and blur it, evaluate the convolution directly:
+%
+%    mask(x,y) = integral G(t-y)*(F(h(t)-x)-F(-h(t)-x)) dt, -b <= t <= b
+%
+%  where G is the Gaussian, F its cumulative distribution, and h(t) the half
+%  width of the ellipse at height t.  The integral is over thin strips of the
+%  ellipse, spaced evenly in angle and sized relative to sigma, so the cost per
+%  pixel does not increase with sigma.
 %
 %  The format of the VignetteImage method is:
 %
@@ -3695,29 +3706,222 @@ MagickExport Image *TintImage(const Image *image,const char *blend,
 %
 %    o image: the image.
 %
-%    o radius: the radius of the pixel neighborhood.
+%    o radius: the radius of the pixel neighborhood, 0 selects one for you.
 %
 %    o sigma: the standard deviation of the Gaussian, in pixels.
 %
-%    o x, y:  Define the x and y ellipse offset.
+%    o x, y:  Define the x and y ellipse offset.  The ellipse radii are half the
+%      image width less x and half the image height less y.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+#define MaxVignetteExtent  1.0e+9
+#define VignetteTableExtent  4096
+
+typedef struct _VignetteInfo
+{
+  double
+    a,       /* horizontal radius of the ellipse */
+    b,       /* vertical radius of the ellipse */
+    extent,  /* the Gaussian is zero beyond this distance */
+    theta,   /* angle subtended by a strip */
+    cdf[VignetteTableExtent+2];
+
+  ssize_t
+    strips;
+} VignetteInfo;
+
+static inline double GetVignetteCDF(const VignetteInfo *vignette_info,
+  const double x)
+{
+  double
+    offset;
+
+  ssize_t
+    i;
+
+  /*
+    Cumulative distribution of the Gaussian, linearly interpolated.
+  */
+  if (x <= -vignette_info->extent)
+    return(0.0);
+  if (x >= vignette_info->extent)
+    return(1.0);
+  offset=(x+vignette_info->extent)*VignetteTableExtent/
+    (2.0*vignette_info->extent);
+  i=(ssize_t) offset;
+  return(vignette_info->cdf[i]+(offset-(double) i)*(vignette_info->cdf[i+1]-
+    vignette_info->cdf[i]));
+}
+
+static void SetVignetteInfo(const Image *image,const double radius,
+  const double sigma,const ssize_t x,const ssize_t y,
+  VignetteInfo *vignette_info)
+{
+  double
+    current,
+    deviation,
+    next,
+    scale;
+
+  ssize_t
+    i;
+
+  /*
+    Bound the radii and sigma so strips are resolvable in double precision.
+  */
+  vignette_info->a=MagickMin(MagickMax((double) image->columns/2.0-(double) x,
+    0.0),MaxVignetteExtent);
+  vignette_info->b=MagickMin(MagickMax((double) image->rows/2.0-(double) y,
+    0.0),MaxVignetteExtent);
+  deviation=MagickMin(fabs(sigma),MaxVignetteExtent);
+  /*
+    Include the variance of a unit pixel (1/12) to antialias the ellipse.
+  */
+  deviation=sqrt(deviation*deviation+1.0/12.0);
+  vignette_info->extent=4.5*deviation;
+  if ((radius >= 1.0) && (fabs(sigma) >= MagickEpsilon))
+    vignette_info->extent=MagickMin(ceil(radius)+0.5,vignette_info->extent);
+  /*
+    Accumulate the Gaussian and normalize.
+  */
+  scale=2.0*vignette_info->extent/(VignetteTableExtent*deviation);
+  vignette_info->cdf[0]=0.0;
+  current=0.0;
+  for (i=0; i <= VignetteTableExtent; i++)
+  {
+    double
+      z;
+
+    z=scale*((double) i-VignetteTableExtent/2.0);
+    next=exp(-0.5*z*z);
+    if (i > 0)
+      vignette_info->cdf[i]=vignette_info->cdf[i-1]+0.5*(current+next);
+    current=next;
+  }
+  for (i=0; i < VignetteTableExtent; i++)
+    vignette_info->cdf[i]/=vignette_info->cdf[VignetteTableExtent];
+  vignette_info->cdf[VignetteTableExtent]=1.0;
+  vignette_info->cdf[VignetteTableExtent+1]=1.0;
+  vignette_info->strips=CastDoubleToSsizeT(ceil(4.0*MagickPI*
+    MagickMax(vignette_info->a,vignette_info->b)/
+    MagickMin(deviation,vignette_info->extent)));
+  vignette_info->strips=MagickMax(vignette_info->strips,16);
+  vignette_info->theta=MagickPI/(double) vignette_info->strips;
+}
+
+static void GetVignetteRow(const VignetteInfo *vignette_info,const double y,
+  const double x_offset,const ssize_t columns,double *magick_restrict mask)
+{
+  double
+    cdf,
+    opacity;
+
+  ssize_t
+    i,
+    last,
+    x;
+
+  /*
+    Compute the mask from the center of the image, x_offset, outwards.
+  */
+  (void) memset(mask,0,(size_t) columns*sizeof(*mask));
+  if ((vignette_info->a <= 0.0) || (vignette_info->b <= 0.0) ||
+      ((y-vignette_info->extent) >= vignette_info->b) ||
+      ((y+vignette_info->extent) <= -vignette_info->b))
+    return;
+  i=CastDoubleToSsizeT(floor((asin(MagickMax((y-vignette_info->extent)/
+    vignette_info->b,-1.0))+MagickPI/2.0)/vignette_info->theta));
+  i=MagickMax(i,0);
+  last=CastDoubleToSsizeT(ceil((asin(MagickMin((y+vignette_info->extent)/
+    vignette_info->b,1.0))+MagickPI/2.0)/vignette_info->theta));
+  last=MagickMin(last,vignette_info->strips);
+  cdf=GetVignetteCDF(vignette_info,-vignette_info->b*
+    cos((double) i*vignette_info->theta)-y);
+  for ( ; i < last; i++)
+  {
+    double
+      h,
+      next_cdf,
+      weight;
+
+    ssize_t
+      end,
+      start;
+
+    next_cdf=GetVignetteCDF(vignette_info,-vignette_info->b*
+      cos((double) (i+1)*vignette_info->theta)-y);
+    weight=next_cdf-cdf;
+    cdf=next_cdf;
+    if (weight <= 0.0)
+      continue;
+    h=vignette_info->a*sin(((double) i+0.5)*vignette_info->theta);
+    /*
+      The strip is opaque before start and transparent from end.
+    */
+    start=CastDoubleToSsizeT(ceil(h-vignette_info->extent-x_offset));
+    start=MagickMin(MagickMax(start,0),columns);
+    end=CastDoubleToSsizeT(ceil(h+vignette_info->extent-x_offset));
+    end=MagickMin(MagickMax(end,0),columns);
+    if (start > 0)
+      mask[start-1]+=weight;
+    for (x=start; x < end; x++)
+    {
+      double
+        distance;
+
+      /*
+        Difference successive pixels, the running sum below restores the mask.
+      */
+      distance=(double) x+x_offset;
+      opacity=weight*(GetVignetteCDF(vignette_info,h-distance)-
+        GetVignetteCDF(vignette_info,-h-distance));
+      mask[x]+=opacity;
+      if (x > 0)
+        mask[x-1]-=opacity;
+    }
+  }
+  opacity=0.0;
+  for (x=columns-1; x >= 0; x--)
+  {
+    opacity+=mask[x];
+    mask[x]=MagickMin(MagickMax(opacity,0.0),1.0);
+  }
+}
+
 MagickExport Image *VignetteImage(const Image *image,const double radius,
   const double sigma,const ssize_t x,const ssize_t y,ExceptionInfo *exception)
 {
-  char
-    ellipse[MagickPathExtent];
+#define VignetteImageTag  "Vignette/Image"
 
-  DrawInfo
-    *draw_info;
+  CacheView
+    *canvas_view;
+
+  double
+    *masks,
+    x_offset;
 
   Image
     *canvas,
-    *blur_image,
-    *oval_image,
     *vignette_image;
+
+  MagickBooleanType
+    status;
+
+  MagickOffsetType
+    progress;
+
+  size_t
+    columns,
+    number_threads;
+
+  ssize_t
+    v;
+
+  VignetteInfo
+    *vignette_info;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -3733,43 +3937,124 @@ MagickExport Image *VignetteImage(const Image *image,const double radius,
       canvas=DestroyImage(canvas);
       return((Image *) NULL);
     }
-  canvas->alpha_trait=BlendPixelTrait;
-  oval_image=CloneImage(canvas,canvas->columns,canvas->rows,MagickTrue,
-    exception);
-  if (oval_image == (Image *) NULL)
+  /*
+    Blend with the background in a colorspace where that is meaningful.
+  */
+  if ((IssRGBCompatibleColorspace(canvas->colorspace) == MagickFalse) &&
+      (canvas->colorspace != CMYKColorspace))
+    if (TransformImageColorspace(canvas,sRGBColorspace,
+          exception) == MagickFalse)
+      {
+        canvas=DestroyImage(canvas);
+        return((Image *) NULL);
+      }
+  if ((canvas->alpha_trait & BlendPixelTrait) == 0)
+    if (SetImageAlpha(canvas,OpaqueAlpha,exception) == MagickFalse)
+      {
+        canvas=DestroyImage(canvas);
+        return((Image *) NULL);
+      }
+  /*
+    The mask is symmetric, only compute half of each row.
+  */
+  columns=(canvas->columns+1)/2;
+  x_offset=(canvas->columns % 2) == 0 ? 0.5 : 0.0;
+  number_threads=GetMagickThreadSlotCount(sizeof(*masks));
+  vignette_info=(VignetteInfo *) AcquireMagickMemory(sizeof(*vignette_info));
+  masks=(double *) NULL;
+  if (HeapOverflowSanityCheck(columns,number_threads) == MagickFalse)
+    masks=(double *) AcquireQuantumMemory(columns*number_threads,
+      sizeof(*masks));
+  if ((vignette_info == (VignetteInfo *) NULL) || (masks == (double *) NULL))
+    {
+      if (masks != (double *) NULL)
+        masks=(double *) RelinquishMagickMemory(masks);
+      if (vignette_info != (VignetteInfo *) NULL)
+        vignette_info=(VignetteInfo *) RelinquishMagickMemory(vignette_info);
+      canvas=DestroyImage(canvas);
+      ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
+    }
+  SetVignetteInfo(image,radius,sigma,x,y,vignette_info);
+  /*
+    Attenuate the opacity of each pixel by the vignette mask.
+  */
+  status=MagickTrue;
+  progress=0;
+  canvas_view=AcquireAuthenticCacheView(canvas,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(progress,status) \
+    magick_number_threads_capped(canvas,canvas,canvas->rows,1,number_threads)
+#endif
+  for (v=0; v < (ssize_t) canvas->rows; v++)
+  {
+    double
+      *magick_restrict mask;
+
+    Quantum
+      *magick_restrict q;
+
+    ssize_t
+      u;
+
+    if (status == MagickFalse)
+      continue;
+    q=GetCacheViewAuthenticPixels(canvas_view,0,v,canvas->columns,1,exception);
+    if (q == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    mask=masks+(size_t) GetOpenMPThreadId()*columns;
+    GetVignetteRow(vignette_info,(double) v+0.5-(double) canvas->rows/2.0,
+      x_offset,(ssize_t) columns,mask);
+    for (u=0; u < (ssize_t) canvas->columns; u++)
+    {
+      ssize_t
+        i;
+
+      i=(ssize_t) columns-u-1;
+      if (i < 0)
+        i=u-(ssize_t) (canvas->columns/2);
+      SetPixelAlpha(canvas,ClampToQuantum(mask[i]*(double)
+        GetPixelAlpha(canvas,q)),q);
+      q+=(ptrdiff_t) GetPixelChannels(canvas);
+    }
+    if (SyncCacheViewAuthenticPixels(canvas_view,exception) == MagickFalse)
+      status=MagickFalse;
+    if (canvas->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        progress++;
+        proceed=SetImageProgress(canvas,VignetteImageTag,progress,canvas->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
+  }
+  canvas_view=DestroyCacheView(canvas_view);
+  masks=(double *) RelinquishMagickMemory(masks);
+  vignette_info=(VignetteInfo *) RelinquishMagickMemory(vignette_info);
+  if (status == MagickFalse)
     {
       canvas=DestroyImage(canvas);
       return((Image *) NULL);
     }
-  (void) QueryColorCompliance("#000000",AllCompliance,
-    &oval_image->background_color,exception);
-  (void) SetImageBackgroundColor(oval_image,exception);
-  draw_info=CloneDrawInfo((const ImageInfo *) NULL,(const DrawInfo *) NULL);
-  (void) QueryColorCompliance("#ffffff",AllCompliance,&draw_info->fill,
-    exception);
-  (void) QueryColorCompliance("#ffffff",AllCompliance,&draw_info->stroke,
-    exception);
-  (void) FormatLocaleString(ellipse,MagickPathExtent,"ellipse %g,%g,%g,%g,"
-    "0.0,360.0",image->columns/2.0,image->rows/2.0,image->columns/2.0-x,
-    image->rows/2.0-y);
-  draw_info->primitive=AcquireString(ellipse);
-  (void) DrawImage(oval_image,draw_info,exception);
-  draw_info=DestroyDrawInfo(draw_info);
-  blur_image=BlurImage(oval_image,radius,sigma,exception);
-  oval_image=DestroyImage(oval_image);
-  if (blur_image == (Image *) NULL)
-    {
-      canvas=DestroyImage(canvas);
-      return((Image *) NULL);
-    }
-  blur_image->alpha_trait=UndefinedPixelTrait;
-  (void) CompositeImage(canvas,blur_image,IntensityCompositeOp,MagickTrue,
-    0,0,exception);
-  blur_image=DestroyImage(blur_image);
+  /*
+    Flatten onto the background, but keep the size and page of the image.
+  */
+  (void) ParseAbsoluteGeometry("0x0+0+0",&canvas->page);
   vignette_image=MergeImageLayers(canvas,FlattenLayer,exception);
   canvas=DestroyImage(canvas);
-  if (vignette_image != (Image *) NULL)
-    (void) TransformImageColorspace(vignette_image,image->colorspace,exception);
+  if (vignette_image == (Image *) NULL)
+    return((Image *) NULL);
+  vignette_image->page=image->page;
+  if (TransformImageColorspace(vignette_image,image->colorspace,
+        exception) == MagickFalse)
+    vignette_image=DestroyImage(vignette_image);
   return(vignette_image);
 }
 
