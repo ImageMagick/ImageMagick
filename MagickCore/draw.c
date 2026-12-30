@@ -8303,7 +8303,7 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
             (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
-            if (dot_product <= miterlimit)
+            if (dot_product <= 4.0*miterlimit)
             {
                 stroke_q[q++]=box_q[4];
                 if (draw_info->dash_pattern == (double *) NULL)
@@ -8384,7 +8384,7 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
             (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
-            if (dot_product <= miterlimit)
+            if (dot_product <= 4.0*miterlimit)
             {
                 stroke_p[p++]=box_p[4];
                 if (draw_info->dash_pattern == (double *) NULL)
