@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#
+#  Regression tests for the sketch option.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..6"
+
+# The pencil strokes are random, a seed makes them repeatable.
+input="${SRCDIR}/truecolor.miff"
+sketch="-seed 42 -sketch 5x3+45"
+
+# Compare to a reference image. Q8 rounds the noise, for a mean error of 0.6%;
+# another seed or another algorithm is off by more than 10%.
+${MAGICK} "$input" $sketch -clamp -depth 8 sketch_out.miff
+error=`${MAGICK} compare -metric MAE "${SRCDIR}/sketch.miff" \
+  sketch_out.miff null: 2>&1 | sed 's/.*(\(.*\)).*/\1/'`
+result=`${MAGICK} xc: -format "%[fx:${error:-1}<0.02]" info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok # mean error: $error"
+
+# The same seed gives the same sketch, another seed gives another sketch.
+first=`${MAGICK} "$input" $sketch -format '%#' info:-`
+second=`${MAGICK} "$input" $sketch -format '%#' info:-`
+other=`${MAGICK} "$input" -seed 7 -sketch 5x3+45 -format '%#' info:-`
+[ "X$first" != "X" ] && [ "X$first" = "X$second" ] && echo "ok" || echo "not ok"
+[ "X$first" != "X$other" ] && echo "ok" || echo "not ok"
+
+# White remains blank paper.
+result=`${MAGICK} -size 32x32 xc:white $sketch \
+  -format '%[fx:minima>0.999]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# Darker areas get denser strokes.
+dark=`${MAGICK} -size 64x64 'xc:gray(20%)' $sketch -format '%[fx:mean]' info:-`
+light=`${MAGICK} -size 64x64 'xc:gray(80%)' $sketch -format '%[fx:mean]' info:-`
+result=`${MAGICK} xc: -format "%[fx:${dark:-1}<${light:-0}-0.2]" info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# Transparency is preserved.
+result=`${MAGICK} -size 100x100 xc:none -fill red \
+  -draw 'circle 50,50 50,20' $sketch \
+  -format '%[fx:p{0,0}.a==0&&p{50,50}.a==1]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+:

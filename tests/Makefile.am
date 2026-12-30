@@ -118,6 +118,7 @@ TESTS_TESTS = \
   tests/cli/options/retinex.tap \
   tests/cli/coders/rla.tap \
   tests/cli/options/sample.tap \
+  tests/cli/options/sketch.tap \
   tests/cli/similarity.tap \
   tests/cli/coders/sixel.tap \
   tests/cli/coders/sct.tap \
@@ -168,6 +169,7 @@ TESTS_EXTRA_DIST = \
   tests/input/rgb_opacity.xcf \
   tests/input/truecolor.miff \
   tests/input/sequence.miff \
+  tests/input/sketch.miff \
   tests/input/resize-filter-pixels.q16.txt \
   $(TESTS_TESTS)
 

@@ -80,17 +80,18 @@ do
 done
 
 # Constants are folded, and channels may share one evaluation, without
-# changing results.
+# changing results. Expected values are multiples of 20% so they are exact at
+# every quantum depth, including Q8.
 fx() {
   ${MAGICK} -size 4x2 xc:'rgb(20%,40%,60%)' -depth 8 -fx "$1" -precision 4 \
     -format '%[fx:u.r] %[fx:u.g] %[fx:u.b]' info:
 }
-check "constant in a taken branch" "$(fx 'u<2?w/4/10:h')" "0.1 0.1 0.1"
+check "constant in a taken branch" "$(fx 'u<2?w/4/5:h')" "0.2 0.2 0.2"
 check "constants in for()" \
-  "$(fx 'ss=0;for(ii=0,ii<w/2+1,ii++;ss+=1/4);ss/3')" "0.25 0.25 0.25"
+  "$(fx 'ss=0;for(ii=0,ii<w/2+1,ii++;ss+=1/5);ss/3')" "0.2 0.2 0.2"
 check "same result for all channels" "$(fx '(r+g+b)/3')" "0.4 0.4 0.4"
-check "different result per channel" "$(fx 'channel(1/10,2/10,3/10)')" \
-  "0.1 0.2 0.3"
+check "different result per channel" "$(fx 'channel(3/5,1/5,2/5)')" \
+  "0.6 0.2 0.4"
 check "bit depth of the image" "$(fx 'z/z*u+(z-z)')" "0.2 0.4 0.6"
 check "divide by zero in a branch not taken" "$(fx 'u<2?u:1/0')" "0.2 0.4 0.6"
 :

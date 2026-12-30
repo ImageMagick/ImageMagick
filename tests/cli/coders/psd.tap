@@ -20,9 +20,15 @@
 . ${srcdir}/tests/common.shi
 echo "1..43"
 
+# Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
+case `${MAGICK} -version | head -n 1` in
+  *" Q8"*) fuzz=0.2% ;;
+  *) fuzz=0 ;;
+esac
+
 # Compare image $1 with frame $3 of PSD $2.
 same() {
-  actual=`${MAGICK} compare -metric AE "$1" "$2[$3]" null: 2>&1`
+  actual=`${MAGICK} compare -metric AE -fuzz $fuzz "$1" "$2[$3]" null: 2>&1`
   case "$actual" in
     "0 (0)") echo "ok" ;;
     *) echo "not ok # $1 $2[$3]: $actual" ;;

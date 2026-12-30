@@ -166,10 +166,11 @@ sub testCompositeCompare {
 # Test reading a 16-bit file in which two signatures are possible,
 # depending on whether 16-bit pixels data has been enabled
 #
-# Usage: testRead( read filename, expected ref_8 [, expected ref_16] [, expected ref_32] );
+# Usage: testRead( read filename, expected ref_8 [, expected ref_16] [, expected ref_32]
+#       [, expected ref_8_hdri] );
 #
 sub testRead {
-  my( $infile, $ref_8, $ref_16, $ref_32 ) =  @_;
+  my( $infile, $ref_8, $ref_16, $ref_32, $ref_8_hdri ) =  @_;
 
   my($image,$magick,$success,$ref_signature);
 
@@ -182,6 +183,11 @@ sub testRead {
   if ( !defined( $ref_32 ) )
     {
       $ref_32 = $ref_16;
+    }
+  if ( defined( $ref_8_hdri ) &&
+       (Image::Magick->new()->GetAttribute('version') =~ /Q8\-HDRI/) )
+    {
+      $ref_8 = $ref_8_hdri;
     }
 
   if (Image::Magick->new()->QuantumDepth == 32)
@@ -959,10 +965,11 @@ sub testGetAttribute {
 # Test MontageImage method
 #
 # Usage: testMontage( input image attributes, montage options, expected REF_8
-#       [, expected REF_16] );
+#       [, expected REF_16] [, expected REF_16_HDRI] [, expected REF_32]
+#       [, expected REF_64] [, expected REF_8_HDRI] );
 #
 sub testMontage {
-  my( $imageOptions, $montageOptions, $ref_8, $ref_16, $ref_16_hdri, $ref_32, $ref_64 ) = @_;
+  my( $imageOptions, $montageOptions, $ref_8, $ref_16, $ref_16_hdri, $ref_32, $ref_64, $ref_8_hdri ) = @_;
 
   my($image,$ref_expected,$ref_signature);
 
@@ -979,6 +986,8 @@ sub testMontage {
         $ref_expected = $ref_16_hdri;
       } elsif ( $version =~ /Q16/ ) {
         $ref_expected = $ref_16;
+      } elsif ( defined( $ref_8_hdri ) && $version =~ /Q8\-HDRI/ ) {
+        $ref_expected = $ref_8_hdri;
       }
     }
 

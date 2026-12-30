@@ -83,8 +83,10 @@ testRead( 'input_truecolor.tiff',
 ++$test;
 print("TrueColor (16-bit) image ...\n");
 testRead( 'input_truecolor_16.tiff',
-  '7de73152fd38276a12bd4e137854b9dd27ae89dcd597e8789442e4d44df31e61',
-  '81def436d1dea0ee118164ff4f017c62ad7a5a37bf97a820244a4e2c86c338ab' );
+  'c54b76eeeb093122938d181c9cc2158172f83e3eedbbf4148a70ee318892754e',
+  '81def436d1dea0ee118164ff4f017c62ad7a5a37bf97a820244a4e2c86c338ab',
+  '81def436d1dea0ee118164ff4f017c62ad7a5a37bf97a820244a4e2c86c338ab',
+  '7de73152fd38276a12bd4e137854b9dd27ae89dcd597e8789442e4d44df31e61' );
 
 #
 # 10) Test Reading 8-bit TrueColor Tiled (32x32 tiles)
@@ -132,8 +134,10 @@ testRead( 'input_gray_8bit_matte.tiff',
 ++$test;
 print("Grayscale (12-bit) ...\n");
 testRead( 'input_gray_12bit.tiff',
-  'f343adc420b5fc7353cddecf48e6836d8ab8a91a6c78e316e903aec2d3f7293a',
-  '638d5287bb0e6b585525334332ac348ab54903ad0104b789f9335413a8c59276' );
+  '02213000500b23970bceb4cbe94bd9286929da9e2263e689e9eb6a6dd99ff545',
+  '638d5287bb0e6b585525334332ac348ab54903ad0104b789f9335413a8c59276',
+  '638d5287bb0e6b585525334332ac348ab54903ad0104b789f9335413a8c59276',
+  'f343adc420b5fc7353cddecf48e6836d8ab8a91a6c78e316e903aec2d3f7293a' );
 
 #
 # 16) Test Reading Grayscale 16-bit
@@ -141,5 +145,7 @@ testRead( 'input_gray_12bit.tiff',
 ++$test;
 print("Grayscale (16-bit) ...\n");
 testRead( 'input_gray_16bit.tiff',
-  '5d7d94a836efc6be6dc6a84be6017b19a0a5486cc9311b86462cd5e75abb9398',
-  '9acab3f8b02e461149decd6dbb99d4b91be81a129e5f4cafc229e2f393173819' );
+  'dc210b7051dfdfdbc557639faba992d284af49235bef2862bb84a1692f54d46c',
+  '9acab3f8b02e461149decd6dbb99d4b91be81a129e5f4cafc229e2f393173819',
+  '9acab3f8b02e461149decd6dbb99d4b91be81a129e5f4cafc229e2f393173819',
+  '5d7d94a836efc6be6dc6a84be6017b19a0a5486cc9311b86462cd5e75abb9398' );

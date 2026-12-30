@@ -20,8 +20,9 @@
 . ${srcdir}/tests/common.shi
 echo "1..5"
 
+fuzz=0
 same() {
-  actual=`${MAGICK} compare -metric AE $2 $3 null: 2>&1`
+  actual=`${MAGICK} compare -metric AE -fuzz $fuzz $2 $3 null: 2>&1`
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $1: $actual"
 }
 
@@ -31,6 +32,8 @@ ${MAGICK} viff_out.gif viff_out.viff
 same "gray colormap" viff_out.gif viff_out.viff
 
 # Wider samples are scaled from their minimum and maximum to black and white.
+# The scaled value is truncated to 8 bits, so allow one 8-bit level (Q32).
+fuzz=0.4%
 samples() {
   (head -c 564 viff_out.viff; printf '\000\000\000'"$2"
    tail -c +569 viff_out.viff | head -c 456; printf "$3") > viff_wide_out.viff

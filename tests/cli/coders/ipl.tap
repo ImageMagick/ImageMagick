@@ -165,6 +165,7 @@ else
 fi
 
 # Converting an MSB 16-bit IPL to default LSB keeps pixel byte order aligned.
+# The samples are not exact 8-bit levels, so round them (matters for Q8-HDRI).
 {
   printf 'mmmm'
   zeros 8
@@ -175,8 +176,9 @@ fi
 } > ipl_msb16_out.ipl
 LC_ALL=C ${MAGICK} ipl:ipl_msb16_out.ipl -depth 16 ipl:ipl_msb_to_lsb_out.ipl &&
   magic=`ipl_header_hex ipl_msb_to_lsb_out.ipl | cut -c1-8` &&
-  px=`LC_ALL=C ${MAGICK} ipl:ipl_msb_to_lsb_out.ipl -depth 8 -format '%[pixel:p{0,0}]' info:-`
-if [ "X$magic:$px" = "X69696969:srgb(16,32,48)" ]; then
+  px=`LC_ALL=C ${MAGICK} ipl:ipl_msb_to_lsb_out.ipl -format \
+    '%[fx:round(255*p{0,0}.r)],%[fx:round(255*p{0,0}.g)],%[fx:round(255*p{0,0}.b)]' info:-`
+if [ "X$magic:$px" = "X69696969:16,32,48" ]; then
   echo "ok - MSB 16-bit IPL converted to LSB without byte swap"
 else
   echo "not ok - MSB 16-bit IPL converted to LSB without byte swap"
