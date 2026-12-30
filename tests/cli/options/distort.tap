@@ -16,7 +16,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..1"
+echo "1..7"
 
 # A quarter-turned trapezoid has a destination x that depends only on source y.
 result=`${MAGICK} -size 6x4 xc:black -fill white -draw 'point 4,3 point 0,0' \
@@ -25,4 +25,40 @@ result=`${MAGICK} -size 6x4 xc:black -fill white -draw 'point 4,3 point 0,0' \
   -distort BilinearForward '0,4 0,0  0,0 4,0  4,0 4,4  6,4 0,4' \
   -format '%[fx:p{0,3}.r],%[fx:p{3,0}.r],%[fx:p{0,0}.r],%[fx:p{3,3}.r]' info:`
 [ "X$result" = "X1,1,0,0" ] && echo "ok" || echo "not ok"
+
+# A mirrored quadrilateral must use the other root of the quadratic: the left
+# half of the source lands on the right.
+result=`${MAGICK} -size 50x100 xc:red xc:blue +append -mattecolor black \
+  -virtual-pixel black \
+  -distort BilinearForward '0,0 95,5  100,0 5,15  0,100 80,90  100,100 20,95' \
+  -format '%[fx:p{75,50}.r>0.9&&p{75,50}.b<0.1&&p{25,50}.b>0.9&&p{25,50}.r<0.1]' info:`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# An output scale of one changes nothing, including a negative page offset.
+result=`${MAGICK} -size 60x40 xc:red -define distort:scale=1 \
+  +distort SRT 20 -format '%wx%h%O' info:`
+expect=`${MAGICK} -size 60x40 xc:red +distort SRT 20 -format '%wx%h%O' info:`
+[ "X$result" = "X$expect" ] && echo "ok" || echo "not ok"
+
+# The scaled output never rounds down to nothing.
+result=`${MAGICK} -size 4x40 xc:red -define distort:scale=0.1 \
+  -distort SRT 0 -format '%wx%h' info:`
+[ "X$result" = "X1x4" ] && echo "ok" || echo "not ok"
+
+# Resize has an explicit size, the output scale must not crop the result.
+result=`${MAGICK} -size 20x40 xc:red xc:blue +append \
+  -define distort:scale=2 -distort Resize 20x20 \
+  -format '%wx%h,%[fx:p{2,10}.r>0.9&&p{17,10}.b>0.9]' info:`
+[ "X$result" = "X20x20,1" ] && echo "ok" || echo "not ok"
+
+# Without a center, +distort Polar is centered on the virtual canvas origin.
+result=`${MAGICK} -size 60x40 xc:red +distort Polar 10,0 \
+  -format '%wx%h%O' info:`
+[ "X$result" = "X22x22-11-11" ] && echo "ok" || echo "not ok"
+
+# The blue value is assigned to the blue channel of a gray image.
+result=`${MAGICK} -size 1x1 xc:gray50 -colorspace gray -channel B \
+  -sparse-color voronoi '0,0 rgb(0%,0%,100%)' \
+  -format '%[fx:p{0,0}.b]' info:`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
 :

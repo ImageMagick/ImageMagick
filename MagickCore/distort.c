@@ -206,61 +206,70 @@ static const char *poly_basis_str(ssize_t n)
   }
   return( "UNKNOWN" ); /* should never happen */
 }
-static double poly_basis_dx(ssize_t n, double x, double y)
+/*
+  Along one row of pixels y is constant, so a 2d polynomial collapses to a
+  polynomial of just x, of degree 5 or less.  The terms are gathered once per
+  row, each pixel then only needs a few multiply-adds.
+*/
+#define MaxPolynomialDegree  5
+
+static void poly_row_terms(const double *coeff,const ssize_t nterms,
+  const double y,double *value,double *dy)
 {
-  /* polynomial term for x derivative */
-  switch(n) {
-    case  0:  return( 0.0 ); /* constant */
-    case  1:  return( 1.0 );
-    case  2:  return( 0.0 ); /* affine      order = 1   terms = 3 */
-    case  3:  return(  y  ); /* bilinear    order = 1.5 terms = 4 */
-    case  4:  return( 2.0*x );
-    case  5:  return( 0.0 ); /* quadratic   order = 2   terms = 6 */
-    case  6:  return( 3.0*x*x );
-    case  7:  return( 2.0*x*y );
-    case  8:  return( y*y );
-    case  9:  return( 0.0 ); /* cubic       order = 3   terms = 10 */
-    case 10:  return( 4.0*x*x*x );
-    case 11:  return( 3.0*x*x*y );
-    case 12:  return( 2.0*x*y*y );
-    case 13:  return( y*y*y );
-    case 14:  return( 0.0 ); /* quartic     order = 4   terms = 15 */
-    case 15:  return( 5.0*x*x*x*x );
-    case 16:  return( 4.0*x*x*x*y );
-    case 17:  return( 3.0*x*x*y*y );
-    case 18:  return( 2.0*x*y*y*y );
-    case 19:  return( y*y*y*y );
-    case 20:  return( 0.0 ); /* quintic     order = 5   terms = 21 */
+  /* the powers of x and y for each term, in poly_basis_fn() order */
+  static const unsigned char
+    power[21][2] =
+    {
+      {0,0}, {1,0}, {0,1}, {1,1}, {2,0}, {0,2},
+      {3,0}, {2,1}, {1,2}, {0,3},
+      {4,0}, {3,1}, {2,2}, {1,3}, {0,4},
+      {5,0}, {4,1}, {3,2}, {2,3}, {1,4}, {0,5}
+    };
+
+  double
+    y_power[MaxPolynomialDegree+1];
+
+  ssize_t
+    k;
+
+  y_power[0]=1.0;
+  for (k=1; k <= MaxPolynomialDegree; k++)
+    y_power[k]=y_power[k-1]*y;
+  for (k=0; k <= MaxPolynomialDegree; k++)
+    value[k]=dy[k]=0.0;
+  for (k=0; k < nterms; k++)
+  {
+    value[power[k][0]]+=coeff[k]*y_power[power[k][1]];
+    if (power[k][1] != 0)  /* partial derivative in y */
+      dy[power[k][0]]+=coeff[k]*power[k][1]*y_power[power[k][1]-1];
   }
-  return( 0.0 ); /* should never happen */
 }
-static double poly_basis_dy(ssize_t n, double x, double y)
+
+static inline double poly_row_value(const double *terms,const double x)
 {
-  /* polynomial term for y derivative */
-  switch(n) {
-    case  0:  return( 0.0 ); /* constant */
-    case  1:  return( 0.0 );
-    case  2:  return( 1.0 ); /* affine      order = 1   terms = 3 */
-    case  3:  return(  x  ); /* bilinear    order = 1.5 terms = 4 */
-    case  4:  return( 0.0 );
-    case  5:  return( 2.0*y ); /* quadratic   order = 2   terms = 6 */
-    case  6:  return( 0.0 );
-    case  7:  return( x*x );
-    case  8:  return( 2.0*x*y );
-    case  9:  return( 3.0*y*y ); /* cubic       order = 3   terms = 10 */
-    case 10:  return( 0.0 );
-    case 11:  return( x*x*x );
-    case 12:  return( 2.0*x*x*y );
-    case 13:  return( 3.0*x*y*y );
-    case 14:  return( 4.0*y*y*y ); /* quartic     order = 4   terms = 15 */
-    case 15:  return( 0.0 );
-    case 16:  return( x*x*x*x );
-    case 17:  return( 2.0*x*x*x*y );
-    case 18:  return( 3.0*x*x*y*y );
-    case 19:  return( 4.0*x*y*y*y );
-    case 20:  return( 5.0*y*y*y*y ); /* quintic     order = 5   terms = 21 */
-  }
-  return( 0.0 ); /* should never happen */
+  /* evaluate the row polynomial at x */
+  return(((((terms[5]*x+terms[4])*x+terms[3])*x+terms[2])*x+terms[1])*x+
+    terms[0]);
+}
+
+static inline double poly_row_dx(const double *terms,const double x)
+{
+  /* evaluate the x derivative of the row polynomial at x */
+  return((((5.0*terms[5]*x+4.0*terms[4])*x+3.0*terms[3])*x+2.0*terms[2])*x+
+    terms[1]);
+}
+
+static inline double InverseDistanceWeight(const double ratio,
+  const double power)
+{
+  /*
+    Shepards weighting; avoid pow() for the two common powers.
+  */
+  if (power == 1.0)
+    return(ratio);
+  if (power == 0.5)
+    return(sqrt(ratio));
+  return(pow(ratio,power));
 }
 
 /*
@@ -480,7 +489,7 @@ static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
       The rest are constants as they are only used for image distorts
     */
     case BilinearForwardDistortion:
-      number_coefficients=10; /* 2*4 coeff plus 2 constants */
+      number_coefficients=11; /* 2*4 coeff plus 3 constants */
       cp_x = 0;        /* Reverse src/dest coords for forward mapping */
       cp_y = 1;
       cp_values = 2;
@@ -1113,7 +1122,7 @@ static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
 
             r = b*b - c9*(c+c);
             if ( c9 != 0 )
-              y = ( -b + sqrt(r) ) / c9;
+              y = ( -b + c10*sqrt(r) ) / c9;
             else
               y = -c/b;
 
@@ -1121,8 +1130,13 @@ static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
             or, if that divisor vanishes, x = (j - c5*y) / (c4 + c6*y);
 
          NB: if 'r' is negative there is no solution!
-         NB: the sign of the sqrt() should be negative if image becomes
-             flipped or flopped, or crosses over itself.
+         NB: the sign of the sqrt(), c10, is that of the Jacobian of the
+             forward mapping: negative if the image is flipped or flopped.
+             The Jacobian is linear in x,y so testing the centroid of the
+             source control points is enough, unless the image crosses over
+             itself, in which case only one side of the fold is valid.
+
+                Jacobian = c8 + (c0*c6-c2*c4)*x + (c2*c5-c1*c6)*y
 
          See Anthony Thyssen <A.Thyssen@griffith.edu.au>
          or  Fred Weinhaus <fmw@alink.net>  for more details.
@@ -1130,6 +1144,16 @@ static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
          */
          coeff[8] = coeff[0]*coeff[5] - coeff[1]*coeff[4];
          coeff[9] = 2*(coeff[2]*coeff[5] - coeff[1]*coeff[6]);
+         terms[0] = terms[1] = 0.0;
+         for (i=0; i < number_arguments; i+=cp_size) {
+           terms[0] += arguments[i+cp_x];
+           terms[1] += arguments[i+cp_y];
+         }
+         terms[0] *= (double) cp_size/number_arguments;
+         terms[1] *= (double) cp_size/number_arguments;
+         coeff[10] = coeff[8] + (coeff[0]*coeff[6] - coeff[2]*coeff[4])*terms[0]
+           + coeff[9]*terms[1]/2.0;
+         coeff[10] = (coeff[10] < 0.0) ? -1.0 : +1.0;
       }
       return(coeff);
     }
@@ -1561,7 +1585,8 @@ static double *GenerateCoefficients(const Image *image,const PointInfo *offset,
       { const char *artifact=GetImageArtifact(image,"shepards:power");
         if ( artifact != (const char *) NULL ) {
           coeff[0]=StringToDouble(artifact,(char **) NULL) / 2.0;
-          if ( coeff[0] < MagickEpsilon ) {
+          if ( (IsNaN(coeff[0]) != 0) || (coeff[0] < MagickEpsilon) ||
+               (coeff[0] > MagickMaximumValue) ) {
             (void) ThrowMagickException(exception,GetMagickModule(),
                 OptionError,"InvalidArgument","%s", "-define shepards:power" );
             coeff=(double *) RelinquishMagickMemory(coeff);
@@ -1630,6 +1655,9 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
   RectangleInfo
     crop_area;
 
+  const char
+    *scale;
+
   double
     distort_args[12];
 
@@ -1661,6 +1689,13 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
   if (tmp_image == (Image *) NULL)
     return((Image *) NULL);
   (void) ParseAbsoluteGeometry("0x0+0+0",&tmp_image->page);
+  /*
+    The output size is explicit, scaling it would crop the wrong area.  Override
+    the setting, deleting it would expose any global option of the same name.
+  */
+  scale=GetImageArtifact(image,"distort:scale");
+  if (scale != (const char *) NULL)
+    (void) SetImageArtifact(tmp_image,"distort:scale","1");
   (void) SetImageVirtualPixelMethod(tmp_image,TransparentVirtualPixelMethod,
     exception);
 
@@ -1705,6 +1740,8 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
           return((Image *) NULL);
         }
       (void) ParseAbsoluteGeometry("0x0+0+0",&tmp_image->page);
+      if (scale != (const char *) NULL)
+        (void) SetImageArtifact(tmp_image,"distort:scale","1");
       (void) SetImageVirtualPixelMethod(tmp_image,
         TransparentVirtualPixelMethod,exception);
       resize_image=DistortImage(tmp_image,AffineDistortion,12,distort_args,
@@ -1741,6 +1778,8 @@ MagickExport Image *DistortResizeImage(const Image *image,const size_t columns,
     {
       resize_image->page.width=0;
       resize_image->page.height=0;
+      if (scale != (const char *) NULL)
+        (void) SetImageArtifact(resize_image,"distort:scale",scale);
     }
   return(resize_image);
 }
@@ -2046,8 +2085,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       }
       case PolarDistortion:
       {
-        if (number_arguments < 2)
-          coeff[2] = coeff[3] = 0.0;
+        if (number_arguments < 4)
+          coeff[2] = coeff[3] = 0.0;  /* no center given, use the origin */
         min.x = coeff[2]-coeff[0];
         max.x = coeff[2]+coeff[0];
         min.y = coeff[3]-coeff[0];
@@ -2266,10 +2305,14 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       {
         (void) FormatLocaleFile(stderr,"BilinearForward Mapping Equations:\n");
         (void) FormatLocaleFile(stderr,"%s", image_gen);
-        (void) FormatLocaleFile(stderr,"    i = %+lf*x %+lf*y %+lf*x*y %+lf;\n",
-          coeff[0],coeff[1],coeff[2],coeff[3]);
-        (void) FormatLocaleFile(stderr,"    j = %+lf*x %+lf*y %+lf*x*y %+lf;\n",
-          coeff[4],coeff[5],coeff[6],coeff[7]);
+        (void) FormatLocaleFile(stderr,
+          "    i = %+.*g*x %+.*g*y %+.*g*x*y %+.*g;\n",
+          GetMagickPrecision(),coeff[0],GetMagickPrecision(),coeff[1],
+          GetMagickPrecision(),coeff[2],GetMagickPrecision(),coeff[3]);
+        (void) FormatLocaleFile(stderr,
+          "    j = %+.*g*x %+.*g*y %+.*g*x*y %+.*g;\n",
+          GetMagickPrecision(),coeff[4],GetMagickPrecision(),coeff[5],
+          GetMagickPrecision(),coeff[6],GetMagickPrecision(),coeff[7]);
 #if 0
         /* for debugging */
         (void) FormatLocaleFile(stderr, "   c8 = %+lf  c9 = 2*a = %+lf;\n",
@@ -2290,7 +2333,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
               "       rt=bb*bb %+.17g*(%.17g*ii%+.17g*jj);\n",-2*coeff[9],coeff[4],
               -coeff[0]);
             (void) FormatLocaleFile(stderr,
-              "       yy=( -bb + sqrt(rt) ) / %.17g;\n",coeff[9]);
+              "       yy=( -bb %c sqrt(rt) ) / %.17g;\n",
+              coeff[10] < 0.0 ? '-' : '+',coeff[9]);
           }
         else
           (void) FormatLocaleFile(stderr,
@@ -2324,11 +2368,13 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         (void) FormatLocaleFile(stderr,
           "  -fx 'ii=i+page.x+0.5; jj=j+page.y+0.5;\n");
         (void) FormatLocaleFile(stderr,
-          "       xx=%+lf*ii %+lf*jj %+lf*ii*jj %+lf;\n",coeff[0],coeff[1],
-          coeff[2], coeff[3]);
+          "       xx=%+.*g*ii %+.*g*jj %+.*g*ii*jj %+.*g;\n",
+          GetMagickPrecision(),coeff[0],GetMagickPrecision(),coeff[1],
+          GetMagickPrecision(),coeff[2],GetMagickPrecision(),coeff[3]);
         (void) FormatLocaleFile(stderr,
-           "       yy=%+lf*ii %+lf*jj %+lf*ii*jj %+lf;\n",coeff[4],coeff[5],
-           coeff[6], coeff[7]);
+          "       yy=%+.*g*ii %+.*g*jj %+.*g*ii*jj %+.*g;\n",
+          GetMagickPrecision(),coeff[4],GetMagickPrecision(),coeff[5],
+          GetMagickPrecision(),coeff[6],GetMagickPrecision(),coeff[7]);
         (void) FormatLocaleFile(stderr,"       %s' \\\n", lookup);
         break;
       }
@@ -2346,16 +2392,16 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         {
           if ((i != 0) && (i%4 == 0))
             (void) FormatLocaleFile(stderr, "\n         ");
-          (void) FormatLocaleFile(stderr," %+lf%s",coeff[2+i],
-            poly_basis_str(i));
+          (void) FormatLocaleFile(stderr," %+.*g%s",GetMagickPrecision(),
+            coeff[2+i],poly_basis_str(i));
         }
         (void) FormatLocaleFile(stderr,";\n       yy =");
         for (i=0; i < (ssize_t) nterms; i++)
         {
           if ((i != 0) && (i%4 == 0))
             (void) FormatLocaleFile(stderr,"\n         ");
-          (void) FormatLocaleFile(stderr," %+lf%s",coeff[2+i+(int) nterms],
-            poly_basis_str(i));
+          (void) FormatLocaleFile(stderr," %+.*g%s",GetMagickPrecision(),
+            coeff[2+i+(ssize_t) nterms],poly_basis_str(i));
         }
         (void) FormatLocaleFile(stderr,";\n       %s' \\\n", lookup);
         break;
@@ -2480,13 +2526,15 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         (void) FormatLocaleFile(stderr,
           "       ii=i-xc;  jj=j-yc;  rr=hypot(ii,jj);\n");
         (void) FormatLocaleFile(stderr,
-          "       ii=ii%s(%lf*rr*rr*rr %+lf*rr*rr %+lf*rr %+lf);\n",
-          method == BarrelDistortion ? "*" : "/",coeff[0],coeff[1],coeff[2],
-          coeff[3]);
+          "       ii=ii%s(%.*g*rr*rr*rr %+.*g*rr*rr %+.*g*rr %+.*g);\n",
+          method == BarrelDistortion ? "*" : "/",
+          GetMagickPrecision(),coeff[0],GetMagickPrecision(),coeff[1],
+          GetMagickPrecision(),coeff[2],GetMagickPrecision(),coeff[3]);
         (void) FormatLocaleFile(stderr,
-          "       jj=jj%s(%lf*rr*rr*rr %+lf*rr*rr %+lf*rr %+lf);\n",
-          method == BarrelDistortion ? "*" : "/",coeff[4],coeff[5],coeff[6],
-          coeff[7]);
+          "       jj=jj%s(%.*g*rr*rr*rr %+.*g*rr*rr %+.*g*rr %+.*g);\n",
+          method == BarrelDistortion ? "*" : "/",
+          GetMagickPrecision(),coeff[4],GetMagickPrecision(),coeff[5],
+          GetMagickPrecision(),coeff[6],GetMagickPrecision(),coeff[7]);
         (void) FormatLocaleFile(stderr,"       p{ii+xc,jj+yc}' \\\n");
         break;
       }
@@ -2504,10 +2552,14 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
     output_scaling = 1.0;
     if (artifact != (const char *) NULL) {
       output_scaling = fabs(StringToDouble(artifact,(char **) NULL));
+      /* a zero size would make CloneImage() return an unscaled image */
       geometry.width=CastDoubleToSizeT(output_scaling*geometry.width+0.5);
+      geometry.width=MagickMax(geometry.width,1);
       geometry.height=CastDoubleToSizeT(output_scaling*geometry.height+0.5);
-      geometry.x=CastDoubleToSsizeT(output_scaling*geometry.x+0.5);
-      geometry.y=CastDoubleToSsizeT(output_scaling*geometry.y+0.5);
+      geometry.height=MagickMax(geometry.height,1);
+      /* offsets can be negative: floor() to round, casting truncates to 0 */
+      geometry.x=CastDoubleToSsizeT(floor(output_scaling*geometry.x+0.5));
+      geometry.y=CastDoubleToSsizeT(floor(output_scaling*geometry.y+0.5));
       if ( (IsNaN(output_scaling) != 0) || (output_scaling < 0.1) ||
            (output_scaling > MagickMaximumValue) ) {
         coeff = (double *) RelinquishMagickMemory(coeff);
@@ -2591,6 +2643,10 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         id = GetOpenMPThreadId();
 
       double
+        poly_u[MaxPolynomialDegree+1],   /* polynomials of x for this row */
+        poly_v[MaxPolynomialDegree+1],
+        poly_uy[MaxPolynomialDegree+1],  /* and their y derivatives */
+        poly_vy[MaxPolynomialDegree+1],
         validity;  /* how mathematically valid is this the mapping */
 
       MagickBooleanType
@@ -2609,6 +2665,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
       Quantum
         *magick_restrict q;
 
+      if (status == MagickFalse)
+        continue;
       q=QueueCacheViewAuthenticPixels(distort_view,0,j,distort_image->columns,1,
         exception);
       if (q == (Quantum *) NULL)
@@ -2618,7 +2676,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
         }
       pixel=zero;
 
-      /* Define constant scaling vectors for Affine Distortions
+      /* Define constant scaling vectors for Affine Distortions, and the per
+        row terms of a Polynomial.
         Other methods are either variable, or use interpolated lookup
       */
       switch (method)
@@ -2629,6 +2688,16 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
             coeff[0], coeff[1],
             coeff[3], coeff[4] );
           break;
+        case PolynomialDistortion:
+        {
+          ssize_t
+            nterms=(ssize_t) coeff[1];
+
+          d.y = ((double) geometry.y+(double) j+0.5)*output_scaling;
+          poly_row_terms(coeff+2,nterms,d.y,poly_u,poly_uy);
+          poly_row_terms(coeff+2+nterms,nterms,d.y,poly_v,poly_vy);
+          break;
+        }
         default:
           break;
       }
@@ -2730,7 +2799,7 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
               if ( c < 0.0 )
                 validity = 0.0;
               else
-                s.y = ( -b + sqrt(c) )/coeff[9];
+                s.y = ( -b + coeff[10]*sqrt(c) )/coeff[9];
             }
             if ( validity > 0.0 )
               {
@@ -2747,8 +2816,8 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
                   }
               }
 
-            /* NOTE: the sign of the square root should be -ve for parts
-                     where the source image becomes 'flipped' or 'mirrored'.
+            /* NOTE: coeff[10] selects the root to use, it is -ve when the
+                     source image becomes 'flipped' or 'mirrored'.
                FUTURE: Horizon handling
                FUTURE: Scaling factors or Derivatives (how?)
             */
@@ -2762,26 +2831,12 @@ MagickExport Image *DistortImage(const Image *image, DistortMethod method,
 #endif
           case PolynomialDistortion:
           {
-            /* multi-ordered polynomial */
-            ssize_t
-              k;
-
-            ssize_t
-              nterms=(ssize_t)coeff[1];
-
-            PointInfo
-              du,dv; /* the du,dv vectors from unit dx,dy -- derivatives */
-
-            s.x=s.y=du.x=du.y=dv.x=dv.y=0.0;
-            for(k=0; k < nterms; k++) {
-              s.x  += poly_basis_fn(k,d.x,d.y)*coeff[2+k];
-              du.x += poly_basis_dx(k,d.x,d.y)*coeff[2+k];
-              du.y += poly_basis_dy(k,d.x,d.y)*coeff[2+k];
-              s.y  += poly_basis_fn(k,d.x,d.y)*coeff[2+k+nterms];
-              dv.x += poly_basis_dx(k,d.x,d.y)*coeff[2+k+nterms];
-              dv.y += poly_basis_dy(k,d.x,d.y)*coeff[2+k+nterms];
-            }
-            ScaleFilter( resample_filter[id], du.x,du.y,dv.x,dv.y );
+            /* multi-ordered polynomial, with its partial derivatives */
+            s.x=poly_row_value(poly_u,d.x);
+            s.y=poly_row_value(poly_v,d.x);
+            ScaleFilter( resample_filter[id],
+              poly_row_dx(poly_u,d.x), poly_row_value(poly_uy,d.x),
+              poly_row_dx(poly_v,d.x), poly_row_value(poly_vy,d.x) );
             break;
           }
           case ArcDistortion:
@@ -2980,7 +3035,8 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
                   ((double)d.x-arguments[k+2])*((double)d.x-arguments[k+2])
                 + ((double)d.y-arguments[k+3])*((double)d.y-arguments[k+3]);
               /* shepards power factor */
-              weight = pow(nearest/MagickMax(weight,1.0),coeff[0]);
+              weight = InverseDistanceWeight(nearest/MagickMax(weight,1.0),
+                coeff[0]);
 
               s.x += (arguments[ k ]-arguments[k+2])*weight;
               s.y += (arguments[k+1]-arguments[k+3])*weight;
@@ -3083,11 +3139,11 @@ if ( d.x == 0.5 && d.y == 0.5 ) {
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  RotateImage() creates a new image that is a rotated copy of an existing
-%  one.  Positive angles rotate counter-clockwise (right-hand rule), while
-%  negative angles rotate clockwise.  Rotated images are usually larger than
-%  the originals and have 'empty' triangular corners.  X axis.  Empty
-%  triangles left over from shearing the image are filled with the background
-%  color defined by member 'background_color' of the image.  RotateImage
+%  one.  Positive angles rotate clockwise, while negative angles rotate
+%  counter-clockwise.  Rotated images are usually larger than the originals
+%  and have 'empty' triangular corners.  Empty triangles left over from
+%  rotating the image are filled with the background color defined by member
+%  'background_color' of the image.  RotateImage
 %  allocates the memory necessary for the new Image structure and returns a
 %  pointer to the new image.
 %
@@ -3190,6 +3246,74 @@ MagickExport Image *RotateImage(const Image *image,const double degrees,
 %    o exception: return any errors or warnings in this structure
 %
 */
+
+/*
+  Control points carry one value per updated color channel, always given in
+  this order.
+*/
+#define MaxSparseColors  5
+
+static MagickBooleanType IsSparseColorChannel(const Image *image,
+  const PixelChannel channel)
+{
+  if ((GetPixelChannelTraits(image,channel) & UpdatePixelTrait) == 0)
+    return(MagickFalse);
+  if ((channel == BlackPixelChannel) && (image->colorspace != CMYKColorspace))
+    return(MagickFalse);
+  if ((channel == AlphaPixelChannel) &&
+      (image->alpha_trait == UndefinedPixelTrait))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
+static size_t GetSparseColorChannels(const Image *image,PixelChannel *channels)
+{
+  static const PixelChannel
+    color_channels[MaxSparseColors] =
+    {
+      RedPixelChannel,
+      GreenPixelChannel,
+      BluePixelChannel,
+      BlackPixelChannel,
+      AlphaPixelChannel
+    };
+
+  size_t
+    i,
+    number_colors;
+
+  number_colors=0;
+  for (i=0; i < MaxSparseColors; i++)
+    if (IsSparseColorChannel(image,color_channels[i]) != MagickFalse)
+      channels[number_colors++]=color_channels[i];
+  return(number_colors);
+}
+
+static inline MagickRealType *GetSparseColorValue(PixelInfo *pixel,
+  const PixelChannel channel)
+{
+  switch (channel)
+  {
+    case RedPixelChannel: return(&pixel->red);
+    case GreenPixelChannel: return(&pixel->green);
+    case BluePixelChannel: return(&pixel->blue);
+    case BlackPixelChannel: return(&pixel->black);
+    default: return(&pixel->alpha);
+  }
+}
+
+static inline const char *GetSparseColorName(const PixelChannel channel)
+{
+  switch (channel)
+  {
+    case RedPixelChannel: return("R");
+    case GreenPixelChannel: return("G");
+    case BluePixelChannel: return("B");
+    case BlackPixelChannel: return("K");
+    default: return("A");
+  }
+}
+
 MagickExport Image *SparseColorImage(const Image *image,
   const SparseColorMethod method,const size_t number_arguments,
   const double *arguments,ExceptionInfo *exception)
@@ -3205,6 +3329,9 @@ MagickExport Image *SparseColorImage(const Image *image,
   Image
     *sparse_image;
 
+  PixelChannel
+    channels[MaxSparseColors];
+
   size_t
     number_colors;
 
@@ -3219,19 +3346,7 @@ MagickExport Image *SparseColorImage(const Image *image,
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
 
   /* Determine number of color values needed per control point */
-  number_colors=0;
-  if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-    number_colors++;
-  if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-    number_colors++;
-  if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-    number_colors++;
-  if (((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0) &&
-      (image->colorspace == CMYKColorspace))
-    number_colors++;
-  if (((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0) &&
-      (image->alpha_trait != UndefinedPixelTrait))
-    number_colors++;
+  number_colors=GetSparseColorChannels(image,channels);
   if (number_colors == 0)
     {
       /*
@@ -3291,56 +3406,31 @@ MagickExport Image *SparseColorImage(const Image *image,
   /* Verbose output */
   if (IsStringTrue(GetImageArtifact(image,"verbose")) != MagickFalse) {
 
+    size_t
+      v;
+
     switch (sparse_method) {
       case BarycentricColorInterpolate:
       {
-        ssize_t x=0;
         (void) FormatLocaleFile(stderr, "Barycentric Sparse Color:\n");
-        if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "  -channel R -fx '%+lf*i %+lf*j %+lf' \\\n",
-              coeff[x], coeff[x+1], coeff[x+2]),x+=3;
-        if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "  -channel G -fx '%+lf*i %+lf*j %+lf' \\\n",
-              coeff[x], coeff[x+1], coeff[x+2]),x+=3;
-        if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "  -channel B -fx '%+lf*i %+lf*j %+lf' \\\n",
-              coeff[x], coeff[x+1], coeff[x+2]),x+=3;
-        if (((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0) &&
-            (image->colorspace == CMYKColorspace))
-          (void) FormatLocaleFile(stderr, "  -channel K -fx '%+lf*i %+lf*j %+lf' \\\n",
-              coeff[x], coeff[x+1], coeff[x+2]),x+=3;
-        if (((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0) &&
-            (image->alpha_trait != UndefinedPixelTrait))
-          (void) FormatLocaleFile(stderr, "  -channel A -fx '%+lf*i %+lf*j %+lf' \\\n",
-              coeff[x], coeff[x+1], coeff[x+2]),x+=3;
+        for (v=0; v < number_colors; v++)
+          (void) FormatLocaleFile(stderr,
+            "  -channel %s -fx '%+.*g*i %+.*g*j %+.*g' \\\n",
+            GetSparseColorName(channels[v]),
+            GetMagickPrecision(),coeff[3*v],GetMagickPrecision(),coeff[3*v+1],
+            GetMagickPrecision(),coeff[3*v+2]);
         break;
       }
       case BilinearColorInterpolate:
       {
-        ssize_t x=0;
-        (void) FormatLocaleFile(stderr, "Bilinear Sparse Color\n");
-        if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "   -channel R -fx '%+lf*i %+lf*j %+lf*i*j %+lf;\n",
-              coeff[ x ], coeff[x+1],
-              coeff[x+2], coeff[x+3]),x+=4;
-        if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "   -channel G -fx '%+lf*i %+lf*j %+lf*i*j %+lf;\n",
-              coeff[ x ], coeff[x+1],
-              coeff[x+2], coeff[x+3]),x+=4;
-        if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
-          (void) FormatLocaleFile(stderr, "   -channel B -fx '%+lf*i %+lf*j %+lf*i*j %+lf;\n",
-              coeff[ x ], coeff[x+1],
-              coeff[x+2], coeff[x+3]),x+=4;
-        if (((GetPixelBlackTraits(image) & UpdatePixelTrait) != 0) &&
-            (image->colorspace == CMYKColorspace))
-          (void) FormatLocaleFile(stderr, "   -channel K -fx '%+lf*i %+lf*j %+lf*i*j %+lf;\n",
-              coeff[ x ], coeff[x+1],
-              coeff[x+2], coeff[x+3]),x+=4;
-        if (((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0) &&
-            (image->alpha_trait != UndefinedPixelTrait))
-          (void) FormatLocaleFile(stderr, "   -channel A -fx '%+lf*i %+lf*j %+lf*i*j %+lf;\n",
-              coeff[ x ], coeff[x+1],
-              coeff[x+2], coeff[x+3]),x+=4;
+        (void) FormatLocaleFile(stderr, "Bilinear Sparse Color:\n");
+        for (v=0; v < number_colors; v++)
+          (void) FormatLocaleFile(stderr,
+            "  -channel %s -fx '%+.*g*i %+.*g*j %+.*g*i*j %+.*g' \\\n",
+            GetSparseColorName(channels[v]),
+            GetMagickPrecision(),coeff[4*v],GetMagickPrecision(),coeff[4*v+1],
+            GetMagickPrecision(),coeff[4*v+2],GetMagickPrecision(),
+            coeff[4*v+3]);
         break;
       }
       default:
@@ -3379,9 +3469,15 @@ MagickExport Image *SparseColorImage(const Image *image,
     MagickOffsetType
       progress;
 
+    MagickBooleanType
+      update[MaxSparseColors];
+
     ssize_t
       j;
 
+    /* converting from gray can leave fewer channels to update */
+    for (j=0; j < (ssize_t) number_colors; j++)
+      update[j]=IsSparseColorChannel(sparse_image,channels[j]);
     status=MagickTrue;
     progress=0;
     sparse_view=AcquireAuthenticCacheView(sparse_image,exception);
@@ -3391,6 +3487,10 @@ MagickExport Image *SparseColorImage(const Image *image,
 #endif
     for (j=0; j < (ssize_t) sparse_image->rows; j++)
     {
+      double
+        poly[MaxSparseColors][MaxPolynomialDegree+1],
+        value[MaxSparseColors];  /* interpolated color of the pixel */
+
       MagickBooleanType
         sync;
 
@@ -3400,9 +3500,15 @@ MagickExport Image *SparseColorImage(const Image *image,
       Quantum
         *magick_restrict q;
 
+      size_t
+        closest = 0,  /* index of the closest control point */
+        v;
+
       ssize_t
         i;
 
+      if (status == MagickFalse)
+        continue;
       q=GetCacheViewAuthenticPixels(sparse_view,0,j,sparse_image->columns,1,
         exception);
       if (q == (Quantum *) NULL)
@@ -3411,90 +3517,43 @@ MagickExport Image *SparseColorImage(const Image *image,
           continue;
         }
       GetPixelInfo(sparse_image,&pixel);
+      if (sparse_method == PolynomialColorInterpolate)
+        {
+          /*
+            Coefficients: order, number of terms, then one set of terms for
+            each color value.
+          */
+          double
+            unused[MaxPolynomialDegree+1];
+
+          ssize_t
+            nterms=(ssize_t) coeff[1];
+
+          for (v=0; v < number_colors; v++)
+            poly_row_terms(coeff+2+(ssize_t) v*nterms,nterms,(double) j,
+              poly[v],unused);
+        }
       for (i=0; i < (ssize_t) sparse_image->columns; i++)
       {
-        GetPixelInfoPixel(sparse_image,q,&pixel);
         switch (sparse_method)
         {
           case BarycentricColorInterpolate:
           {
-            ssize_t x=0;
-            if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.red     = coeff[x]*i +coeff[x+1]*j
-                              +coeff[x+2], x+=3;
-            if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.green   = coeff[x]*i +coeff[x+1]*j
-                              +coeff[x+2], x+=3;
-            if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.blue    = coeff[x]*i +coeff[x+1]*j
-                              +coeff[x+2], x+=3;
-            if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (sparse_image->colorspace == CMYKColorspace))
-              pixel.black   = coeff[x]*i +coeff[x+1]*j
-                              +coeff[x+2], x+=3;
-            if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (sparse_image->alpha_trait != UndefinedPixelTrait))
-              pixel.alpha = coeff[x]*i +coeff[x+1]*j
-                              +coeff[x+2], x+=3;
+            for (v=0; v < number_colors; v++)
+              value[v]=coeff[3*v]*i+coeff[3*v+1]*j+coeff[3*v+2];
             break;
           }
           case BilinearColorInterpolate:
           {
-            ssize_t x=0;
-            if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.red     = coeff[x]*i     + coeff[x+1]*j +
-                              coeff[x+2]*i*j + coeff[x+3], x+=4;
-            if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.green   = coeff[x]*i     + coeff[x+1]*j +
-                              coeff[x+2]*i*j + coeff[x+3], x+=4;
-            if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.blue    = coeff[x]*i     + coeff[x+1]*j +
-                              coeff[x+2]*i*j + coeff[x+3], x+=4;
-            if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (image->colorspace == CMYKColorspace))
-              pixel.black   = coeff[x]*i     + coeff[x+1]*j +
-                              coeff[x+2]*i*j + coeff[x+3], x+=4;
-            if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (sparse_image->alpha_trait != UndefinedPixelTrait))
-              pixel.alpha = coeff[x]*i     + coeff[x+1]*j +
-                              coeff[x+2]*i*j + coeff[x+3], x+=4;
+            for (v=0; v < number_colors; v++)
+              value[v]=coeff[4*v]*i+coeff[4*v+1]*j+coeff[4*v+2]*i*j+
+                coeff[4*v+3];
             break;
           }
           case PolynomialColorInterpolate:
           {
-            /*
-              Coefficients: order, number of terms, then one set of terms for
-              each color value.
-            */
-            double
-              value[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
-
-            size_t
-              v;
-
-            ssize_t
-              k,
-              nterms = (ssize_t) coeff[1],
-              x = 0;
-
-            for (k=0; k < nterms; k++)
-            {
-              double term = poly_basis_fn(k,(double) i,(double) j);
-              for (v=0; v < number_colors; v++)
-                value[v]+=term*coeff[2+k+(ssize_t) v*nterms];
-            }
-            if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.red=value[x++];
-            if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.green=value[x++];
-            if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.blue=value[x++];
-            if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (image->colorspace == CMYKColorspace))
-              pixel.black=value[x++];
-            if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (sparse_image->alpha_trait != UndefinedPixelTrait))
-              pixel.alpha=value[x++];
+            for (v=0; v < number_colors; v++)
+              value[v]=poly_row_value(poly[v],(double) i);
             break;
           }
           case InverseColorInterpolate:
@@ -3521,147 +3580,93 @@ MagickExport Image *SparseColorImage(const Image *image,
               nearest = MagickMin(nearest,distance);
             }
             nearest = MagickMax(nearest,1.0);
-            if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.red=0.0;
-            if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.green=0.0;
-            if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-              pixel.blue=0.0;
-            if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (image->colorspace == CMYKColorspace))
-              pixel.black=0.0;
-            if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                (sparse_image->alpha_trait != UndefinedPixelTrait))
-              pixel.alpha=0.0;
+            for (v=0; v < number_colors; v++)
+              value[v]=0.0;
             denominator = 0.0;
             for (k=0; k<number_arguments; k+=2+number_colors)
             {
               double weight =
                   ((double) i-arguments[ k ])*((double) i-arguments[ k ])
                 + ((double) j-arguments[k+1])*((double) j-arguments[k+1]);
-              ssize_t x = (ssize_t) k+2;
 
               /* inverse of power factor */
-              weight = pow(nearest/MagickMax(weight,1.0),coeff[0]);
-              if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-                pixel.red     += arguments[x++]*weight;
-              if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-                pixel.green   += arguments[x++]*weight;
-              if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-                pixel.blue    += arguments[x++]*weight;
-              if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                  (image->colorspace == CMYKColorspace))
-                pixel.black   += arguments[x++]*weight;
-              if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                  (sparse_image->alpha_trait != UndefinedPixelTrait))
-                pixel.alpha += arguments[x++]*weight;
+              weight = InverseDistanceWeight(nearest/MagickMax(weight,1.0),
+                coeff[0]);
+              for (v=0; v < number_colors; v++)
+                value[v]+=arguments[k+2+v]*weight;
               denominator += weight;
             }
             if (denominator > MagickEpsilon)
-              {
-                if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.red/=denominator;
-                if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.green/=denominator;
-                if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.blue/=denominator;
-                if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (image->colorspace == CMYKColorspace))
-                  pixel.black/=denominator;
-                if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (sparse_image->alpha_trait != UndefinedPixelTrait))
-                  pixel.alpha/=denominator;
-              }
+              for (v=0; v < number_colors; v++)
+                value[v]/=denominator;
             break;
           }
           case ManhattanColorInterpolate:
           {
             double
-              minimum = MagickMaximumValue;
+              minimum;
 
             size_t
               k;
 
             /*
-              Just use the closest control point you can find!
+              Just use the closest control point you can find!  Start from the
+              one used for the previous pixel, it rarely changes, but on a tie
+              the first control point wins.
             */
+            minimum=fabs((double) i-arguments[closest])+
+                fabs((double) j-arguments[closest+1]);
             for (k=0; k<number_arguments; k+=2+number_colors)
             {
-              double distance = fabs((double)i-arguments[ k ])+
-                fabs((double)j-arguments[k+1]);
-              if ( distance < minimum ) {
-                ssize_t x=(ssize_t) k+2;
-                if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.red=arguments[x++];
-                if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.green=arguments[x++];
-                if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.blue=arguments[x++];
-                if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (image->colorspace == CMYKColorspace))
-                  pixel.black=arguments[x++];
-                if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (sparse_image->alpha_trait != UndefinedPixelTrait))
-                  pixel.alpha=arguments[x++];
-                minimum = distance;
-              }
+              double distance = fabs((double) i-arguments[k])+
+                fabs((double) j-arguments[k+1]);
+              if ((distance > minimum) ||
+                  ((distance == minimum) && (k >= closest)))
+                continue;
+              closest=k;
+              minimum=distance;
             }
+            for (v=0; v < number_colors; v++)
+              value[v]=arguments[closest+2+v];
             break;
           }
           case VoronoiColorInterpolate:
           default:
           {
             double
-              minimum = MagickMaximumValue;
+              minimum;
 
             size_t
               k;
 
             /*
-              Just use the closest control point you can find!
+              Just use the closest control point you can find!  Start from the
+              one used for the previous pixel, it rarely changes, but on a tie
+              the first control point wins.
             */
-            for (k=0; k<number_arguments; k+=2+number_colors) {
-              double distance =
-                  ((double) i-arguments[ k ])*((double) i-arguments[ k ])
-                + ((double) j-arguments[k+1])*((double) j-arguments[k+1]);
-              if ( distance < minimum ) {
-                ssize_t x = (ssize_t) k+2;
-                if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.red=arguments[x++];
-                if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.green=arguments[x++];
-                if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-                  pixel.blue=arguments[x++];
-                if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (image->colorspace == CMYKColorspace))
-                  pixel.black=arguments[x++];
-                if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-                    (sparse_image->alpha_trait != UndefinedPixelTrait))
-                  pixel.alpha=arguments[x++];
-                minimum = distance;
-              }
+            minimum=((double) i-arguments[closest])*((double) i-arguments[closest])+
+                ((double) j-arguments[closest+1])*((double) j-arguments[closest+1]);
+            for (k=0; k<number_arguments; k+=2+number_colors)
+            {
+              double distance = ((double) i-arguments[k])*((double) i-arguments[k])+
+                ((double) j-arguments[k+1])*((double) j-arguments[k+1]);
+              if ((distance > minimum) ||
+                  ((distance == minimum) && (k >= closest)))
+                continue;
+              closest=k;
+              minimum=distance;
             }
+            for (v=0; v < number_colors; v++)
+              value[v]=arguments[closest+2+v];
             break;
           }
         }
         /* set the color directly back into the source image */
-        if ((GetPixelRedTraits(sparse_image) & UpdatePixelTrait) != 0)
-          pixel.red=(MagickRealType) ClampPixel((double) QuantumRange*
-            pixel.red);
-        if ((GetPixelGreenTraits(sparse_image) & UpdatePixelTrait) != 0)
-          pixel.green=(MagickRealType) ClampPixel((double) QuantumRange*
-            pixel.green);
-        if ((GetPixelBlueTraits(sparse_image) & UpdatePixelTrait) != 0)
-          pixel.blue=(MagickRealType) ClampPixel((double) QuantumRange*
-            pixel.blue);
-        if (((GetPixelBlackTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-            (image->colorspace == CMYKColorspace))
-          pixel.black=(MagickRealType) ClampPixel((double) QuantumRange*
-            pixel.black);
-        if (((GetPixelAlphaTraits(sparse_image) & UpdatePixelTrait) != 0) &&
-            (image->alpha_trait != UndefinedPixelTrait))
-          pixel.alpha=(MagickRealType) ClampPixel((double) QuantumRange*
-            pixel.alpha);
+        GetPixelInfoPixel(sparse_image,q,&pixel);
+        for (v=0; v < number_colors; v++)
+          if (update[v] != MagickFalse)
+            *GetSparseColorValue(&pixel,channels[v])=(MagickRealType)
+              ClampPixel((double) QuantumRange*value[v]);
         SetPixelViaPixelInfo(sparse_image,&pixel,q);
         q+=(ptrdiff_t) GetPixelChannels(sparse_image);
       }
