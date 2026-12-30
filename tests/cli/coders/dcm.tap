@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..9"
+echo "1..14"
 
 zeros() {
   dd if=/dev/zero bs=1 count=$1 2>/dev/null
@@ -134,5 +134,45 @@ big_short() {
   printf '\177\340\000\020OW\000\000\000\000\000\014'
   printf '\001\002\003\004\005\006\007\010\011\012\013\014'
 } | check "16 bits, big-endian" 16 GRAY "1 2 3 4 5 6 7 8 9 10 11 12"
+
+# An uncompressed color file with 2x2 pixels: photometric interpretation, and
+# the length (octal) of its data.
+color() {
+  zeros 128
+  printf 'DICM\002\000\020\000UI\024\0001.2.840.10008.1.2.1\000'
+  short 002 000 003
+  printf "\\050\\000\\004\\000CS\\014\\000$1"
+  short 006 000 000
+  short 020 000 002
+  short 021 000 002
+  short 000 001 010
+  short 001 001 010
+  short 003 001 000
+  printf "\\340\\177\\020\\000OB\\000\\000\\$2\\000\\000\\000"
+}
+
+# RGB samples are sRGB, they are not linear.
+{
+  color 'RGB         ' 014
+  printf '\310\144\000\310\144\000\310\144\000\310\144\000'
+} | check "RGB" 8 RGB "200 100 0 200 100 0 200 100 0 200 100 0"
+actual=`${MAGICK} DCM:dcm_out.dcm -format '%[colorspace]' info:`
+[ "X$actual" = "XsRGB" ] && echo "ok" || echo "not ok # RGB: $actual"
+
+# A gray and a red pixel in each row.
+{
+  color 'YBR_FULL    ' 014
+  printf '\144\200\200\114\125\377\144\200\200\114\125\377'
+} | check "YBR_FULL" 8 RGB "100 100 100 254 0 0 100 100 100 254 0 0"
+
+# Two pixels share the chroma samples: a gray and a red row.
+{
+  color 'YBR_FULL_422' 010
+  printf '\144\310\200\200\114\114\125\377'
+} | check "YBR_FULL_422" 8 RGB "100 100 100 200 200 200 254 0 0 254 0 0"
+{
+  color 'YBR_FULL    ' 014
+  printf '\144\200\200\310\200\200\144\200\200\310\200\200'
+} | check "gray YBR_FULL" 8 GRAY "100 200 100 200"
 rm -f dcm_out.dcm
 :
