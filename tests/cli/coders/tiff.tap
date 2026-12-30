@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*TIFF\*?[[:space:]]+(TIFF[[:s
   echo "1..0 # SKIP TIFF coder unavailable"
   exit 0
 fi
-echo "1..1"
+echo "1..4"
 
 ${MAGICK} -size 100x100 xc:white -alpha set -colorspace gray \
   -threshold 50% -compress group4 tiff_group4_alpha.tiff &&
@@ -31,6 +31,66 @@ ${MAGICK} -size 100x100 xc:white -alpha set -colorspace gray \
     echo "not ok"
     echo "# expected 'Group4 Undefined', got '$actual'"
   }
+
+# A color image with separate planes should stay a color image.
+colorspace=`${MAGICK} -size 1x1 xc:red -interlace plane tiff_planes_out.tiff &&
+  ${MAGICK} tiff_planes_out.tiff tiff_planes_copy_out.tiff &&
+  ${IDENTIFY} -format '%[colorspace]' tiff_planes_copy_out.tiff`
+[ "X$colorspace" = "XsRGB" ] && echo "ok" || echo "not ok"
+
+# Little-endian shorts.
+tiff_short()
+{
+  for value
+  do
+    printf "\\$(printf '%03o' $((value % 256)))\\$(printf '%03o' $((value / 256)))"
+  done
+}
+
+# Directory entry: tag, type, count, value.
+tiff_entry()
+{
+  tiff_short $1 $2 $3 0 $4 ${5:-0}
+}
+
+# Image of one 8-bit pixel with 3 or 4 separate planes: photometric, number
+# and types of the extra samples, samples.
+tiff_planes()
+{
+  photometric=$1 extra=$2 types="$3 $4"
+  shift 4
+  printf 'II*\000'
+  tiff_short 8 0 11
+  tiff_entry 256 3 1 1
+  tiff_entry 257 3 1 1
+  tiff_entry 258 3 $# 146
+  tiff_entry 259 3 1 1
+  tiff_entry 262 3 1 $photometric
+  tiff_entry 273 4 $# 154
+  tiff_entry 277 3 1 $#
+  tiff_entry 278 3 1 1
+  tiff_entry 279 4 $# 170
+  tiff_entry 284 3 1 2
+  tiff_entry 338 3 $extra $types
+  tiff_short 0 0
+  tiff_short 8 8 8 8
+  tiff_short 186 0 187 0 188 0 189 0
+  tiff_short 1 0 1 0 1 0 1 0
+  for sample
+  do
+    printf "\\$(printf '%03o' $sample)"
+  done
+}
+
+# White is zero, the second plane is a meta channel and the third one is alpha.
+tiff_planes 0 2 0 2 64 128 200 > tiff_planes_gray_out.tiff
+pixel=`${MAGICK} tiff_planes_gray_out.tiff -depth 8 graya:- | od -An -tu1`
+[ "X`echo $pixel`" = "X191 200" ] && echo "ok" || echo "not ok"
+
+# RGB and a meta channel.
+tiff_planes 2 1 0 0 10 20 30 40 > tiff_planes_meta_out.tiff
+pixel=`${MAGICK} tiff_planes_meta_out.tiff -depth 8 rgb:- | od -An -tu1`
+[ "X`echo $pixel`" = "X10 20 30" ] && echo "ok" || echo "not ok"
 
 rm -f tiff_group4_alpha.tiff
 :

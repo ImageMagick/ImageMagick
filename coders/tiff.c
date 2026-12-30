@@ -1146,6 +1146,43 @@ static tsize_t TIFFWriteBlob(thandle_t image,tdata_t data,tsize_t size)
   return(count);
 }
 
+static QuantumType GetTIFFPlaneType(const Image *image,
+  QuantumInfo *quantum_info,ssize_t plane,const ssize_t alpha_plane)
+{
+  static const QuantumType
+    color_types[] = { RedQuantum, GreenQuantum, BlueQuantum, BlackQuantum };
+
+  ssize_t
+    color_planes = 3;
+
+  /*
+    Determine what a plane holds if the planes are separate: a color, alpha, or
+    a meta channel.
+  */
+  if (image->colorspace == CMYKColorspace)
+    color_planes=4;
+  if ((image->storage_class == PseudoClass) ||
+      (IsGrayColorspace(image->colorspace) != MagickFalse))
+    color_planes=1;
+  if (plane < color_planes)
+    {
+      if (color_planes != 1)
+        return(color_types[plane]);
+      return(image->storage_class == PseudoClass ? IndexQuantum : GrayQuantum);
+    }
+  plane-=color_planes;
+  if (image->alpha_trait != UndefinedPixelTrait)
+    {
+      if (plane == alpha_plane)
+        return(AlphaQuantum);
+      if (plane > alpha_plane)
+        plane--;
+    }
+  if (SetQuantumMetaChannel(image,quantum_info,plane) == MagickFalse)
+    return(UndefinedQuantum);
+  return(MultispectralQuantum);
+}
+
 static TIFFMethodType GetJPEGMethod(Image* image,TIFF *tiff,
   uint16 bits_per_sample,uint16 samples_per_pixel)
 {
@@ -1587,6 +1624,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
     image_quantum_type;
 
   ssize_t
+    alpha_plane,
     i,
     scanline_size,
     y;
@@ -2034,6 +2072,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
       default:
         break;
     }
+    alpha_plane=0;
     tiff_status=TIFFGetFieldDefaulted(tiff,TIFFTAG_EXTRASAMPLES,&extra_samples,&sample_info,sans);
     if (extra_samples == 0)
       {
@@ -2046,6 +2085,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
         {
           if (sample_info[i] == EXTRASAMPLE_ASSOCALPHA)
             {
+              alpha_plane=i;
               image->alpha_trait=BlendPixelTrait;
               SetQuantumAlphaType(quantum_info,AssociatedQuantumAlpha);
               (void) SetImageProperty(image,"tiff:alpha","associated",exception);
@@ -2054,6 +2094,7 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
           else
             if (sample_info[i] == EXTRASAMPLE_UNASSALPHA)
               {
+                alpha_plane=i;
                 image->alpha_trait=BlendPixelTrait;
                 SetQuantumAlphaType(quantum_info,DisassociatedQuantumAlpha);
                 (void) SetImageProperty(image,"tiff:alpha","unassociated",exception);
@@ -2298,44 +2339,8 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
             tmsize_t
               size = 0;
 
-            switch (i)
-            {
-              case 0:
-              {
-                if (interlace == PLANARCONFIG_SEPARATE)
-                  quantum_type=RedQuantum;
-                break;
-              }
-              case 1: quantum_type=GreenQuantum; break;
-              case 2: quantum_type=BlueQuantum; break;
-              case 3:
-              {
-                quantum_type=AlphaQuantum;
-                if (image->colorspace == CMYKColorspace)
-                  quantum_type=BlackQuantum;
-                break;
-              }
-              case 4:
-              {
-                if (image->colorspace == CMYKColorspace)
-                  {
-                    quantum_type=AlphaQuantum;
-                    break;
-                  }
-                magick_fallthrough;
-              }
-              default:
-              {
-                if (quantum_type == MultispectralQuantum)
-                  {
-                    if (image->colorspace == CMYKColorspace)
-                      (void) SetQuantumMetaChannel(image,quantum_info,i-5);
-                    else
-                      (void) SetQuantumMetaChannel(image,quantum_info,i-4);
-                  }
-                break;
-              }
-            }
+            if (interlace == PLANARCONFIG_SEPARATE)
+              quantum_type=GetTIFFPlaneType(image,quantum_info,i,alpha_plane);
             rows_remaining=0;
             for (y=0; y < (ssize_t) image->rows; y++)
             {
@@ -2371,6 +2376,8 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
             }
             if ((size == -1) || ((samples_per_pixel > 1) && (interlace != PLANARCONFIG_SEPARATE)))
               break;
+            if (quantum_type == AlphaQuantum)
+              SetQuantumAlphaType(quantum_info,DisassociatedQuantumAlpha);
           }
           (void) SetQuantumMetaChannel(image,quantum_info,-1);
           strip_pixels=(unsigned char *) RelinquishMagickMemory(strip_pixels);
@@ -2424,44 +2431,8 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
             tmsize_t
               size = 0;
 
-            switch (i)
-            {
-              case 0:
-              {
-                if (interlace == PLANARCONFIG_SEPARATE)
-                  quantum_type=RedQuantum;
-                break;
-              }
-              case 1: quantum_type=GreenQuantum; break;
-              case 2: quantum_type=BlueQuantum; break;
-              case 3:
-              {
-                quantum_type=AlphaQuantum;
-                if (image->colorspace == CMYKColorspace)
-                  quantum_type=BlackQuantum;
-                break;
-              }
-              case 4:
-              {
-                if (image->colorspace == CMYKColorspace)
-                  {
-                    quantum_type=AlphaQuantum;
-                    break;
-                  }
-                magick_fallthrough;
-              }
-              default:
-              {
-                if (quantum_type == MultispectralQuantum)
-                  {
-                    if (image->colorspace == CMYKColorspace)
-                      (void) SetQuantumMetaChannel(image,quantum_info,i-5);
-                    else
-                      (void) SetQuantumMetaChannel(image,quantum_info,i-4);
-                  }
-                break;
-              }
-            }
+            if (interlace == PLANARCONFIG_SEPARATE)
+              quantum_type=GetTIFFPlaneType(image,quantum_info,i,alpha_plane);
             for (y=0; y < (ssize_t) image->rows; y+=rows)
             {
               size_t
@@ -2506,6 +2477,8 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
             }
             if ((size == -1) || ((samples_per_pixel > 1) && (interlace != PLANARCONFIG_SEPARATE)))
               break;
+            if (quantum_type == AlphaQuantum)
+              SetQuantumAlphaType(quantum_info,DisassociatedQuantumAlpha);
             if (image->previous == (Image *) NULL)
               {
                 status=SetImageProgress(image,LoadImageTag,(MagickOffsetType) i,samples_per_pixel);
@@ -2584,6 +2557,8 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
         }
       }
     pixel_info=RelinquishVirtualMemory(pixel_info);
+    if (interlace == PLANARCONFIG_SEPARATE)
+      image_quantum_type=GetQuantumType(image,exception);
     SetQuantumImageType(image,image_quantum_type);
   next_tiff_frame:
     if (quantum_info != (QuantumInfo *) NULL)
