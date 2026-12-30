@@ -9,7 +9,7 @@ use Image::Magick;
 #
 print "Read...\n";
 $null=Image::Magick->new;
-$null->Set(size=>'70x70');
+$null->Set(size=>'240x240');
 $x=$null->ReadImage('NULL:black');
 warn "$x" if "$x";
 
@@ -509,7 +509,7 @@ push(@$images,$example);
 # Create image montage.
 #
 print "Montage...\n";
-$montage=$images->Montage(font=>'Generic.ttf',geometry=>'140x160+8+4>',
+$montage=$images->Montage(font=>'Generic.ttf',geometry=>'240x240+8+4>',
   gravity=>'Center',tile=>'5x+10+200',compose=>'over',background=>'#ffffff',
   pointsize=>18,fill=>'#600',stroke=>'none',shadow=>'true');
 
