@@ -2082,8 +2082,7 @@ WandExport MagickBooleanType MogrifyImage(ImageInfo *image_info,const int argc,
                 white_point*=(double) (*image)->columns*(*image)->rows/100.0;
               }
             if ((flags & SigmaValue) == 0)
-              white_point=(double) (*image)->columns*(*image)->rows-
-                black_point;
+              white_point=black_point;
             (void) LinearStretchImage(*image,black_point,white_point,exception);
             break;
           }
