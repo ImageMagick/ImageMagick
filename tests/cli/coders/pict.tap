@@ -148,10 +148,10 @@ jpeg()
 }
 position()
 {
-  case "`${MAGICK} -list format 2>/dev/null`" in
-    *JPEG*rw-*) ;;
-    *) echo "ok # skip no JPEG delegate"; return ;;
-  esac
+  if ! ${MAGICK} -list format 2>/dev/null | grep '^ *JPEG.* rw-' >/dev/null; then
+    echo "ok # skip no JPEG delegate"
+    return
+  fi
   jpeg "$1" "$2" > pict_position_out.pict
   actual=`${MAGICK} pict_position_out.pict -threshold 50% -trim \
     -format '%wx%h%O of %g' info: 2>&1`
