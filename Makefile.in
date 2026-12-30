@@ -353,7 +353,8 @@ am__EXEEXT_3 = Magick++/demo/analyze$(EXEEXT) \
 	Magick++/tests/montageImages$(EXEEXT) \
 	Magick++/tests/morphImages$(EXEEXT) \
 	Magick++/tests/readWriteBlob$(EXEEXT) \
-	Magick++/tests/readWriteImages$(EXEEXT)
+	Magick++/tests/readWriteImages$(EXEEXT) \
+	Magick++/tests/retinex$(EXEEXT)
 @WITH_MAGICK_PLUS_PLUS_TRUE@am__EXEEXT_4 = $(am__EXEEXT_3)
 PROGRAMS = $(bin_PROGRAMS)
 am__vpath_adj_setup = srcdirstrip=`echo "$(srcdir)" | sed 's|.|.|g'`;
@@ -2178,6 +2179,10 @@ am_Magick___tests_readWriteImages_OBJECTS =  \
 Magick___tests_readWriteImages_OBJECTS =  \
 	$(am_Magick___tests_readWriteImages_OBJECTS)
 Magick___tests_readWriteImages_DEPENDENCIES = $(am__DEPENDENCIES_3)
+am_Magick___tests_retinex_OBJECTS =  \
+	Magick++/tests/retinex-retinex.$(OBJEXT)
+Magick___tests_retinex_OBJECTS = $(am_Magick___tests_retinex_OBJECTS)
+Magick___tests_retinex_DEPENDENCIES = $(am__DEPENDENCIES_3)
 am_tests_drawtest_OBJECTS = tests/api/drawtest-drawtest.$(OBJEXT)
 tests_drawtest_OBJECTS = $(am_tests_drawtest_OBJECTS)
 tests_drawtest_DEPENDENCIES = $(MAGICKCORE_LIBS) $(MAGICKWAND_LIBS)
@@ -2289,6 +2294,7 @@ am__depfiles_remade = ./$(DEPDIR)/dummy.Po \
 	Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po \
 	Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po \
 	Magick++/tests/$(DEPDIR)/readWriteImages-readWriteImages.Po \
+	Magick++/tests/$(DEPDIR)/retinex-retinex.Po \
 	MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-accelerate.Plo \
 	MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-animate.Plo \
 	MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-annotate.Plo \
@@ -2839,7 +2845,8 @@ SOURCES = $(Magick___lib_libMagick___@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_
 	$(Magick___tests_morphImages_SOURCES) \
 	$(Magick___tests_readWriteBlob_SOURCES) \
 	$(Magick___tests_readWriteImages_SOURCES) \
-	$(tests_drawtest_SOURCES) $(tests_guided_filter_SOURCES) \
+	$(Magick___tests_retinex_SOURCES) $(tests_drawtest_SOURCES) \
+	$(tests_guided_filter_SOURCES) \
 	$(tests_resize_filter_pixels_SOURCES) \
 	$(tests_validate_SOURCES) $(tests_wandtest_SOURCES) \
 	$(utilities_magick_SOURCES) \
@@ -2940,7 +2947,8 @@ DIST_SOURCES = $(Magick___lib_libMagick___@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUF
 	$(Magick___tests_morphImages_SOURCES) \
 	$(Magick___tests_readWriteBlob_SOURCES) \
 	$(Magick___tests_readWriteImages_SOURCES) \
-	$(tests_drawtest_SOURCES) $(tests_guided_filter_SOURCES) \
+	$(Magick___tests_retinex_SOURCES) $(tests_drawtest_SOURCES) \
+	$(tests_guided_filter_SOURCES) \
 	$(tests_resize_filter_pixels_SOURCES) \
 	$(tests_validate_SOURCES) $(tests_wandtest_SOURCES) \
 	$(am__utilities_magick_SOURCES_DIST)
@@ -6156,7 +6164,8 @@ MAGICKPP_CHECK_PGRMS_OPT = \
   Magick++/tests/montageImages \
   Magick++/tests/morphImages \
   Magick++/tests/readWriteBlob \
-  Magick++/tests/readWriteImages
+  Magick++/tests/readWriteImages \
+  Magick++/tests/retinex
 
 Magick___demo_analyze_SOURCES = Magick++/demo/analyze.cpp
 Magick___demo_analyze_LDADD = $(MAGICKPP_LDADD)
@@ -6227,6 +6236,9 @@ Magick___tests_readWriteBlob_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 Magick___tests_readWriteImages_SOURCES = Magick++/tests/readWriteImages.cpp
 Magick___tests_readWriteImages_LDADD = $(MAGICKPP_LDADD)
 Magick___tests_readWriteImages_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
+Magick___tests_retinex_SOURCES = Magick++/tests/retinex.cpp
+Magick___tests_retinex_LDADD = $(MAGICKPP_LDADD)
+Magick___tests_retinex_CPPFLAGS = $(MAGICKPP_CPPFLAGS)
 MAGICKPP_LOCAL_TARGETS = www/magick++/index.html
 
 # Where filter modules get installed
@@ -6399,6 +6411,7 @@ TESTS_TESTS = \
   tests/cli/options/limit.tap \
   tests/cli/options/kuwahara.tap \
   tests/cli/options/linear-stretch.tap \
+  tests/cli/options/montage-tile.tap \
   tests/cli/options/morphology.tap \
   tests/cli/coders/mat-compressed.tap \
   tests/cli/coders/miff.tap \
@@ -8518,6 +8531,13 @@ Magick++/tests/readWriteImages-readWriteImages.$(OBJEXT):  \
 Magick++/tests/readWriteImages$(EXEEXT): $(Magick___tests_readWriteImages_OBJECTS) $(Magick___tests_readWriteImages_DEPENDENCIES) $(EXTRA_Magick___tests_readWriteImages_DEPENDENCIES) Magick++/tests/$(am__dirstamp)
 	@rm -f Magick++/tests/readWriteImages$(EXEEXT)
 	$(AM_V_CXXLD)$(CXXLINK) $(Magick___tests_readWriteImages_OBJECTS) $(Magick___tests_readWriteImages_LDADD) $(LIBS)
+Magick++/tests/retinex-retinex.$(OBJEXT):  \
+	Magick++/tests/$(am__dirstamp) \
+	Magick++/tests/$(DEPDIR)/$(am__dirstamp)
+
+Magick++/tests/retinex$(EXEEXT): $(Magick___tests_retinex_OBJECTS) $(Magick___tests_retinex_DEPENDENCIES) $(EXTRA_Magick___tests_retinex_DEPENDENCIES) Magick++/tests/$(am__dirstamp)
+	@rm -f Magick++/tests/retinex$(EXEEXT)
+	$(AM_V_CXXLD)$(CXXLINK) $(Magick___tests_retinex_OBJECTS) $(Magick___tests_retinex_LDADD) $(LIBS)
 tests/api/$(am__dirstamp):
 	@$(MKDIR_P) tests/api
 	@: >>tests/api/$(am__dirstamp)
@@ -8676,6 +8696,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/readWriteImages-readWriteImages.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@Magick++/tests/$(DEPDIR)/retinex-retinex.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-accelerate.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-animate.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-annotate.Plo@am__quote@ # am--include-marker
@@ -12566,6 +12587,20 @@ Magick++/tests/readWriteImages-readWriteImages.obj: Magick++/tests/readWriteImag
 @AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_readWriteImages_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/readWriteImages-readWriteImages.obj `if test -f 'Magick++/tests/readWriteImages.cpp'; then $(CYGPATH_W) 'Magick++/tests/readWriteImages.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/readWriteImages.cpp'; fi`
 
+Magick++/tests/retinex-retinex.o: Magick++/tests/retinex.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_retinex_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -MT Magick++/tests/retinex-retinex.o -MD -MP -MF Magick++/tests/$(DEPDIR)/retinex-retinex.Tpo -c -o Magick++/tests/retinex-retinex.o `test -f 'Magick++/tests/retinex.cpp' || echo '$(srcdir)/'`Magick++/tests/retinex.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) Magick++/tests/$(DEPDIR)/retinex-retinex.Tpo Magick++/tests/$(DEPDIR)/retinex-retinex.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_V_CXX)source='Magick++/tests/retinex.cpp' object='Magick++/tests/retinex-retinex.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_retinex_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/retinex-retinex.o `test -f 'Magick++/tests/retinex.cpp' || echo '$(srcdir)/'`Magick++/tests/retinex.cpp
+
+Magick++/tests/retinex-retinex.obj: Magick++/tests/retinex.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_retinex_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -MT Magick++/tests/retinex-retinex.obj -MD -MP -MF Magick++/tests/$(DEPDIR)/retinex-retinex.Tpo -c -o Magick++/tests/retinex-retinex.obj `if test -f 'Magick++/tests/retinex.cpp'; then $(CYGPATH_W) 'Magick++/tests/retinex.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/retinex.cpp'; fi`
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) Magick++/tests/$(DEPDIR)/retinex-retinex.Tpo Magick++/tests/$(DEPDIR)/retinex-retinex.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_V_CXX)source='Magick++/tests/retinex.cpp' object='Magick++/tests/retinex-retinex.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(Magick___tests_retinex_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -c -o Magick++/tests/retinex-retinex.obj `if test -f 'Magick++/tests/retinex.cpp'; then $(CYGPATH_W) 'Magick++/tests/retinex.cpp'; else $(CYGPATH_W) '$(srcdir)/Magick++/tests/retinex.cpp'; fi`
+
 .cxx.o:
 @am__fastdepCXX_TRUE@	$(AM_V_CXX)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.o$$||'`;\
 @am__fastdepCXX_TRUE@	$(CXXCOMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ $< &&\
@@ -13446,6 +13481,7 @@ distclean: distclean-am
 	-rm -f Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteImages-readWriteImages.Po
+	-rm -f Magick++/tests/$(DEPDIR)/retinex-retinex.Po
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-accelerate.Plo
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-animate.Plo
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-annotate.Plo
@@ -13963,6 +13999,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f Magick++/tests/$(DEPDIR)/morphImages-morphImages.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteBlob-readWriteBlob.Po
 	-rm -f Magick++/tests/$(DEPDIR)/readWriteImages-readWriteImages.Po
+	-rm -f Magick++/tests/$(DEPDIR)/retinex-retinex.Po
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-accelerate.Plo
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-animate.Plo
 	-rm -f MagickCore/$(DEPDIR)/libMagickCore_@MAGICK_MAJOR_VERSION@_@MAGICK_ABI_SUFFIX@_la-annotate.Plo
