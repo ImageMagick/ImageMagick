@@ -50,6 +50,7 @@
 #include "MagickCore/exception-private.h"
 #include "MagickCore/geometry.h"
 #include "MagickCore/image.h"
+#include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
 #include "MagickCore/list.h"
 #include "MagickCore/memory_.h"
@@ -196,6 +197,8 @@ static MagickBooleanType IsBoundsCleared(const Image *image1,
 
   if ((bounds->x < 0) || (bounds->y < 0))
     return(MagickFalse);
+  if (GetPixelAlphaTraits(image2) == UndefinedPixelTrait)
+    return(MagickFalse);  /* an opaque image has no cleared pixels */
   for (y=0; y < (ssize_t) bounds->height; y++)
   {
     p=GetVirtualPixels(image1,bounds->x,bounds->y+y,bounds->width,1,exception);
@@ -216,6 +219,152 @@ static MagickBooleanType IsBoundsCleared(const Image *image1,
   return(y < (ssize_t) bounds->height ? MagickTrue : MagickFalse);
 }
 
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++     G e t C a n v a s B o u n d s                                           %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetCanvasBounds() returns the virtual canvas of an image sequence, as defined
+%  by its first image.  If the virtual canvas size is not set, it is made large
+%  enough to hold the first image at its page offset.
+%
+%  The format of the GetCanvasBounds method is:
+%
+%      RectangleInfo GetCanvasBounds(const Image *image)
+%
+%  A description of each parameter follows:
+%
+%    o image: the first image of the sequence.
+%
+*/
+static RectangleInfo GetCanvasBounds(const Image *image)
+{
+  RectangleInfo
+    bounds;
+
+  bounds=image->page;
+  if (bounds.width == 0)
+    {
+      bounds.width=image->columns;
+      if (bounds.x > 0)
+        bounds.width+=(size_t) bounds.x;
+    }
+  if (bounds.height == 0)
+    {
+      bounds.height=image->rows;
+      if (bounds.y > 0)
+        bounds.height+=(size_t) bounds.y;
+    }
+  bounds.x=0;
+  bounds.y=0;
+  return(bounds);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++     G e t F r a m e B o u n d s                                             %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  GetFrameBounds() returns the area of the canvas that is covered by a frame.
+%  If the frame is completely outside the canvas, the null bounds (see
+%  CompareImagesBounds()) are returned.
+%
+%  The format of the GetFrameBounds method is:
+%
+%      RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
+%
+%  A description of each parameter follows:
+%
+%    o frame: the frame, positioned by its page offset.
+%
+%    o canvas: the canvas the frame is overlaid on.
+%
+*/
+static RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
+{
+  RectangleInfo
+    bounds;
+
+  ssize_t
+    x,
+    y;
+
+  bounds.x=MagickMax(frame->page.x,0);
+  bounds.y=MagickMax(frame->page.y,0);
+  x=MagickMin(frame->page.x+(ssize_t) frame->columns,(ssize_t) canvas->columns);
+  y=MagickMin(frame->page.y+(ssize_t) frame->rows,(ssize_t) canvas->rows);
+  if ((x <= bounds.x) || (y <= bounds.y))
+    {
+      bounds.x=(-1);
+      bounds.y=(-1);
+      bounds.width=1;
+      bounds.height=1;
+      return(bounds);
+    }
+  bounds.width=(size_t) (x-bounds.x);
+  bounds.height=(size_t) (y-bounds.y);
+  return(bounds);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++     A d d I m a g e D e l a y                                               %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  AddImageDelay() adds the time delay of an image to a running total.  The sum
+%  is exact when the tick rates match, otherwise it is rounded to the nearest
+%  tick of the finer rate.
+%
+%  The format of the AddImageDelay method is:
+%
+%      void AddImageDelay(const Image *image,size_t *delay,
+%        ssize_t *ticks_per_second)
+%
+%  A description of each parameter follows:
+%
+%    o image: the image.
+%
+%    o delay: the total delay, in ticks.
+%
+%    o ticks_per_second: the tick rate of the total delay.
+%
+*/
+static void AddImageDelay(const Image *image,size_t *delay,
+  ssize_t *ticks_per_second)
+{
+  double
+    duration;
+
+  if (image->ticks_per_second == *ticks_per_second)
+    {
+      *delay+=image->delay;
+      return;
+    }
+  duration=(double) *delay/(double) MagickMax(*ticks_per_second,1)+
+    (double) image->delay/(double) MagickMax(image->ticks_per_second,1);
+  *ticks_per_second=MagickMax(MagickMax(*ticks_per_second,
+    image->ticks_per_second),1);
+  *delay=CastDoubleToSizeT(duration*(double) *ticks_per_second+0.5);
+}
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
@@ -268,21 +417,7 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   next=GetFirstImageInList(image);
-  bounds=next->page;
-  if (bounds.width == 0)
-    {
-      bounds.width=next->columns;
-      if (bounds.x > 0)
-        bounds.width+=(size_t) bounds.x;
-    }
-  if (bounds.height == 0)
-    {
-      bounds.height=next->rows;
-      if (bounds.y > 0)
-        bounds.height+=(size_t) bounds.y;
-    }
-  bounds.x=0;
-  bounds.y=0;
+  bounds=GetCanvasBounds(next);
   coalesce_image=CloneImage(next,bounds.width,bounds.height,MagickTrue,
     exception);
   if (coalesce_image == (Image *) NULL)
@@ -314,30 +449,20 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
   next=GetNextImageInList(next);
   for ( ; next != (Image *) NULL; next=GetNextImageInList(next))
   {
+    CompositeOperator
+      compose;
+
     const char
       *attribute;
+
+    MagickBooleanType
+      cleared;
 
     /*
       Determine the bounds that was overlaid in the previous image.
     */
     previous=GetPreviousImageInList(next);
-    bounds=previous->page;
-    bounds.width=previous->columns;
-    bounds.height=previous->rows;
-    if (bounds.x < 0)
-      {
-        bounds.width=(size_t) ((ssize_t) bounds.width+bounds.x);
-        bounds.x=0;
-      }
-    if ((bounds.x+(ssize_t) bounds.width) > (ssize_t) coalesce_image->columns)
-      bounds.width=(size_t) ((ssize_t) coalesce_image->columns-bounds.x);
-    if (bounds.y < 0)
-      {
-        bounds.height=(size_t) ((ssize_t) bounds.height+bounds.y);
-        bounds.y=0;
-      }
-    if ((bounds.y+(ssize_t) bounds.height) > (ssize_t) coalesce_image->rows)
-      bounds.height=(size_t) ((ssize_t) coalesce_image->rows-bounds.y);
+    bounds=GetFrameBounds(previous,coalesce_image);
     /*
       Replace the dispose image with the new coalesced image.
     */
@@ -373,14 +498,10 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
     coalesce_image->background_color.alpha_trait=BlendPixelTrait;
     attribute=GetImageProperty(next,"webp:mux-blend",exception);
     if (attribute == (const char *) NULL)
-      (void) CompositeImage(coalesce_image,next,
-        next->alpha_trait != UndefinedPixelTrait ? OverCompositeOp :
-        CopyCompositeOp,MagickTrue,next->page.x,next->page.y,exception);
+      compose=next->alpha_trait != UndefinedPixelTrait ? OverCompositeOp :
+        CopyCompositeOp;
     else
       {
-        CompositeOperator
-          compose;
-
         compose=LocaleCompare(attribute,"AtopBackgroundAlphaBlend") == 0 ?
           OverCompositeOp : CopyCompositeOp;
         /*
@@ -391,9 +512,9 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
             ((coalesce_image->alpha_trait & BlendPixelTrait) == 0))
           (void) SetImageAlphaChannel(coalesce_image,OpaqueAlphaChannel,
             exception);
-        (void) CompositeImage(coalesce_image,next,compose,MagickTrue,
-          next->page.x,next->page.y,exception);
       }
+    (void) CompositeImage(coalesce_image,next,compose,MagickTrue,next->page.x,
+      next->page.y,exception);
     (void) CloneImageProfiles(coalesce_image,next);
     (void) CloneImageProperties(coalesce_image,next);
     (void) CloneImageArtifacts(coalesce_image,next);
@@ -401,7 +522,17 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
     /*
       If a pixel goes opaque to transparent, use background dispose.
     */
-    if (IsBoundsCleared(previous,coalesce_image,&bounds,exception) != MagickFalse)
+    cleared=IsBoundsCleared(previous,coalesce_image,&bounds,exception);
+    if ((cleared == MagickFalse) && (compose == CopyCompositeOp) &&
+        (next->alpha_trait != UndefinedPixelTrait))
+      {
+        /*
+          A frame that replaces the canvas can clear any pixel it covers.
+        */
+        bounds=GetFrameBounds(next,coalesce_image);
+        cleared=IsBoundsCleared(previous,coalesce_image,&bounds,exception);
+      }
+    if (cleared != MagickFalse)
       coalesce_image->dispose=BackgroundDispose;
     else
       coalesce_image->dispose=NoneDispose;
@@ -460,13 +591,12 @@ MagickExport Image *DisposeImages(const Image *images,ExceptionInfo *exception)
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",images->filename);
   image=GetFirstImageInList(images);
-  dispose_image=CloneImage(image,image->page.width,image->page.height,
-    MagickTrue,exception);
+  bounds=GetCanvasBounds(image);
+  dispose_image=CloneImage(image,bounds.width,bounds.height,MagickTrue,
+    exception);
   if (dispose_image == (Image *) NULL)
     return((Image *) NULL);
-  dispose_image->page=image->page;
-  dispose_image->page.x=0;
-  dispose_image->page.y=0;
+  dispose_image->page=bounds;
   dispose_image->dispose=NoneDispose;
   dispose_image->background_color.alpha_trait=BlendPixelTrait;
   dispose_image->background_color.alpha=(MagickRealType) TransparentAlpha;
@@ -496,23 +626,7 @@ MagickExport Image *DisposeImages(const Image *images,ExceptionInfo *exception)
     */
     if (next->dispose == BackgroundDispose)
       {
-        bounds=next->page;
-        bounds.width=next->columns;
-        bounds.height=next->rows;
-        if (bounds.x < 0)
-          {
-            bounds.width=(size_t) ((ssize_t) bounds.width+bounds.x);
-            bounds.x=0;
-          }
-        if ((bounds.x+(ssize_t) bounds.width) > (ssize_t) current_image->columns)
-          bounds.width=(size_t) ((ssize_t) current_image->columns-bounds.x);
-        if (bounds.y < 0)
-          {
-            bounds.height=(size_t) ((ssize_t) bounds.height+bounds.y);
-            bounds.y=0;
-          }
-        if ((bounds.y+(ssize_t) bounds.height) > (ssize_t) current_image->rows)
-          bounds.height=(size_t) ((ssize_t) current_image->rows-bounds.y);
+        bounds=GetFrameBounds(next,current_image);
         ClearBounds(current_image,&bounds,exception);
       }
     /*
@@ -544,8 +658,7 @@ MagickExport Image *DisposeImages(const Image *images,ExceptionInfo *exception)
       (void) CloneImageProfiles(dispose,next);
       (void) CloneImageProperties(dispose,next);
       (void) CloneImageArtifacts(dispose,next);
-      dispose->page.x=0;
-      dispose->page.y=0;
+      dispose->page=dispose_image->page;
       dispose->dispose=next->dispose;
       AppendImageToList(&dispose_images,dispose);
     }
@@ -590,7 +703,8 @@ static MagickBooleanType ComparePixels(const LayerMethod method,
 {
   double
     o1,
-    o2;
+    o2,
+    threshold;
 
   /*
     Any change in pixel values
@@ -601,18 +715,18 @@ static MagickBooleanType ComparePixels(const LayerMethod method,
     OpaqueAlpha;
   o2 = (q->alpha_trait != UndefinedPixelTrait) ? q->alpha : (double)
     OpaqueAlpha;
+  threshold=(double) ((Quantum) (QuantumRange/2));  /* see IsBoundsCleared() */
   /*
     Pixel goes from opaque to transparency.
   */
   if (method == CompareClearLayer)
-    return((MagickBooleanType) ( (o1 >= ((double) QuantumRange/2.0)) &&
-      (o2 < ((double) QuantumRange/2.0)) ) );
+    return((MagickBooleanType) ( (o1 >= threshold) && (o2 < threshold) ) );
   /*
     Overlay would change first pixel by second.
   */
   if (method == CompareOverlayLayer)
     {
-      if (o2 < ((double) QuantumRange/2.0))
+      if (o2 < threshold)
         return MagickFalse;
       return(IsFuzzyEquivalencePixelInfo(p,q) == MagickFalse ? MagickTrue :
         MagickFalse);
@@ -656,22 +770,123 @@ static MagickBooleanType ComparePixels(const LayerMethod method,
 %
 */
 
-static RectangleInfo CompareImagesBounds(const Image *alpha_image,
-  const Image *beta_image,const LayerMethod method,ExceptionInfo *exception)
+static inline MagickBooleanType IsSamePixelLayout(const Image *alpha_image,
+  const Image *beta_image)
+{
+  static const PixelChannel
+    channels[] =
+    {
+      RedPixelChannel,
+      GreenPixelChannel,
+      BluePixelChannel,
+      BlackPixelChannel,
+      AlphaPixelChannel,
+      IndexPixelChannel
+    };
+
+  ssize_t
+    i;
+
+  if ((alpha_image->colorspace != beta_image->colorspace) ||
+      (alpha_image->alpha_trait != beta_image->alpha_trait) ||
+      (GetPixelChannels(alpha_image) != GetPixelChannels(beta_image)))
+    return(MagickFalse);
+  for (i=0; i < (ssize_t) (sizeof(channels)/sizeof(*channels)); i++)
+  {
+    PixelChannel
+      channel;
+
+    channel=channels[i];
+    if ((alpha_image->channel_map[channel].traits !=
+         beta_image->channel_map[channel].traits) ||
+        (alpha_image->channel_map[channel].offset !=
+         beta_image->channel_map[channel].offset))
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+static ssize_t CompareRowBounds(const Image *alpha_image,
+  const Image *beta_image,const LayerMethod method,const ssize_t y,
+  const MagickBooleanType same_layout,const MagickBooleanType edges,
+  ssize_t *left,ssize_t *right,ExceptionInfo *exception)
 {
   const Quantum
-    *p,
-    *q;
+    *magick_restrict p,
+    *magick_restrict q;
 
   PixelInfo
     alpha_pixel,
     beta_pixel;
 
+  size_t
+    alpha_channels,
+    beta_channels;
+
+  ssize_t
+    columns,
+    extent,
+    x;
+
+  /*
+    Extend the left and right bounds with the differences found in a row.  If
+    edges is true, only the pixels outside the current bounds are compared.
+    Return 1 if a difference is found, 0 if not, or -1 on failure.
+  */
+  p=GetVirtualPixels(alpha_image,0,y,alpha_image->columns,1,exception);
+  q=GetVirtualPixels(beta_image,0,y,alpha_image->columns,1,exception);
+  if ((p == (const Quantum *) NULL) || (q == (const Quantum *) NULL))
+    return(-1);
+  alpha_channels=GetPixelChannels(alpha_image);
+  beta_channels=GetPixelChannels(beta_image);
+  if ((same_layout != MagickFalse) &&
+      (memcmp(p,q,alpha_image->columns*alpha_channels*sizeof(*p)) == 0))
+    return(0);
+  GetPixelInfo(alpha_image,&alpha_pixel);
+  GetPixelInfo(beta_image,&beta_pixel);
+  columns=(ssize_t) alpha_image->columns;
+  extent=edges != MagickFalse ? *left : columns;
+  for (x=0; x < extent; x++)
+  {
+    GetPixelInfoPixel(alpha_image,p+(size_t) x*alpha_channels,&alpha_pixel);
+    GetPixelInfoPixel(beta_image,q+(size_t) x*beta_channels,&beta_pixel);
+    if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
+      break;
+  }
+  if ((x == extent) && (edges == MagickFalse))
+    return(0);
+  if (x < *left)
+    *left=x;
+  if ((edges == MagickFalse) && (x > *right))
+    *right=x;
+  for (x=columns-1; x > *right; x--)
+  {
+    GetPixelInfoPixel(alpha_image,p+(size_t) x*alpha_channels,&alpha_pixel);
+    GetPixelInfoPixel(beta_image,q+(size_t) x*beta_channels,&beta_pixel);
+    if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
+      {
+        *right=x;
+        break;
+      }
+  }
+  return(1);
+}
+
+static RectangleInfo CompareImagesBounds(const Image *alpha_image,
+  const Image *beta_image,const LayerMethod method,ExceptionInfo *exception)
+{
+  MagickBooleanType
+    same_layout;
+
   RectangleInfo
     bounds;
 
   ssize_t
-    x,
+    bottom,
+    left,
+    right,
+    status,
+    top,
     y;
 
   /*
@@ -680,95 +895,63 @@ static RectangleInfo CompareImagesBounds(const Image *alpha_image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       alpha_image->filename);
-  GetPixelInfo(alpha_image,&alpha_pixel);
-  GetPixelInfo(beta_image,&beta_pixel);
-  for (x=0; x < (ssize_t) alpha_image->columns; x++)
+  bounds.x=(-1);
+  bounds.y=(-1);
+  bounds.width=1;
+  bounds.height=1;
+  if ((method == CompareClearLayer) &&
+      (beta_image->alpha_trait == UndefinedPixelTrait))
+    return(bounds);  /* an opaque image has no cleared pixels */
+  same_layout=IsSamePixelLayout(alpha_image,beta_image);
+  left=(ssize_t) alpha_image->columns;
+  right=(-1);
+  status=0;
+  /*
+    Find the first and last rows that differ.
+  */
+  for (top=0; top < (ssize_t) alpha_image->rows; top++)
   {
-    p=GetVirtualPixels(alpha_image,x,0,1,alpha_image->rows,exception);
-    q=GetVirtualPixels(beta_image,x,0,1,beta_image->rows,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      break;
-    for (y=0; y < (ssize_t) alpha_image->rows; y++)
-    {
-      GetPixelInfoPixel(alpha_image,p,&alpha_pixel);
-      GetPixelInfoPixel(beta_image,q,&beta_pixel);
-      if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
-        break;
-      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
-      q+=(ptrdiff_t) GetPixelChannels(beta_image);
-    }
-    if (y < (ssize_t) alpha_image->rows)
+    status=CompareRowBounds(alpha_image,beta_image,method,top,same_layout,
+      MagickFalse,&left,&right,exception);
+    if (status != 0)
       break;
   }
-  if (x >= (ssize_t) alpha_image->columns)
+  if (status == 0)
+    return(bounds);  /* images are identical, return a null image */
+  for (bottom=(ssize_t) alpha_image->rows-1; bottom > top; bottom--)
+  {
+    if (status < 0)
+      break;
+    status=CompareRowBounds(alpha_image,beta_image,method,bottom,same_layout,
+      MagickFalse,&left,&right,exception);
+    if (status != 0)
+      break;
+  }
+  /*
+    The rows in between can only extend the left and right bounds.
+  */
+  for (y=top+1; (y < bottom) && (status >= 0); y++)
+  {
+    if ((left == 0) && (right == (ssize_t) alpha_image->columns-1))
+      break;
+    status=CompareRowBounds(alpha_image,beta_image,method,y,same_layout,
+      MagickTrue,&left,&right,exception);
+  }
+  if (status < 0)
     {
       /*
-        Images are identical, return a null image.
+        Pixels are not available, assume the images differ everywhere.
       */
-      bounds.x=-1;
-      bounds.y=-1;
-      bounds.width=1;
-      bounds.height=1;
+      bounds.x=0;
+      bounds.y=0;
+      bounds.width=alpha_image->columns;
+      bounds.height=alpha_image->rows;
       return(bounds);
     }
-  bounds.x=x;
-  for (x=(ssize_t) alpha_image->columns-1; x >= 0; x--)
-  {
-    p=GetVirtualPixels(alpha_image,x,0,1,alpha_image->rows,exception);
-    q=GetVirtualPixels(beta_image,x,0,1,beta_image->rows,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      break;
-    for (y=0; y < (ssize_t) alpha_image->rows; y++)
-    {
-      GetPixelInfoPixel(alpha_image,p,&alpha_pixel);
-      GetPixelInfoPixel(beta_image,q,&beta_pixel);
-      if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
-        break;
-      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
-      q+=(ptrdiff_t) GetPixelChannels(beta_image);
-    }
-    if (y < (ssize_t) alpha_image->rows)
-      break;
-  }
-  bounds.width=(size_t) (x-bounds.x+1);
-  for (y=0; y < (ssize_t) alpha_image->rows; y++)
-  {
-    p=GetVirtualPixels(alpha_image,0,y,alpha_image->columns,1,exception);
-    q=GetVirtualPixels(beta_image,0,y,beta_image->columns,1,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      break;
-    for (x=0; x < (ssize_t) alpha_image->columns; x++)
-    {
-      GetPixelInfoPixel(alpha_image,p,&alpha_pixel);
-      GetPixelInfoPixel(beta_image,q,&beta_pixel);
-      if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
-        break;
-      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
-      q+=(ptrdiff_t) GetPixelChannels(beta_image);
-    }
-    if (x < (ssize_t) alpha_image->columns)
-      break;
-  }
-  bounds.y=y;
-  for (y=(ssize_t) alpha_image->rows-1; y >= 0; y--)
-  {
-    p=GetVirtualPixels(alpha_image,0,y,alpha_image->columns,1,exception);
-    q=GetVirtualPixels(beta_image,0,y,beta_image->columns,1,exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      break;
-    for (x=0; x < (ssize_t) alpha_image->columns; x++)
-    {
-      GetPixelInfoPixel(alpha_image,p,&alpha_pixel);
-      GetPixelInfoPixel(beta_image,q,&beta_pixel);
-      if (ComparePixels(method,&alpha_pixel,&beta_pixel) != MagickFalse)
-        break;
-      p+=(ptrdiff_t) GetPixelChannels(alpha_image);
-      q+=(ptrdiff_t) GetPixelChannels(beta_image);
-    }
-    if (x < (ssize_t) alpha_image->columns)
-      break;
-  }
-  bounds.height=(size_t) (y-bounds.y+1);
+  bounds.x=left;
+  bounds.y=top;
+  bounds.width=(size_t) (right-left+1);
+  bounds.height=(size_t) (bottom-top+1);
   return(bounds);
 }
 
@@ -819,7 +1002,8 @@ MagickExport Image *CompareImagesLayers(const Image *image,
     *layers;
 
   RectangleInfo
-    *bounds;
+    *bounds,
+    canvas;
 
   const Image
     *next;
@@ -847,8 +1031,8 @@ MagickExport Image *CompareImagesLayers(const Image *image,
   /*
     Set up first comparison images.
   */
-  image_a=CloneImage(next,next->page.width,next->page.height,
-    MagickTrue,exception);
+  canvas=GetCanvasBounds(next);
+  image_a=CloneImage(next,canvas.width,canvas.height,MagickTrue,exception);
   if (image_a == (Image *) NULL)
     {
       bounds=(RectangleInfo *) RelinquishMagickMemory(bounds);
@@ -857,9 +1041,7 @@ MagickExport Image *CompareImagesLayers(const Image *image,
   image_a->background_color.alpha_trait=BlendPixelTrait;
   image_a->background_color.alpha=(MagickRealType) TransparentAlpha;
   (void) SetImageBackgroundColor(image_a,exception);
-  image_a->page=next->page;
-  image_a->page.x=0;
-  image_a->page.y=0;
+  image_a->page=canvas;
   (void) CompositeImage(image_a,next,CopyCompositeOp,MagickTrue,next->page.x,
     next->page.y,exception);
   /*
@@ -1009,11 +1191,16 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
 
   MagickBooleanType
     add_frames,
+    merge_delay,
     try_cleared,
     cleared;
 
+  size_t
+    delay;
+
   ssize_t
-    i;
+    i,
+    ticks_per_second;
 
   assert(image != (const Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -1167,8 +1354,12 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
           It is useless if the previous image already clears pixels correctly.
           This method will always clear all the pixels that need to be cleared.
         */
-        dup_bounds.width=dup_bounds.height=0; /* no dup, no pixel added */
         if ( add_frames )
+          dup_bounds=CompareImagesBounds(curr->previous,curr,CompareClearLayer,
+            exception);
+        if ( !add_frames || dup_bounds.x < 0 )
+          dup_bounds.width=dup_bounds.height=0; /* no dup, no pixel added */
+        else
           {
             dup_image=CloneImage(curr->previous,0,0,MagickTrue,exception);
             if (dup_image == (Image *) NULL)
@@ -1179,7 +1370,6 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
                 return((Image *) NULL);
               }
             dup_image->background_color.alpha_trait=BlendPixelTrait;
-            dup_bounds=CompareImagesBounds(dup_image,curr,CompareClearLayer,exception);
             ClearBounds(dup_image,&dup_bounds,exception);
             try_bounds=CompareImagesBounds(dup_image,curr,CompareAnyLayer,exception);
             if ( cleared ||
@@ -1394,6 +1584,9 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
   sans_exception=AcquireExceptionInfo();
   i=0;
   curr=GetFirstImageInList(image);
+  merge_delay=MagickFalse;
+  delay=0;
+  ticks_per_second=curr->ticks_per_second;
   optimized_image=NewImageList();
   while ( curr != (const Image *) NULL )
   {
@@ -1401,30 +1594,47 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
     if (prev_image == (Image *) NULL)
       break;
     prev_image->background_color.alpha_trait=BlendPixelTrait;
-    if ( disposals[i] == DelDispose ) {
-      size_t duration = 0;
-      while ( disposals[i] == DelDispose ) {
-        duration +=(size_t) (curr->delay*1000*
-          MagickSafeReciprocal((double) curr->ticks_per_second));
-        curr=GetNextImageInList(curr);
-        i++;
-      }
-      duration += (size_t)(curr->delay*1000*
-        MagickSafeReciprocal((double) curr->ticks_per_second));
-      prev_image->ticks_per_second = 100L;
-      prev_image->delay = duration*(size_t) prev_image->ticks_per_second/1000;
+    while ( disposals[i] == DelDispose )
+    {
+      /*
+        Frame is removed, its delay is added to the next frame displayed.
+      */
+      if (merge_delay == MagickFalse)
+        {
+          delay=0;
+          ticks_per_second=curr->ticks_per_second;
+          merge_delay=MagickTrue;
+        }
+      AddImageDelay(curr,&delay,&ticks_per_second);
+      curr=GetNextImageInList(curr);
+      i++;
     }
     bgnd_image=CropImage(prev_image,&bounds[i],sans_exception);
     prev_image=DestroyImage(prev_image);
     if (bgnd_image == (Image *) NULL)
-      break;
+      {
+        InheritException(exception,sans_exception);
+        break;
+      }
     bgnd_image->dispose=disposals[i];
     if ( disposals[i] == DupDispose ) {
+      /*
+        The duplicate that follows is displayed for the delay period.
+      */
       bgnd_image->delay=0;
       bgnd_image->dispose=NoneDispose;
     }
     else
-      curr=GetNextImageInList(curr);
+      {
+        if (merge_delay != MagickFalse)
+          {
+            AddImageDelay(curr,&delay,&ticks_per_second);
+            bgnd_image->delay=delay;
+            bgnd_image->ticks_per_second=ticks_per_second;
+            merge_delay=MagickFalse;
+          }
+        curr=GetNextImageInList(curr);
+      }
     AppendImageToList(&optimized_image,bgnd_image);
     i++;
   }
@@ -1546,6 +1756,9 @@ MagickExport void OptimizeImageTransparency(const Image *image,
   Image
     *next;
 
+  RectangleInfo
+    bounds;
+
   /*
     Run the image through the animation sequence
   */
@@ -1556,19 +1769,20 @@ MagickExport void OptimizeImageTransparency(const Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   next=GetFirstImageInList(image);
-  dispose_image=CloneImage(next,next->page.width,next->page.height,
-    MagickTrue,exception);
+  bounds=GetCanvasBounds(next);
+  dispose_image=CloneImage(next,bounds.width,bounds.height,MagickTrue,
+    exception);
   if (dispose_image == (Image *) NULL)
     return;
-  dispose_image->page=next->page;
-  dispose_image->page.x=0;
-  dispose_image->page.y=0;
+  dispose_image->page=bounds;
   dispose_image->dispose=NoneDispose;
   dispose_image->background_color.alpha_trait=BlendPixelTrait;
   dispose_image->background_color.alpha=(MagickRealType) TransparentAlpha;
   (void) SetImageBackgroundColor(dispose_image,exception);
-
-  while ( next != (Image *) NULL )
+  /*
+    The disposal of the last frame is not needed.
+  */
+  while (GetNextImageInList(next) != (Image *) NULL)
   {
     Image
       *current_image;
@@ -1592,25 +1806,7 @@ MagickExport void OptimizeImageTransparency(const Image *image,
     */
     if (next->dispose == BackgroundDispose)
       {
-        RectangleInfo
-          bounds=next->page;
-
-        bounds.width=next->columns;
-        bounds.height=next->rows;
-        if (bounds.x < 0)
-          {
-            bounds.width=(size_t) ((ssize_t) bounds.width+bounds.x);
-            bounds.x=0;
-          }
-        if ((bounds.x+(ssize_t) bounds.width) > (ssize_t) current_image->columns)
-          bounds.width=(size_t) ((ssize_t) current_image->columns-bounds.x);
-        if (bounds.y < 0)
-          {
-            bounds.height=(size_t) ((ssize_t) bounds.height+bounds.y);
-            bounds.y=0;
-          }
-        if ((bounds.y+(ssize_t) bounds.height) > (ssize_t) current_image->rows)
-          bounds.height=(size_t) ((ssize_t) current_image->rows-bounds.y);
+        bounds=GetFrameBounds(next,current_image);
         ClearBounds(current_image,&bounds,exception);
       }
     if (next->dispose != PreviousDispose)
@@ -1622,12 +1818,11 @@ MagickExport void OptimizeImageTransparency(const Image *image,
       current_image=DestroyImage(current_image);
 
     /*
-      Optimize Transparency of the next frame (if present)
+      Optimize Transparency of the next frame
     */
     next=GetNextImageInList(next);
-    if (next != (Image *) NULL)
-      (void) CompositeImage(next,dispose_image,ChangeMaskCompositeOp,
-        MagickTrue,-(next->page.x),-(next->page.y),exception);
+    (void) CompositeImage(next,dispose_image,ChangeMaskCompositeOp,MagickTrue,
+      -(next->page.x),-(next->page.y),exception);
   }
   dispose_image=DestroyImage(dispose_image);
   return;
@@ -1693,14 +1888,16 @@ MagickExport void RemoveDuplicateLayers(Image **images,ExceptionInfo *exception)
           Two images are the same, merge time delays and delete one.
         */
         size_t
-          duration;
+          delay;
 
-        duration=CastDoubleToSizeT(1000.0*image->delay*
-          MagickSafeReciprocal((double) image->ticks_per_second));
-        duration+=CastDoubleToSizeT(1000.0*next->delay*
-          MagickSafeReciprocal((double) next->ticks_per_second));
-        next->ticks_per_second=100L;
-        next->delay=duration*(size_t) next->ticks_per_second/1000;
+        ssize_t
+          ticks_per_second;
+
+        delay=image->delay;
+        ticks_per_second=image->ticks_per_second;
+        AddImageDelay(next,&delay,&ticks_per_second);
+        next->delay=delay;
+        next->ticks_per_second=ticks_per_second;
         next->iterations=image->iterations;
         *images=image;
         (void) DeleteImageFromList(images);
@@ -1895,11 +2092,9 @@ MagickExport void CompositeLayers(Image *destination,
         CompositeCanvas(destination, compose, source, x_offset, y_offset,
           exception);
         /* copy source image attributes ? */
-        if ( source->next != (Image *) NULL )
-          {
-            destination->delay=source->delay;
-            destination->iterations=source->iterations;
-          }
+        destination->delay=source->delay;
+        destination->ticks_per_second=source->ticks_per_second;
+        destination->iterations=source->iterations;
         source=GetNextImageInList(source);
         while (source != (Image *) NULL)
         {
@@ -1915,6 +2110,7 @@ MagickExport void CompositeLayers(Image *destination,
           CompositeCanvas(destination,compose,source,x_offset,y_offset,
             exception);
           destination->delay=source->delay;
+          destination->ticks_per_second=source->ticks_per_second;
           destination->iterations=source->iterations;
           source=GetNextImageInList(source);
         }
