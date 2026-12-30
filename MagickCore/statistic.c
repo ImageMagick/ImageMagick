@@ -3258,7 +3258,8 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
           pixel;
 
         pixels=p+(ssize_t) GetPixelChannels(image)*x;
-        if (GetPixelWriteMask(image,pixels+center) <= (QuantumRange/2))
+        if (((image->channels & WriteMaskChannel) != 0) &&
+            (GetPixelWriteMask(image,pixels+center) >= QuantumRange))
           SetPixelChannel(statistic_image,channel,pixels[center+i],q+
             (ssize_t) GetPixelChannels(statistic_image)*x);
         else
