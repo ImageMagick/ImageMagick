@@ -2770,7 +2770,7 @@ static unsigned short ReadDCMShort(DCMStreamInfo *stream_info,Image *image)
     low;
 
   if (stream_info->pixels == (unsigned char *) NULL)
-    return(ReadBlobLSBShort(image));
+    return(ReadBlobShort(image));
   /*
     Operands of '|' are unsequenced in C: read the bytes in explicit order.
   */
@@ -2953,22 +2953,14 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
       if (info->samples_per_pixel == 1)
         {
           int
+            offset,
             pixel_value;
 
           if (info->bytes_per_pixel == 1)
-            pixel_value=info->polarity != MagickFalse ?
-              ((int) info->max_value-ReadDCMByte(stream_info,image)) :
-              ReadDCMByte(stream_info,image);
+            pixel_value=ReadDCMByte(stream_info,image);
           else
             if ((info->bits_allocated != 12) || (info->significant_bits != 12))
-              {
-                if (info->signed_data != 0)
-                  pixel_value=ReadDCMSignedShort(stream_info,image);
-                else
-                  pixel_value=(int) ReadDCMShort(stream_info,image);
-                if (info->polarity != MagickFalse)
-                  pixel_value=(int)info->max_value-pixel_value;
-              }
+              pixel_value=(int) ReadDCMShort(stream_info,image);
             else
               {
                 if ((i & 0x01) != 0)
@@ -2986,9 +2978,18 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
                   }
                 i++;
               }
+          pixel_value&=(int) info->mask;
+          offset=0;
           if (info->signed_data == 1)
-            pixel_value-=32767;
-          index=pixel_value;
+            {
+              /*
+                Two's complement in the stored bits.
+              */
+              offset=(int) ((info->max_value+1)/2);
+              if (pixel_value >= offset)
+                pixel_value-=2*offset;
+            }
+          index=pixel_value+offset;
           if (info->rescale != MagickFalse)
             {
               double
@@ -2996,8 +2997,9 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
 
               scaled_value=pixel_value*info->rescale_slope+
                 info->rescale_intercept;
-              index=CastDoubleToInt(scaled_value);
-              if (info->window_width != 0)
+              if (info->window_width == 0)
+                scaled_value+=offset;
+              else
                 {
                   double
                     window_max,
@@ -3008,17 +3010,20 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
                   window_max=floor(info->window_center+
                     (info->window_width-1.0)/2.0+0.5);
                   if (scaled_value <= window_min)
-                    index=0;
+                    scaled_value=0.0;
                   else
                     if (scaled_value > window_max)
-                      index=CastDoubleToInt((double) info->max_value);
+                      scaled_value=(double) info->max_value;
                     else
-                      index=CastDoubleToInt((double) info->max_value*(((
-                        scaled_value-info->window_center-0.5)*
-                        MagickSafeReciprocal(info->window_width-1.0))+0.5));
+                      scaled_value=(double) info->max_value*(((scaled_value-
+                        info->window_center+0.5)*MagickSafeReciprocal(
+                        info->window_width-1.0))+0.5);
                 }
+              index=CastDoubleToInt(MagickMin(MagickMax(scaled_value,0.0),
+                (double) info->max_value));
             }
-          index&=(ssize_t) info->mask;
+          if (info->polarity != MagickFalse)
+            index=(int) info->max_value-index;
           index=(int) ConstrainColormapIndex(image,(ssize_t) index,exception);
           SetPixelIndex(image,(Quantum) index,q);
           pixel.red=(unsigned int) image->colormap[index].red;
