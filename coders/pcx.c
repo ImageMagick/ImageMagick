@@ -547,13 +547,13 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
               for (x=0; x < ((ssize_t) image->columns-7); x+=8)
               {
                 for (bit=7; bit >= 0; bit--)
-                  *r++=(unsigned char) ((*p) & (0x01 << bit) ? 0x00 : 0x01);
+                  *r++=(unsigned char) ((*p) & (0x01 << bit) ? 0x01 : 0x00);
                 p++;
               }
               if ((image->columns % 8) != 0)
                 {
                   for (bit=7; bit >= (ssize_t) (8-(image->columns % 8)); bit--)
-                    *r++=(unsigned char) ((*p) & (0x01 << bit) ? 0x00 : 0x01);
+                    *r++=(unsigned char) ((*p) & (0x01 << bit) ? 0x01 : 0x00);
                   p++;
                 }
               break;
@@ -1041,7 +1041,16 @@ static MagickBooleanType WritePCXImage(const ImageInfo *image_info,Image *image,
       }
     (void) memset(pcx_colormap,0,3*256*sizeof(*pcx_colormap));
     q=pcx_colormap;
-    if ((image->storage_class == PseudoClass) && (image->colors <= 256))
+    if ((pcx_info.bits_per_pixel == 1) && (pcx_info.planes == 1))
+      {
+        /*
+          Monochrome: 0 is black and 1 is white.
+        */
+        pcx_colormap[3]=255;
+        pcx_colormap[4]=255;
+        pcx_colormap[5]=255;
+      }
+    else if ((image->storage_class == PseudoClass) && (image->colors <= 256))
       for (i=0; i < (ssize_t) image->colors; i++)
       {
         *q++=ScaleQuantumToChar((Quantum) image->colormap[i].red);
@@ -1248,7 +1257,7 @@ static MagickBooleanType WritePCXImage(const ImageInfo *image_info,Image *image,
               for (x=0; x < (ssize_t) image->columns; x++)
               {
                 byte<<=1;
-                if (GetPixelLuma(image,p) < ((double) QuantumRange/2.0))
+                if (GetPixelLuma(image,p) >= ((double) QuantumRange/2.0))
                   byte|=0x01;
                 bit++;
                 if (bit == 8)
