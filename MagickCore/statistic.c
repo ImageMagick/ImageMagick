@@ -133,70 +133,49 @@
 %
 */
 
-typedef struct _PixelChannels
+typedef struct _PixelIntensity
 {
   double
-    channel[MaxPixelChannels];
-} PixelChannels;
+    intensity;
 
-static PixelChannels **DestroyPixelTLS(const Image *magick_unused(images),PixelChannels **pixels)
+  ssize_t
+    index;
+} PixelIntensity;
+
+static void **DestroyPixelTLS(void **pixels)
 {
   ssize_t
     i;
 
-  magick_unreferenced(images);
-  assert(pixels != (PixelChannels **) NULL);
-  for (i=0; pixels[i] != (PixelChannels *) NULL; i++)
-    pixels[i]=(PixelChannels *) RelinquishMagickMemory(pixels[i]);
-  pixels=(PixelChannels **) RelinquishMagickMemory(pixels);
+  assert(pixels != (void **) NULL);
+  for (i=0; pixels[i] != (void *) NULL; i++)
+    pixels[i]=RelinquishMagickMemory(pixels[i]);
+  pixels=(void **) RelinquishMagickMemory(pixels);
   return(pixels);
 }
 
-static PixelChannels **AcquirePixelTLS(const Image *images,size_t *number_slots)
+static void **AcquirePixelTLS(const size_t count,const size_t quantum,
+  size_t *number_slots)
 {
-  const Image
-    *next;
-
-  PixelChannels
-    **pixels;
-
   ssize_t
     i;
 
-  size_t
-    columns,
-    number_images,
-    rows;
+  void
+    **pixels;
 
-  number_images=GetImageListLength(images);
-  rows=GetMagickThreadSlotCount(sizeof(*pixels));
-  *number_slots=rows;
-  rows=MagickMax(number_images,rows);
-  if (rows > (size_t) (MAGICK_SSIZE_MAX/sizeof(*pixels)-1))
-    return((PixelChannels **) NULL);
-  pixels=(PixelChannels **) AcquireQuantumMemory(rows+1,sizeof(*pixels));
-  if (pixels == (PixelChannels **) NULL)
-    return((PixelChannels **) NULL);
-  (void) memset(pixels,0,(rows+1)*sizeof(*pixels));
-  columns=MagickMax(number_images,MaxPixelChannels);
-  for (next=images; next != (Image *) NULL; next=next->next)
-    columns=MagickMax(next->columns,columns);
-  for (i=0; i < (ssize_t) rows; i++)
+  /*
+    One uninitialized buffer of count*quantum bytes for each thread slot.
+  */
+  *number_slots=GetMagickThreadSlotCount(sizeof(*pixels));
+  pixels=(void **) AcquireQuantumMemory(*number_slots+1,sizeof(*pixels));
+  if (pixels == (void **) NULL)
+    return((void **) NULL);
+  (void) memset(pixels,0,(*number_slots+1)*sizeof(*pixels));
+  for (i=0; i < (ssize_t) *number_slots; i++)
   {
-    ssize_t
-      j;
-
-    pixels[i]=(PixelChannels *) AcquireQuantumMemory(columns,sizeof(**pixels));
-    if (pixels[i] == (PixelChannels *) NULL)
-      return(DestroyPixelTLS(images,pixels));
-    for (j=0; j < (ssize_t) columns; j++)
-    {
-      ssize_t
-        k;
-
-      for (k=0; k < MaxPixelChannels; k++)
-        pixels[i][j].channel[k]=0.0;
-    }
+    pixels[i]=AcquireQuantumMemory(count,quantum);
+    if (pixels[i] == (void *) NULL)
+      return(DestroyPixelTLS(pixels));
   }
   return(pixels);
 }
@@ -226,22 +205,21 @@ extern "C" {
 
 static int IntensityCompare(const void *x,const void *y)
 {
-  const PixelChannels
-    *color_1,
-    *color_2;
+  const PixelIntensity
+    *pixel_1,
+    *pixel_2;
 
-  double
-    distance;
-
-  ssize_t
-    i;
-
-  color_1=(const PixelChannels *) x;
-  color_2=(const PixelChannels *) y;
-  distance=0.0;
-  for (i=0; i < MaxPixelChannels; i++)
-    distance+=color_1->channel[i]-(double) color_2->channel[i];
-  return(distance < 0.0 ? -1 : distance > 0.0 ? 1 : 0);
+  /*
+    Order by intensity, then by position in the image sequence.
+  */
+  pixel_1=(const PixelIntensity *) x;
+  pixel_2=(const PixelIntensity *) y;
+  if (pixel_1->intensity < pixel_2->intensity)
+    return(-1);
+  if (pixel_1->intensity > pixel_2->intensity)
+    return(1);
+  return(pixel_1->index < pixel_2->index ? -1 : pixel_1->index >
+    pixel_2->index ? 1 : 0);
 }
 
 #if defined(__cplusplus) || defined(c_plusplus)
@@ -489,9 +467,6 @@ MagickExport Image *EvaluateImages(const Image *images,
   MagickOffsetType
     progress;
 
-  PixelChannels
-    **magick_restrict evaluate_pixels;
-
   RandomInfo
     **magick_restrict random_info;
 
@@ -502,6 +477,9 @@ MagickExport Image *EvaluateImages(const Image *images,
   ssize_t
     n,
     y;
+
+  void
+    **evaluate_pixels;
 
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   unsigned long
@@ -528,8 +506,13 @@ MagickExport Image *EvaluateImages(const Image *images,
       return((Image *) NULL);
     }
   number_images=GetImageListLength(images);
-  evaluate_pixels=AcquirePixelTLS(images,&number_slots);
-  if (evaluate_pixels == (PixelChannels **) NULL)
+  if (op == MedianEvaluateOperator)
+    evaluate_pixels=AcquirePixelTLS(number_images,sizeof(PixelIntensity),
+      &number_slots);
+  else
+    evaluate_pixels=AcquirePixelTLS(image->columns,GetPixelChannels(image)*
+      sizeof(double),&number_slots);
+  if (evaluate_pixels == (void **) NULL)
     {
       image=DestroyImage(image);
       (void) ThrowMagickException(exception,GetMagickModule(),
@@ -541,7 +524,7 @@ MagickExport Image *EvaluateImages(const Image *images,
   if (image_view == (CacheView **) NULL)
     {
       image=DestroyImage(image);
-      evaluate_pixels=DestroyPixelTLS(images,evaluate_pixels);
+      evaluate_pixels=DestroyPixelTLS(evaluate_pixels);
       (void) ThrowMagickException(exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",images->filename);
       return(image);
@@ -575,7 +558,7 @@ MagickExport Image *EvaluateImages(const Image *images,
         const Quantum
           **p;
 
-        PixelChannels
+        PixelIntensity
           *evaluate_pixel;
 
         Quantum
@@ -610,20 +593,24 @@ MagickExport Image *EvaluateImages(const Image *images,
             status=MagickFalse;
             continue;
           }
-        evaluate_pixel=evaluate_pixels[id];
+        evaluate_pixel=(PixelIntensity *) evaluate_pixels[id];
         for (x=0; x < (ssize_t) image->columns; x++)
         {
           const Image
             *next;
 
           ssize_t
-            i;
+            i,
+            k;
 
+          /*
+            Rank the images by the intensity of this pixel.
+          */
           next=images;
           for (j=0; j < (ssize_t) number_images; j++)
           {
-            for (i=0; i < MaxPixelChannels; i++)
-              evaluate_pixel[j].channel[i]=0.0;
+            evaluate_pixel[j].intensity=0.0;
+            evaluate_pixel[j].index=j;
             for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
             {
               PixelChannel channel = GetPixelChannelChannel(image,i);
@@ -632,20 +619,33 @@ MagickExport Image *EvaluateImages(const Image *images,
               if (((traits & UpdatePixelTrait) == 0) ||
                   ((evaluate_traits & UpdatePixelTrait) == 0))
                 continue;
-              evaluate_pixel[j].channel[i]=ApplyEvaluateOperator(random_info[id],
-                GetPixelChannel(next,channel,p[j]),op,evaluate_pixel[j].channel[i]);
+              evaluate_pixel[j].intensity+=(double) GetPixelChannel(next,
+                channel,p[j]);
             }
-            p[j]+=(ptrdiff_t) GetPixelChannels(next);
             next=GetNextImageInList(next);
           }
-          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),IntensityCompare);
+          qsort((void *) evaluate_pixel,number_images,sizeof(*evaluate_pixel),
+            IntensityCompare);
+          k=evaluate_pixel[number_images/2].index;
+          next=images;
+          for (j=0; j < k; j++)
+            next=GetNextImageInList(next);
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            if ((traits & UpdatePixelTrait) == 0)
+            PixelTrait traits = GetPixelChannelTraits(next,channel);
+            PixelTrait evaluate_traits = GetPixelChannelTraits(image,channel);
+            if ((evaluate_traits & UpdatePixelTrait) == 0)
               continue;
-            q[i]=ClampToQuantum(evaluate_pixel[number_images/2].channel[i]);
+            q[i]=(Quantum) 0;
+            if ((traits & UpdatePixelTrait) != 0)
+              q[i]=ClampToQuantum((double) GetPixelChannel(next,channel,p[k]));
+          }
+          next=images;
+          for (j=0; j < (ssize_t) number_images; j++)
+          {
+            p[j]+=(ptrdiff_t) GetPixelChannels(next);
+            next=GetNextImageInList(next);
           }
           q+=(ptrdiff_t) GetPixelChannels(image);
         }
@@ -687,8 +687,9 @@ MagickExport Image *EvaluateImages(const Image *images,
         const Quantum
           **p;
 
-        PixelChannels
-          *evaluate_pixel;
+        double
+          *evaluate_pixel,
+          *evaluate_row;
 
         Quantum
           *magick_restrict q;
@@ -726,16 +727,20 @@ MagickExport Image *EvaluateImages(const Image *images,
             status=MagickFalse;
             continue;
           }
-        evaluate_pixel=evaluate_pixels[id];
-        for (j=0; j < (ssize_t) image->columns; j++)
-          for (i=0; i < MaxPixelChannels; i++)
-            evaluate_pixel[j].channel[i]=0.0;
+        evaluate_row=(double *) evaluate_pixels[id];
+        for (x=0; x < ((ssize_t) image->columns*(ssize_t)
+             GetPixelChannels(image)); x++)
+          evaluate_row[x]=0.0;
         next=images;
         for (j=0; j < (ssize_t) number_images; j++)
         {
+          evaluate_pixel=evaluate_row;
           for (x=0; x < (ssize_t) image->columns; x++)
           {
-            for (i=0; i < (ssize_t) GetPixelChannels(next); i++)
+            /*
+              The images may differ in their channels, visit those of the result.
+            */
+            for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
             {
               PixelChannel channel = GetPixelChannelChannel(image,i);
               PixelTrait traits = GetPixelChannelTraits(next,channel);
@@ -746,15 +751,17 @@ MagickExport Image *EvaluateImages(const Image *images,
               /*
                 RMS adds the square of each pixel, also of the first one.
               */
-              evaluate_pixel[x].channel[i]=ApplyEvaluateOperator(random_info[id],
+              evaluate_pixel[i]=ApplyEvaluateOperator(random_info[id],
                 GetPixelChannel(next,channel,p[j]),(j == 0) &&
                 (op != RootMeanSquareEvaluateOperator) ? AddEvaluateOperator :
-                op,evaluate_pixel[x].channel[i]);
+                op,evaluate_pixel[i]);
             }
+            evaluate_pixel+=(ptrdiff_t) GetPixelChannels(image);
             p[j]+=(ptrdiff_t) GetPixelChannels(next);
           }
           next=GetNextImageInList(next);
         }
+        evaluate_pixel=evaluate_row;
         for (x=0; x < (ssize_t) image->columns; x++)
         {
           switch (op)
@@ -762,7 +769,7 @@ MagickExport Image *EvaluateImages(const Image *images,
             case MeanEvaluateOperator:
             {
               for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                evaluate_pixel[x].channel[i]/=(double) number_images;
+                evaluate_pixel[i]/=(double) number_images;
               break;
             }
             case MultiplyEvaluateOperator:
@@ -770,31 +777,28 @@ MagickExport Image *EvaluateImages(const Image *images,
               for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
               {
                 for (j=0; j < ((ssize_t) number_images-1); j++)
-                  evaluate_pixel[x].channel[i]*=QuantumScale;
+                  evaluate_pixel[i]*=QuantumScale;
               }
               break;
             }
             case RootMeanSquareEvaluateOperator:
             {
               for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-                evaluate_pixel[x].channel[i]=sqrt(evaluate_pixel[x].channel[i]/
-                  number_images);
+                evaluate_pixel[i]=sqrt(evaluate_pixel[i]/number_images);
               break;
             }
             default:
               break;
           }
-        }
-        for (x=0; x < (ssize_t) image->columns; x++)
-        {
           for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           {
             PixelChannel channel = GetPixelChannelChannel(image,i);
             PixelTrait traits = GetPixelChannelTraits(image,channel);
             if ((traits & UpdatePixelTrait) == 0)
               continue;
-            q[i]=ClampToQuantum(evaluate_pixel[x].channel[i]);
+            q[i]=ClampToQuantum(evaluate_pixel[i]);
           }
+          evaluate_pixel+=(ptrdiff_t) GetPixelChannels(image);
           q+=(ptrdiff_t) GetPixelChannels(image);
         }
         p=(const Quantum **) RelinquishMagickMemory((void *) p);
@@ -820,7 +824,7 @@ MagickExport Image *EvaluateImages(const Image *images,
     image_view[n]=DestroyCacheView(image_view[n]);
   image_view=(CacheView **) RelinquishMagickMemory(image_view);
   evaluate_view=DestroyCacheView(evaluate_view);
-  evaluate_pixels=DestroyPixelTLS(images,evaluate_pixels);
+  evaluate_pixels=DestroyPixelTLS(evaluate_pixels);
   random_info=DestroyRandomInfoTLS(random_info);
   if (status == MagickFalse)
     image=DestroyImage(image);
@@ -1578,48 +1582,43 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
 
       for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
       {
+        double
+          dx,
+          dy,
+          moment,
+          pixel;
+
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        M11[channel]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
-          QuantumScale*(double) p[i];
-        M11[CompositePixelChannel]+=(x-centroid[channel].x)*(y-
-          centroid[channel].y)*QuantumScale*(double) p[i];
-        M20[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          QuantumScale*(double) p[i];
-        M20[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
-          centroid[channel].x)*QuantumScale*(double) p[i];
-        M02[channel]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
-          QuantumScale*(double) p[i];
-        M02[CompositePixelChannel]+=(y-centroid[channel].y)*(y-
-          centroid[channel].y)*QuantumScale*(double) p[i];
-        M21[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M21[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
-          centroid[channel].x)*(y-centroid[channel].y)*QuantumScale*(double)
-          p[i];
-        M12[channel]+=(x-centroid[channel].x)*(y-centroid[channel].y)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M12[CompositePixelChannel]+=(x-centroid[channel].x)*(y-
-          centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
-          p[i];
-        M22[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (y-centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
-          p[i];
-        M22[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
-          centroid[channel].x)*(y-centroid[channel].y)*(y-centroid[channel].y)*
-          QuantumScale*(double) p[i];
-        M30[channel]+=(x-centroid[channel].x)*(x-centroid[channel].x)*
-          (x-centroid[channel].x)*QuantumScale*(double) p[i];
-        M30[CompositePixelChannel]+=(x-centroid[channel].x)*(x-
-          centroid[channel].x)*(x-centroid[channel].x)*QuantumScale*(double)
-          p[i];
-        M03[channel]+=(y-centroid[channel].y)*(y-centroid[channel].y)*
-          (y-centroid[channel].y)*QuantumScale*(double) p[i];
-        M03[CompositePixelChannel]+=(y-centroid[channel].y)*(y-
-          centroid[channel].y)*(y-centroid[channel].y)*QuantumScale*(double)
-          p[i];
+        dx=x-centroid[channel].x;
+        dy=y-centroid[channel].y;
+        pixel=(double) p[i];
+        moment=dx*dy*QuantumScale*pixel;
+        M11[channel]+=moment;
+        M11[CompositePixelChannel]+=moment;
+        moment=dx*dx*QuantumScale*pixel;
+        M20[channel]+=moment;
+        M20[CompositePixelChannel]+=moment;
+        moment=dy*dy*QuantumScale*pixel;
+        M02[channel]+=moment;
+        M02[CompositePixelChannel]+=moment;
+        moment=dx*dx*dy*QuantumScale*pixel;
+        M21[channel]+=moment;
+        M21[CompositePixelChannel]+=moment;
+        moment=dx*dy*dy*QuantumScale*pixel;
+        M12[channel]+=moment;
+        M12[CompositePixelChannel]+=moment;
+        moment=dx*dx*dy*dy*QuantumScale*pixel;
+        M22[channel]+=moment;
+        M22[CompositePixelChannel]+=moment;
+        moment=dx*dx*dx*QuantumScale*pixel;
+        M30[channel]+=moment;
+        M30[CompositePixelChannel]+=moment;
+        moment=dy*dy*dy*QuantumScale*pixel;
+        M03[channel]+=moment;
+        M03[CompositePixelChannel]+=moment;
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -1638,16 +1637,21 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
   M30[CompositePixelChannel]/=channels;
   for (c=0; c <= MaxPixelChannels; c++)
   {
+    double
+      discriminant,
+      ratio;
+
     /*
       Compute elliptical angle, major and minor axes, eccentricity, & intensity.
+      Rounding may push the minor axis of a collinear shape below zero, or the
+      squared axis ratio of a symmetric one above one: sqrt() returns NaN.
     */
+    discriminant=sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*(M20[c]-M02[c]));
     channel_moments[c].centroid=centroid[c];
     channel_moments[c].ellipse_axis.x=sqrt((2.0*MagickSafeReciprocal(M00[c]))*
-      ((M20[c]+M02[c])+sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*
-       (M20[c]-M02[c]))));
-    channel_moments[c].ellipse_axis.y=sqrt((2.0*MagickSafeReciprocal(M00[c]))*
-      ((M20[c]+M02[c])-sqrt(4.0*M11[c]*M11[c]+(M20[c]-M02[c])*
-       (M20[c]-M02[c]))));
+      ((M20[c]+M02[c])+discriminant));
+    channel_moments[c].ellipse_axis.y=sqrt(MagickMax((2.0*
+      MagickSafeReciprocal(M00[c]))*((M20[c]+M02[c])-discriminant),0.0));
     channel_moments[c].ellipse_angle=RadiansToDegrees(1.0/2.0*atan(2.0*
       M11[c]*MagickSafeReciprocal(M20[c]-M02[c])));
     if ((M20[c]-M02[c]) < 0.0)
@@ -1655,11 +1659,12 @@ MagickExport ChannelMoments *GetImageMoments(const Image *image,
     else
       if ((M11[c] < 0.0) && ((M20[c]-M02[c]) >= 0.0))
         channel_moments[c].ellipse_angle+=180.0;
-    channel_moments[c].ellipse_eccentricity=sqrt(1.0-(
-      channel_moments[c].ellipse_axis.y*
-      channel_moments[c].ellipse_axis.y*MagickSafeReciprocal(
-      channel_moments[c].ellipse_axis.x*
-      channel_moments[c].ellipse_axis.x)));
+    ratio=channel_moments[c].ellipse_axis.y*channel_moments[c].ellipse_axis.y*
+      MagickSafeReciprocal(channel_moments[c].ellipse_axis.x*
+      channel_moments[c].ellipse_axis.x);
+    if ((ratio > 1.0) && (ratio < (1.0+MagickEpsilon)))
+      ratio=1.0;
+    channel_moments[c].ellipse_eccentricity=sqrt(1.0-ratio);
     channel_moments[c].ellipse_intensity=M00[c]*
       MagickSafeReciprocal(MagickPI*channel_moments[c].ellipse_axis.x*
       channel_moments[c].ellipse_axis.y+MagickEpsilon);
@@ -1754,6 +1759,9 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
   const char
     *artifact;
 
+  Image
+    *blur_image;
+
   MagickBooleanType
     status;
 
@@ -1766,6 +1774,9 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
     return((ChannelPerceptualHash *) NULL);
   (void) memset(perceptual_hash,0,(MaxPixelChannels+1UL)*
     sizeof(*perceptual_hash));
+  blur_image=BlurImage(image,0.0,1.0,exception);
+  if (blur_image == (Image *) NULL)
+    return(perceptual_hash);
   artifact=GetImageArtifact(image,"phash:colorspaces");
   if (artifact != (const char *) NULL)
     colorspaces=AcquireString(artifact);
@@ -1795,7 +1806,7 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
     if (colorspace < 0)
       break;
     perceptual_hash[0].colorspace[i]=(ColorspaceType) colorspace;
-    hash_image=BlurImage(image,0.0,1.0,exception);
+    hash_image=CloneImage(blur_image,0,0,MagickTrue,exception);
     if (hash_image == (Image *) NULL)
       break;
     status=TransformImageColorspace(hash_image,(ColorspaceType) colorspace,
@@ -1821,6 +1832,7 @@ MagickExport ChannelPerceptualHash *GetImagePerceptualHash(const Image *image,
     moments=(ChannelMoments *) RelinquishMagickMemory(moments);
   }
   colorspaces=DestroyString(colorspaces);
+  blur_image=DestroyImage(blur_image);
   return(perceptual_hash);
 }
 
@@ -1974,7 +1986,7 @@ MagickExport MagickBooleanType GetImageRange(const Image *image,double *minima,
 %
 */
 
-static ssize_t GetMedianPixel(Quantum *pixels,const size_t n)
+static Quantum GetOrderPixel(Quantum *pixels,const size_t n,const size_t order)
 {
 #define SwapPixels(alpha,beta) \
 { \
@@ -1985,7 +1997,11 @@ static ssize_t GetMedianPixel(Quantum *pixels,const size_t n)
   ssize_t
     low = 0,
     high = (ssize_t) n-1,
-    median = (low+high)/2;
+    k = (ssize_t) order;
+
+  /*
+    Return the pixel of the given (zero-based) rank with a quick select.
+  */
 
   for ( ; ; )
   {
@@ -1995,12 +2011,12 @@ static ssize_t GetMedianPixel(Quantum *pixels,const size_t n)
       mid = (low+high)/2;
 
     if (high <= low)
-      return(median);
+      return(pixels[k]);
     if (high == (low+1))
       {
         if (pixels[low] > pixels[high])
           SwapPixels(pixels[low],pixels[high]);
-        return(median);
+        return(pixels[k]);
       }
     if (pixels[mid] > pixels[high])
       SwapPixels(pixels[mid],pixels[high]);
@@ -2018,25 +2034,38 @@ static ssize_t GetMedianPixel(Quantum *pixels,const size_t n)
       SwapPixels(pixels[l],pixels[h]);
     }
     SwapPixels(pixels[low],pixels[h]);
-    if (h <= median)
+    if (h <= k)
       low=l;
-    if (h >= median)
+    if (h >= k)
       high=h-1;
   }
 }
 
-static inline long double MagickSafeReciprocalLD(const long double x)
+/*
+  The rank of the median within the histogram bin that holds it.
+*/
+static ssize_t GetMedianBin(const double *histogram,const size_t channels,
+  const size_t n,size_t *order)
 {
-  long double
-    sign;
+  size_t
+    rank;
 
-  /*
-    Return 1/x where x is perceptible (not unlimited or infinitesimal).
-  */
-  sign=x < 0.0 ? -1.0 : 1.0;
-  if ((sign*x) >= MagickEpsilon)
-    return(1.0/x);
-  return(sign/MagickEpsilon);
+  ssize_t
+    j;
+
+  rank=(n-1)/2;
+  for (j=0; j < (ssize_t) MaxMap; j++)
+  {
+    size_t
+      count;
+
+    count=(size_t) histogram[(ssize_t) channels*j];
+    if (rank < count)
+      break;
+    rank-=count;
+  }
+  *order=rank;
+  return(j);
 }
 
 MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
@@ -2047,28 +2076,23 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
 
   double
     channels,
-    *histogram;
-
-  long double
-    area;
+    *histogram,
+    median_maxima[MaxPixelChannels] = { 0.0 },
+    median_minima[MaxPixelChannels] = { 0.0 };
 
   MagickStatusType
     status;
-
-  MemoryInfo
-    *median_info;
-
-  Quantum
-    *median;
 
   QuantumAny
     range;
 
   size_t
-    depth;
+    depth,
+    median_order[MaxPixelChannels] = { 0 };
 
   ssize_t
     i,
+    median_bin[MaxPixelChannels],
     y;
 
   assert(image != (Image *) NULL);
@@ -2284,46 +2308,99 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
     for (j=0; j <= (ssize_t) MaxMap; j++)
       if (histogram[(ssize_t) GetPixelChannels(image)*j+i] > 0.0)
         number_bins++;
-    area=MagickSafeReciprocalLD(channel_statistics[channel].area);
-    number_bins=(double) MagickSafeReciprocalLD((long double) log2(number_bins));
+    if (number_bins < 2.0)
+      continue;
     for (j=0; j <= (ssize_t) MaxMap; j++)
     {
       double
-        entropy,
         count;
 
-      count=(double) (area*histogram[(ssize_t) GetPixelChannels(image)*j+i]);
-      entropy=-count*log2(count)*number_bins;
-      if (IsNaN(entropy) != 0)
+      count=histogram[(ssize_t) GetPixelChannels(image)*j+i];
+      if (count <= 0.0)
         continue;
-      channel_statistics[channel].entropy+=(double) entropy;
-      channel_statistics[CompositePixelChannel].entropy+=((double) entropy/
-        GetPixelChannels(image));
+      count/=cs->area;
+      cs->entropy-=count*log2(count);
     }
+    cs->entropy/=log2(number_bins);
   }
-  histogram=(double *) RelinquishMagickMemory(histogram);
-  median_info=AcquireVirtualMemory(image->columns,image->rows*sizeof(*median));
-  if (median_info == (MemoryInfo *) NULL)
-    {
-      channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-        channel_statistics);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
-      return((ChannelStatistics *) NULL);
-    }
-  median=(Quantum *) GetVirtualMemoryBlob(median_info);
+  /*
+    Compute the median of each channel: the histogram tells which bin holds it.
+    A bin usually represents a single pixel value, only when it does not are its
+    pixels collected and searched.
+  */
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
-    size_t
-      n = 0;
-
-    /*
-      Compute median statistics for each channel.
-    */
     PixelChannel channel = GetPixelChannelChannel(image,i);
     PixelTrait traits = GetPixelChannelTraits(image,channel);
-    if ((traits & UpdatePixelTrait) == 0)
+    median_bin[i]=(-1);
+    if (((traits & UpdatePixelTrait) == 0) ||
+        (channel_statistics[channel].area <= 0.0))
       continue;
+    median_bin[i]=GetMedianBin(histogram+i,GetPixelChannels(image),(size_t)
+      channel_statistics[channel].area,median_order+i);
+    median_maxima[i]=(-MagickMaximumValue);
+    median_minima[i]=MagickMaximumValue;
+  }
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    ssize_t
+      x;
+
+    p=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      break;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      if (GetPixelReadMask(image,p) > (QuantumRange/2))
+        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+        {
+          if ((median_bin[i] < 0) || ((ssize_t) ScaleQuantumToMap(
+               ClampToQuantum((double) p[i])) != median_bin[i]))
+            continue;
+          if ((double) p[i] < median_minima[i])
+            median_minima[i]=(double) p[i];
+          if ((double) p[i] > median_maxima[i])
+            median_maxima[i]=(double) p[i];
+        }
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    MemoryInfo
+      *median_info;
+
+    Quantum
+      *median;
+
+    size_t
+      extent,
+      n = 0;
+
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    if ((y < (ssize_t) image->rows) || (median_bin[i] < 0))
+      continue;
+    if (median_minima[i] == median_maxima[i])
+      {
+        channel_statistics[channel].median=median_minima[i];
+        continue;
+      }
+    extent=(size_t) histogram[(ssize_t) GetPixelChannels(image)*median_bin[i]+
+      i];
+    median_info=AcquireVirtualMemory(extent,sizeof(*median));
+    if (median_info == (MemoryInfo *) NULL)
+      {
+        histogram=(double *) RelinquishMagickMemory(histogram);
+        channel_statistics=(ChannelStatistics *) RelinquishMagickMemory(
+          channel_statistics);
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        return((ChannelStatistics *) NULL);
+      }
+    median=(Quantum *) GetVirtualMemoryBlob(median_info);
     for (y=0; y < (ssize_t) image->rows; y++)
     {
       const Quantum
@@ -2337,19 +2414,19 @@ MagickExport ChannelStatistics *GetImageStatistics(const Image *image,
         break;
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        if (GetPixelReadMask(image,p) <= (QuantumRange/2))
-          {
-            p+=(ptrdiff_t) GetPixelChannels(image);
-            continue;
-          }
-        median[n++]=p[i];
+        if ((GetPixelReadMask(image,p) > (QuantumRange/2)) &&
+            ((ssize_t) ScaleQuantumToMap(ClampToQuantum((double) p[i])) ==
+             median_bin[i]) && (n < extent))
+          median[n++]=p[i];
         p+=(ptrdiff_t) GetPixelChannels(image);
       }
     }
-    channel_statistics[channel].median=(n > 0) ? (double) median[
-      GetMedianPixel(median,n)] : 0.0;
+    if (n == extent)
+      channel_statistics[channel].median=(double) GetOrderPixel(median,n,
+        median_order[i]);
+    median_info=RelinquishVirtualMemory(median_info);
   }
-  median_info=RelinquishVirtualMemory(median_info);
+  histogram=(double *) RelinquishMagickMemory(histogram);
   {
     ChannelStatistics *cs_comp = channel_statistics+CompositePixelChannel;
     cs_comp->sum=0.0;
@@ -2452,7 +2529,11 @@ MagickExport Image *PolynomialImage(const Image *images,
 #define PolynomialImageTag  "Polynomial/Image"
 
   CacheView
+    **image_view,
     *polynomial_view;
+
+  const Image
+    *view;
 
   Image
     *image;
@@ -2463,15 +2544,16 @@ MagickExport Image *PolynomialImage(const Image *images,
   MagickOffsetType
     progress;
 
-  PixelChannels
-    **magick_restrict polynomial_pixels;
-
   size_t
     number_images,
     number_slots;
 
   ssize_t
+    n,
     y;
+
+  void
+    **polynomial_pixels;
 
   assert(images != (Image *) NULL);
   assert(images->signature == MagickCoreSignature);
@@ -2488,15 +2570,34 @@ MagickExport Image *PolynomialImage(const Image *images,
       image=DestroyImage(image);
       return((Image *) NULL);
     }
-  number_images=GetImageListLength(images);
-  polynomial_pixels=AcquirePixelTLS(images,&number_slots);
-  if (polynomial_pixels == (PixelChannels **) NULL)
+  if (ResetImagePixels(image,exception) == MagickFalse)
     {
+      image=DestroyImage(image);
+      return((Image *) NULL);
+    }
+  number_images=MagickMin(GetImageListLength(images),number_terms);
+  polynomial_pixels=AcquirePixelTLS(image->columns,GetPixelChannels(image)*
+    sizeof(double),&number_slots);
+  image_view=(CacheView **) AcquireQuantumMemory(MagickMax(number_images,1),
+    sizeof(*image_view));
+  if ((polynomial_pixels == (void **) NULL) ||
+      (image_view == (CacheView **) NULL))
+    {
+      if (polynomial_pixels != (void **) NULL)
+        polynomial_pixels=DestroyPixelTLS(polynomial_pixels);
+      if (image_view != (CacheView **) NULL)
+        image_view=(CacheView **) RelinquishMagickMemory(image_view);
       image=DestroyImage(image);
       (void) ThrowMagickException(exception,GetMagickModule(),
         ResourceLimitError,"MemoryAllocationFailed","`%s'",images->filename);
       return((Image *) NULL);
     }
+  view=images;
+  for (n=0; n < (ssize_t) number_images; n++)
+  {
+    image_view[n]=AcquireVirtualCacheView(view,exception);
+    view=GetNextImageInList(view);
+  }
   /*
     Polynomial image pixels.
   */
@@ -2509,17 +2610,15 @@ MagickExport Image *PolynomialImage(const Image *images,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
-    CacheView
-      *image_view;
-
     const Image
       *next;
 
     const int
       id = GetOpenMPThreadId();
 
-    PixelChannels
-      *polynomial_pixel;
+    double
+      *polynomial_pixel,
+      *polynomial_row;
 
     Quantum
       *magick_restrict q;
@@ -2538,47 +2637,56 @@ MagickExport Image *PolynomialImage(const Image *images,
         status=MagickFalse;
         continue;
       }
-    polynomial_pixel=polynomial_pixels[id];
-    for (j=0; j < (ssize_t) image->columns; j++)
-      for (i=0; i < MaxPixelChannels; i++)
-        polynomial_pixel[j].channel[i]=0.0;
+    polynomial_row=(double *) polynomial_pixels[id];
+    for (x=0; x < ((ssize_t) image->columns*(ssize_t) GetPixelChannels(image));
+         x++)
+      polynomial_row[x]=0.0;
     next=images;
-    for (j=0; (j < (ssize_t) number_images) && (j < (ssize_t) number_terms); j++)
+    for (j=0; j < (ssize_t) number_images; j++)
     {
+      const double
+        coefficient = terms[2*j],
+        degree = terms[2*j+1];
+
       const Quantum
         *p;
 
-      image_view=AcquireVirtualCacheView(next,exception);
-      p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
+      p=GetCacheViewVirtualPixels(image_view[j],0,y,image->columns,1,exception);
       if (p == (const Quantum *) NULL)
-        {
-          image_view=DestroyCacheView(image_view);
-          break;
-        }
+        break;
+      polynomial_pixel=polynomial_row;
       for (x=0; x < (ssize_t) image->columns; x++)
       {
-        for (i=0; i < (ssize_t) GetPixelChannels(next); i++)
+        /*
+          The images may differ in their channels, visit those of the result.
+        */
+        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
         {
-          MagickRealType
-            coefficient,
-            degree;
+          double
+            pixel;
 
-          PixelChannel channel = GetPixelChannelChannel(next,i);
+          PixelChannel channel = GetPixelChannelChannel(image,i);
           PixelTrait traits = GetPixelChannelTraits(next,channel);
           PixelTrait polynomial_traits = GetPixelChannelTraits(image,channel);
           if (((traits & UpdatePixelTrait) == 0) ||
               ((polynomial_traits & UpdatePixelTrait) == 0))
             continue;
-          coefficient=(MagickRealType) terms[2*j];
-          degree=(MagickRealType) terms[(j << 1)+1];
-          polynomial_pixel[x].channel[i]+=coefficient*
-            pow(QuantumScale*(double) GetPixelChannel(next,channel,p),degree);
+          pixel=QuantumScale*(double) GetPixelChannel(next,channel,p);
+          if (degree != 1.0)
+            pixel=pow(pixel,degree);
+          polynomial_pixel[i]+=coefficient*pixel;
         }
+        polynomial_pixel+=(ptrdiff_t) GetPixelChannels(image);
         p+=(ptrdiff_t) GetPixelChannels(next);
       }
-      image_view=DestroyCacheView(image_view);
       next=GetNextImageInList(next);
     }
+    if (j < (ssize_t) number_images)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    polynomial_pixel=polynomial_row;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
@@ -2587,9 +2695,9 @@ MagickExport Image *PolynomialImage(const Image *images,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        q[i]=ClampToQuantum((double) QuantumRange*
-          polynomial_pixel[x].channel[i]);
+        q[i]=ClampToQuantum((double) QuantumRange*polynomial_pixel[i]);
       }
+      polynomial_pixel+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(polynomial_view,exception) == MagickFalse)
@@ -2610,7 +2718,10 @@ MagickExport Image *PolynomialImage(const Image *images,
       }
   }
   polynomial_view=DestroyCacheView(polynomial_view);
-  polynomial_pixels=DestroyPixelTLS(images,polynomial_pixels);
+  for (n=0; n < (ssize_t) number_images; n++)
+    image_view[n]=DestroyCacheView(image_view[n]);
+  image_view=(CacheView **) RelinquishMagickMemory(image_view);
+  polynomial_pixels=DestroyPixelTLS(polynomial_pixels);
   if (status == MagickFalse)
     image=DestroyImage(image);
   return(image);
@@ -2649,43 +2760,32 @@ MagickExport Image *PolynomialImage(const Image *images,
 %
 */
 
-typedef struct _SkipNode
-{
-  size_t
-    next[9],
-    count,
-    signature;
-} SkipNode;
-
-typedef struct _SkipList
-{
-  ssize_t
-    level;
-
-  SkipNode
-    *nodes;
-} SkipList;
+/*
+  A histogram of the neighborhood, one node for each of the 65536 colors, topped
+  by three levels that each summarize sixteen nodes of the level below: their sum
+  to find a color by its rank, or their maximum to find the most frequent color.
+  A color is inserted, removed, or located in a small, bounded number of steps.
+*/
+#define PixelListExtent  (16+256+4096+65536)
+#define PixelListLevels  4
 
 typedef struct _PixelList
 {
+  MagickBooleanType
+    maximum;
+
   size_t
+    *counts,
     length,
-    seed;
-
-  SkipList
-    skip_list;
-
-  size_t
-    signature;
+    *levels[PixelListLevels];
 } PixelList;
 
 static PixelList *DestroyPixelList(PixelList *pixel_list)
 {
   if (pixel_list == (PixelList *) NULL)
     return((PixelList *) NULL);
-  if (pixel_list->skip_list.nodes != (SkipNode *) NULL)
-    pixel_list->skip_list.nodes=(SkipNode *) RelinquishAlignedMemory(
-      pixel_list->skip_list.nodes);
+  if (pixel_list->counts != (size_t *) NULL)
+    pixel_list->counts=(size_t *) RelinquishMagickMemory(pixel_list->counts);
   pixel_list=(PixelList *) RelinquishMagickMemory(pixel_list);
   return(pixel_list);
 }
@@ -2702,7 +2802,8 @@ static PixelList **DestroyPixelListTLS(PixelList **pixel_list)
   return(pixel_list);
 }
 
-static PixelList *AcquirePixelList(const size_t width,const size_t height)
+static PixelList *AcquirePixelList(const size_t width,const size_t height,
+  const MagickBooleanType maximum)
 {
   PixelList
     *pixel_list;
@@ -2712,18 +2813,23 @@ static PixelList *AcquirePixelList(const size_t width,const size_t height)
     return(pixel_list);
   (void) memset((void *) pixel_list,0,sizeof(*pixel_list));
   pixel_list->length=width*height;
-  pixel_list->skip_list.nodes=(SkipNode *) AcquireAlignedMemory(65537UL,
-    sizeof(*pixel_list->skip_list.nodes));
-  if (pixel_list->skip_list.nodes == (SkipNode *) NULL)
+  pixel_list->maximum=maximum;
+  pixel_list->counts=(size_t *) AcquireQuantumMemory(PixelListExtent,
+    sizeof(*pixel_list->counts));
+  if (pixel_list->counts == (size_t *) NULL)
     return(DestroyPixelList(pixel_list));
-  (void) memset(pixel_list->skip_list.nodes,0,65537UL*
-    sizeof(*pixel_list->skip_list.nodes));
-  pixel_list->signature=MagickCoreSignature;
+  (void) memset(pixel_list->counts,0,PixelListExtent*
+    sizeof(*pixel_list->counts));
+  pixel_list->levels[0]=pixel_list->counts;
+  pixel_list->levels[1]=pixel_list->levels[0]+16;
+  pixel_list->levels[2]=pixel_list->levels[1]+256;
+  pixel_list->levels[3]=pixel_list->levels[2]+4096;
   return(pixel_list);
 }
 
 static PixelList **AcquirePixelListTLS(const size_t width,
-  const size_t height,const size_t number_threads)
+  const size_t height,const MagickBooleanType maximum,
+  const size_t number_threads)
 {
   PixelList
     **pixel_list;
@@ -2738,237 +2844,182 @@ static PixelList **AcquirePixelListTLS(const size_t width,
   (void) memset(pixel_list,0,(number_threads+1)*sizeof(*pixel_list));
   for (i=0; i < (ssize_t) number_threads; i++)
   {
-    pixel_list[i]=AcquirePixelList(width,height);
+    pixel_list[i]=AcquirePixelList(width,height,maximum);
     if (pixel_list[i] == (PixelList *) NULL)
       return(DestroyPixelListTLS(pixel_list));
   }
   return(pixel_list);
 }
 
-static void AddNodePixelList(PixelList *pixel_list,const size_t color)
+static inline void InsertPixelList(const Quantum pixel,PixelList *pixel_list)
 {
-  SkipList
-    *p;
+  size_t
+    count,
+    index;
 
   ssize_t
     level;
 
-  size_t
-    search,
-    update[9];
-
-  /*
-    Initialize the node.
-  */
-  p=(&pixel_list->skip_list);
-  p->nodes[color].signature=pixel_list->signature;
-  p->nodes[color].count=1;
-  /*
-    Determine where it belongs in the list.
-  */
-  search=65536UL;
-  (void) memset(update,0,sizeof(update));
-  for (level=p->level; level >= 0; level--)
-  {
-    while (p->nodes[search].next[level] < color)
-      search=p->nodes[search].next[level];
-    update[level]=search;
-  }
-  /*
-    Generate a pseudo-random level for this node.
-  */
-  for (level=0; ; level++)
-  {
-    pixel_list->seed=(pixel_list->seed*42893621L)+1L;
-    if ((pixel_list->seed & 0x300) != 0x300)
-      break;
-  }
-  if (level > 8)
-    level=8;
-  if (level > (p->level+2))
-    level=p->level+2;
-  /*
-    If we're raising the list's level, link back to the root node.
-  */
-  while (level > p->level)
-  {
-    p->level++;
-    update[p->level]=65536UL;
-  }
-  /*
-    Link the node into the skip-list.
-  */
-  do
-  {
-    p->nodes[color].next[level]=p->nodes[update[level]].next[level];
-    p->nodes[update[level]].next[level]=color;
-  } while (level-- > 0);
-}
-
-static inline void GetMedianPixelList(PixelList *pixel_list,Quantum *pixel)
-{
-  SkipList
-    *p;
-
-  size_t
-    color;
-
-  ssize_t
-    count;
-
-  /*
-    Find the median value for each of the color.
-  */
-  p=(&pixel_list->skip_list);
-  color=65536L;
-  count=0;
-  do
-  {
-    color=p->nodes[color].next[0];
-    count+=(ssize_t) p->nodes[color].count;
-  } while (count <= (ssize_t) (pixel_list->length >> 1));
-  *pixel=ScaleShortToQuantum((unsigned short) color);
-}
-
-static inline void GetModePixelList(PixelList *pixel_list,Quantum *pixel)
-{
-  SkipList
-    *p;
-
-  size_t
-    color,
-    max_count,
-    mode;
-
-  ssize_t
-    count;
-
-  /*
-    Make each pixel the 'predominant color' of the specified neighborhood.
-  */
-  p=(&pixel_list->skip_list);
-  color=65536L;
-  mode=color;
-  max_count=p->nodes[mode].count;
-  count=0;
-  do
-  {
-    color=p->nodes[color].next[0];
-    if (p->nodes[color].count > max_count)
-      {
-        mode=color;
-        max_count=p->nodes[mode].count;
-      }
-    count+=(ssize_t) p->nodes[color].count;
-  } while (count < (ssize_t) pixel_list->length);
-  *pixel=ScaleShortToQuantum((unsigned short) mode);
-}
-
-static inline void GetNonpeakPixelList(PixelList *pixel_list,Quantum *pixel)
-{
-  SkipList
-    *p;
-
-  size_t
-    color,
-    next,
-    previous;
-
-  ssize_t
-    count;
-
-  /*
-    Finds the non peak value for each of the colors.
-  */
-  p=(&pixel_list->skip_list);
-  color=65536L;
-  next=p->nodes[color].next[0];
-  count=0;
-  do
-  {
-    previous=color;
-    color=next;
-    next=p->nodes[color].next[0];
-    count+=(ssize_t) p->nodes[color].count;
-  } while (count <= (ssize_t) (pixel_list->length >> 1));
-  if ((previous == 65536UL) && (next != 65536UL))
-    color=next;
-  else
-    if ((previous != 65536UL) && (next == 65536UL))
-      color=previous;
-  *pixel=ScaleShortToQuantum((unsigned short) color);
-}
-
-static inline void InsertPixelList(const Quantum pixel,PixelList *pixel_list)
-{
-  size_t
-    signature;
-
-  unsigned short
-    index;
-
-  index=ScaleQuantumToShort(pixel);
-  signature=pixel_list->skip_list.nodes[index].signature;
-  if (signature == pixel_list->signature)
+  index=(size_t) ScaleQuantumToShort(pixel);
+  if (pixel_list->maximum == MagickFalse)
     {
-      pixel_list->skip_list.nodes[index].count++;
+      for (level=PixelListLevels-1; level >= 0; level--)
+      {
+        pixel_list->levels[level][index]++;
+        index>>=4;
+      }
       return;
     }
-  AddNodePixelList(pixel_list,index);
+  count=(++pixel_list->levels[PixelListLevels-1][index]);
+  for (level=PixelListLevels-2; level >= 0; level--)
+  {
+    index>>=4;
+    if (pixel_list->levels[level][index] >= count)
+      break;
+    pixel_list->levels[level][index]=count;
+  }
 }
 
 static inline void RemovePixelList(const Quantum pixel,PixelList *pixel_list)
 {
-  SkipList
-    *p;
-
   size_t
-    search;
+    count,
+    index;
 
   ssize_t
     level;
 
-  unsigned short
-    index;
-
-  /*
-    Remove one instance of the pixel, unlink its node when none remain.
-  */
-  index=ScaleQuantumToShort(pixel);
-  p=(&pixel_list->skip_list);
-  if (--p->nodes[index].count != 0)
-    return;
-  search=65536UL;
-  for (level=p->level; level >= 0; level--)
+  index=(size_t) ScaleQuantumToShort(pixel);
+  if (pixel_list->maximum == MagickFalse)
+    {
+      for (level=PixelListLevels-1; level >= 0; level--)
+      {
+        pixel_list->levels[level][index]--;
+        index>>=4;
+      }
+      return;
+    }
+  count=pixel_list->levels[PixelListLevels-1][index]--;
+  for (level=PixelListLevels-2; level >= 0; level--)
   {
-    while (p->nodes[search].next[level] < index)
-      search=p->nodes[search].next[level];
-    if (p->nodes[search].next[level] == index)
-      p->nodes[search].next[level]=p->nodes[index].next[level];
+    const size_t
+      *nodes;
+
+    size_t
+      maximum;
+
+    ssize_t
+      i;
+
+    /*
+      The maximum only changes if this node held it, and no sibling matches it.
+    */
+    index>>=4;
+    if (pixel_list->levels[level][index] != count)
+      break;
+    nodes=pixel_list->levels[level+1]+16*index;
+    maximum=nodes[0];
+    for (i=1; i < 16; i++)
+      if (nodes[i] > maximum)
+        maximum=nodes[i];
+    if (maximum == count)
+      break;
+    pixel_list->levels[level][index]=maximum;
   }
-  p->nodes[index].signature=0;
 }
 
-static void ResetPixelList(PixelList *pixel_list)
+static inline size_t GetRankPixelList(const PixelList *pixel_list,size_t *rank)
 {
-  int
+  size_t
+    color;
+
+  ssize_t
     level;
 
-  SkipNode
-    *root;
+  /*
+    Return the color with the given (zero-based) rank and set the rank to its
+    remainder: the position among the pixels of that same color.
+  */
+  color=0;
+  for (level=0; level < PixelListLevels; level++)
+  {
+    color<<=4;
+    while (*rank >= pixel_list->levels[level][color])
+      *rank-=pixel_list->levels[level][color++];
+  }
+  return(color);
+}
 
-  SkipList
-    *p;
+static inline void GetMedianPixelList(const PixelList *pixel_list,
+  Quantum *pixel)
+{
+  size_t
+    rank;
 
   /*
-    Reset the skip-list.
+    Find the median value for each of the color.
   */
-  p=(&pixel_list->skip_list);
-  root=p->nodes+65536UL;
-  p->level=0;
-  for (level=0; level < 9; level++)
-    root->next[level]=65536UL;
-  pixel_list->seed=pixel_list->signature++;
+  rank=pixel_list->length >> 1;
+  *pixel=ScaleShortToQuantum((unsigned short) GetRankPixelList(pixel_list,
+    &rank));
+}
+
+static inline void GetModePixelList(const PixelList *pixel_list,Quantum *pixel)
+{
+  size_t
+    color,
+    count;
+
+  ssize_t
+    i,
+    level;
+
+  /*
+    Make each pixel the 'predominant color' of the specified neighborhood.
+  */
+  count=0;
+  for (i=0; i < 16; i++)
+    if (pixel_list->levels[0][i] > count)
+      count=pixel_list->levels[0][i];
+  color=0;
+  for (level=0; level < PixelListLevels; level++)
+  {
+    color<<=4;
+    while (pixel_list->levels[level][color] != count)
+      color++;
+  }
+  *pixel=ScaleShortToQuantum((unsigned short) color);
+}
+
+static inline void GetNonpeakPixelList(const PixelList *pixel_list,
+  Quantum *pixel)
+{
+  size_t
+    color,
+    count,
+    next,
+    previous,
+    rank;
+
+  /*
+    Finds the non peak value for each of the colors: the median, or its neighbor
+    if the median is the smallest or the largest color.
+  */
+  rank=pixel_list->length >> 1;
+  previous=rank;
+  color=GetRankPixelList(pixel_list,&rank);
+  previous-=rank;
+  count=pixel_list->levels[PixelListLevels-1][color];
+  next=previous+count;
+  if ((previous == 0) && (next < pixel_list->length))
+    color=GetRankPixelList(pixel_list,&next);
+  else
+    if ((previous != 0) && (next == pixel_list->length))
+      {
+        previous--;
+        color=GetRankPixelList(pixel_list,&previous);
+      }
+  *pixel=ScaleShortToQuantum((unsigned short) color);
 }
 
 MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
@@ -3032,7 +3083,7 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
     }
   /*
     The neighborhood slides along each row: the median, mode, and nonpeak
-    statistics update a skip-list one column at a time, the others combine
+    statistics update a histogram one column at a time, the others combine
     the sums or extrema of each column of the neighborhood.
   */
   window_width=MagickMax(width,1);
@@ -3049,7 +3100,7 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
   columns=(double *) NULL;
   if (use_pixel_list != MagickFalse)
     pixel_list=AcquirePixelListTLS(window_width,window_height,
-      number_threads);
+      type == ModeStatistic ? MagickTrue : MagickFalse,number_threads);
   else
     if (number_threads <= ((size_t) MAGICK_SSIZE_MAX/(4*sizeof(*columns)))/
         number_columns)
@@ -3143,17 +3194,14 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
           continue;
         }
       /*
-        Initialize the skip-list with the neighborhood of the first pixel, or
+        Initialize the histogram with the neighborhood of the first pixel, or
         reduce each column of the neighborhoods of the row.
       */
       if (use_pixel_list != MagickFalse)
-        {
-          ResetPixelList(pixel_list[id]);
-          for (v=0; v < (ssize_t) window_height; v++)
-            for (u=0; u < (ssize_t) window_width; u++)
-              InsertPixelList(p[(ssize_t) GetPixelChannels(image)*(v*(ssize_t)
-                number_columns+u)+i],pixel_list[id]);
-        }
+        for (v=0; v < (ssize_t) window_height; v++)
+          for (u=0; u < (ssize_t) window_width; u++)
+            InsertPixelList(p[(ssize_t) GetPixelChannels(image)*(v*(ssize_t)
+              number_columns+u)+i],pixel_list[id]);
       else
         for (u=0; u < (ssize_t) number_columns; u++)
         {
@@ -3302,7 +3350,7 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
             ((x+1) >= (ssize_t) statistic_image->columns))
           continue;
         /*
-          Slide the skip-list neighborhood one column to the right.
+          Slide the histogram neighborhood one column to the right.
         */
         for (v=0; v < (ssize_t) window_height; v++)
         {
@@ -3312,6 +3360,17 @@ MagickExport Image *StatisticImage(const Image *image,const StatisticType type,
             (ssize_t) number_columns+i],pixel_list[id]);
         }
       }
+      if (use_pixel_list != MagickFalse)
+        {
+          /*
+            Empty the histogram, the neighborhood of the last pixel remains.
+          */
+          x=(ssize_t) statistic_image->columns-1;
+          for (v=0; v < (ssize_t) window_height; v++)
+            for (u=x; u < (x+(ssize_t) window_width); u++)
+              RemovePixelList(p[(ssize_t) GetPixelChannels(image)*(v*(ssize_t)
+                number_columns+u)+i],pixel_list[id]);
+        }
     }
     if (SyncCacheViewAuthenticPixels(statistic_view,exception) == MagickFalse)
       status=MagickFalse;
