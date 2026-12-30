@@ -454,6 +454,68 @@ static MagickBooleanType GetAESimilarity(const Image *image,
   return(status);
 }
 
+static MagickBooleanType GetSimilarityMeans(const Image *image,double *mean,
+  ExceptionInfo *exception)
+{
+  CacheView
+    *image_view;
+
+  double
+    area = 0.0;
+
+  ssize_t
+    k,
+    y;
+
+  /*
+    Compute the mean of each channel, colors are multiplied by alpha.
+  */
+  (void) memset(mean,0,(MaxPixelChannels+1)*sizeof(*mean));
+  image_view=AcquireVirtualCacheView(image,exception);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    ssize_t
+      x;
+
+    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
+    if (p == (const Quantum *) NULL)
+      break;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      double
+        Sa;
+
+      ssize_t
+        i;
+
+      if (GetPixelReadMask(image,p) <= (QuantumRange/2))
+        {
+          p+=(ptrdiff_t) GetPixelChannels(image);
+          continue;
+        }
+      Sa=QuantumScale*(double) GetPixelAlpha(image,p);
+      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      {
+        PixelChannel channel = GetPixelChannelChannel(image,i);
+        if (channel == AlphaPixelChannel)
+          mean[channel]+=(double) p[i];
+        else
+          mean[channel]+=Sa*(double) p[i];
+      }
+      area++;
+      p+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  image_view=DestroyCacheView(image_view);
+  area=MagickSafeReciprocal(area);
+  for (k=0; k <= (ssize_t) MaxPixelChannels; k++)
+    mean[k]*=area;
+  return(y < (ssize_t) image->rows ? MagickFalse : MagickTrue);
+}
+
 static MagickBooleanType GetDPCSimilarity(const Image *image,
   const Image *reconstruct_image,double *similarity,ExceptionInfo *exception)
 {
@@ -461,12 +523,10 @@ static MagickBooleanType GetDPCSimilarity(const Image *image,
     *image_view,
     *reconstruct_view;
 
-  ChannelStatistics
-    *image_statistics,
-    *reconstruct_statistics;
-
   double
+    mean[MaxPixelChannels+1],
     norm[MaxPixelChannels+1] = { 0.0 },
+    reconstruct_mean[MaxPixelChannels+1],
     reconstruct_norm[MaxPixelChannels+1] = { 0.0 };
 
   MagickBooleanType
@@ -486,19 +546,11 @@ static MagickBooleanType GetDPCSimilarity(const Image *image,
   /*
     Compute the dot product correlation similarity.
   */
-  image_statistics=GetImageStatistics(image,exception);
-  reconstruct_statistics=GetImageStatistics(reconstruct_image,exception);
-  if ((image_statistics == (ChannelStatistics *) NULL) ||
-      (reconstruct_statistics == (ChannelStatistics *) NULL))
-    {
-      if (image_statistics != (ChannelStatistics *) NULL)
-        image_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-          image_statistics);
-      if (reconstruct_statistics != (ChannelStatistics *) NULL)
-        reconstruct_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-          reconstruct_statistics);
-      return(MagickFalse);
-    }
+  if (GetSimilarityMeans(image,mean,exception) == MagickFalse)
+    return(MagickFalse);
+  if (GetSimilarityMeans(reconstruct_image,reconstruct_mean,exception) ==
+      MagickFalse)
+    return(MagickFalse);
   (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
@@ -563,16 +615,15 @@ static MagickBooleanType GetDPCSimilarity(const Image *image,
           continue;
         if (channel == AlphaPixelChannel)
           {
-            alpha=QuantumScale*((double) p[i]-image_statistics[channel].mean);
+            alpha=QuantumScale*((double) p[i]-mean[channel]);
             beta=QuantumScale*((double) GetPixelChannel(reconstruct_image,
-              channel,q)-reconstruct_statistics[channel].mean);
+              channel,q)-reconstruct_mean[channel]);
           }
         else
           {
-            alpha=QuantumScale*(Sa*(double) p[i]-
-              image_statistics[channel].mean);
-            beta=QuantumScale*(Da*(double) GetPixelChannel(reconstruct_image,channel,
-              q)-reconstruct_statistics[channel].mean);
+            alpha=QuantumScale*(Sa*(double) p[i]-mean[channel]);
+            beta=QuantumScale*(Da*(double) GetPixelChannel(reconstruct_image,
+              channel,q)-reconstruct_mean[channel]);
           }
         channel_similarity[i]+=alpha*beta;
         channel_norm[i]+=alpha*alpha;
@@ -640,13 +691,6 @@ static MagickBooleanType GetDPCSimilarity(const Image *image,
   }
   similarity[CompositePixelChannel]*=MagickSafeReciprocal(sqrt(
     norm[CompositePixelChannel]*reconstruct_norm[CompositePixelChannel]));
-  /*
-    Free resources.
-  */
-  reconstruct_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-    reconstruct_statistics);
-  image_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-    image_statistics);
   return(status);
 }
 
@@ -1243,11 +1287,9 @@ static MagickBooleanType GetNCCSimilarity(const Image *image,
     *image_view,
     *reconstruct_view;
 
-  ChannelStatistics
-    *image_statistics,
-    *reconstruct_statistics;
-
   double
+    mean[MaxPixelChannels+1],
+    reconstruct_mean[MaxPixelChannels+1],
     reconstruct_variance[MaxPixelChannels+1] = { 0.0 },
     variance[MaxPixelChannels+1] = { 0.0 };
 
@@ -1268,19 +1310,11 @@ static MagickBooleanType GetNCCSimilarity(const Image *image,
   /*
     Compute the normalized cross-correlation similarity.
   */
-  image_statistics=GetImageStatistics(image,exception);
-  reconstruct_statistics=GetImageStatistics(reconstruct_image,exception);
-  if ((image_statistics == (ChannelStatistics *) NULL) ||
-      (reconstruct_statistics == (ChannelStatistics *) NULL))
-    {
-      if (image_statistics != (ChannelStatistics *) NULL)
-        image_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-          image_statistics);
-      if (reconstruct_statistics != (ChannelStatistics *) NULL)
-        reconstruct_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-          reconstruct_statistics);
-      return(MagickFalse);
-    }
+  if (GetSimilarityMeans(image,mean,exception) == MagickFalse)
+    return(MagickFalse);
+  if (GetSimilarityMeans(reconstruct_image,reconstruct_mean,exception) ==
+      MagickFalse)
+    return(MagickFalse);
   (void) memset(similarity,0,(MaxPixelChannels+1)*sizeof(*similarity));
   SetImageCompareBounds(image,reconstruct_image,&columns,&rows);
   image_view=AcquireVirtualCacheView(image,exception);
@@ -1345,16 +1379,15 @@ static MagickBooleanType GetNCCSimilarity(const Image *image,
           continue;
         if (channel == AlphaPixelChannel)
           {
-            alpha=QuantumScale*((double) p[i]-image_statistics[channel].mean);
+            alpha=QuantumScale*((double) p[i]-mean[channel]);
             beta=QuantumScale*((double) GetPixelChannel(reconstruct_image,
-              channel,q)-reconstruct_statistics[channel].mean);
+              channel,q)-reconstruct_mean[channel]);
           }
         else
           {
-            alpha=QuantumScale*(Sa*(double) p[i]-
-              image_statistics[channel].mean);
-            beta=QuantumScale*(Da*(double) GetPixelChannel(reconstruct_image,channel,
-              q)-reconstruct_statistics[channel].mean);
+            alpha=QuantumScale*(Sa*(double) p[i]-mean[channel]);
+            beta=QuantumScale*(Da*(double) GetPixelChannel(reconstruct_image,
+              channel,q)-reconstruct_mean[channel]);
           }
         channel_similarity[i]+=alpha*beta;
         channel_variance[i]+=alpha*alpha;
@@ -1425,13 +1458,6 @@ static MagickBooleanType GetNCCSimilarity(const Image *image,
   similarity[CompositePixelChannel]*=MagickSafeReciprocal(sqrt(
     variance[CompositePixelChannel])*sqrt(
     reconstruct_variance[CompositePixelChannel]));
-  /*
-    Free resources.
-  */
-  reconstruct_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-    reconstruct_statistics);
-  image_statistics=(ChannelStatistics *) RelinquishMagickMemory(
-    image_statistics);
   return(status);
 }
 
