@@ -2988,8 +2988,8 @@ MagickExport Image *KuwaharaImage(const Image *image,const double radius,
           break;
         }
       if (InterpolatePixelChannels(gaussian_image,image_view,kuwahara_image,
-        UndefinedInterpolatePixel,(double) target.x+target.width/2.0,(double)
-        target.y+target.height/2.0,q,exception) == MagickFalse)
+        UndefinedInterpolatePixel,(double) target.x+(target.width-1)/2.0,
+        (double) target.y+(target.height-1)/2.0,q,exception) == MagickFalse)
         {
           status=MagickFalse;
           break;
