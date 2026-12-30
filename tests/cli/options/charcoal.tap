@@ -1,0 +1,61 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#
+#  Regression tests for the charcoal option.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..7"
+
+step="-size 50x40 xc:gray(20%) xc:gray(80%) +append +repage"
+
+# White paper stays white.
+result=`${MAGICK} -size 16x16 xc:white -charcoal 0x1 \
+  -format '%[fx:minima>0.999]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# A stroke covers both sides of an edge, whichever side is darker.
+result=`${MAGICK} $step -charcoal 1x1 -crop 4x40+48+0 +repage \
+  -format '%[fx:maxima.r<0.01]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+result=`${MAGICK} $step -negate -charcoal 1x1 -crop 4x40+48+0 +repage \
+  -format '%[fx:maxima.r<0.01]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# A thin dark line is drawn solid, not as two outlines.
+result=`${MAGICK} -size 100x40 xc:white -fill black \
+  -draw 'rectangle 49,0 51,39' -charcoal 1x1 -crop 3x40+49+0 +repage \
+  -format '%[fx:maxima.r<0.01]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# A faint detail stays faint.
+result=`${MAGICK} -size 100x100 xc:white -fill 'gray(99%)' \
+  -draw 'rectangle 40,40 60,60' -charcoal 0x1 \
+  -format '%[fx:minima>0.7]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# Transparency is preserved.
+result=`${MAGICK} -size 100x100 xc:none -fill red \
+  -draw 'circle 50,50 50,20' -charcoal 0x1 \
+  -format '%[fx:p{0,0}.a==0&&p{50,50}.a==1]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# The paper grain is repeatable.
+first=`${MAGICK} $step -charcoal 0x1 -format '%#' info:-`
+second=`${MAGICK} $step -charcoal 0x1 -format '%#' info:-`
+[ "X$first" = "X$second" ] && echo "ok" || echo "not ok"
+:

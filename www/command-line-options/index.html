@@ -1880,7 +1880,7 @@ href="#clut">-clut</a> operator is a good example of this. </p>
 
 <p class="lead">Simulate a charcoal drawing.</p>
 
-<p>The image is converted into an artist's charcoal sketch: edges are detected, softened with a blur, inverted, normalized, and converted to grayscale, so the strong outlines of the picture appear as dark strokes on a light background. The <var>radius</var> and <var>sigma</var> control the edge detection and blur; <var>sigma</var> defaults to 1. Larger values give heavier, broader strokes. Small values such as <code>1</code> to <code>5</code> are a good starting point.</p>
+<p>The image is converted to grayscale and redrawn as an artist's charcoal sketch: contours become dark, soft strokes, shadows are filled in with light shading, and the grain of the paper shows through wherever coverage is partial. The grain is repeatable, so the same image always gives the same result, and any transparency is preserved. The <var>radius</var> sets the width of the strokes and <var>sigma</var> how much they are softened; <var>sigma</var> defaults to 1. Larger values give heavier, broader strokes. Small values such as <code>1</code> to <code>5</code> are a good starting point.</p>
 
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick portrait.jpg -charcoal 2 charcoal.jpg</samp></pre>
 

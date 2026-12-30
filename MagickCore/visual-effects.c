@@ -436,9 +436,19 @@ MagickExport Image *BlueShiftImage(const Image *image,const double factor,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  CharcoalImage() creates a new image that is a copy of an existing one with
-%  the edge highlighted.  It allocates the memory necessary for the new Image
-%  structure and returns a pointer to the new image.
+%  CharcoalImage() simulates a charcoal drawing.  Three layers are combined:
+%
+%    o strokes: contours are found with the local standard deviation of the
+%      intensity.  It responds equally to either side of an edge, so strokes
+%      are centered on the contour and thin dark lines stay solid.
+%
+%    o tone: shadows are filled in with soft shading.
+%
+%    o tooth: the grain of the paper breaks up partial coverage.  Bare paper
+%      stays white and the heaviest strokes stay solid.  The grain depends only
+%      on the pixel location, so results are reproducible.
+%
+%  Any transparency in the image is preserved.
 %
 %  The format of the CharcoalImage method is:
 %
@@ -449,22 +459,78 @@ MagickExport Image *BlueShiftImage(const Image *image,const double factor,
 %
 %    o image: the image.
 %
-%    o radius: the radius of the pixel neighborhood.
+%    o radius: the radius of the pixel neighborhood.  Larger values give
+%      broader strokes.
 %
-%    o sigma: the standard deviation of the Gaussian, in pixels.
+%    o sigma: the standard deviation of the Gaussian, in pixels, that softens
+%      the strokes and shading.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline double CharcoalNoise(const ssize_t x,const ssize_t y)
+{
+  MagickSizeType
+    hash;
+
+  /*
+    Map a pixel location to a repeatable value in [0,1).
+  */
+  hash=(MagickSizeType) x*MagickULLConstant(0x9e3779b97f4a7c15)+
+    (MagickSizeType) y*MagickULLConstant(0xc2b2ae3d27d4eb4f);
+  hash=(hash ^ (hash >> 30))*MagickULLConstant(0xbf58476d1ce4e5b9);
+  hash=(hash ^ (hash >> 27))*MagickULLConstant(0x94d049bb133111eb);
+  hash^=hash >> 31;
+  return((double) (hash >> 32)/4294967296.0);
+}
+
+static inline double CharcoalTooth(const ssize_t x,const ssize_t y)
+{
+  /*
+    Paper tooth in [0,1): random grain softened with a 3x3 binomial filter.
+  */
+  return((CharcoalNoise(x-1,y-1)+CharcoalNoise(x+1,y-1)+
+    CharcoalNoise(x-1,y+1)+CharcoalNoise(x+1,y+1)+2.0*(CharcoalNoise(x,y-1)+
+    CharcoalNoise(x-1,y)+CharcoalNoise(x+1,y)+CharcoalNoise(x,y+1))+
+    4.0*CharcoalNoise(x,y))/16.0);
+}
+
 MagickExport Image *CharcoalImage(const Image *image,const double radius,
   const double sigma,ExceptionInfo *exception)
 {
+#define CharcoalImageTag  "Charcoal/Image"
+#define CharcoalMinimumContrast  0.05
+#define CharcoalToneStrength  0.5
+#define CharcoalToothStrength  2.6
+
+  CacheView
+    *charcoal_view,
+    *stroke_view,
+    *tone_view;
+
+  double
+    gain,
+    mean,
+    standard_deviation;
+
   Image
     *charcoal_image,
-    *edge_image;
+    *edge_image,
+    *stroke_image,
+    *tone_image;
 
   MagickBooleanType
     status;
+
+  MagickOffsetType
+    progress;
+
+  size_t
+    width;
+
+  ssize_t
+    y;
 
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -472,27 +538,154 @@ MagickExport Image *CharcoalImage(const Image *image,const double radius,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  edge_image=EdgeImage(image,radius,exception);
-  if (edge_image == (Image *) NULL)
-    return((Image *) NULL);
-  edge_image->alpha_trait=UndefinedPixelTrait;
-  charcoal_image=(Image *) NULL;
-  status=ClampImage(edge_image,exception);
-  if (status != MagickFalse)
-    charcoal_image=BlurImage(edge_image,radius,sigma,exception);
-  edge_image=DestroyImage(edge_image);
+  /*
+    Reduce the image to its perceptual intensity as seen on white paper.
+  */
+  charcoal_image=CloneImage(image,0,0,MagickTrue,exception);
   if (charcoal_image == (Image *) NULL)
     return((Image *) NULL);
-  status=NormalizeImage(charcoal_image,exception);
-  if (status != MagickFalse)
-    status=NegateImage(charcoal_image,MagickFalse,exception);
+  (void) SetPixelChannelMask(charcoal_image,AllChannels);
+  status=TransformImageColorspace(charcoal_image,sRGBColorspace,exception);
+  if ((status != MagickFalse) &&
+      ((charcoal_image->alpha_trait & BlendPixelTrait) != 0))
+    {
+      (void) QueryColorCompliance("#ffffff",AllCompliance,
+        &charcoal_image->background_color,exception);
+      status=SetImageAlphaChannel(charcoal_image,RemoveAlphaChannel,exception);
+      charcoal_image->background_color=image->background_color;
+    }
   if (status != MagickFalse)
     status=GrayscaleImage(charcoal_image,image->intensity,exception);
+  if (status != MagickFalse)
+    status=TransformImageColorspace(charcoal_image,GRAYColorspace,exception);
+  if (status != MagickFalse)
+    status=ClampImage(charcoal_image,exception);
+  if (status == MagickFalse)
+    return(DestroyImage(charcoal_image));
+  /*
+    Find the contours and soften both the contours and shading.
+  */
+  width=GetOptimalKernelWidth1D(radius,0.5);
+  edge_image=StatisticImage(charcoal_image,StandardDeviationStatistic,width,
+    width,exception);
+  if (edge_image == (Image *) NULL)
+    return(DestroyImage(charcoal_image));
+  stroke_image=BlurImage(edge_image,radius,sigma,exception);
+  edge_image=DestroyImage(edge_image);
+  if (stroke_image == (Image *) NULL)
+    return(DestroyImage(charcoal_image));
+  tone_image=BlurImage(charcoal_image,radius,sigma,exception);
+  if (tone_image == (Image *) NULL)
+    {
+      stroke_image=DestroyImage(stroke_image);
+      return(DestroyImage(charcoal_image));
+    }
+  status=GetImageMean(stroke_image,&mean,&standard_deviation,exception);
+  if (status == MagickFalse)
+    {
+      tone_image=DestroyImage(tone_image);
+      stroke_image=DestroyImage(stroke_image);
+      return(DestroyImage(charcoal_image));
+    }
+  /*
+    Scale the strongest contours to full pressure.  The lower bound on the
+    contrast prevents noise or a faint contour from turning into a bold stroke.
+  */
+  gain=MagickSafeReciprocal(MagickMax(mean+2.0*standard_deviation,
+    CharcoalMinimumContrast*(double) QuantumRange));
+  /*
+    Charcoal image.
+  */
+  progress=0;
+  stroke_view=AcquireVirtualCacheView(stroke_image,exception);
+  tone_view=AcquireVirtualCacheView(tone_image,exception);
+  charcoal_view=AcquireAuthenticCacheView(charcoal_image,exception);
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+  #pragma omp parallel for schedule(static) shared(progress,status) \
+    magick_number_threads(image,charcoal_image,charcoal_image->rows,1)
+#endif
+  for (y=0; y < (ssize_t) charcoal_image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p,
+      *magick_restrict r;
+
+    Quantum
+      *magick_restrict q;
+
+    ssize_t
+      x;
+
+    if (status == MagickFalse)
+      continue;
+    p=GetCacheViewVirtualPixels(stroke_view,0,y,stroke_image->columns,1,
+      exception);
+    r=GetCacheViewVirtualPixels(tone_view,0,y,tone_image->columns,1,exception);
+    q=GetCacheViewAuthenticPixels(charcoal_view,0,y,charcoal_image->columns,1,
+      exception);
+    if ((p == (const Quantum *) NULL) || (r == (const Quantum *) NULL) ||
+        (q == (Quantum *) NULL))
+      {
+        status=MagickFalse;
+        continue;
+      }
+    for (x=0; x < (ssize_t) charcoal_image->columns; x++)
+    {
+      double
+        pressure,
+        shade,
+        stroke;
+
+      /*
+        Lay the stroke over the shading, then let the paper show through where
+        coverage is partial.
+      */
+      stroke=MagickMin(gain*(double) GetPixelGray(stroke_image,p),1.0);
+      shade=1.0-QuantumScale*(double) GetPixelGray(tone_image,r);
+      shade=CharcoalToneStrength*shade*shade;
+      pressure=1.0-(1.0-stroke)*(1.0-shade);
+      pressure+=CharcoalToothStrength*pressure*(1.0-pressure)*
+        (0.5-CharcoalTooth(x,y));
+      SetPixelGray(charcoal_image,ClampPixel((double) QuantumRange*(1.0-
+        pressure)),q);
+      p+=(ptrdiff_t) GetPixelChannels(stroke_image);
+      r+=(ptrdiff_t) GetPixelChannels(tone_image);
+      q+=(ptrdiff_t) GetPixelChannels(charcoal_image);
+    }
+    if (SyncCacheViewAuthenticPixels(charcoal_view,exception) == MagickFalse)
+      status=MagickFalse;
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
+      {
+        MagickBooleanType
+          proceed;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+        #pragma omp atomic
+#endif
+        progress++;
+        proceed=SetImageProgress(image,CharcoalImageTag,progress,image->rows);
+        if (proceed == MagickFalse)
+          status=MagickFalse;
+      }
+  }
+  charcoal_view=DestroyCacheView(charcoal_view);
+  tone_view=DestroyCacheView(tone_view);
+  stroke_view=DestroyCacheView(stroke_view);
+  tone_image=DestroyImage(tone_image);
+  stroke_image=DestroyImage(stroke_image);
+  /*
+    Restore the transparency.
+  */
+  if ((status != MagickFalse) && ((image->alpha_trait & BlendPixelTrait) != 0))
+    status=CompositeImage(charcoal_image,image,CopyAlphaCompositeOp,MagickTrue,
+      0,0,exception);
+  (void) SetPixelChannelMask(charcoal_image,image->channel_mask);
+  charcoal_image->type=UndefinedType;
   if (status == MagickFalse)
     charcoal_image=DestroyImage(charcoal_image);
   return(charcoal_image);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
