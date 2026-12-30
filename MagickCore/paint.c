@@ -437,9 +437,9 @@ MagickExport MagickBooleanType FloodfillPaintImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType GradientImage(Image *image,
-  const GradientType type,const SpreadMethod method,const StopInfo *stops,
-  const size_t number_stops,ExceptionInfo *exception)
+MagickExport MagickBooleanType GradientImage(Image *image,const GradientType type,
+  const SpreadMethod method,const StopInfo *stops,const size_t number_stops,
+  ExceptionInfo *exception)
 {
   const char
     *artifact;
@@ -480,8 +480,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
       GravityType
         direction;
 
-      direction=(GravityType) ParseCommandOption(MagickGravityOptions,
-        MagickFalse,artifact);
+      direction=(GravityType) ParseCommandOption(MagickGravityOptions,MagickFalse,artifact);
       switch (direction)
       {
         case NorthWestGravity:
@@ -566,12 +565,11 @@ MagickExport MagickBooleanType GradientImage(Image *image,
       (GetImageArtifact(image,"gradient:vector") == (const char *) NULL))
     if ((type == LinearGradient) && (gradient->gradient_vector.y2 != 0.0))
       gradient->gradient_vector.x2=0.0;
-  gradient->center.x=(double) gradient->gradient_vector.x2/2.0;
-  gradient->center.y=(double) gradient->gradient_vector.y2/2.0;
+  gradient->center.x=(double) (image->columns-1.0)/2.0;
+  gradient->center.y=(double) (image->rows-1.0)/2.0;
   artifact=GetImageArtifact(image,"gradient:center");
   if (artifact != (const char *) NULL)
-    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->center.x,
-      &gradient->center.y);
+    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->center.x,&gradient->center.y);
   artifact=GetImageArtifact(image,"gradient:angle");
   if ((type == LinearGradient) && (artifact != (const char *) NULL))
     {
@@ -585,8 +583,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
       */
       sine=sin((double) DegreesToRadians(gradient->angle-90.0));
       cosine=cos((double) DegreesToRadians(gradient->angle-90.0));
-      distance=fabs((double) (image->columns-1.0)*cosine)+
-        fabs((double) (image->rows-1.0)*sine);
+      distance=fabs((double) (image->columns-1.0)*cosine)+fabs((double) (image->rows-1.0)*sine);
       gradient->gradient_vector.x1=0.5*((image->columns-1.0)-distance*cosine);
       gradient->gradient_vector.y1=0.5*((image->rows-1.0)-distance*sine);
       gradient->gradient_vector.x2=0.5*((image->columns-1.0)+distance*cosine);
@@ -600,14 +597,13 @@ MagickExport MagickBooleanType GradientImage(Image *image,
     {
       if (LocaleCompare(artifact,"Circle") == 0)
         {
-          gradient->radii.x=(double) MagickMax((image->columns-1.0),
-            (image->rows-1.0))/2.0;
+          gradient->radii.x=(double) MagickMax((image->columns-1.0),(image->rows-1.0))/2.0;
           gradient->radii.y=gradient->radii.x;
         }
       if (LocaleCompare(artifact,"Diagonal") == 0)
         {
-          gradient->radii.x=(double) (sqrt((double) (image->columns-1.0)*
-            (image->columns-1.0)+(image->rows-1.0)*(image->rows-1.0)))/2.0;
+          gradient->radii.x=(double) (sqrt((double) (image->columns-1.0)*(image->columns-1.0)+
+            (image->rows-1.0)*(image->rows-1.0)))/2.0;
           gradient->radii.y=gradient->radii.x;
         }
       if (LocaleCompare(artifact,"Ellipse") == 0)
@@ -617,21 +613,18 @@ MagickExport MagickBooleanType GradientImage(Image *image,
         }
       if (LocaleCompare(artifact,"Maximum") == 0)
         {
-          gradient->radii.x=(double) MagickMax((image->columns-1.0),
-            (image->rows-1.0))/2.0;
+          gradient->radii.x=(double) MagickMax((image->columns-1.0),(image->rows-1.0))/2.0;
           gradient->radii.y=gradient->radii.x;
         }
       if (LocaleCompare(artifact,"Minimum") == 0)
         {
-          gradient->radii.x=(double) (MagickMin((image->columns-1.0),
-            (image->rows-1.0)))/2.0;
+          gradient->radii.x=(double) (MagickMin((image->columns-1.0),(image->rows-1.0)))/2.0;
           gradient->radii.y=gradient->radii.x;
         }
     }
   artifact=GetImageArtifact(image,"gradient:radii");
   if (artifact != (const char *) NULL)
-    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->radii.x,
-      &gradient->radii.y);
+    (void) MagickSscanf(artifact,"%lf%*[ ,]%lf",&gradient->radii.x,&gradient->radii.y);
   gradient->radius=MagickMax(gradient->radii.x,gradient->radii.y);
   gradient->spread=method;
   /*
@@ -643,8 +636,7 @@ MagickExport MagickBooleanType GradientImage(Image *image,
   if (gradient->stops == (StopInfo *) NULL)
     {
       draw_info=DestroyDrawInfo(draw_info);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
   (void) memcpy(gradient->stops,stops,(size_t) number_stops*sizeof(*stops));
   /*

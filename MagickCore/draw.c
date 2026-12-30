@@ -2113,7 +2113,7 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  DrawGradientImage() draws a linear gradient on the image.
+%  DrawGradientImage() draws a linear or radial gradient on the image.
 %
 %  The format of the DrawGradientImage method is:
 %
@@ -2130,79 +2130,143 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
 %
 */
 
-static inline double GetStopColorOffset(const GradientInfo *gradient,
-  const ssize_t x,const ssize_t y)
-{
-  switch (gradient->type)
-  {
-    case UndefinedGradient:
-    case LinearGradient:
-    {
-      double
-        gamma,
-        length,
-        offset,
-        scale;
-
-      PointInfo
-        p,
-        q;
-
-      const SegmentInfo
-        *gradient_vector;
-
-      gradient_vector=(&gradient->gradient_vector);
-      p.x=gradient_vector->x2-gradient_vector->x1;
-      p.y=gradient_vector->y2-gradient_vector->y1;
-      q.x=(double) x-gradient_vector->x1;
-      q.y=(double) y-gradient_vector->y1;
-      length=sqrt(q.x*q.x+q.y*q.y);
-      gamma=sqrt(p.x*p.x+p.y*p.y)*length;
-      gamma=MagickSafeReciprocal(gamma);
-      scale=p.x*q.x+p.y*q.y;
-      offset=gamma*scale*length;
-      return(offset);
-    }
-    case RadialGradient:
-    {
-      PointInfo
-        v;
-
-      if (gradient->spread == RepeatSpread)
-        {
-          v.x=(double) x-gradient->center.x;
-          v.y=(double) y-gradient->center.y;
-          return(sqrt(v.x*v.x+v.y*v.y));
-        }
-      v.x=(double) (((x-gradient->center.x)*cos(DegreesToRadians(
-        gradient->angle)))+((y-gradient->center.y)*sin(DegreesToRadians(
-        gradient->angle))))*MagickSafeReciprocal(gradient->radii.x);
-      v.y=(double) (((x-gradient->center.x)*sin(DegreesToRadians(
-        gradient->angle)))-((y-gradient->center.y)*cos(DegreesToRadians(
-        gradient->angle))))*MagickSafeReciprocal(gradient->radii.y);
-      return(sqrt(v.x*v.x+v.y*v.y));
-    }
-  }
-  return(0.0);
-}
-
 static int StopInfoCompare(const void *x,const void *y)
 {
-  StopInfo
+  const StopInfo
     *stop_1,
     *stop_2;
 
-  stop_1=(StopInfo *) x;
-  stop_2=(StopInfo *) y;
+  /*
+    Order by offset; stops that share an offset (a hard color transition) retain
+    the order in which they were specified.
+  */
+  stop_1=(*(const StopInfo *const *) x);
+  stop_2=(*(const StopInfo *const *) y);
   if (stop_1->offset > stop_2->offset)
     return(1);
-  if (fabs(stop_1->offset-stop_2->offset) <= MagickEpsilon)
-    return(0);
-  return(-1);
+  if (stop_1->offset < stop_2->offset)
+    return(-1);
+  return(stop_1 > stop_2 ? 1 : stop_1 < stop_2 ? -1 : 0);
 }
 
-MagickExport MagickBooleanType DrawGradientImage(Image *image,
-  const DrawInfo *draw_info,ExceptionInfo *exception)
+static StopInfo *SortGradientStops(const GradientInfo *gradient)
+{
+  const StopInfo
+    **order;
+
+  ssize_t
+    i;
+
+  StopInfo
+    *stops;
+
+  /*
+    Return a sorted copy of the gradient stops.
+  */
+  order=(const StopInfo **) AcquireQuantumMemory(gradient->number_stops,sizeof(*order));
+  stops=(StopInfo *) AcquireQuantumMemory(gradient->number_stops,sizeof(*stops));
+  if ((order == (const StopInfo **) NULL) || (stops == (StopInfo *) NULL))
+    {
+      if (order != (const StopInfo **) NULL)
+        order=(const StopInfo **) RelinquishMagickMemory((void *) order);
+      if (stops != (StopInfo *) NULL)
+        stops=(StopInfo *) RelinquishMagickMemory(stops);
+      return((StopInfo *) NULL);
+    }
+  for (i=0; i < (ssize_t) gradient->number_stops; i++)
+    order[i]=gradient->stops+i;
+  qsort((void *) order,gradient->number_stops,sizeof(*order),StopInfoCompare);
+  for (i=0; i < (ssize_t) gradient->number_stops; i++)
+    stops[i]=(*order[i]);
+  order=(const StopInfo **) RelinquishMagickMemory((void *) order);
+  return(stops);
+}
+
+static inline void GetGradientColor(const StopInfo *stops,const size_t number_stops,
+  const double offset,ssize_t *segment,PixelInfo *color)
+{
+  double
+    alpha;
+
+  ssize_t
+    i;
+
+  /*
+    Interpolate the color at this offset.  Neighboring pixels usually share a
+    segment so try the previous one before resorting to a binary search.
+  */
+  if (!(offset >= stops[0].offset))
+    {
+      *color=stops[0].color;
+      return;
+    }
+  if (offset >= stops[number_stops-1].offset)
+    {
+      *color=stops[number_stops-1].color;
+      return;
+    }
+  i=(*segment);
+  if ((offset < stops[i].offset) || (offset >= stops[i+1].offset))
+    {
+      ssize_t
+        j;
+
+      i=0;
+      j=(ssize_t) number_stops-1;
+      while ((j-i) > 1)
+      {
+        ssize_t
+          k;
+
+        k=i+(j-i)/2;
+        if (offset < stops[k].offset)
+          j=k;
+        else
+          i=k;
+      }
+      *segment=i;
+    }
+  alpha=(offset-stops[i].offset)/(stops[i+1].offset-stops[i].offset);
+  CompositePixelInfoBlend(&stops[i].color,1.0-alpha,&stops[i+1].color,alpha,color);
+}
+
+static MagickBooleanType ClipGradientBounds(const Image *image,RectangleInfo *bounds)
+{
+  /*
+    Clip the bounding box to the image; return MagickFalse if they are disjoint.
+  */
+  if (bounds->x < 0)
+    {
+      size_t
+        offset;
+
+      offset=(size_t) (-(bounds->x+1))+1;
+      if (bounds->width <= offset)
+        return(MagickFalse);
+      bounds->width-=offset;
+      bounds->x=0;
+    }
+  if (bounds->y < 0)
+    {
+      size_t
+        offset;
+
+      offset=(size_t) (-(bounds->y+1))+1;
+      if (bounds->height <= offset)
+        return(MagickFalse);
+      bounds->height-=offset;
+      bounds->y=0;
+    }
+  if ((bounds->x >= (ssize_t) image->columns) ||
+      (bounds->y >= (ssize_t) image->rows))
+    return(MagickFalse);
+  bounds->width=MagickMin(bounds->width,image->columns-(size_t) bounds->x);
+  bounds->height=MagickMin(bounds->height,image->rows-(size_t) bounds->y);
+  return((bounds->width != 0) && (bounds->height != 0) ? MagickTrue : MagickFalse);
+}
+
+MagickExport MagickBooleanType DrawGradientImage(Image *image,const DrawInfo *draw_info,
+  ExceptionInfo *exception)
 {
   CacheView
     *image_view;
@@ -2210,29 +2274,37 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
   const GradientInfo
     *gradient;
 
-  const SegmentInfo
-    *gradient_vector;
-
   double
-    length;
+    cosine,
+    length_squared,
+    sine;
 
   MagickBooleanType
+    gray,
+    opaque,
+    radial,
     status;
 
   PixelInfo
     zero;
 
   PointInfo
-    point;
+    origin,
+    scale,
+    vector;
 
   RectangleInfo
-    bounding_box;
+    bounds;
 
   size_t
-    height;
+    number_stops;
 
   ssize_t
+    i,
     y;
+
+  StopInfo
+    *stops;
 
   /*
     Draw linear or radial gradient on image.
@@ -2246,46 +2318,91 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
   if ((gradient->stops == (StopInfo *) NULL) ||
       (gradient->number_stops == 0))
     return(MagickFalse);
-  qsort(gradient->stops,gradient->number_stops,sizeof(StopInfo),
-    StopInfoCompare);
-  gradient_vector=(&gradient->gradient_vector);
-  point.x=gradient_vector->x2-gradient_vector->x1;
-  point.y=gradient_vector->y2-gradient_vector->y1;
-  length=sqrt(point.x*point.x+point.y*point.y);
-  bounding_box=gradient->bounding_box;
+  bounds=gradient->bounding_box;
+  if (ClipGradientBounds(image,&bounds) == MagickFalse)
+    return(MagickTrue);
+  number_stops=gradient->number_stops;
+  gray=MagickTrue;
+  opaque=MagickTrue;
+  for (i=0; i < (ssize_t) number_stops; i++)
+  {
+    if ((gradient->stops[i].color.colorspace == CMYKColorspace) ||
+        (IsPixelInfoGray(&gradient->stops[i].color) == MagickFalse))
+      gray=MagickFalse;
+    if (gradient->stops[i].color.alpha != (double) OpaqueAlpha)
+      opaque=MagickFalse;
+  }
+  if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
+    return(MagickFalse);
+  if ((gray == MagickFalse) &&
+      (IsGrayColorspace(image->colorspace) != MagickFalse))
+    {
+      /*
+        A gray image cannot represent the color stops.
+      */
+      if (TransformImageColorspace(image,image->colorspace == LinearGRAYColorspace ? RGBColorspace : sRGBColorspace,exception) == MagickFalse)
+        return(MagickFalse);
+    }
+  stops=SortGradientStops(gradient);
+  if (stops == (StopInfo *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
+  /*
+    The gradient parameter, t, is 0 at the start of the gradient and 1 at its
+    end.  For a point d relative to the origin, t is:
+
+      linear: (d . vector)/|vector|^2
+      radial: |scale * rotate(d)|
+  */
+  radial=gradient->type == RadialGradient ? MagickTrue : MagickFalse;
+  vector.x=gradient->gradient_vector.x2-gradient->gradient_vector.x1;
+  vector.y=gradient->gradient_vector.y2-gradient->gradient_vector.y1;
+  length_squared=vector.x*vector.x+vector.y*vector.y;
+  if (length_squared < (MagickEpsilon*MagickEpsilon))
+    {
+      /*
+        Degenerate vector, t is 0 everywhere.
+      */
+      vector.x=0.0;
+      vector.y=0.0;
+      length_squared=1.0;
+    }
+  origin.x=gradient->gradient_vector.x1;
+  origin.y=gradient->gradient_vector.y1;
+  if (radial != MagickFalse)
+    origin=gradient->center;
+  cosine=cos(DegreesToRadians(gradient->angle));
+  sine=sin(DegreesToRadians(gradient->angle));
+  scale.x=MagickSafeReciprocal(gradient->radii.x);
+  scale.y=MagickSafeReciprocal(gradient->radii.y);
   status=MagickTrue;
   GetPixelInfo(image,&zero);
   image_view=AcquireAuthenticCacheView(image,exception);
-  height=(size_t) (bounding_box.y+(ssize_t) bounding_box.height);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,image,height,1)
+    magick_number_threads(image,image,bounds.height,1)
 #endif
-  for (y=bounding_box.y; y < (ssize_t) height; y++)
+  for (y=0; y < (ssize_t) bounds.height; y++)
   {
     double
-      alpha,
-      offset;
+      previous;
 
     PixelInfo
       composite,
       pixel;
 
+    PointInfo
+      delta;
+
     Quantum
       *magick_restrict q;
 
-    size_t
-      width;
-
     ssize_t
-      i,
-      j,
+      segment,
       x;
 
     if (status == MagickFalse)
       continue;
-    q=GetCacheViewAuthenticPixels(image_view,bounding_box.x,y,(size_t)
-      bounding_box.width,1,exception);
+    q=GetCacheViewAuthenticPixels(image_view,bounds.x,bounds.y+y,bounds.width,1,exception);
     if (q == (Quantum *) NULL)
       {
         status=MagickFalse;
@@ -2293,146 +2410,91 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
       }
     pixel=zero;
     composite=zero;
-    offset=GetStopColorOffset(gradient,0,y);
-    if (gradient->type != RadialGradient)
-      offset*=MagickSafeReciprocal(length);
-    width=(size_t) (bounding_box.x+(ssize_t) bounding_box.width);
-    for (x=bounding_box.x; x < (ssize_t) width; x++)
+    previous=0.0;
+    segment=0;
+    delta.y=(double) (bounds.y+y)-origin.y;
+    for (x=0; x < (ssize_t) bounds.width; x++)
     {
-      GetPixelInfoPixel(image,q,&pixel);
-      switch (gradient->spread)
-      {
-        case UndefinedSpread:
-        case PadSpread:
+      double
+        footprint,
+        offset;
+
+      /*
+        Compute the gradient parameter and its change over one pixel.
+      */
+      delta.x=(double) (bounds.x+x)-origin.x;
+      footprint=0.0;
+      if (radial == MagickFalse)
         {
-          if ((x != CastDoubleToSsizeT(ceil(gradient_vector->x1-0.5))) ||
-              (y != CastDoubleToSsizeT(ceil(gradient_vector->y1-0.5))))
-            {
-              offset=GetStopColorOffset(gradient,x,y);
-              if (gradient->type != RadialGradient)
-                offset*=MagickSafeReciprocal(length);
-            }
-          for (i=0; i < (ssize_t) gradient->number_stops; i++)
-            if (offset < gradient->stops[i].offset)
-              break;
-          if ((offset < 0.0) || (i == 0))
-            composite=gradient->stops[0].color;
-          else
-            if ((offset > 1.0) || (i == (ssize_t) gradient->number_stops))
-              composite=gradient->stops[gradient->number_stops-1].color;
-            else
-              {
-                j=i;
-                i--;
-                alpha=(offset-gradient->stops[i].offset)/
-                  (gradient->stops[j].offset-gradient->stops[i].offset);
-                CompositePixelInfoBlend(&gradient->stops[i].color,1.0-alpha,
-                  &gradient->stops[j].color,alpha,&composite);
-              }
-          break;
+          offset=(delta.x*vector.x+delta.y*vector.y)/length_squared;
+          if (gradient->spread == RepeatSpread)
+            footprint=1.0/sqrt(length_squared);
         }
-        case ReflectSpread:
-        {
-          if ((x != CastDoubleToSsizeT(ceil(gradient_vector->x1-0.5))) ||
-              (y != CastDoubleToSsizeT(ceil(gradient_vector->y1-0.5))))
-            {
-              offset=GetStopColorOffset(gradient,x,y);
-              if (gradient->type != RadialGradient)
-                offset*=MagickSafeReciprocal(length);
-            }
-          if (offset < 0.0)
-            offset=(-offset);
-          if (CastDoubleToSsizeT(fmod(offset,2.0)) == 0)
-            offset=fmod(offset,1.0);
-          else
-            offset=1.0-fmod(offset,1.0);
-          for (i=0; i < (ssize_t) gradient->number_stops; i++)
-            if (offset < gradient->stops[i].offset)
-              break;
-          if (i == 0)
-            composite=gradient->stops[0].color;
-          else
-            if (i == (ssize_t) gradient->number_stops)
-              composite=gradient->stops[gradient->number_stops-1].color;
-            else
-              {
-                j=i;
-                i--;
-                alpha=(offset-gradient->stops[i].offset)/
-                  (gradient->stops[j].offset-gradient->stops[i].offset);
-                CompositePixelInfoBlend(&gradient->stops[i].color,1.0-alpha,
-                  &gradient->stops[j].color,alpha,&composite);
-              }
-          break;
-        }
-        case RepeatSpread:
+      else
         {
           double
-            repeat;
+            u,
+            v;
 
-          MagickBooleanType
-            antialias;
-
-          antialias=MagickFalse;
-          repeat=0.0;
-          if ((x != CastDoubleToSsizeT(ceil(gradient_vector->x1-0.5))) ||
-              (y != CastDoubleToSsizeT(ceil(gradient_vector->y1-0.5))))
-            {
-              offset=GetStopColorOffset(gradient,x,y);
-              if (gradient->type == LinearGradient)
-                {
-                  repeat=fmod(offset,length);
-                  if (repeat < 0.0)
-                    repeat=length-fmod(-repeat,length);
-                  else
-                    repeat=fmod(offset,length);
-                  antialias=(repeat < length) && ((repeat+1.0) > length) ?
-                    MagickTrue : MagickFalse;
-                  offset=MagickSafeReciprocal(length)*repeat;
-                }
-              else
-                {
-                  repeat=fmod(offset,gradient->radius);
-                  if (repeat < 0.0)
-                    repeat=gradient->radius-fmod(-repeat,gradient->radius);
-                  else
-                    repeat=fmod(offset,gradient->radius);
-                  antialias=repeat+1.0 > gradient->radius ? MagickTrue :
-                    MagickFalse;
-                  offset=repeat*MagickSafeReciprocal(gradient->radius);
-                }
-            }
-          for (i=0; i < (ssize_t) gradient->number_stops; i++)
-            if (offset < gradient->stops[i].offset)
-              break;
-          if (i == 0)
-            composite=gradient->stops[0].color;
-          else
-            if (i == (ssize_t) gradient->number_stops)
-              composite=gradient->stops[gradient->number_stops-1].color;
-            else
-              {
-                j=i;
-                i--;
-                alpha=(offset-gradient->stops[i].offset)/
-                  (gradient->stops[j].offset-gradient->stops[i].offset);
-                if (antialias != MagickFalse)
-                  {
-                    if (gradient->type == LinearGradient)
-                      alpha=length-repeat;
-                    else
-                      alpha=gradient->radius-repeat;
-                    i=0;
-                    j=(ssize_t) gradient->number_stops-1L;
-                  }
-                CompositePixelInfoBlend(&gradient->stops[i].color,1.0-alpha,
-                  &gradient->stops[j].color,alpha,&composite);
-              }
-          break;
+          u=(delta.x*cosine+delta.y*sine)*scale.x;
+          v=(delta.x*sine-delta.y*cosine)*scale.y;
+          offset=sqrt(u*u+v*v);
+          if ((gradient->spread == RepeatSpread) && (offset > 0.0))
+            footprint=sqrt(u*u*scale.x*scale.x+v*v*scale.y*scale.y)/offset;
         }
-      }
-      CompositePixelInfoOver(&composite,composite.alpha,&pixel,pixel.alpha,
-        &pixel);
+      if ((x == 0) || (radial != MagickFalse) || (offset != previous))
+        {
+          previous=offset;
+          switch (gradient->spread)
+          {
+            case UndefinedSpread:
+            case PadSpread:
+            default:
+              break;
+            case ReflectSpread:
+            {
+              offset=fmod(fabs(offset),2.0);
+              if (offset > 1.0)
+                offset=2.0-offset;
+              break;
+            }
+            case RepeatSpread:
+            {
+              offset-=floor(offset);
+              break;
+            }
+          }
+          GetGradientColor(stops,number_stops,offset,&segment,&composite);
+          if ((gradient->spread == RepeatSpread) &&
+              ((offset+footprint) > 1.0))
+            {
+              double
+                alpha;
+
+              PixelInfo
+                color;
+
+              /*
+                The pixel straddles two periods: weight each by its coverage.
+              */
+              color=composite;
+              alpha=RoundToUnity((1.0-offset)/footprint);
+              CompositePixelInfoBlend(&color,alpha,&stops[0].color,1.0-alpha,&composite);
+            }
+        }
+      GetPixelInfoPixel(image,q,&pixel);
+      if (opaque == MagickFalse)
+        CompositePixelInfoOver(&composite,composite.alpha,&pixel,pixel.alpha,
+          &pixel);
+      else
+        {
+          pixel.red=composite.red;
+          pixel.green=composite.green;
+          pixel.blue=composite.blue;
+          if (pixel.colorspace == CMYKColorspace)
+            pixel.black=composite.black;
+          pixel.alpha=(double) OpaqueAlpha;
+        }
       SetPixelViaPixelInfo(image,&pixel,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -2440,9 +2502,10 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,
       status=MagickFalse;
   }
   image_view=DestroyCacheView(image_view);
+  stops=(StopInfo *) RelinquishMagickMemory(stops);
   return(status);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
