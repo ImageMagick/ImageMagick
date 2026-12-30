@@ -14,11 +14,11 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for the evaluate option.
+#  Regression tests for the evaluate and evaluate-sequence options.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..6"
 
 # InverseLog computes ((value+1)^u-1)/value, so black stays black and white
 # stays white.
@@ -38,5 +38,15 @@ result=`${MAGICK} -size 1x1 'xc:gray(50%)' -evaluate InverseLog 10 \
 # InverseLog undoes Log with the same value.
 result=`${MAGICK} -size 1x1 'xc:gray(25%)' -evaluate Log 10 \
   -evaluate InverseLog 10 -format '%[fx:abs(mean-0.25)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# The root mean square of equal images is the image itself.
+result=`${MAGICK} -size 1x1 'xc:gray(50%)' 'xc:gray(50%)' \
+  -evaluate-sequence RMS -format '%[fx:abs(mean-0.5)<0.005]' info:-`
+[ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# sqrt((0.2^2+0.4^2+0.8^2)/3) = 0.52915
+result=`${MAGICK} -size 1x1 'xc:gray(20%)' 'xc:gray(40%)' 'xc:gray(80%)' \
+  -evaluate-sequence RMS -format '%[fx:abs(mean-0.52915)<0.005]' info:-`
 [ "X$result" = "X1" ] && echo "ok" || echo "not ok"
 :
