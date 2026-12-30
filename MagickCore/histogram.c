@@ -67,6 +67,7 @@
 */
 #define MaxTreeDepth  8
 #define HNodesInAList  1536
+#define HNodeHashExtent  64  /* must be a power of 2 */
 
 /*
   Typedef declarations.
@@ -80,7 +81,8 @@ typedef struct _HNodeInfo
     *list;
 
   size_t
-    extent;
+    *buckets,  /* hash index of list: 2*extent entries, 0 is empty */
+    extent;    /* 0 or a power of 2 */
 
   MagickSizeType
     number_unique;
@@ -106,15 +108,15 @@ typedef struct _HCubeInfo
   ssize_t
     x;
 
-  MagickOffsetType
-    progress;
-
   size_t
     colors,
     free_nodes;
 
   HNodeInfo
     *node_info;
+
+  PixelInfo
+    *color;  /* the color most recently classified */
 
   HNodes
     *node_queue;
@@ -163,8 +165,60 @@ static HCubeInfo
 %
 */
 
-static MagickBooleanType AppendNodeColor(const Image *image,
-  HNodeInfo *node_info,const PixelInfo *pixel,const Quantum *p)
+static inline size_t HashPixelInfo(const PixelInfo *pixel)
+{
+  double
+    channels[5];
+
+  MagickSizeType
+    bits,
+    hash;
+
+  ssize_t
+    i;
+
+  /*
+    Hash the same channels that IsPixelInfoColorMatch() compares.
+  */
+  channels[0]=(double) pixel->red;
+  channels[1]=(double) pixel->green;
+  channels[2]=(double) pixel->blue;
+  channels[3]=pixel->colorspace == CMYKColorspace ? (double) pixel->black : 0.0;
+  channels[4]=pixel->alpha_trait != UndefinedPixelTrait ? (double)
+    pixel->alpha : 0.0;
+  hash=0;
+  for (i=0; i < 5; i++)
+  {
+    /*
+      Values near zero can match without being identical (including -0.0 and
+      0.0), so they must share a hash.
+    */
+    if (fabs(channels[i]) < 1.0e-4)
+      channels[i]=0.0;
+    (void) memcpy(&bits,channels+i,sizeof(bits));
+    hash=(hash ^ bits)*MagickULLConstant(0x9E3779B97F4A7C15);
+    hash^=hash >> 32;
+  }
+  return((size_t) hash);
+}
+
+static inline void AddNodeBucket(HNodeInfo *node_info,const size_t index)
+{
+  size_t
+    i,
+    mask;
+
+  /*
+    Buckets are at most half full, an empty bucket is always found.
+  */
+  mask=2*node_info->extent-1;
+  i=HashPixelInfo(node_info->list+index) & mask;
+  while (node_info->buckets[i] != 0)
+    i=(i+1) & mask;
+  node_info->buckets[i]=index+1;
+}
+
+static PixelInfo *AppendNodeColor(HNodeInfo *node_info,const PixelInfo *pixel)
 {
   PixelInfo
     *entry;
@@ -178,7 +232,8 @@ static MagickBooleanType AppendNodeColor(const Image *image,
         *list;
 
       size_t
-        extent;
+        extent,
+        i;
 
       extent=(node_info->extent == 0) ? 1 : node_info->extent << 1;
       if (node_info->list == (PixelInfo *) NULL)
@@ -195,37 +250,40 @@ static MagickBooleanType AppendNodeColor(const Image *image,
           node_info->list=(PixelInfo *) NULL;
           node_info->extent=0;
           node_info->number_unique=0;
-          return(MagickFalse);
+          if (node_info->buckets != (size_t *) NULL)
+            node_info->buckets=(size_t *) RelinquishMagickMemory(
+              node_info->buckets);
+          return((PixelInfo *) NULL);
         }
       node_info->list=list;
       node_info->extent=extent;
+      if (extent >= HNodeHashExtent)
+        {
+          /*
+            Index long lists.  The index is optional: without it, the list is
+            searched linearly.
+          */
+          if (node_info->buckets != (size_t *) NULL)
+            node_info->buckets=(size_t *) RelinquishMagickMemory(
+              node_info->buckets);
+          node_info->buckets=(size_t *) AcquireQuantumMemory(extent,2*
+            sizeof(*node_info->buckets));
+          if (node_info->buckets != (size_t *) NULL)
+            {
+              (void) memset(node_info->buckets,0,2*extent*
+                sizeof(*node_info->buckets));
+              for (i=0; i < (size_t) node_info->number_unique; i++)
+                AddNodeBucket(node_info,i);
+            }
+        }
     }
   entry=node_info->list+node_info->number_unique;
   *entry=(*pixel);
-  entry->red=(double) GetPixelRed(image,p);
-  entry->green=(double) GetPixelGreen(image,p);
-  entry->blue=(double) GetPixelBlue(image,p);
-  if (image->colorspace == CMYKColorspace)
-    entry->black=(double) GetPixelBlack(image,p);
-  entry->alpha=(double) GetPixelAlpha(image,p);
   entry->count=1;
+  if (node_info->buckets != (size_t *) NULL)
+    AddNodeBucket(node_info,(size_t) node_info->number_unique);
   node_info->number_unique++;
-  return(MagickTrue);
-}
-
-static inline size_t ColorToNodeId(const PixelInfo *pixel,size_t index)
-{
-  size_t
-    id;
-
-  id=(size_t) (
-    ((ScaleQuantumToChar(ClampToQuantum(pixel->red)) >> index) & 0x01) |
-    ((ScaleQuantumToChar(ClampToQuantum(pixel->green)) >> index) & 0x01) << 1 |
-    ((ScaleQuantumToChar(ClampToQuantum(pixel->blue)) >> index) & 0x01) << 2);
-  if (pixel->alpha_trait != UndefinedPixelTrait)
-    id|=((size_t) ((ScaleQuantumToChar(ClampToQuantum(pixel->alpha)) >> index) &
-      0x01) << 3);
-  return(id);
+  return(entry);
 }
 
 static inline MagickBooleanType IsPixelInfoColorMatch(
@@ -255,6 +313,104 @@ static inline MagickBooleanType IsPixelInfoColorMatch(
   return(MagickTrue);
 }
 
+static PixelInfo *FindNodeColor(const HNodeInfo *node_info,
+  const PixelInfo *pixel)
+{
+  size_t
+    i,
+    mask;
+
+  if (node_info->buckets == (size_t *) NULL)
+    {
+      for (i=0; i < (size_t) node_info->number_unique; i++)
+        if (IsPixelInfoColorMatch(pixel,node_info->list+i) != MagickFalse)
+          return(node_info->list+i);
+      return((PixelInfo *) NULL);
+    }
+  mask=2*node_info->extent-1;
+  i=HashPixelInfo(pixel) & mask;
+  while (node_info->buckets[i] != 0)
+  {
+    PixelInfo
+      *entry;
+
+    entry=node_info->list+node_info->buckets[i]-1;
+    if (IsPixelInfoColorMatch(pixel,entry) != MagickFalse)
+      return(entry);
+    i=(i+1) & mask;
+  }
+  return((PixelInfo *) NULL);
+}
+
+static MagickBooleanType ClassifyPixelColor(HCubeInfo *cube_info,
+  const PixelInfo *pixel)
+{
+  HNodeInfo
+    *node_info;
+
+  PixelInfo
+    *entry;
+
+  size_t
+    alpha,
+    blue,
+    green,
+    id,
+    level,
+    red;
+
+  ssize_t
+    index;
+
+  /*
+    Runs of the same color are common, check the previous color first.
+  */
+  entry=cube_info->color;
+  if ((entry != (PixelInfo *) NULL) && (pixel->red == entry->red) &&
+      (pixel->green == entry->green) && (pixel->blue == entry->blue) &&
+      (pixel->black == entry->black) && (pixel->alpha == entry->alpha))
+    {
+      entry->count++;
+      return(MagickTrue);
+    }
+  /*
+    Start at the root and proceed level by level.
+  */
+  red=(size_t) ScaleQuantumToChar(ClampToQuantum(pixel->red));
+  green=(size_t) ScaleQuantumToChar(ClampToQuantum(pixel->green));
+  blue=(size_t) ScaleQuantumToChar(ClampToQuantum(pixel->blue));
+  alpha=0;
+  if (pixel->alpha_trait != UndefinedPixelTrait)
+    alpha=(size_t) ScaleQuantumToChar(ClampToQuantum(pixel->alpha));
+  node_info=cube_info->root;
+  index=MaxTreeDepth-1;
+  for (level=1; level < MaxTreeDepth; level++)
+  {
+    id=((red >> index) & 0x01) | ((green >> index) & 0x01) << 1 |
+      ((blue >> index) & 0x01) << 2 | ((alpha >> index) & 0x01) << 3;
+    if (node_info->child[id] == (HNodeInfo *) NULL)
+      {
+        node_info->child[id]=GetHNodeInfo(cube_info,level);
+        if (node_info->child[id] == (HNodeInfo *) NULL)
+          return(MagickFalse);
+      }
+    node_info=node_info->child[id];
+    index--;
+  }
+  entry=FindNodeColor(node_info,pixel);
+  if (entry != (PixelInfo *) NULL)
+    entry->count++;
+  else
+    {
+      entry=AppendNodeColor(node_info,pixel);
+      if (entry == (PixelInfo *) NULL)
+        return(MagickFalse);
+      cube_info->colors++;
+    }
+  cube_info->color=entry;
+  return(MagickTrue);
+}
+
 static HCubeInfo *ClassifyImageColors(const Image *image,
   ExceptionInfo *exception)
 {
@@ -273,22 +429,11 @@ static HCubeInfo *ClassifyImageColors(const Image *image,
   PixelInfo
     pixel;
 
-  HNodeInfo
-    *node_info;
-
   const Quantum
     *p;
 
-  size_t
-    id,
-    index,
-    level;
-
   ssize_t
-    i,
-    x;
-
-  ssize_t
+    x,
     y;
 
   /*
@@ -318,48 +463,13 @@ static HCubeInfo *ClassifyImageColors(const Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      /*
-        Start at the root and proceed level by level.
-      */
       GetPixelInfoPixel(image,p,&pixel);
-      node_info=cube_info->root;
-      index=MaxTreeDepth-1;
-      for (level=1; level < MaxTreeDepth; level++)
-      {
-        id=ColorToNodeId(&pixel,index);
-        if (node_info->child[id] == (HNodeInfo *) NULL)
-          {
-            node_info->child[id]=GetHNodeInfo(cube_info,level);
-            if (node_info->child[id] == (HNodeInfo *) NULL)
-              {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                  image->filename);
-                status=MagickFalse;
-                break;
-              }
-          }
-        node_info=node_info->child[id];
-        index--;
-      }
-      if (status == MagickFalse)
-        break;
-      for (i=0; i < (ssize_t) node_info->number_unique; i++)
-        if (IsPixelInfoColorMatch(&pixel,node_info->list+i) != MagickFalse)
-          break;
-      if (i < (ssize_t) node_info->number_unique)
-        node_info->list[i].count++;
-      else
+      if (ClassifyPixelColor(cube_info,&pixel) == MagickFalse)
         {
-          if (AppendNodeColor(image,node_info,&pixel,p) == MagickFalse)
-            {
-              (void) ThrowMagickException(exception,GetMagickModule(),
-                ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                image->filename);
-              status=MagickFalse;
-              break;
-            }
-          cube_info->colors++;
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+          status=MagickFalse;
+          break;
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -397,20 +507,20 @@ static HCubeInfo *ClassifyImageColors(const Image *image,
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  DefineImageHistogram() traverses the color cube tree and notes each colormap
-%  entry.  A colormap entry is any node in the color cube tree where the
+%  entry.  A colormap entry is any node in the color cube tree where the number
 %  of unique colors is not zero.
 %
 %  The format of the DefineImageHistogram method is:
 %
 %      DefineImageHistogram(const Image *image,HNodeInfo *node_info,
-%        PixelInfo **unique_colors)
+%        PixelInfo **histogram)
 %
 %  A description of each parameter follows.
 %
 %    o image: the image.
 %
 %    o node_info: the address of a structure of type HNodeInfo which points to a
-%      node in the color cube tree that is to be pruned.
+%      node in the color cube tree that is to be traversed.
 %
 %    o histogram: the image histogram.
 %
@@ -533,6 +643,8 @@ static void DestroyColorCube(const Image *image,HNodeInfo *node_info)
       DestroyColorCube(image,node_info->child[i]);
   if (node_info->list != (PixelInfo *) NULL)
     node_info->list=(PixelInfo *) RelinquishMagickMemory(node_info->list);
+  if (node_info->buckets != (size_t *) NULL)
+    node_info->buckets=(size_t *) RelinquishMagickMemory(node_info->buckets);
 }
 
 /*
@@ -596,7 +708,7 @@ static HCubeInfo *GetHCubeInfo(void)
 %
 %  The format of the GetImageHistogram method is:
 %
-%      size_t GetImageHistogram(const Image *image,
+%      PixelInfo *GetImageHistogram(const Image *image,
 %        size_t *number_colors,ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
@@ -682,7 +794,7 @@ static HNodeInfo *GetHNodeInfo(HCubeInfo *cube_info,const size_t level)
         *nodes;
 
       /*
-        Allocate a new nodes of nodes.
+        Allocate a new list of nodes.
       */
       nodes=(HNodes *) AcquireMagickMemory(sizeof(*nodes));
       if (nodes == (HNodes *) NULL)
@@ -710,8 +822,8 @@ static HNodeInfo *GetHNodeInfo(HCubeInfo *cube_info,const size_t level)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IdentifyPaletteImage() returns MagickTrue if the image does not have more
-%  unique colors than specified in max_colors.
+%  IdentifyPaletteImage() returns MagickTrue if the image has 256 unique colors
+%  or less.
 %
 %  The format of the IdentifyPaletteImage method is:
 %
@@ -738,22 +850,13 @@ static MagickBooleanType CheckImageColors(const Image *image,
   HCubeInfo
     *cube_info;
 
-  HNodeInfo
-    *node_info;
-
   MagickBooleanType
     status;
 
   PixelInfo
     pixel;
 
-  size_t
-    id,
-    index,
-    level;
-
   ssize_t
-    i,
     y;
 
   if (image->storage_class == PseudoClass)
@@ -784,56 +887,18 @@ static MagickBooleanType CheckImageColors(const Image *image,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      /*
-        Start at the root and proceed level by level.
-      */
       GetPixelInfoPixel(image,p,&pixel);
-      node_info=cube_info->root;
-      index=MaxTreeDepth-1;
-      for (level=1; level < MaxTreeDepth; level++)
-      {
-        id=ColorToNodeId(&pixel,index);
-        if (node_info->child[id] == (HNodeInfo *) NULL)
-          {
-            node_info->child[id]=GetHNodeInfo(cube_info,level);
-            if (node_info->child[id] == (HNodeInfo *) NULL)
-              {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                  image->filename);
-                status=MagickFalse;
-                break;
-              }
-          }
-        node_info=node_info->child[id];
-        index--;
-      }
-      if (status == MagickFalse)
-        break;
-      for (i=0; i < (ssize_t) node_info->number_unique; i++)
-        if (IsPixelInfoColorMatch(&pixel,node_info->list+i) != MagickFalse)
-          break;
-      if (i < (ssize_t) node_info->number_unique)
-        node_info->list[i].count++;
-      else
+      if (ClassifyPixelColor(cube_info,&pixel) == MagickFalse)
         {
-          /*
-            Add this unique color to the color list.
-          */
-          if (AppendNodeColor(image,node_info,&pixel,p) == MagickFalse)
-            {
-              (void) ThrowMagickException(exception,GetMagickModule(),
-                ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                image->filename);
-              status=MagickFalse;
-              break;
-            }
-          cube_info->colors++;
-          if (cube_info->colors > max_colors)
-            {
-              status=MagickFalse;
-              break;
-            }
+          (void) ThrowMagickException(exception,GetMagickModule(),
+            ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+          status=MagickFalse;
+          break;
+        }
+      if (cube_info->colors > max_colors)
+        {
+          status=MagickFalse;
+          break;
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -992,10 +1057,10 @@ MagickExport MagickBooleanType MinMaxStretchImage(Image *image,
   assert(image != (Image *) NULL);
   assert(image->signature == MagickCoreSignature);
   status=MagickTrue;
-  if (image->channel_mask == AllChannels)
+  if ((image->channel_mask & SyncChannels) != 0)
     {
       /*
-        Auto-level all channels equally.
+        Auto-level all channels equally (AllChannels includes SyncChannels).
       */
       if (GetImageRange(image,&min,&max,exception) == MagickFalse)
         return(MagickFalse);
@@ -1017,7 +1082,12 @@ MagickExport MagickBooleanType MinMaxStretchImage(Image *image,
     PixelTrait traits = GetPixelChannelTraits(image,channel);
     if ((traits & UpdatePixelTrait) == 0)
       continue;
-    channel_mask=SetImageChannelMask(image,(ChannelType) (1UL << i));
+    /*
+      The mask is by channel, not by offset, e.g. the alpha channel is at offset
+      3 in an RGBA image, but AlphaPixelChannel is 4.
+    */
+    channel_mask=SetImageChannelMask(image,(ChannelType) ((MagickSizeType) 1 <<
+      (MagickSizeType) channel));
     if (GetImageRange(image,&min,&max,exception) == MagickFalse)
       status=(MagickStatusType) MagickFalse;
     else
@@ -1150,7 +1220,6 @@ MagickExport size_t GetNumberColors(const Image *image,FILE *file,
     return(number_colors);
   qsort((void *) histogram,(size_t) number_colors,sizeof(*histogram),
     HistogramCompare);
-  GetPixelInfo(image,&pixel);
   p=histogram;
   status=MagickTrue;
   for (i=0; i < (ssize_t) number_colors; i++)
@@ -1228,8 +1297,7 @@ MagickExport size_t GetNumberColors(const Image *image,FILE *file,
 */
 
 static MagickBooleanType UniqueColorsToImage(Image *unique_image,
-  CacheView *unique_view,HCubeInfo *cube_info,const HNodeInfo *node_info,
-  ExceptionInfo *exception)
+  HCubeInfo *cube_info,const HNodeInfo *node_info,Quantum *magick_restrict row)
 {
 #define UniqueColorsImageTag  "UniqueColors/Image"
 
@@ -1245,46 +1313,41 @@ static MagickBooleanType UniqueColorsToImage(Image *unique_image,
   number_children=unique_image->alpha_trait == UndefinedPixelTrait ? 8UL : 16UL;
   for (i=0; i < (ssize_t) number_children; i++)
     if (node_info->child[i] != (HNodeInfo *) NULL)
-      if (UniqueColorsToImage(unique_image,unique_view,cube_info,
-            node_info->child[i],exception) == MagickFalse)
+      if (UniqueColorsToImage(unique_image,cube_info,node_info->child[i],
+            row) == MagickFalse)
         return(MagickFalse);
   if (node_info->level == (MaxTreeDepth-1))
     {
-      PixelInfo
+      const PixelInfo
         *p;
 
       Quantum
         *magick_restrict q;
 
       p=node_info->list;
+      q=row+cube_info->x*(ssize_t) GetPixelChannels(unique_image);
       for (i=0; i < (ssize_t) node_info->number_unique; i++)
       {
-        q=QueueCacheViewAuthenticPixels(unique_view,cube_info->x,0,1,1,
-          exception);
-        if (q == (Quantum *) NULL)
-          return(MagickFalse);
         SetPixelRed(unique_image,ClampToQuantum(p->red),q);
         SetPixelGreen(unique_image,ClampToQuantum(p->green),q);
         SetPixelBlue(unique_image,ClampToQuantum(p->blue),q);
         SetPixelAlpha(unique_image,ClampToQuantum(p->alpha),q);
         if (unique_image->colorspace == CMYKColorspace)
           SetPixelBlack(unique_image,ClampToQuantum(p->black),q);
-        if (SyncCacheViewAuthenticPixels(unique_view,exception) == MagickFalse)
-          return(MagickFalse);
+        if (unique_image->progress_monitor != (MagickProgressMonitor) NULL)
+          {
+            MagickBooleanType
+              proceed;
+
+            proceed=SetImageProgress(unique_image,UniqueColorsImageTag,
+              (MagickOffsetType) cube_info->x,cube_info->colors);
+            if (proceed == MagickFalse)
+              return(MagickFalse);
+          }
         cube_info->x++;
         p++;
+        q+=(ptrdiff_t) GetPixelChannels(unique_image);
       }
-      if (unique_image->progress_monitor != (MagickProgressMonitor) NULL)
-        {
-          MagickBooleanType
-            proceed;
-
-          proceed=SetImageProgress(unique_image,UniqueColorsImageTag,
-            cube_info->progress,cube_info->colors);
-          if (proceed == MagickFalse)
-            return(MagickFalse);
-        }
-      cube_info->progress++;
     }
   return(MagickTrue);
 }
@@ -1303,6 +1366,9 @@ MagickExport Image *UniqueImageColors(const Image *image,
 
   MagickBooleanType
     status;
+
+  Quantum
+    *q;
 
   assert(image != (const Image *) NULL);
   assert(image->signature == MagickCoreSignature);
@@ -1324,8 +1390,20 @@ MagickExport Image *UniqueImageColors(const Image *image,
       return((Image *) NULL);
     }
   unique_view=AcquireAuthenticCacheView(unique_image,exception);
-  status=UniqueColorsToImage(unique_image,unique_view,cube_info,
-    cube_info->root,exception);
+  status=MagickFalse;
+  q=QueueCacheViewAuthenticPixels(unique_view,0,0,unique_image->columns,1,
+    exception);
+  if (q != (Quantum *) NULL)
+    {
+      /*
+        Only the color channels are set below, clear any others (e.g. meta).
+      */
+      (void) memset(q,0,unique_image->columns*GetPixelChannels(unique_image)*
+        sizeof(*q));
+      status=UniqueColorsToImage(unique_image,cube_info,cube_info->root,q);
+      if (status != MagickFalse)
+        status=SyncCacheViewAuthenticPixels(unique_view,exception);
+    }
   unique_view=DestroyCacheView(unique_view);
   cube_info=DestroyHCubeInfo(image,cube_info);
   if (status == MagickFalse)
