@@ -126,7 +126,8 @@ struct _ResampleFilter
   MagickBooleanType
     limit_reached,
     do_interpolate,
-    average_defined;
+    average_defined,
+    average_status;
 
   PixelInfo
     average_pixel;
@@ -162,7 +163,7 @@ struct _ResampleFilter
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   A c q u i r e R e s a m p l e I n f o                                     %
+%   A c q u i r e R e s a m p l e F i l t e r                                 %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -192,11 +193,11 @@ struct _ResampleFilter
 %        for (x=0; x < (ssize_t) image->columns; x++) {
 %          u= ....;   v= ....;
 %          ScaleResampleFilter(resample_filter, ... scaling vectors ...);
-%          (void) ResamplePixelColor(resample_filter,u,v,&pixel);
+%          (void) ResamplePixelColor(resample_filter,u,v,&pixel,exception);
 %          ... assign resampled pixel value ...
 %        }
 %      }
-%      DestroyResampleFilter(resample_filter);
+%      resample_filter=DestroyResampleFilter(resample_filter);
 %
 %  The format of the AcquireResampleFilter method is:
 %
@@ -210,8 +211,7 @@ struct _ResampleFilter
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,
-  ExceptionInfo *exception)
+MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,ExceptionInfo *exception)
 {
   ResampleFilter
     *resample_filter;
@@ -222,21 +222,19 @@ MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  resample_filter=(ResampleFilter *) AcquireCriticalMemory(sizeof(
-    *resample_filter));
+  resample_filter=(ResampleFilter *) AcquireCriticalMemory(sizeof(*resample_filter));
   (void) memset(resample_filter,0,sizeof(*resample_filter));
   resample_filter->exception=exception;
   resample_filter->image=ReferenceImage((Image *) image);
-  resample_filter->view=AcquireVirtualCacheView(resample_filter->image,
-    exception);
+  resample_filter->view=AcquireVirtualCacheView(resample_filter->image,exception);
   resample_filter->debug=IsEventLogging();
   resample_filter->image_area=(double) image->columns*(double) image->rows;
   resample_filter->average_defined=MagickFalse;
+  resample_filter->average_status=MagickFalse;
   resample_filter->signature=MagickCoreSignature;
   SetResampleFilter(resample_filter,image->filter);
   (void) SetResampleFilterInterpolateMethod(resample_filter,image->interpolate);
-  (void) SetResampleFilterVirtualPixelMethod(resample_filter,
-    GetImageVirtualPixelMethod(image));
+  (void) SetResampleFilterVirtualPixelMethod(resample_filter,GetImageVirtualPixelMethod(image));
   return(resample_filter);
 }
 
@@ -245,7 +243,7 @@ MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,
 %                                                                             %
 %                                                                             %
 %                                                                             %
-%   D e s t r o y R e s a m p l e I n f o                                     %
+%   D e s t r o y R e s a m p l e F i l t e r                                 %
 %                                                                             %
 %                                                                             %
 %                                                                             %
@@ -264,21 +262,18 @@ MagickExport ResampleFilter *AcquireResampleFilter(const Image *image,
 %    o resample_filter: resampling information structure
 %
 */
-MagickExport ResampleFilter *DestroyResampleFilter(
-  ResampleFilter *resample_filter)
+MagickExport ResampleFilter *DestroyResampleFilter(ResampleFilter *resample_filter)
 {
   assert(resample_filter != (ResampleFilter *) NULL);
   assert(resample_filter->signature == MagickCoreSignature);
   assert(resample_filter->image != (Image *) NULL);
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
-      resample_filter->image->filename);
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",resample_filter->image->filename);
   resample_filter->view=DestroyCacheView(resample_filter->view);
   resample_filter->image=DestroyImage(resample_filter->image);
 #if ! FILTER_LUT
   if (resample_filter->filter_def != (ResizeFilter *) NULL)
-    resample_filter->filter_def=DestroyResizeFilter(
-      resample_filter->filter_def);
+    resample_filter->filter_def=DestroyResizeFilter(resample_filter->filter_def);
 #endif
   resample_filter->signature=(~MagickCoreSignature);
   resample_filter=(ResampleFilter *) RelinquishMagickMemory(resample_filter);
@@ -319,16 +314,16 @@ MagickExport ResampleFilter *DestroyResampleFilter(
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType ResamplePixelColor(
-  ResampleFilter *resample_filter,const double u0,const double v0,
-  PixelInfo *pixel,ExceptionInfo *exception)
+MagickExport MagickBooleanType ResamplePixelColor(ResampleFilter *resample_filter,const double u0,
+  const double v0,PixelInfo *pixel,ExceptionInfo *exception)
 {
-  MagickBooleanType
-    status;
-
+  const Image *image;
+  MagickBooleanType has_alpha, has_black, status, weight_alpha;
+  ssize_t alpha_offset, black_offset, blue_offset, channels, green_offset, red_offset;
   ssize_t u,v, v1, v2, uw, hit;
   double u1;
   double U,V,Q,DQ,DDQ;
+  double alpha,black,blue,green,red;
   double divisor_c,divisor_m;
   double weight;
   const Quantum *pixels;
@@ -477,9 +472,13 @@ MagickExport MagickBooleanType ResamplePixelColor(
           CacheView
             *average_view;
 
-          GetPixelInfo(resample_filter->image,(PixelInfo *)
-            &resample_filter->average_pixel);
+          GetPixelInfo(resample_filter->image,&resample_filter->average_pixel);
+          /*
+            Remember a failure too: every later lookup must report it, but
+            must not repeat an expensive (and doomed) whole image resize.
+          */
           resample_filter->average_defined=MagickTrue;
+          resample_filter->average_status=MagickFalse;
 
           /* Try to get an averaged pixel color of whole image */
           average_image=ResizeImage(resample_filter->image,1,1,BoxFilter,
@@ -487,57 +486,67 @@ MagickExport MagickBooleanType ResamplePixelColor(
           if (average_image == (Image *) NULL)
             {
               *pixel=resample_filter->average_pixel; /* FAILED */
+              status=MagickFalse;
               break;
             }
-          average_view=AcquireVirtualCacheView(average_image,
-            resample_filter->exception);
-          pixels=GetCacheViewVirtualPixels(average_view,0,0,1,1,
-            resample_filter->exception);
+          average_view=AcquireVirtualCacheView(average_image,resample_filter->exception);
+          pixels=GetCacheViewVirtualPixels(average_view,0,0,1,1,resample_filter->exception);
           if (pixels == (const Quantum *) NULL) {
             average_view=DestroyCacheView(average_view);
             average_image=DestroyImage(average_image);
             *pixel=resample_filter->average_pixel; /* FAILED */
+            status=MagickFalse;
             break;
           }
-          GetPixelInfoPixel(resample_filter->image,pixels,
-            &(resample_filter->average_pixel));
+          /* use the channel map of the image the pixel came from */
+          GetPixelInfoPixel(average_image,pixels,
+            &resample_filter->average_pixel);
           average_view=DestroyCacheView(average_view);
           average_image=DestroyImage(average_image);
+          resample_filter->average_status=MagickTrue;
 
           if ( resample_filter->virtual_pixel == CheckerTileVirtualPixelMethod )
             {
               /* CheckerTile is a alpha blend of the image's average pixel
                  color and the current background color */
+              PixelInfo
+                *average,
+                background;
+
+              average=(&resample_filter->average_pixel);
+              background=resample_filter->image->background_color;
+              /* background alpha is lost in the tiles of an alpha-less image */
+              if (resample_filter->image->alpha_trait == UndefinedPixelTrait)
+                background.alpha=(MagickRealType) OpaqueAlpha;
 
               /* image's average pixel color */
-              weight = QuantumScale*((double)
-                resample_filter->average_pixel.alpha);
-              resample_filter->average_pixel.red *= weight;
-              resample_filter->average_pixel.green *= weight;
-              resample_filter->average_pixel.blue *= weight;
+              weight = QuantumScale*(double) average->alpha;
+              average->red *= weight;
+              average->green *= weight;
+              average->blue *= weight;
+              average->black *= weight;
               divisor_c = weight;
 
               /* background color */
-              weight = QuantumScale*((double)
-                resample_filter->image->background_color.alpha);
-              resample_filter->average_pixel.red +=
-                      weight*resample_filter->image->background_color.red;
-              resample_filter->average_pixel.green +=
-                      weight*resample_filter->image->background_color.green;
-              resample_filter->average_pixel.blue +=
-                      weight*resample_filter->image->background_color.blue;
-              resample_filter->average_pixel.alpha +=
-                      resample_filter->image->background_color.alpha;
+              weight = QuantumScale*(double) background.alpha;
+              average->red += weight*background.red;
+              average->green += weight*background.green;
+              average->blue += weight*background.blue;
+              if (average->colorspace == CMYKColorspace)
+                average->black += weight*background.black;
+              average->alpha += background.alpha;
               divisor_c += weight;
 
-              /* alpha blend */
-              resample_filter->average_pixel.red /= divisor_c;
-              resample_filter->average_pixel.green /= divisor_c;
-              resample_filter->average_pixel.blue /= divisor_c;
-              resample_filter->average_pixel.alpha /= 2; /* 50% blend */
-
+              /* alpha blend - both colors may be fully transparent */
+              divisor_c = MagickSafeReciprocal(divisor_c);
+              average->red *= divisor_c;
+              average->green *= divisor_c;
+              average->blue *= divisor_c;
+              average->black *= divisor_c;
+              average->alpha /= 2; /* 50% blend */
             }
         }
+        status=resample_filter->average_status;
         *pixel=resample_filter->average_pixel;
         break;
     }
@@ -550,14 +559,25 @@ MagickExport MagickBooleanType ResamplePixelColor(
   hit = 0;
   divisor_c = 0.0;
   divisor_m = 0.0;
-  pixel->red = pixel->green = pixel->blue = 0.0;
-  if (pixel->colorspace == CMYKColorspace)
-    pixel->black = 0.0;
+  red = green = blue = black = alpha = 0.0;
+
   /*
-    Always clear alpha: the loop below accumulates into it unconditionally,
-    so leaving it uninitialized for alpha-less pixels summed into garbage.
+    Resolve the channel layout once, rather than for every pixel sampled.
   */
-  pixel->alpha = 0.0;
+  image = resample_filter->image;
+  channels = (ssize_t) GetPixelChannels(image);
+  red_offset = (ssize_t) image->channel_map[RedPixelChannel].offset;
+  green_offset = (ssize_t) image->channel_map[GreenPixelChannel].offset;
+  blue_offset = (ssize_t) image->channel_map[BluePixelChannel].offset;
+  black_offset = (ssize_t) image->channel_map[BlackPixelChannel].offset;
+  alpha_offset = (ssize_t) image->channel_map[AlphaPixelChannel].offset;
+  has_black = (pixel->colorspace == CMYKColorspace) &&
+    (GetPixelBlackTraits(image) != UndefinedPixelTrait) ? MagickTrue :
+    MagickFalse;
+  has_alpha = GetPixelAlphaTraits(image) != UndefinedPixelTrait ? MagickTrue :
+    MagickFalse;
+  weight_alpha = (has_alpha != MagickFalse) &&
+    (pixel->alpha_trait != UndefinedPixelTrait) ? MagickTrue : MagickFalse;
 
   /*
     Determine the parallelogram bounding box fitted to the ellipse
@@ -565,6 +585,8 @@ MagickExport MagickBooleanType ResamplePixelColor(
   */
   v1 = CastDoubleToSsizeT(ceil(v0-resample_filter->Vlimit));  /* range of scan lines */
   v2 = CastDoubleToSsizeT(floor(v0+resample_filter->Vlimit));
+  if (v2 == MAGICK_SSIZE_MAX)
+    v2--;  /* cast saturated: v<=v2 would always hold, and v++ overflow */
 
   /* scan line start and width across the parallelogram */
   u1 = u0 + (v1-v0)*resample_filter->slope - resample_filter->Uwidth;
@@ -601,7 +623,12 @@ MagickExport MagickBooleanType ResamplePixelColor(
     pixels=GetCacheViewVirtualPixels(resample_filter->view,u,v,(size_t) uw,
       1,resample_filter->exception);
     if (pixels == (const Quantum *) NULL)
-      return(MagickFalse);
+      {
+        pixel->red = pixel->green = pixel->blue = pixel->alpha = 0.0;
+        if (pixel->colorspace == CMYKColorspace)
+          pixel->black = 0.0;
+        return(MagickFalse);
+      }
 
     /* count up the weighted pixel colors */
     for( u=0; u<uw; u++ ) {
@@ -612,27 +639,27 @@ MagickExport MagickBooleanType ResamplePixelColor(
         weight = resample_filter->filter_lut[(int) Q];
 #else
       /* Note that the ellipse has been pre-scaled so F = support^2 */
-      if ((Q >= 0.0) && (Q < resample_filter->F)) {
+      if ((Q > -1.0) && (Q < resample_filter->F)) {
         weight = GetResizeFilterWeight(resample_filter->filter_def,
-             sqrt(Q));    /* a SquareRoot!  Arrggghhhhh... */
+             sqrt(MagickMax(Q,0.0)));  /* a SquareRoot!  Arrggghhhhh... */
 #endif
 
-        pixel->alpha+=weight*(double)
-          GetPixelAlpha(resample_filter->image,pixels);
         divisor_m += weight;
+        if (has_alpha != MagickFalse)
+          {
+            double
+              pixel_alpha;
 
-        if (pixel->alpha_trait != UndefinedPixelTrait)
-          weight*=QuantumScale*((double)
-            GetPixelAlpha(resample_filter->image,pixels));
-        pixel->red+=weight*(double)
-          GetPixelRed(resample_filter->image,pixels);
-        pixel->green+=weight*(double)
-          GetPixelGreen(resample_filter->image,pixels);
-        pixel->blue+=weight*(double)
-          GetPixelBlue(resample_filter->image,pixels);
-        if (pixel->colorspace == CMYKColorspace)
-          pixel->black+=weight*(double)
-            GetPixelBlack(resample_filter->image,pixels);
+            pixel_alpha=(double) pixels[alpha_offset];
+            alpha+=weight*pixel_alpha;
+            if (weight_alpha != MagickFalse)
+              weight*=QuantumScale*pixel_alpha;
+          }
+        red+=weight*(double) pixels[red_offset];
+        green+=weight*(double) pixels[green_offset];
+        blue+=weight*(double) pixels[blue_offset];
+        if (has_black != MagickFalse)
+          black+=weight*(double) pixels[black_offset];
         divisor_c += weight;
 
         hit++;
@@ -651,8 +678,10 @@ MagickExport MagickBooleanType ResamplePixelColor(
       uu++;
 #else
       }
+      else if ((Q >= 0.0) && (DQ >= 0.0))
+        break;  /* Q only increases from here: past the ellipse's far edge */
 #endif
-      pixels+=(ptrdiff_t) GetPixelChannels(resample_filter->image);
+      pixels+=(ptrdiff_t) channels;
       Q += DQ;
       DQ += DDQ;
     }
@@ -662,7 +691,8 @@ MagickExport MagickBooleanType ResamplePixelColor(
 #endif
 
   /*
-    Result sanity check -- this should NOT happen
+    Result sanity check -- this should NOT happen, except for divisor_c when
+    the area sampled is transparent.
   */
   if ( hit == 0 || divisor_m <= MagickEpsilon || divisor_c <= MagickEpsilon ) {
     /* not enough pixels, or bad weighting in resampling,
@@ -674,6 +704,12 @@ MagickExport MagickBooleanType ResamplePixelColor(
     status=InterpolatePixelInfo(resample_filter->image,
       resample_filter->view,resample_filter->interpolate,u0,v0,pixel,
       resample_filter->exception);
+    /*
+      The weights were good, but negative filter lobes made the coverage zero
+      or less: the result is transparent, whatever is at the center point.
+    */
+    if ((weight_alpha != MagickFalse) && (divisor_m > MagickEpsilon))
+      pixel->alpha=(MagickRealType) TransparentAlpha;
 #endif
     return status;
   }
@@ -682,14 +718,15 @@ MagickExport MagickBooleanType ResamplePixelColor(
     Finalize results of resampling
   */
   divisor_m = 1.0/divisor_m;
-  /* alpha-less images sum OpaqueAlpha here, so this yields OpaqueAlpha */
-  pixel->alpha = (double) ClampToQuantum(divisor_m*pixel->alpha);
+  pixel->alpha = (double) OpaqueAlpha;
+  if (has_alpha != MagickFalse)
+    pixel->alpha = (double) ClampToQuantum(divisor_m*alpha);
   divisor_c = 1.0/divisor_c;
-  pixel->red   = (double) ClampToQuantum(divisor_c*pixel->red);
-  pixel->green = (double) ClampToQuantum(divisor_c*pixel->green);
-  pixel->blue  = (double) ClampToQuantum(divisor_c*pixel->blue);
+  pixel->red   = (double) ClampToQuantum(divisor_c*red);
+  pixel->green = (double) ClampToQuantum(divisor_c*green);
+  pixel->blue  = (double) ClampToQuantum(divisor_c*blue);
   if (pixel->colorspace == CMYKColorspace)
-    pixel->black = (double) ClampToQuantum(divisor_c*pixel->black);
+    pixel->black = (double) ClampToQuantum(divisor_c*black);
   return(MagickTrue);
 }
 
@@ -723,16 +760,10 @@ MagickExport MagickBooleanType ResamplePixelColor(
 %
 % Reference: http://en.wikipedia.org/wiki/Ellipse#Canonical_form
 */
-static inline void ClampUpAxes(const double dux,
-			       const double dvx,
-			       const double duy,
-			       const double dvy,
-			       double *major_mag,
-			       double *minor_mag,
-			       double *major_unit_x,
-			       double *major_unit_y,
-			       double *minor_unit_x,
-			       double *minor_unit_y)
+
+static inline void ClampUpAxes(const double dux,const double dvx,const double duy,const double dvy,
+  double *major_mag,double *minor_mag,double *major_unit_x,double *major_unit_y,
+  double *minor_unit_x,double *minor_unit_y)
 {
   /*
    * ClampUpAxes takes an input 2x2 matrix
@@ -918,8 +949,7 @@ static inline void ClampUpAxes(const double dux,
   const double det = a*d-b*c;
   const double twice_det = det+det;
   const double frobenius_squared = n11+n22;
-  const double discriminant =
-    (frobenius_squared+twice_det)*(frobenius_squared-twice_det);
+  const double discriminant = (frobenius_squared+twice_det)*(frobenius_squared-twice_det);
   /*
    * In exact arithmetic, discriminant can't be negative. In floating
    * point, it can, because of the bad conditioning of SVD
@@ -1036,7 +1066,7 @@ static inline void ClampUpAxes(const double dux,
 %
 %  The format of the ScaleResampleFilter method is:
 %
-%     void ScaleResampleFilter(const ResampleFilter *resample_filter,
+%     void ScaleResampleFilter(ResampleFilter *resample_filter,
 %       const double dux,const double duy,const double dvx,const double dvy)
 %
 %  A description of each parameter follows:
@@ -1052,8 +1082,8 @@ static inline void ClampUpAxes(const double dux,
 %         in terms of scaling vectors.
 %
 */
-MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
-  const double dux,const double duy,const double dvx,const double dvy)
+MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,const double dux,
+  const double duy,const double dvx,const double dvy)
 {
   double A,B,C,F;
 
@@ -1068,8 +1098,7 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
 
 #if DEBUG_ELLIPSE
   (void) FormatLocaleFile(stderr, "# -----\n" );
-  (void) FormatLocaleFile(stderr, "dux=%lf; dvx=%lf;   duy=%lf; dvy=%lf;\n",
-       dux, dvx, duy, dvy);
+  (void) FormatLocaleFile(stderr, "dux=%lf; dvx=%lf;   duy=%lf; dvy=%lf;\n",dux,dvx,duy,dvy);
 #endif
 
   /* Find Ellipse Coefficients such that
@@ -1093,13 +1122,12 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
            minor_x,
            minor_y;
 
-  ClampUpAxes(dux,dvx,duy,dvy, &major_mag, &minor_mag,
-                &major_x, &major_y, &minor_x, &minor_y);
+  ClampUpAxes(dux,dvx,duy,dvy, &major_mag, &minor_mag, &major_x, &major_y, &minor_x, &minor_y);
   major_x *= major_mag;  major_y *= major_mag;
   minor_x *= minor_mag;  minor_y *= minor_mag;
 #if DEBUG_ELLIPSE
   (void) FormatLocaleFile(stderr, "major_x=%lf; major_y=%lf;  minor_x=%lf; minor_y=%lf;\n",
-        major_x, major_y, minor_x, minor_y);
+    major_x, major_y, minor_x, minor_y);
 #endif
   A = major_y*major_y+minor_y*minor_y;
   B = -2.0*(major_x*major_y+minor_x*minor_y);
@@ -1146,7 +1174,7 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
      It is also good to have as a record for future debugging
   */
   { double alpha, beta, gamma, Major, Minor;
-    double Eccentricity, Ellipse_Area, Ellipse_Angle;
+    double Ellipse_Area, Ellipse_Angle;
 
     alpha = A+C;
     beta  = A-C;
@@ -1160,8 +1188,7 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
 
     (void) FormatLocaleFile(stderr, "# Major=%lf; Minor=%lf\n", Major, Minor );
 
-    /* other information about ellipse include... */
-    Eccentricity = Major/Minor;
+    /* other information about ellipse include... (eccentricity=Major/Minor) */
     Ellipse_Area = MagickPI*Major*Minor;
     Ellipse_Angle = atan2(B, A-C);
 
@@ -1267,8 +1294,7 @@ MagickExport void ScaleResampleFilter(ResampleFilter *resample_filter,
 %    o filter: the resize filter for elliptical weighting LUT
 %
 */
-MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
-  const FilterType filter)
+MagickExport void SetResampleFilter(ResampleFilter *resample_filter,const FilterType filter)
 {
   ResizeFilter
      *resize_filter;
@@ -1433,7 +1459,7 @@ MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
 %  The format of the SetResampleFilterInterpolateMethod method is:
 %
 %      MagickBooleanType SetResampleFilterInterpolateMethod(
-%        ResampleFilter *resample_filter,const InterpolateMethod method)
+%        ResampleFilter *resample_filter,const PixelInterpolateMethod method)
 %
 %  A description of each parameter follows:
 %
@@ -1442,15 +1468,14 @@ MagickExport void SetResampleFilter(ResampleFilter *resample_filter,
 %    o method: the interpolation method.
 %
 */
-MagickExport MagickBooleanType SetResampleFilterInterpolateMethod(
-  ResampleFilter *resample_filter,const PixelInterpolateMethod method)
+MagickExport MagickBooleanType SetResampleFilterInterpolateMethod(ResampleFilter *resample_filter,
+  const PixelInterpolateMethod method)
 {
   assert(resample_filter != (ResampleFilter *) NULL);
   assert(resample_filter->signature == MagickCoreSignature);
   assert(resample_filter->image != (Image *) NULL);
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
-      resample_filter->image->filename);
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",resample_filter->image->filename);
   resample_filter->interpolate=method;
   return(MagickTrue);
 }
@@ -1481,8 +1506,8 @@ MagickExport MagickBooleanType SetResampleFilterInterpolateMethod(
 %    o method: the virtual pixel method.
 %
 */
-MagickExport MagickBooleanType SetResampleFilterVirtualPixelMethod(
-  ResampleFilter *resample_filter,const VirtualPixelMethod method)
+MagickExport MagickBooleanType SetResampleFilterVirtualPixelMethod(ResampleFilter *resample_filter,
+  const VirtualPixelMethod method)
 {
   assert(resample_filter != (ResampleFilter *) NULL);
   assert(resample_filter->signature == MagickCoreSignature);
@@ -1490,8 +1515,13 @@ MagickExport MagickBooleanType SetResampleFilterVirtualPixelMethod(
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       resample_filter->image->filename);
+  /*
+    The cached average color depends on the method (e.g. CheckerTile blends in
+    the background color).
+  */
+  if (resample_filter->virtual_pixel != method)
+    resample_filter->average_defined=MagickFalse;
   resample_filter->virtual_pixel=method;
-  if (method != UndefinedVirtualPixelMethod)
-    (void) SetCacheViewVirtualPixelMethod(resample_filter->view,method);
-  return(MagickTrue);
+  /* always keep the view in step, an undefined method is handled as 'Edge' */
+  return(SetCacheViewVirtualPixelMethod(resample_filter->view,method));
 }
