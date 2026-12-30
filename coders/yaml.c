@@ -188,10 +188,35 @@ ModuleExport void UnregisterYAMLImage(void)
 %
 */
 
+/*
+  YAML ends a scalar at a newline and at U+0085, U+2028 and U+2029.  Return the
+  length of the sequence at p when it encodes one of the three, and its code
+  point in code, or 0 when it does not.  The string is NUL terminated, so
+  short-circuit evaluation never reads past the terminator.
+*/
+static inline size_t YAMLLineBreakLength(const unsigned char *p,
+  unsigned int *code)
+{
+  if ((p[0] == 0xc2) && (p[1] == 0x85))
+    {
+      *code=0x0085;
+      return(2);
+    }
+  if ((p[0] == 0xe2) && (p[1] == 0x80) && ((p[2] == 0xa8) || (p[2] == 0xa9)))
+    {
+      *code=p[2] == 0xa8 ? 0x2028 : 0x2029;
+      return(3);
+    }
+  return(0);
+}
+
 static MagickBooleanType YAMLValueNeedsQuotes(const char *value)
 {
   const char
     *p;
+
+  unsigned int
+    code;
 
   if ((*value == ' ') || (value[strlen(value)-1] == ' '))
     return(MagickTrue);
@@ -204,6 +229,8 @@ static MagickBooleanType YAMLValueNeedsQuotes(const char *value)
     if (((unsigned char) *p < 0x20) || (*p == ':') || (*p == '#') ||
         (*p == '"') || (*p == '\\') || (*p == ',') || (*p == '[') ||
         (*p == ']') || (*p == '{') || (*p == '}'))
+      return(MagickTrue);
+    if (YAMLLineBreakLength((const unsigned char *) p,&code) != 0)
       return(MagickTrue);
   }
   return(MagickFalse);
@@ -301,10 +328,24 @@ static void YAMLFormatLocaleFile(FILE *file,const char *format,
       }
       default:
       {
+        size_t
+          extent;
+
+        unsigned int
+          code;
+
         if ((unsigned char) *p < 0x20)
           {
             (void) FormatLocaleString(q,7,"\\u%04X",(int) *p);
             q+=(ptrdiff_t) 6;
+            break;
+          }
+        extent=YAMLLineBreakLength((const unsigned char *) p,&code);
+        if (extent != 0)
+          {
+            (void) FormatLocaleString(q,7,"\\u%04X",code);
+            q+=(ptrdiff_t) 6;
+            p+=(ptrdiff_t) (extent-1);
             break;
           }
         *q++=(*p);

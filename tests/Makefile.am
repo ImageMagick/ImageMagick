@@ -127,6 +127,7 @@ TESTS_TESTS = \
   tests/cli/coders/tiff.tap \
   tests/cli/options/trim.tap \
   tests/cli/coders/txt.tap \
+  tests/cli/coders/yaml.tap \
   tests/cli/coders/uhdr.tap \
   tests/cli/coders/uhdr-encoder.tap \
   tests/cli/coders/uhdr-resize-filter.tap \
