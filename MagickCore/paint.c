@@ -659,8 +659,13 @@ MagickExport MagickBooleanType GradientImage(Image *image,const GradientType typ
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  OilPaintImage() applies a special effect filter that simulates an oil
-%  painting.  Each pixel is replaced by the most frequent color occurring
-%  in a circular region defined by radius.
+%  painting.  Each pixel is replaced by the average of the most frequent color
+%  occurring in a circular region, centered on the pixel, defined by radius.
+%
+%  Colors are considered the same if they share the same coarse intensity level,
+%  hue sector, and opacity.  Ties are resolved in favor of the color of the
+%  center pixel.  The histogram and average slide along each row to avoid
+%  visiting the whole region for each pixel.
 %
 %  The format of the OilPaintImage method is:
 %
@@ -671,78 +676,184 @@ MagickExport MagickBooleanType GradientImage(Image *image,const GradientType typ
 %
 %    o image: the image.
 %
-%    o radius: the radius of the circular neighborhood.
+%    o radius: the radius of the circular neighborhood.  Use a radius of 0 to
+%      select a suitable radius from sigma.
 %
-%    o sigma: the standard deviation of the Gaussian, in pixels.
+%    o sigma: the standard deviation of the Gaussian, in pixels, from which the
+%      radius is derived when the radius is 0; otherwise it is ignored.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
 
-static size_t **DestroyHistogramTLS(size_t **histogram)
+#define NumberPaintBins  512  /* 32 levels x 2 opacities x 8 hue sectors */
+
+typedef struct _PaintInfo
+{
+  ssize_t
+    row;  /* image row the bins were last centered on */
+
+  unsigned int
+    *histogram;
+
+  unsigned short
+    *bins;  /* circular buffer of width rows, one bin per pixel */
+} PaintInfo;
+
+static PaintInfo *DestroyPaintTLS(PaintInfo *paint_info,const size_t number_threads)
 {
   ssize_t
     i;
 
-  assert(histogram != (size_t **) NULL);
-  for (i=0; histogram[i] != (size_t *) NULL; i++)
-    histogram[i]=(size_t *) RelinquishMagickMemory(histogram[i]);
-  histogram=(size_t **) RelinquishMagickMemory(histogram);
-  return(histogram);
-}
-
-static size_t **AcquireHistogramTLS(const size_t count,size_t *number_slots)
-{
-  ssize_t
-    i;
-
-  size_t
-    **histogram,
-    number_threads;
-
-  number_threads=GetMagickThreadSlotCount(sizeof(*histogram));
-  *number_slots=number_threads;
-  histogram=(size_t **) AcquireQuantumMemory(number_threads+1,
-    sizeof(*histogram));
-  if (histogram == (size_t **) NULL)
-    return((size_t **) NULL);
-  (void) memset(histogram,0,(number_threads+1)*sizeof(*histogram));
+  assert(paint_info != (PaintInfo *) NULL);
   for (i=0; i < (ssize_t) number_threads; i++)
   {
-    histogram[i]=(size_t *) AcquireQuantumMemory(count,sizeof(**histogram));
-    if (histogram[i] == (size_t *) NULL)
-      return(DestroyHistogramTLS(histogram));
+    if (paint_info[i].histogram != (unsigned int *) NULL)
+      paint_info[i].histogram=(unsigned int *) RelinquishMagickMemory(paint_info[i].histogram);
+    if (paint_info[i].bins != (unsigned short *) NULL)
+      paint_info[i].bins=(unsigned short *) RelinquishMagickMemory(paint_info[i].bins);
   }
-  return(histogram);
+  return((PaintInfo *) RelinquishMagickMemory(paint_info));
 }
 
-MagickExport Image *OilPaintImage(const Image *image,const double radius,
-  const double sigma,ExceptionInfo *exception)
+static PaintInfo *AcquirePaintTLS(const size_t columns,const size_t width,size_t *number_slots)
 {
-#define NumberPaintBins  256
+  PaintInfo
+    *paint_info;
+
+  size_t
+    number_threads;
+
+  ssize_t
+    i;
+
+  number_threads=GetMagickThreadSlotCount(sizeof(*paint_info));
+  *number_slots=number_threads;
+  paint_info=(PaintInfo *) AcquireQuantumMemory(number_threads,sizeof(*paint_info));
+  if (paint_info == (PaintInfo *) NULL)
+    return((PaintInfo *) NULL);
+  (void) memset(paint_info,0,number_threads*sizeof(*paint_info));
+  for (i=0; i < (ssize_t) number_threads; i++)
+  {
+    paint_info[i].row=(-2);  /* no bins yet */
+    paint_info[i].histogram=(unsigned int *) AcquireQuantumMemory(NumberPaintBins,
+      sizeof(*paint_info[i].histogram));
+    paint_info[i].bins=(unsigned short *) AcquireQuantumMemory(columns,width*
+      sizeof(*paint_info[i].bins));
+    if ((paint_info[i].histogram == (unsigned int *) NULL) ||
+        (paint_info[i].bins == (unsigned short *) NULL))
+      return(DestroyPaintTLS(paint_info,number_threads));
+  }
+  return(paint_info);
+}
+
+static inline MagickBooleanType AddPaintPixel(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel,const double weight,
+  const MagickBooleanType *magick_restrict blend,double *magick_restrict sum,
+  double *magick_restrict gamma)
+{
+  double
+    alpha;
+
+  MagickBooleanType
+    status;
+
+  ssize_t
+    i;
+
+  /*
+    Add (weight 1) or remove (weight -1) a pixel from an alpha-weighted sum.
+    Return MagickFalse if a value is so far out of range (HDRI) that removing
+    it does not reliably restore the sum.
+  */
+  status=MagickTrue;
+  alpha=weight;
+  if (image->alpha_trait != UndefinedPixelTrait)
+    alpha*=QuantumScale*(double) GetPixelAlpha(image,pixel);
+  *gamma+=alpha;
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    sum[i]+=(blend[i] != MagickFalse ? alpha : weight)*(double) pixel[i];
+    if (!(fabs((double) pixel[i]) <= (256.0*(double) QuantumRange)))
+      status=MagickFalse;
+  }
+  return(status);
+}
+
+static inline unsigned short GetPaintBin(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
+{
+  double
+    blue,
+    green,
+    maximum,
+    middle,
+    minimum,
+    red;
+
+  size_t
+    bin;
+
+  /*
+    Bin by intensity, then keep colors of similar intensity apart: opacity and
+    which of the red, green, and blue channels dominate (0 is near neutral).
+  */
+  bin=((size_t) ScaleQuantumToChar(ClampToQuantum(GetPixelIntensity(image,pixel))) >> 3) << 4;
+  if ((double) GetPixelAlpha(image,pixel) >= ((double) QuantumRange/2.0))
+    bin|=0x08;
+  red=(double) GetPixelRed(image,pixel);
+  green=(double) GetPixelGreen(image,pixel);
+  blue=(double) GetPixelBlue(image,pixel);
+  maximum=MagickMax(MagickMax(red,green),blue);
+  minimum=MagickMin(MagickMin(red,green),blue);
+  if ((maximum-minimum) > ((double) QuantumRange/8.0))
+    {
+      middle=(maximum+minimum)/2.0;
+      if (red > middle)
+        bin|=0x01;
+      if (green > middle)
+        bin|=0x02;
+      if (blue > middle)
+        bin|=0x04;
+    }
+  return((unsigned short) bin);
+}
+
+MagickExport Image *OilPaintImage(const Image *image,const double radius,const double sigma,
+  ExceptionInfo *exception)
+{
 #define OilPaintImageTag  "OilPaint/Image"
 
   CacheView
     *image_view,
     *paint_view;
 
+  double
+    extent;
+
   Image
-    *linear_image,
     *paint_image;
 
   MagickBooleanType
+    blend[MaxPixelChannels],
     status;
 
   MagickOffsetType
     progress;
 
+  PaintInfo
+    *paint_info;
+
   size_t
-    **histograms,
+    columns,
     number_slots,
     width;
 
   ssize_t
     center,
+    mid,
+    n,
+    *spans,
     y;
 
   /*
@@ -755,128 +866,228 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   width=GetOptimalKernelWidth2D(radius,sigma);
-  linear_image=CloneImage(image,0,0,MagickTrue,exception);
+  mid=(ssize_t) (width/2);
+  columns=image->columns+width;
   paint_image=CloneImage(image,0,0,MagickTrue,exception);
-  if ((linear_image == (Image *) NULL) || (paint_image == (Image *) NULL))
-    {
-      if (linear_image != (Image *) NULL)
-        linear_image=DestroyImage(linear_image);
-      if (paint_image != (Image *) NULL)
-        paint_image=DestroyImage(paint_image);
-      return((Image *) NULL);
-    }
+  if (paint_image == (Image *) NULL)
+    return((Image *) NULL);
   if (SetImageStorageClass(paint_image,DirectClass,exception) == MagickFalse)
     {
-      linear_image=DestroyImage(linear_image);
       paint_image=DestroyImage(paint_image);
       return((Image *) NULL);
     }
-  histograms=AcquireHistogramTLS(NumberPaintBins,&number_slots);
-  if (histograms == (size_t **) NULL)
+  paint_info=AcquirePaintTLS(columns,width,&number_slots);
+  spans=(ssize_t *) AcquireQuantumMemory(width,sizeof(*spans));
+  if ((paint_info == (PaintInfo *) NULL) || (spans == (ssize_t *) NULL))
     {
-      linear_image=DestroyImage(linear_image);
+      if (paint_info != (PaintInfo *) NULL)
+        paint_info=DestroyPaintTLS(paint_info,number_slots);
+      if (spans != (ssize_t *) NULL)
+        spans=(ssize_t *) RelinquishMagickMemory(spans);
       paint_image=DestroyImage(paint_image);
       ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
     }
+  /*
+    Describe the circular region: row v covers columns mid-spans[v] to
+    mid+spans[v].
+  */
+  extent=(double) mid;
+  if ((radius > MagickEpsilon) && (radius < extent))
+    extent=MagickMax(radius,1.0);
+  for (n=0; n < (ssize_t) width; n++)
+  {
+    double
+      distance;
+
+    distance=extent*extent-(double) (n-mid)*(double) (n-mid);
+    spans[n]=distance < 0.0 ? -1 : (ssize_t) floor(sqrt(distance));
+  }
+  for (n=0; n < (ssize_t) GetPixelChannels(image); n++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,n);
+    PixelTrait traits = GetPixelChannelTraits(image,channel);
+    blend[n]=(traits & BlendPixelTrait) != 0 ? MagickTrue : MagickFalse;
+  }
   /*
     Oil paint image.
   */
   status=MagickTrue;
   progress=0;
-  center=(ssize_t) (GetPixelChannels(linear_image)*(linear_image->columns+
-    width)*(width/2L)+GetPixelChannels(linear_image)*(width/2L));
-  image_view=AcquireVirtualCacheView(linear_image,exception);
+  center=(ssize_t) GetPixelChannels(image)*((ssize_t) columns*mid+mid);
+  image_view=AcquireVirtualCacheView(image,exception);
   paint_view=AcquireAuthenticCacheView(paint_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads_capped(linear_image,paint_image,linear_image->rows,1, \
-      number_slots)
+    magick_number_threads_capped(image,paint_image,image->rows,1,number_slots)
 #endif
-  for (y=0; y < (ssize_t) linear_image->rows; y++)
+  for (y=0; y < (ssize_t) image->rows; y++)
   {
     const Quantum
       *magick_restrict p;
+
+    double
+      gamma,
+      pixel[MaxPixelChannels];
+
+    PaintInfo
+      *magick_restrict info;
 
     Quantum
       *magick_restrict q;
 
     size_t
-      *histogram;
+      average;
 
     ssize_t
+      u,
+      v,
       x;
+
+    unsigned int
+      *magick_restrict histogram;
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) width/2L),y-(ssize_t)
-      (width/2L),linear_image->columns+width,width,exception);
-    q=QueueCacheViewAuthenticPixels(paint_view,0,y,paint_image->columns,1,
-      exception);
+    p=GetCacheViewVirtualPixels(image_view,-mid,y-mid,columns,width,exception);
+    q=QueueCacheViewAuthenticPixels(paint_view,0,y,paint_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    histogram=histograms[GetOpenMPThreadId()];
-    for (x=0; x < (ssize_t) linear_image->columns; x++)
+    /*
+      Bin the pixels; if this thread just painted the previous row, only the
+      bottom row of the region is new.
+    */
+    info=paint_info+GetOpenMPThreadId();
+    histogram=info->histogram;
+    v=info->row == (y-1) ? (ssize_t) width-1 : 0;
+    for ( ; v < (ssize_t) width; v++)
     {
-      ssize_t
-        i,
-        u;
+      const Quantum
+        *magick_restrict r;
 
-      size_t
-        count;
+      unsigned short
+        *magick_restrict bins;
 
-      ssize_t
-        j,
-        k,
-        n,
-        v;
-
-      /*
-        Assign most frequent color.
-      */
-      k=0;
-      j=0;
-      count=0;
-      (void) memset(histogram,0,NumberPaintBins* sizeof(*histogram));
-      for (v=0; v < (ssize_t) width; v++)
+      r=p+(ssize_t) (GetPixelChannels(image)*columns)*v;
+      bins=info->bins+(ssize_t) columns*((y+v) % (ssize_t) width);
+      for (u=0; u < (ssize_t) columns; u++)
       {
-        for (u=0; u < (ssize_t) width; u++)
-        {
-          n=(ssize_t) ScaleQuantumToChar(ClampToQuantum(GetPixelIntensity(
-            linear_image,p+(ssize_t) GetPixelChannels(linear_image)*(u+k))));
-          histogram[n]++;
-          if (histogram[n] > count)
-            {
-              j=k+u;
-              count=histogram[n];
-            }
-        }
-        k+=(ssize_t) (linear_image->columns+width);
+        bins[u]=GetPaintBin(image,r);
+        r+=(ptrdiff_t) GetPixelChannels(image);
       }
-      for (i=0; i < (ssize_t) GetPixelChannels(linear_image); i++)
+    }
+    info->row=y;
+    (void) memset(histogram,0,NumberPaintBins*sizeof(*histogram));
+    for (v=0; v < (ssize_t) width; v++)
+    {
+      const unsigned short
+        *magick_restrict bins;
+
+      bins=info->bins+(ssize_t) columns*((y+v) % (ssize_t) width);
+      for (u=mid-spans[v]; u <= (mid+spans[v]); u++)
+        histogram[bins[u]]++;
+    }
+    average=NumberPaintBins;  /* no running average yet */
+    gamma=0.0;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      size_t
+        mode;
+
+      ssize_t
+        i;
+
+      unsigned int
+        count,
+        maximum;
+
+      if (x > 0)
+        for (v=0; v < (ssize_t) width; v++)
+        {
+          const Quantum
+            *magick_restrict r;
+
+          const unsigned short
+            *magick_restrict bins;
+
+          /*
+            Slide the region, and its running average, one pixel to the right.
+          */
+          if (spans[v] < 0)
+            continue;
+          bins=info->bins+(ssize_t) columns*((y+v) % (ssize_t) width)+x+mid;
+          r=p+(ssize_t) GetPixelChannels(image)*((ssize_t) columns*v+mid);
+          histogram[bins[-spans[v]-1]]--;
+          histogram[bins[spans[v]]]++;
+          if (((size_t) bins[-spans[v]-1] == average) &&
+              (AddPaintPixel(image,r-(ssize_t) GetPixelChannels(image)*(spans[v]+1),-1.0,blend,pixel,&gamma) == MagickFalse))
+            average=NumberPaintBins;
+          if ((size_t) bins[spans[v]] == average)
+            (void) AddPaintPixel(image,r+(ssize_t) GetPixelChannels(image)*spans[v],1.0,blend,
+              pixel,&gamma);
+        }
+      /*
+        Find the most frequent color.
+      */
+      mode=(size_t) info->bins[(ssize_t) columns*((y+mid) % (ssize_t) width)+x+mid];
+      count=histogram[mode];
+      maximum=0;
+      for (i=0; i < NumberPaintBins; i++)
+        maximum=MagickMax(maximum,histogram[i]);
+      if (maximum > count)
+        {
+          count=maximum;
+          for (mode=0; histogram[mode] != maximum; mode++) ;
+        }
+      if (mode != average)
+        {
+          /*
+            The most frequent color changed, start a new average.
+          */
+          average=mode;
+          gamma=0.0;
+          (void) memset(pixel,0,sizeof(pixel));
+          for (v=0; v < (ssize_t) width; v++)
+          {
+            const Quantum
+              *magick_restrict r;
+
+            const unsigned short
+              *magick_restrict bins;
+
+            r=p+(ssize_t) GetPixelChannels(image)*((ssize_t) columns*v+mid-spans[v]);
+            bins=info->bins+(ssize_t) columns*((y+v) % (ssize_t) width)+x+mid;
+            for (u=(-spans[v]); u <= spans[v]; u++)
+            {
+              if ((size_t) bins[u] == mode)
+                (void) AddPaintPixel(image,r,1.0,blend,pixel,&gamma);
+              r+=(ptrdiff_t) GetPixelChannels(image);
+            }
+          }
+        }
+      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
       {
-        PixelChannel channel = GetPixelChannelChannel(linear_image,i);
-        PixelTrait traits = GetPixelChannelTraits(linear_image,channel);
+        PixelChannel channel = GetPixelChannelChannel(image,i);
+        PixelTrait traits = GetPixelChannelTraits(image,channel);
         PixelTrait paint_traits=GetPixelChannelTraits(paint_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (paint_traits == UndefinedPixelTrait))
+        if ((traits == UndefinedPixelTrait) || (paint_traits == UndefinedPixelTrait))
           continue;
         if ((paint_traits & CopyPixelTrait) != 0)
           {
             SetPixelChannel(paint_image,channel,p[center+i],q);
             continue;
           }
-        SetPixelChannel(paint_image,channel,p[j*(ssize_t)
-          GetPixelChannels(linear_image)+i],q);
+        SetPixelChannel(paint_image,channel,ClampToQuantum(pixel[i]*(blend[i] != MagickFalse ?
+          MagickSafeReciprocal(gamma) : 1.0/(double) count)),q);
       }
-      p+=(ptrdiff_t) GetPixelChannels(linear_image);
+      p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(paint_image);
     }
     if (SyncCacheViewAuthenticPixels(paint_view,exception) == MagickFalse)
       status=MagickFalse;
-    if (linear_image->progress_monitor != (MagickProgressMonitor) NULL)
+    if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
         MagickBooleanType
           proceed;
@@ -885,21 +1096,20 @@ MagickExport Image *OilPaintImage(const Image *image,const double radius,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(linear_image,OilPaintImageTag,progress,
-          linear_image->rows);
+        proceed=SetImageProgress(image,OilPaintImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
   }
   paint_view=DestroyCacheView(paint_view);
   image_view=DestroyCacheView(image_view);
-  histograms=DestroyHistogramTLS(histograms);
-  linear_image=DestroyImage(linear_image);
+  spans=(ssize_t *) RelinquishMagickMemory(spans);
+  paint_info=DestroyPaintTLS(paint_info,number_slots);
   if (status == MagickFalse)
     paint_image=DestroyImage(paint_image);
   return(paint_image);
 }
-
+
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
