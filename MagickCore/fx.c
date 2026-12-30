@@ -731,6 +731,7 @@ struct _FxInfo {
   MagickBooleanType NeedStats;
   MagickBooleanType GotStats;
   MagickBooleanType NeedHsl;
+  MagickBooleanType ChanInvariant;  /* Whether all channels of a pixel have the same result */
   MagickBooleanType DebugOpt;       /* Whether "-debug" option is in effect */
   MagickBooleanType ContainsDebug;  /* Whether expression contains "debug ()" function */
   char * expression;
@@ -796,6 +797,7 @@ static MagickBooleanType InitFx (FxInfo * pfx, const Image * img,
   pfx->NeedStats = MagickFalse;
   pfx->GotStats = MagickFalse;
   pfx->NeedHsl = MagickFalse;
+  pfx->ChanInvariant = MagickFalse;
   pfx->DebugOpt = IsStringTrue (GetImageArtifact (img, "fx:debug"));
   pfx->statistics = NULL;
   pfx->Imgs = NULL;
@@ -4335,6 +4337,289 @@ static MagickBooleanType ExecuteRPN (FxInfo * pfx, fxRtT * pfxrt, fxFltType *res
   return MagickTrue;
 }
 
+/*--------------------------------------------------------------------
+   Optimization of the RPN, between translation and run-time.
+
+   ExecuteRPN() runs for every channel of every pixel, so for FxImage():
+
+   1. FoldConstants() evaluates, once, whatever is constant for the entire
+      image, eg "1/2.2", "w/2", "mean", "u.depth". This is more than a small
+      saving for "z" and "depth", as each evaluation can read every pixel.
+
+   2. IsChanInvariant() finds expressions that give the same result for every
+      channel of a pixel, eg "(r+g+b)/3", so need only one evaluation per pixel.
+
+   Neither changes results: folding uses ExecuteRPN() itself, and does not
+   re-order or re-associate operations.
+*/
+
+static inline MagickBooleanType OprIsGoto (int op)
+{
+  return (op == rGoto || op == rGotoChk || op == rIfZeroGoto || op == rIfNotZeroGoto)
+    ? MagickTrue : MagickFalse;
+}
+
+static inline MagickBooleanType IsConstantElement (const ElementT * pel)
+/* Whether the element pushes a number that is the same for all channels.
+*/
+{
+  return (pel->type == etConstant && pel->operator_index == oNull && pel->do_push)
+    ? MagickTrue : MagickFalse;
+}
+
+static MagickBooleanType IsFoldable (const ElementT * pel)
+/* Whether the result depends only on the arguments and the image list:
+   not on the pixel, channel, user symbols, random numbers or time;
+   and there are no side-effects.
+*/
+{
+  int op = pel->operator_index;
+
+  if (op >= oAdd && op <= oPow) return MagickTrue;
+
+  if (op >= (int) FirstFunc && op < fNull) {
+    switch (op) {
+      case fChannel:
+      case fDebug:
+      case fEpoch:
+      case fMagickTime:
+      case fRand:
+      case fDo:
+      case fFor:
+      case fIf:
+      case fWhile:
+      case fU0:
+      case fUP:
+      case fP:
+      case fSP:
+      case fVP:
+        return MagickFalse;
+      case fU:
+      case fS:
+      case fV:
+        return (pel->img_attr_qual != aNull && pel->channel_qual != THIS_CHANNEL)
+          ? MagickTrue : MagickFalse;
+      default:
+        return MagickTrue;
+    }
+  }
+
+  if (op >= (int) FirstImgAttr && op < aNull)
+    return (pel->channel_qual != THIS_CHANNEL) ? MagickTrue : MagickFalse;
+
+  return MagickFalse;
+}
+
+static MagickBooleanType EvaluateConstant (const FxInfo * pfx, ElementT * Elements,
+  int nElements, fxFltType * val)
+/* Executes a sequence of constants and one foldable operation.
+   Returns false if that raises any exception, eg divide by zero. The caller
+   then leaves the sequence alone so the exception, if any, occurs at run-time.
+*/
+{
+  ExceptionInfo * exception;
+  FxInfo fx_info;
+  fxFltType ValStack[8]; /* No element has more than five arguments. */
+  fxRtT fxrt;
+  MagickBooleanType status;
+  Quantum pixel[MaxPixelChannels];
+
+  if (nElements > (int) (sizeof (ValStack) / sizeof (*ValStack))) return MagickFalse;
+
+  (void) memset (pixel, 0, sizeof (pixel));
+  (void) memset (&fxrt, 0, sizeof (fxrt));
+  fxrt.ValStack = ValStack;
+  fxrt.numValStack = (int) (sizeof (ValStack) / sizeof (*ValStack));
+  fxrt.thisPixel = pixel;
+
+  exception = AcquireExceptionInfo ();
+  fx_info = *pfx;
+  fx_info.exception = exception;
+  fx_info.Elements = Elements;
+  fx_info.usedElements = nElements;
+  fx_info.NeedHsl = MagickFalse;
+
+  status = ExecuteRPN (&fx_info, &fxrt, val, CompositePixelChannel, 0, 0);
+  if (exception->severity != UndefinedException) status = MagickFalse;
+  exception = DestroyExceptionInfo (exception);
+
+  return status;
+}
+
+static MagickBooleanType FoldConstants (FxInfo * pfx)
+/* Replaces each sequence of constant arguments and foldable operation by one
+   constant. The Elements are compacted in place, in one pass, so a folded
+   constant can be an argument to the next operation.
+*/
+{
+  int
+    * map, /* From old address to new address */
+    i, j,
+    used = 0;
+
+  MagickBooleanType
+    * is_dest; /* By new address, whether a "goto" has this destination */
+
+  size_t
+    len = (size_t) pfx->usedElements + 1; /* A destination can be just after the last. */
+
+  map = (int *) AcquireQuantumMemory (len, 2 * sizeof (*map));
+  is_dest = (MagickBooleanType *) AcquireQuantumMemory (len, sizeof (*is_dest));
+  if (!map || !is_dest) {
+    if (map) map = (int *) RelinquishMagickMemory (map);
+    if (is_dest) is_dest = (MagickBooleanType *) RelinquishMagickMemory (is_dest);
+    (void) ThrowMagickException (
+      pfx->exception, GetMagickModule(), ResourceLimitFatalError,
+      "FoldConstants", "%i",
+      pfx->usedElements);
+    return MagickFalse;
+  }
+
+  {
+    int * number_dest = map + len; /* By old address */
+
+    (void) memset (number_dest, 0, len * sizeof (*number_dest));
+    for (i=0; i < pfx->usedElements; i++) {
+      const ElementT * pel = &pfx->Elements[i];
+      if (OprIsGoto (pel->operator_index) &&
+          pel->element_index >= 0 && pel->element_index < (int) len)
+        number_dest[pel->element_index]++;
+    }
+
+    for (i=0; i < pfx->usedElements; i++) {
+      ElementT * pel;
+      fxFltType val = (fxFltType) 0;
+      int first;
+      MagickBooleanType fold;
+
+      /* "used" is never more than "i", so this doesn't overwrite unread Elements. */
+      pfx->Elements[used] = pfx->Elements[i];
+      map[i] = used;
+      is_dest[used] = number_dest[i] ? MagickTrue : MagickFalse;
+      used++;
+
+      pel = &pfx->Elements[used-1];
+      if (!IsFoldable (pel)) continue;
+      first = used - 1 - pel->number_args;
+      if (first < 0) continue;
+
+      /* Execution must not be able to jump into the middle of the sequence. */
+      fold = MagickTrue;
+      for (j=first; j < used-1 && fold; j++) {
+        if (!IsConstantElement (&pfx->Elements[j]) || is_dest[j+1]) fold = MagickFalse;
+      }
+      if (!fold || !EvaluateConstant (pfx, &pfx->Elements[first], used-first, &val))
+        continue;
+
+      /* A discarded result stays discarded. */
+      pfx->Elements[first].do_push = pel->do_push;
+      pel = &pfx->Elements[first];
+      pel->type = etConstant;
+      pel->operator_index = oNull;
+      pel->number_args = 0;
+      pel->val = val;
+      pel->channel_qual = NO_CHAN_QUAL;
+      pel->img_attr_qual = aNull;
+      used = first + 1;
+    }
+    map[pfx->usedElements] = used;
+  }
+
+  for (i=0; i < used; i++) {
+    ElementT * pel = &pfx->Elements[i];
+    if (OprIsGoto (pel->operator_index) &&
+        pel->element_index >= 0 && pel->element_index < (int) len)
+      pel->element_index = map[pel->element_index];
+  }
+  pfx->usedElements = used;
+
+  is_dest = (MagickBooleanType *) RelinquishMagickMemory (is_dest);
+  map = (int *) RelinquishMagickMemory (map);
+
+  return MagickTrue;
+}
+
+static MagickBooleanType IsAlwaysAssigned (const FxInfo * pfx, int addr)
+/* The element at addr uses a user symbol. Returns whether the symbol is certain
+   to have been assigned by then, in the same execution of the RPN. If not, it
+   may hold a value from the previous channel or pixel.
+*/
+{
+  int first, i;
+  int ndx = pfx->Elements[addr].element_index;
+
+  /* The first mention of the symbol must be an assignment ... */
+  for (first=0; first < addr; first++) {
+    const ElementT * pel = &pfx->Elements[first];
+    if (pel->element_index == ndx &&
+        (pel->operator_index == rCopyTo || pel->operator_index == rCopyFrom ||
+         OprInPlace (pel->operator_index))) break;
+  }
+  if (pfx->Elements[first].operator_index != rCopyTo) return MagickFalse;
+
+  /* ... that no "goto" skips. */
+  for (i=0; i < first; i++) {
+    const ElementT * pel = &pfx->Elements[i];
+    if (OprIsGoto (pel->operator_index) && pel->element_index > first) return MagickFalse;
+  }
+  return MagickTrue;
+}
+
+static MagickBooleanType IsChanInvariant (const FxInfo * pfx)
+/* Returns whether one execution of the RPN can serve all channels of a pixel.
+*/
+{
+  int i;
+
+  for (i=0; i < pfx->usedElements; i++) {
+    const ElementT * pel = &pfx->Elements[i];
+    int op = pel->operator_index;
+
+    if (pel->type == etColourConstant) return MagickFalse;
+
+    if (op == rCopyFrom || OprInPlace (op)) {
+      if (!IsAlwaysAssigned (pfx, i)) return MagickFalse;
+      continue;
+    }
+
+    if (op >= (int) FirstImgAttr && op < aNull) {
+      if (pel->channel_qual == THIS_CHANNEL) return MagickFalse;
+      continue;
+    }
+
+    switch (op) {
+      case fChannel:
+      case fDebug:
+      case fMagickTime:
+      case fRand:
+        return MagickFalse;
+      case fU:
+      case fU0:
+      case fUP:
+      case fS:
+      case fV:
+      case fP:
+      case fSP:
+      case fVP:
+        if (pel->channel_qual == THIS_CHANNEL) return MagickFalse;
+        if (pel->img_attr_qual == aNull &&
+            (pel->channel_qual == NO_CHAN_QUAL || pel->channel_qual == CompositePixelChannel))
+          return MagickFalse;
+        break;
+      default:
+        break;
+    }
+  }
+  return MagickTrue;
+}
+
+static MagickBooleanType OptimizeRPN (FxInfo * pfx)
+{
+  if (!FoldConstants (pfx)) return MagickFalse;
+  pfx->ChanInvariant = IsChanInvariant (pfx);
+  return MagickTrue;
+}
+
 /* Following is substitute for FxEvaluateChannelExpression().
 */
 MagickPrivate MagickBooleanType FxEvaluateChannelExpression (
@@ -4454,6 +4739,21 @@ static FxInfo *AcquireFxInfoPrivate (const Image * images, const char * expressi
     DumpTables (stderr);
     DumpUserSymbols (pfx, stderr);
     (void) DumpRPN (pfx, stderr);
+  }
+
+  if (pfx->runType == rtEntireImage) {
+    if (!OptimizeRPN (pfx)) {
+      (void) DestroyRPN (pfx);
+      pfx->expression = DestroyString (pfx->expression);
+      pfx->pex = NULL;
+      (void) DeInitFx (pfx);
+      pfx = (FxInfo*) RelinquishMagickMemory(pfx);
+      return NULL;
+    }
+    if (pfx->DebugOpt) {
+      fprintf (stderr, "Optimized: ChanInvariant=%s\n", pfx->ChanInvariant ? "yes" : "no");
+      (void) DumpRPN (pfx, stderr);
+    }
   }
 
   {
@@ -4629,6 +4929,7 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
         continue;
     }
     for (x=0; x < (ssize_t) fx_image->columns; x++) {
+      MagickBooleanType need_result = MagickTrue;
       ssize_t i;
 
       pfx->fxrts[id].thisPixel = (Quantum *)p;
@@ -4646,9 +4947,13 @@ MagickExport Image *FxImage(const Image *image,const char *expression,
             continue;
         }
 
-        if (!ExecuteRPN (pfx, &pfx->fxrts[id], &result, channel, x, y)) {
-          status=MagickFalse;
-          break;
+        if (need_result) {
+          if (!ExecuteRPN (pfx, &pfx->fxrts[id], &result, channel, x, y)) {
+            status=MagickFalse;
+            break;
+          }
+          /* The other channels of this pixel may have the same result. */
+          if (pfx->ChanInvariant) need_result = MagickFalse;
         }
 
         SetPixelChannel(fx_image,channel,ClampToQuantum((MagickRealType)
