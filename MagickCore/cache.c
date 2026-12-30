@@ -458,19 +458,21 @@ static MagickBooleanType ClipPixelCacheNexus(Image *image,NexusInfo *nexus_info,
       ssize_t
         i;
 
-      mask=(double) GetPixelWriteMask(image,p);
+      mask=MagickMin(QuantumScale*(double) GetPixelWriteMask(image,p),1.0);
       if (fabs(mask) >= MagickEpsilon)
         {
           double
-            mask_alpha,
-            dst_alpha;
-
-          Quantum
+            alpha,
+            dst_alpha,
             src_alpha;
 
-          src_alpha=GetPixelAlpha(image,p);
-          mask_alpha=QuantumScale*mask*(double) src_alpha;
-          dst_alpha=(double) GetPixelAlpha(image,q);
+          /*
+            Keep the pixel if the mask is one, otherwise blend it with the
+            update.
+          */
+          src_alpha=mask*(double) GetPixelAlpha(image,p);
+          dst_alpha=(1.0-mask)*(double) GetPixelAlpha(image,q);
+          alpha=src_alpha+dst_alpha;
           for (i=0; i < (ssize_t) image->number_channels; i++)
           {
             PixelTrait
@@ -482,9 +484,13 @@ static MagickBooleanType ClipPixelCacheNexus(Image *image,NexusInfo *nexus_info,
             traits=GetPixelChannelTraits(image,channel);
             if ((traits & UpdatePixelTrait) == 0)
               continue;
-            q[i]=ClampToQuantum(MagickOver_((double) p[i],mask_alpha,(double) q[i],dst_alpha));
+            if ((mask >= 1.0) || (alpha < MagickEpsilon))
+              q[i]=p[i];
+            else
+              q[i]=ClampToQuantum((src_alpha*(double) p[i]+dst_alpha*(double)
+                q[i])/alpha);
           }
-          SetPixelAlpha(image,src_alpha,q);
+          SetPixelAlpha(image,ClampToQuantum(alpha),q);
         }
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(image);

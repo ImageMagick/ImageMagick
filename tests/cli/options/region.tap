@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..10"
+echo "1..15"
 
 # The same pixels with and without a colormap.
 ${MAGICK} -size 1x1 'xc:#c80000' 'xc:#0000c8' 'xc:#808080' 'xc:#00c800' \
@@ -44,6 +44,30 @@ check -region 2x1+0+0 -modulate 100,50 +region
 check -region 2x1+0+0 -colors 2 +region
 check -write-mask region_mask_out.pbm -negate +write-mask
 
-rm -f region_in_out.gif region_in_out.ppm region_mask_out.pbm region_out.gif \
-  region_out.ppm
+# The mask protects translucent pixels as well.
+${MAGICK} -size 1x1 'xc:#c8000064' 'xc:#0000c864' 'xc:#80808064' \
+  'xc:#00c80000' +append region_in_out.pam
+check_alpha() {
+  expected="$1"
+  shift
+  actual=`${MAGICK} region_in_out.pam "$@" -crop 2x1+2+0 +repage \
+    -depth 8 RGBA:- | od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $expected " ] && echo "ok" || \
+    echo "not ok # pam $*: $actual"
+}
+check_alpha '128 128 128 100 0 200 0 0' -region 2x1+0+0 -negate +region
+check_alpha '128 128 128 100 0 200 0 0' -region 2x1+0+0 -fill red \
+  -colorize 50 +region
+check_alpha '128 128 128 100 0 200 0 0' -write-mask region_mask_out.pbm \
+  -blur 0x1 +write-mask
+
+# A gray mask blends the pixels, 20% of the original remains.
+${MAGICK} -size 4x1 'xc:gray(20%)' region_mask_out.pgm
+check_alpha '127 127 127 144 255 55 255 204' -write-mask region_mask_out.pgm \
+  -negate +write-mask
+check_alpha '128 128 128 20 0 200 0 0' -write-mask region_mask_out.pgm \
+  -channel A -evaluate set 0 +channel +write-mask
+
+rm -f region_in_out.gif region_in_out.pam region_in_out.ppm \
+  region_mask_out.pbm region_mask_out.pgm region_out.gif region_out.ppm
 :
