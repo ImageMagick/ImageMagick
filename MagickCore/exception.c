@@ -1104,11 +1104,12 @@ MagickExport MagickBooleanType ThrowMagickExceptionList(
 {
   char
     message[MagickPathExtent],
-    path[MagickPathExtent],
     reason[MagickPathExtent];
 
   const char
     *locale,
+    *p,
+    *path,
     *type;
 
   int
@@ -1130,7 +1131,14 @@ MagickExport MagickBooleanType ThrowMagickExceptionList(
   if (n < 0)
     reason[MagickPathExtent-1]='\0';
   status=LogMagickEvent(ExceptionEvent,module,function,line,"%s",reason);
-  GetPathComponent(module,TailPath,path);
+  /*
+    Get the module basename.  Don't use GetPathComponent() here, it accesses the
+    file system when the path includes a colon (e.g. D:\a\constitute.c).
+  */
+  path=module;
+  for (p=module; *p != '\0'; p++)
+    if (IsBasenameSeparator(*p) != MagickFalse)
+      path=p+1;
   type="undefined";
   if ((severity >= WarningException) && (severity < ErrorException))
     type="warning";
