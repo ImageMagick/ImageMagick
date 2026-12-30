@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..22"
+echo "1..26"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -132,4 +132,36 @@ for clip in '' '\000\001\000\012\000\012\000\024\000\016\000\054'; do
     pict_origin_out.pict null: 2>&1`
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # origin: $actual"
 done
+
+# A JPEG in the lower right part of a picture.  The matrix before it has its
+# position, relative to the same origin as the frame.
+${MAGICK} -size 16x8 xc:'gray(80%)' -compress jpeg pict_jpeg_out.pict
+jpeg()
+{
+  dd if=pict_jpeg_out.pict bs=514 count=1 2>/dev/null
+  printf "$1"
+  dd if=pict_jpeg_out.pict bs=1 skip=522 count=34 2>/dev/null
+  printf "$1"
+  dd if=pict_jpeg_out.pict bs=1 skip=564 count=32 2>/dev/null
+  printf "$2"
+  tail -c +605 pict_jpeg_out.pict
+}
+position()
+{
+  if ! ${MAGICK} -list format 2>/dev/null | grep '^ *JPEG.* rw-' >/dev/null; then
+    echo "ok # skip no JPEG delegate"
+    return
+  fi
+  jpeg "$1" "$2" > pict_position_out.pict
+  actual=`${MAGICK} pict_position_out.pict -threshold 50% -trim \
+    -format '%wx%h%O of %g' info: 2>&1`
+  [ "X$actual" = "X$3" ] && echo "ok" || echo "not ok # position: $actual"
+}
+frame='\000\000\000\000\000\030\000\040'
+position "$frame" '\000\004\000\000\000\010\000\000' '16x8+4+8 of 32x24+4+8'
+position "$frame" '\000\010\000\000\000\004\000\000' '16x8+8+4 of 32x24+8+4'
+position "$frame" '\377\370\000\000\000\004\000\000' '8x8+0+4 of 32x24+0+4'
+# The frame starts at 20,10.
+position '\000\012\000\024\000\042\000\064' '\000\034\000\000\000\016\000\000' \
+  '16x8+8+4 of 32x24+8+4'
 :
