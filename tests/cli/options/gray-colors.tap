@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..12"
+echo "1..15"
 
 ${MAGICK} -size 9x8 gradient:gray20-gray80 -colorspace Gray -depth 8 \
   gray_colors_in.pgm
@@ -55,10 +55,19 @@ same -sepia-tone 80%
 same -color-matrix '0.4 0.7 0.2 0.3 0.6 0.2 0.2 0.5 0.1'
 same -fill blue -fuzz 20% -opaque gray50
 same -fill blue -fuzz 20% +opaque gray50
+same -mattecolor tomato -frame 6x6+2+2
+
+# The border color shows through the transparent pixels of a framed image.
+same -alpha transparent -bordercolor seagreen -frame 2x2
 
 # A gray fill color keeps the image gray.
 actual=`${MAGICK} gray_colors_in.pgm -fill white -fuzz 20% -opaque gray50 \
   -format '%[colorspace]' info:`
+[ "X$actual" = "XGray" ] && echo "ok" || echo "not ok # colorspace: $actual"
+
+# A gray matte color and a gray border color keep the image gray.
+actual=`${MAGICK} gray_colors_in.pgm -mattecolor gray30 -bordercolor gray70 \
+  -frame 6x6+2+2 -format '%[colorspace]' info:`
 [ "X$actual" = "XGray" ] && echo "ok" || echo "not ok # colorspace: $actual"
 
 rm -f gray_colors_in.pgm gray_colors_out.ppm gray_colors_out.tga \
