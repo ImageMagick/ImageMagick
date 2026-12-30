@@ -162,16 +162,15 @@ static int CCObjectInfoCompare(const void *x,const void *y)
       diff=(ssize_t) q->area-(ssize_t) p->area;
       break;
   }
+  if (diff == 0)
+    diff=p->id-q->id;  /* qsort() is not stable, break ties by id */
   return((diff > 0) ? 1 : ((diff < 0) ? -1 : 0));
 }
 
-static double ComputeObjectPerimeter(const Image *component_image,
+static double ComputeObjectPerimeter(const Image *component_image,const CacheView *component_view,
   const CCObjectInfo *object,const ssize_t label,MagickBooleanType *status,
   ExceptionInfo *exception)
 {
-  CacheView
-    *component_view;
-
   RectangleInfo
     bounding_box;
 
@@ -185,12 +184,6 @@ static double ComputeObjectPerimeter(const Image *component_image,
     An Algorithm for Calculating Objects' Shape Features in Binary Images,
     Lifeng He, Yuyan Chao.
   */
-  component_view=AcquireVirtualCacheView(component_image,exception);
-  if (component_view == (CacheView *) NULL)
-    {
-      *status=MagickFalse;
-      return(0.0);
-    }
   bounding_box=object->bounding_box;
   for (y=(-1); y < (ssize_t) bounding_box.height; y++)
   {
@@ -209,8 +202,8 @@ static double ComputeObjectPerimeter(const Image *component_image,
       }
     for (x=(-1); x < (ssize_t) bounding_box.width; x++)
     {
-      Quantum
-        pixels[4];
+      MagickBooleanType
+        inside[4];
 
       size_t
         foreground;
@@ -227,14 +220,27 @@ static double ComputeObjectPerimeter(const Image *component_image,
         for (u=0; u < 2; u++)
         {
           ssize_t
-            offset;
+            offset,
+            x_offset,
+            y_offset;
 
-          offset=v*((ssize_t) bounding_box.width+2)*
-            (ssize_t) GetPixelChannels(component_image)+u*
+          /*
+            Anything beyond the edge of the image is outside the object.
+          */
+          inside[2*v+u]=MagickFalse;
+          x_offset=bounding_box.x+x+u;
+          y_offset=bounding_box.y+y+v;
+          if ((x_offset < 0) || (y_offset < 0) ||
+              (x_offset >= (ssize_t) component_image->columns) ||
+              (y_offset >= (ssize_t) component_image->rows))
+            continue;
+          offset=v*((ssize_t) bounding_box.width+2)*(ssize_t) GetPixelChannels(component_image)+u*
             (ssize_t) GetPixelChannels(component_image);
-          pixels[2*v+u]=GetPixelIndex(component_image,p+offset);
-          if ((ssize_t) pixels[2*v+u] == label)
-            foreground++;
+          if ((ssize_t) GetPixelIndex(component_image,p+offset) == label)
+            {
+              inside[2*v+u]=MagickTrue;
+              foreground++;
+            }
         }
       }
       if (foreground == 1)
@@ -242,10 +248,7 @@ static double ComputeObjectPerimeter(const Image *component_image,
       else
         if (foreground == 2)
           {
-            if ((((ssize_t) pixels[0] == label) &&
-                 ((ssize_t) pixels[3] == label)) ||
-                (((ssize_t) pixels[1] == label) &&
-                 ((ssize_t) pixels[2] == label)))
+            if (inside[0] == inside[3])
               pattern[0]++;  /* diagonal */
             else
               pattern[2]++;
@@ -256,18 +259,14 @@ static double ComputeObjectPerimeter(const Image *component_image,
       p+=(ptrdiff_t) GetPixelChannels(component_image);
     }
   }
-  component_view=DestroyCacheView(component_view);
   return(ceil(MagickSQ1_2*pattern[1]+1.0*pattern[2]+
     MagickSQ1_2*pattern[3]+MagickSQ2*pattern[0]-0.5));
 }
 
-static void ComputeObjectMoments(const Image *component_image,
-  const CCObjectInfo *object,const ssize_t label,double *M00,double *M11,
-  double *M20,double *M02,MagickBooleanType *status,ExceptionInfo *exception)
+static void ComputeObjectMoments(const Image *component_image,const CacheView *component_view,
+  const CCObjectInfo *object,const ssize_t label,double *M00,double *M11,double *M20,double *M02,
+  MagickBooleanType *status,ExceptionInfo *exception)
 {
-  CacheView
-    *component_view;
-
   double
     m00 = 0.0,
     m01 = 0.0,
@@ -276,32 +275,26 @@ static void ComputeObjectMoments(const Image *component_image,
     m11 = 0.0,
     m20 = 0.0;
 
-  PointInfo
-    centroid = { 0.0, 0.0 };
-
   RectangleInfo
     bounding_box;
-
-  const Quantum
-    *magick_restrict p;
 
   ssize_t
     y;
 
-  component_view=AcquireVirtualCacheView(component_image,exception);
-  if (component_view == (CacheView *) NULL)
-    {
-      *status=MagickFalse;
-      return;
-    }
+  /*
+    Accumulate the raw moments, relative to the bounding box origin.
+  */
   bounding_box=object->bounding_box;
   for (y=0; y < (ssize_t) bounding_box.height; y++)
   {
+    const Quantum
+      *magick_restrict p;
+
     ssize_t
       x;
 
-    p=GetCacheViewVirtualPixels(component_view,bounding_box.x,
-      bounding_box.y+y,bounding_box.width,1,exception);
+    p=GetCacheViewVirtualPixels(component_view,bounding_box.x,bounding_box.y+y,bounding_box.width,
+      1,exception);
     if (p == (const Quantum *) NULL)
       {
         *status=MagickFalse;
@@ -312,55 +305,36 @@ static void ComputeObjectMoments(const Image *component_image,
       if ((ssize_t) GetPixelIndex(component_image,p) == label)
         {
           m00++;
-          m10+=x;
-          m01+=y;
+          m10+=(double) x;
+          m01+=(double) y;
+          m11+=(double) x*(double) y;
+          m20+=(double) x*(double) x;
+          m02+=(double) y*(double) y;
         }
       p+=(ptrdiff_t) GetPixelChannels(component_image);
     }
   }
-  centroid.x=m10*MagickSafeReciprocal(m00);
-  centroid.y=m01*MagickSafeReciprocal(m00);
-  for (y=0; y < (ssize_t) bounding_box.height; y++)
-  {
-    ssize_t
-      x;
-
-    if (*status == MagickFalse)
-      break;
-    p=GetCacheViewVirtualPixels(component_view,bounding_box.x,
-      bounding_box.y+y,bounding_box.width,1,exception);
-    if (p == (const Quantum *) NULL)
-      {
-        *status=MagickFalse;
-        break;
-      }
-    for (x=0; x < (ssize_t) bounding_box.width; x++)
-    {
-      if ((ssize_t) GetPixelIndex(component_image,p) == label)
-        {
-          double
-            dx,
-            dy;
-
-          dx=(double) x-centroid.x;
-          dy=(double) y-centroid.y;
-          m11+=dx*dy;
-          m20+=dx*dx;
-          m02+=dy*dy;
-        }
-      p+=(ptrdiff_t) GetPixelChannels(component_image);
-    }
-  }
-  component_view=DestroyCacheView(component_view);
+  /*
+    Translate the raw moments to central moments.
+  */
   *M00=m00;
-  *M11=m11;
-  *M20=m20;
-  *M02=m02;
+  *M11=0.0;
+  *M20=0.0;
+  *M02=0.0;
+  if (m00 > 0.0)
+    {
+      *M11=m11-m10*m01/m00;
+      *M20=MagickMax(m20-m10*m10/m00,0.0);
+      *M02=MagickMax(m02-m01*m01/m00,0.0);
+    }
 }
 
-static void PerimeterThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType PerimeterThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -368,6 +342,7 @@ static void PerimeterThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -379,13 +354,18 @@ static void PerimeterThreshold(const Image *component_image,
     if (object[i].merge != MagickFalse)
       continue;
     object[i].metric[metric_index]=ComputeObjectPerimeter(component_image,
-      &object[i],i,&status,exception);
+      component_view,&object[i],i,&status,exception);
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-static void CircularityThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType CircularityThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -393,6 +373,7 @@ static void CircularityThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -406,16 +387,21 @@ static void CircularityThreshold(const Image *component_image,
       continue;
     if (object[i].merge != MagickFalse)
       continue;
-    perimeter=ComputeObjectPerimeter(component_image,&object[i],i,&status,
-      exception);
+    perimeter=ComputeObjectPerimeter(component_image,component_view,
+      &object[i],i,&status,exception);
     object[i].metric[metric_index]=4.0*MagickPI*object[i].area*
       MagickSafeReciprocal(perimeter*perimeter);
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-static void MajorAxisThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType MajorAxisThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -423,6 +409,7 @@ static void MajorAxisThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -439,16 +426,21 @@ static void MajorAxisThreshold(const Image *component_image,
       continue;
     if (object[i].merge != MagickFalse)
       continue;
-    ComputeObjectMoments(component_image,&object[i],i,&M00,&M11,&M20,&M02,
-      &status,exception);
-    object[i].metric[metric_index]=sqrt((2.0*MagickSafeReciprocal(M00))*
-      ((M20+M02)+sqrt(4.0*M11*M11+(M20-M02)*(M20-M02))));
+    ComputeObjectMoments(component_image,component_view,&object[i],i,&M00,&M11,&M20,&M02,&status,
+      exception);
+    object[i].metric[metric_index]=sqrt((2.0*MagickSafeReciprocal(M00))*((M20+M02)+
+      sqrt(4.0*M11*M11+(M20-M02)*(M20-M02))));
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-static void MinorAxisThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType MinorAxisThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -456,6 +448,7 @@ static void MinorAxisThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -472,16 +465,21 @@ static void MinorAxisThreshold(const Image *component_image,
       continue;
     if (object[i].merge != MagickFalse)
       continue;
-    ComputeObjectMoments(component_image,&object[i],i,&M00,&M11,&M20,&M02,
-      &status,exception);
-    object[i].metric[metric_index]=sqrt((2.0*MagickSafeReciprocal(M00))*
-      (MagickMax(0.0,(M20+M02)-sqrt(4.0*M11*M11+(M20-M02)*(M20-M02)))));
+    ComputeObjectMoments(component_image,component_view,&object[i],i,&M00,&M11,&M20,&M02,&status,
+      exception);
+    object[i].metric[metric_index]=sqrt((2.0*MagickSafeReciprocal(M00))*(MagickMax(0.0,(M20+M02)-
+      sqrt(4.0*M11*M11+(M20-M02)*(M20-M02)))));
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-static void EccentricityThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType EccentricityThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -489,6 +487,7 @@ static void EccentricityThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -508,20 +507,25 @@ static void EccentricityThreshold(const Image *component_image,
       continue;
     if (object[i].merge != MagickFalse)
       continue;
-    ComputeObjectMoments(component_image,&object[i],i,&M00,&M11,&M20,&M02,
-      &status,exception);
+    ComputeObjectMoments(component_image,component_view,&object[i],i,&M00,&M11,
+      &M20,&M02,&status,exception);
     ellipse_axis.x=sqrt((2.0*MagickSafeReciprocal(M00))*((M20+M02)+
       sqrt(4.0*M11*M11+(M20-M02)*(M20-M02))));
-    ellipse_axis.y=sqrt((2.0*MagickSafeReciprocal(M00))*
-      (MagickMax(0.0,(M20+M02)-sqrt(4.0*M11*M11+(M20-M02)*(M20-M02)))));
-    object[i].metric[metric_index]=sqrt(MagickMax(0.0,1.0-(ellipse_axis.y*
-      ellipse_axis.y*MagickSafeReciprocal(ellipse_axis.x*ellipse_axis.x))));
+    ellipse_axis.y=sqrt((2.0*MagickSafeReciprocal(M00))*(MagickMax(0.0,(M20+M02)-
+      sqrt(4.0*M11*M11+(M20-M02)*(M20-M02)))));
+    object[i].metric[metric_index]=sqrt(MagickMax(0.0,1.0-(ellipse_axis.y*ellipse_axis.y*
+      MagickSafeReciprocal(ellipse_axis.x*ellipse_axis.x))));
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-static void AngleThreshold(const Image *component_image,
-  CCObjectInfo *object,const ssize_t metric_index,ExceptionInfo *exception)
+static MagickBooleanType AngleThreshold(const Image *component_image,CCObjectInfo *object,
+  const ssize_t metric_index,ExceptionInfo *exception)
 {
+  CacheView
+    *component_view;
+
   MagickBooleanType
     status;
 
@@ -529,6 +533,7 @@ static void AngleThreshold(const Image *component_image,
     i;
 
   status=MagickTrue;
+  component_view=AcquireVirtualCacheView(component_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(dynamic) shared(status) \
     magick_number_threads(component_image,component_image,component_image->colors,1)
@@ -546,17 +551,161 @@ static void AngleThreshold(const Image *component_image,
       continue;
     if (object[i].merge != MagickFalse)
       continue;
-    ComputeObjectMoments(component_image,&object[i],i,&M00,&M11,&M20,&M02,
-      &status,exception);
+    ComputeObjectMoments(component_image,component_view,&object[i],i,&M00,&M11,&M20,&M02,&status,
+      exception);
     angle=RadiansToDegrees(0.5*atan2(2.0*M11,M20-M02));
     if (angle < 0.0)
       angle+=180.0;
     object[i].metric[metric_index]=angle;
   }
+  component_view=DestroyCacheView(component_view);
+  return(status);
 }
 
-MagickExport Image *ConnectedComponentsImage(const Image *image,
-  const size_t connectivity,CCObjectInfo **objects,ExceptionInfo *exception)
+static MagickBooleanType GetEquivalenceRoot(const MatrixInfo *equivalences,
+  const ssize_t offset,ssize_t *root)
+{
+  ssize_t
+    id;
+
+  /*
+    Find the root of the equivalence tree this pixel belongs to.
+  */
+  *root=offset;
+  for ( ; ; )
+  {
+    if (GetMatrixElement(equivalences,*root,0,&id) == MagickFalse)
+      return(MagickFalse);
+    if (id == *root)
+      break;
+    *root=id;
+  }
+  return(MagickTrue);
+}
+
+static MagickBooleanType SetEquivalenceRoot(const MatrixInfo *equivalences,ssize_t offset,
+  const ssize_t root)
+{
+  /*
+    Point this pixel, and each of its ancestors, directly at the root.
+  */
+  while (offset != root)
+  {
+    ssize_t
+      id;
+
+    if (GetMatrixElement(equivalences,offset,0,&id) == MagickFalse)
+      return(MagickFalse);
+    if (id == root)
+      break;
+    if (SetMatrixElement(equivalences,offset,0,&root) == MagickFalse)
+      return(MagickFalse);
+    offset=id;
+  }
+  return(MagickTrue);
+}
+
+static void GetThresholdRange(const char *artifact,double *min_threshold,double *max_threshold)
+{
+  /*
+    The maximum is optional, the default is no upper limit.
+  */
+  *min_threshold=0.0;
+  *max_threshold=MagickMaximumValue;
+  (void) MagickSscanf(artifact,"%lf%*[ -]%lf",min_threshold,max_threshold);
+}
+
+static void MergeObjectsByColor(const char *colors,const size_t number_objects,
+  const MagickBooleanType merge,CCObjectInfo *object,ExceptionInfo *exception)
+{
+  const char
+    *p,
+    *q;
+
+  /*
+    Set the merge status of any object that matches a color in the list.
+  */
+  for (p=colors; ; p=q+1)
+  {
+    char
+      color[MagickPathExtent];
+
+    MagickBooleanType
+      status;
+
+    PixelInfo
+      pixel;
+
+    ssize_t
+      i;
+
+    for (q=p; (*q != '\0') && (*q != ';'); q++) ;
+    (void) CopyMagickString(color,p,(size_t) MagickMin(q-p+1,MagickPathExtent));
+    (void) StripMagickString(color);
+    status=MagickFalse;
+    if (*color != '\0')
+      status=QueryColorCompliance(color,AllCompliance,&pixel,exception);
+    if (status != MagickFalse)
+      for (i=0; i < (ssize_t) number_objects; i++)
+        if (IsFuzzyEquivalencePixelInfo(&object[i].color,&pixel) != MagickFalse)
+          object[i].merge=merge;
+    if (*q == '\0')
+      break;
+  }
+}
+
+static void MergeObjectsByID(const char *ids,const size_t number_objects,
+  const MagickBooleanType merge,CCObjectInfo *object)
+{
+  char
+    *q;
+
+  const char
+    *p;
+
+  /*
+    Set the merge status of any object in the list of ids, e.g. 1,3-5,-1.
+  */
+  for (p=ids; *p != '\0'; )
+  {
+    ssize_t
+      first,
+      i,
+      last;
+
+    while ((isspace((int) ((unsigned char) *p)) != 0) || (*p == ','))
+      p++;
+    first=(ssize_t) strtol(p,&q,10);
+    if (q == p)
+      break;
+    p=q;
+    if (first < 0)
+      first+=(ssize_t) number_objects;
+    last=first;
+    while (isspace((int) ((unsigned char) *p)) != 0)
+      p++;
+    if (*p == '-')
+      {
+        last=(ssize_t) strtol(p+1,&q,10);
+        p=q;
+        if (last < 0)
+          last+=(ssize_t) number_objects;
+      }
+    if (first > last)
+      {
+        i=first;
+        first=last;
+        last=i;
+      }
+    first=MagickMax(first,0);
+    last=MagickMin(last,(ssize_t) number_objects-1);
+    for (i=first; i <= last; i++)
+      object[i].merge=merge;
+  }
+}
+
+MagickExport Image *ConnectedComponentsImage(const Image *image,const size_t connectivity,
+  CCObjectInfo **objects,ExceptionInfo *exception)
 {
 #define ConnectedComponentsImageTag  "ConnectedComponents/Image"
 
@@ -567,10 +716,6 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
 
   CCObjectInfo
     *object;
-
-  char
-    *c,
-    *d;
 
   const char
     *artifact,
@@ -600,13 +745,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     background_id,
     connect4[2][2] = { { -1,  0 }, {  0, -1 } },
     connect8[4][2] = { { -1, -1 }, { -1,  0 }, { -1,  1 }, {  0, -1 } },
+    neighbor4[4][2] = { { -1,  0 }, {  0, -1 }, {  0,  1 }, {  1,  0 } },
+    neighbor8[8][2] = { { -1, -1 }, { -1,  0 }, { -1,  1 }, {  0, -1 },
+                        {  0,  1 }, {  1, -1 }, {  1,  0 }, {  1,  1 } },
     dx,
     dy,
-    first,
     i,
-    last,
     n,
-    step,
     y;
 
   /*
@@ -644,8 +789,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       component_image=DestroyImage(component_image);
       return((Image *) NULL);
     }
+  status=MagickTrue;
   for (n=0; n < (ssize_t) size; n++)
-    (void) SetMatrixElement(equivalences,n,0,&n);
+    if (SetMatrixElement(equivalences,n,0,&n) == MagickFalse)
+      {
+        status=MagickFalse;
+        break;
+      }
   object=(CCObjectInfo *) AcquireQuantumMemory(MaxColormapSize,sizeof(*object));
   if (object == (CCObjectInfo *) NULL)
     {
@@ -660,117 +810,91 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     object[i].bounding_box.x=(ssize_t) image->columns;
     object[i].bounding_box.y=(ssize_t) image->rows;
     GetPixelInfo(image,&object[i].color);
+    if (image->alpha_trait != UndefinedPixelTrait)
+      object[i].color.alpha=0.0;  /* accumulates the sum of alpha */
   }
   /*
     Find connected components.
   */
-  status=MagickTrue;
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
-  for (n=0; n < (ssize_t) (connectivity > 4 ? 4 : 2); n++)
+  for (y=0; y < (ssize_t) image->rows; y++)
   {
+    const Quantum
+      *magick_restrict p;
+
+    ssize_t
+      x;
+
     if (status == MagickFalse)
-      continue;
-    dx=connectivity > 4 ? connect8[n][1] : connect4[n][1];
-    dy=connectivity > 4 ? connect8[n][0] : connect4[n][0];
-    for (y=0; y < (ssize_t) image->rows; y++)
+      break;
+    p=GetCacheViewVirtualPixels(image_view,0,y-1,image->columns,2,exception);
+    if (p == (const Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
+    p+=(ptrdiff_t) GetPixelChannels(image)*image->columns;
+    for (x=0; x < (ssize_t) image->columns; x++)
     {
-      const Quantum
-        *magick_restrict p;
+      PixelInfo
+        pixel;
 
       ssize_t
-        x;
+        offset,
+        root;
 
-      if (status == MagickFalse)
-        continue;
-      p=GetCacheViewVirtualPixels(image_view,0,y-1,image->columns,3,exception);
-      if (p == (const Quantum *) NULL)
-        {
-          status=MagickFalse;
-          continue;
-        }
-      p+=(ptrdiff_t) GetPixelChannels(image)*image->columns;
-      for (x=0; x < (ssize_t) image->columns; x++)
+      GetPixelInfoPixel(image,p,&pixel);
+      offset=y*(ssize_t) image->columns+x;
+      root=offset;
+      for (n=0; n < (ssize_t) (connectivity > 4 ? 4 : 2); n++)
       {
         PixelInfo
-          pixel,
           target;
 
         ssize_t
           neighbor_offset,
-          obj,
-          offset,
-          ox,
-          oy,
-          root;
+          neighbor_root;
 
         /*
-          Is neighbor an authentic pixel and a different color than the pixel?
+          Is neighbor an authentic pixel and the same color as the pixel?
         */
-        GetPixelInfoPixel(image,p,&pixel);
-        if (((x+dx) < 0) || ((x+dx) >= (ssize_t) image->columns) ||
-            ((y+dy) < 0) || ((y+dy) >= (ssize_t) image->rows))
-          {
-            p+=(ptrdiff_t) GetPixelChannels(image);
-            continue;
-          }
-        neighbor_offset=dy*((ssize_t) GetPixelChannels(image)*(ssize_t)
-          image->columns)+dx*(ssize_t) GetPixelChannels(image);
-        GetPixelInfoPixel(image,p+neighbor_offset,&target);
-        if (IsFuzzyEquivalencePixelInfo(&pixel,&target) == MagickFalse)
-          {
-            p+=(ptrdiff_t) GetPixelChannels(image);
-            continue;
-          }
-        /*
-          Resolve this equivalence.
-        */
-        offset=y*(ssize_t) image->columns+x;
+        dx=connectivity > 4 ? connect8[n][1] : connect4[n][1];
+        dy=connectivity > 4 ? connect8[n][0] : connect4[n][0];
+        if (((x+dx) < 0) || ((x+dx) >= (ssize_t) image->columns) || ((y+dy) < 0))
+          continue;
         neighbor_offset=dy*(ssize_t) image->columns+dx;
-        ox=offset;
-        status=GetMatrixElement(equivalences,ox,0,&obj);
-        while (obj != ox)
-        {
-          ox=obj;
-          status=GetMatrixElement(equivalences,ox,0,&obj);
-        }
-        oy=offset+neighbor_offset;
-        status=GetMatrixElement(equivalences,oy,0,&obj);
-        while (obj != oy)
-        {
-          oy=obj;
-          status=GetMatrixElement(equivalences,oy,0,&obj);
-        }
-        if (ox < oy)
+        GetPixelInfoPixel(image,p+neighbor_offset*(ssize_t) GetPixelChannels(image),&target);
+        if (IsFuzzyEquivalencePixelInfo(&pixel,&target) == MagickFalse)
+          continue;
+        /*
+          Resolve this equivalence, the root is the smallest offset.
+        */
+        neighbor_offset+=offset;
+        status=GetEquivalenceRoot(equivalences,neighbor_offset,&neighbor_root);
+        if (status == MagickFalse)
+          break;
+        if (neighbor_root != root)
           {
-            status=SetMatrixElement(equivalences,oy,0,&ox);
-            root=ox;
+            ssize_t
+              child;
+
+            child=MagickMax(root,neighbor_root);
+            root=MagickMin(root,neighbor_root);
+            status=SetMatrixElement(equivalences,child,0,&root);
+            if (status == MagickFalse)
+              break;
           }
-        else
-          {
-            status=SetMatrixElement(equivalences,ox,0,&oy);
-            root=oy;
-          }
-        ox=offset;
-        status=GetMatrixElement(equivalences,ox,0,&obj);
-        while (obj != root)
-        {
-          (void) SetMatrixElement(equivalences,ox,0,&root);
-          ox=obj;
-          status=GetMatrixElement(equivalences,ox,0,&obj);
-        }
-        oy=offset+neighbor_offset;
-        status=GetMatrixElement(equivalences,oy,0,&obj);
-        while (obj != root)
-        {
-          (void) SetMatrixElement(equivalences,oy,0,&root);
-          oy=obj;
-          status=GetMatrixElement(equivalences,oy,0,&obj);
-        }
-        status=SetMatrixElement(equivalences,y*(ssize_t) image->columns+x,0,
-          &root);
-        p+=(ptrdiff_t) GetPixelChannels(image);
+        status=SetEquivalenceRoot(equivalences,neighbor_offset,root);
+        if (status == MagickFalse)
+          break;
+        status=SetEquivalenceRoot(equivalences,offset,root);
+        if (status == MagickFalse)
+          break;
       }
+      if (status == MagickFalse)
+        break;
+      p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
   /*
@@ -790,14 +914,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       x;
 
     if (status == MagickFalse)
-      continue;
+      break;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(component_view,0,y,component_image->columns,
-      1,exception);
+    q=QueueCacheViewAuthenticPixels(component_view,0,y,component_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
-        continue;
+        break;
       }
     for (x=0; x < (ssize_t) component_image->columns; x++)
     {
@@ -807,8 +930,17 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
 
       offset=y*(ssize_t) image->columns+x;
       status=GetMatrixElement(equivalences,offset,0,&id);
+      if (status == MagickFalse)
+        break;
       if (id != offset)
-        status=GetMatrixElement(equivalences,id,0,&id);
+        {
+          /*
+            The parent precedes this pixel so it is already labeled.
+          */
+          status=GetMatrixElement(equivalences,id,0,&id);
+          if (status == MagickFalse)
+            break;
+        }
       else
         {
           id=n++;
@@ -816,13 +948,15 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
             break;
         }
       status=SetMatrixElement(equivalences,offset,0,&id);
+      if (status == MagickFalse)
+        break;
       if (x < object[id].bounding_box.x)
         object[id].bounding_box.x=x;
-      if (x >= (ssize_t) object[id].bounding_box.width)
+      if (x > (ssize_t) object[id].bounding_box.width)
         object[id].bounding_box.width=(size_t) x;
       if (y < object[id].bounding_box.y)
         object[id].bounding_box.y=y;
-      if (y >= (ssize_t) object[id].bounding_box.height)
+      if (y > (ssize_t) object[id].bounding_box.height)
         object[id].bounding_box.height=(size_t) y;
       object[id].color.red+=QuantumScale*(double) GetPixelRed(image,p);
       object[id].color.green+=QuantumScale*(double) GetPixelGreen(image,p);
@@ -838,7 +972,7 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(component_image);
     }
-    if (n > (ssize_t) MaxColormapSize)
+    if ((status == MagickFalse) || (n > (ssize_t) MaxColormapSize))
       break;
     if (SyncCacheViewAuthenticPixels(component_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -848,8 +982,7 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
           proceed;
 
         progress++;
-        proceed=SetImageProgress(image,ConnectedComponentsImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ConnectedComponentsImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -863,16 +996,20 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       component_image=DestroyImage(component_image);
       ThrowImageException(ResourceLimitError,"TooManyObjects");
     }
+  if (status == MagickFalse)
+    {
+      object=(CCObjectInfo *) RelinquishMagickMemory(object);
+      component_image=DestroyImage(component_image);
+      return((Image *) NULL);
+    }
   background_id=0;
-  min_threshold=0.0;
-  max_threshold=0.0;
   component_image->colors=(size_t) n;
   for (i=0; i < (ssize_t) component_image->colors; i++)
   {
-    object[i].bounding_box.width=(size_t) ((ssize_t)
-      object[i].bounding_box.width-(object[i].bounding_box.x-1));
-    object[i].bounding_box.height=(size_t) ((ssize_t)
-      object[i].bounding_box.height-(object[i].bounding_box.y-1));
+    object[i].bounding_box.width=(size_t) ((ssize_t) object[i].bounding_box.width-
+      (object[i].bounding_box.x-1));
+    object[i].bounding_box.height=(size_t) ((ssize_t) object[i].bounding_box.height-
+      (object[i].bounding_box.y-1));
     object[i].color.red/=(QuantumScale*object[i].area);
     object[i].color.green/=(QuantumScale*object[i].area);
     object[i].color.blue/=(QuantumScale*object[i].area);
@@ -882,11 +1019,9 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       object[i].color.black/=(QuantumScale*object[i].area);
     object[i].centroid.x/=object[i].area;
     object[i].centroid.y/=object[i].area;
-    max_threshold+=object[i].area;
     if (object[i].area > object[background_id].area)
       background_id=i;
   }
-  max_threshold+=MagickEpsilon;
   n=(-1);
   artifact=GetImageArtifact(image,"connected-components:background-id");
   if (artifact != (const char *) NULL)
@@ -897,47 +1032,21 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max area threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].area < min_threshold) ||
-             (object[i].area >= max_threshold)) && (i != background_id))
+        if (((object[i].area < min_threshold) || (object[i].area >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:keep-colors");
   if (artifact != (const char *) NULL)
     {
-      const char
-        *p;
-
       /*
         Keep selected objects based on color, merge others.
       */
       for (i=0; i < (ssize_t) component_image->colors; i++)
         object[i].merge=MagickTrue;
-      for (p=artifact;  ; )
-      {
-        char
-          color[MagickPathExtent];
-
-        PixelInfo
-          pixel;
-
-        const char
-          *q;
-
-        for (q=p; *q != '\0'; q++)
-          if (*q == ';')
-            break;
-        (void) CopyMagickString(color,p,(size_t) MagickMin(q-p+1,
-          MagickPathExtent));
-        (void) QueryColorCompliance(color,AllCompliance,&pixel,exception);
-        for (i=0; i < (ssize_t) component_image->colors; i++)
-          if (IsFuzzyEquivalencePixelInfo(&object[i].color,&pixel) != MagickFalse)
-            object[i].merge=MagickFalse;
-        if (*q == '\0')
-          break;
-        p=q+1;
-      }
+      MergeObjectsByColor(artifact,component_image->colors,MagickFalse,object,exception);
     }
   artifact=GetImageArtifact(image,"connected-components:keep-ids");
   if (artifact == (const char *) NULL)
@@ -949,32 +1058,7 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       */
       for (i=0; i < (ssize_t) component_image->colors; i++)
         object[i].merge=MagickTrue;
-      for (c=(char *) artifact; *c != '\0'; )
-      {
-        while ((isspace((int) ((unsigned char) *c)) != 0) || (*c == ','))
-          c++;
-        d=c;
-        first=(ssize_t) strtol(c,&d,10);
-        if (d == c)
-          break;
-        c=d;
-        if (first < 0)
-          first+=(ssize_t) component_image->colors;
-        last=first;
-        while (isspace((int) ((unsigned char) *c)) != 0)
-          c++;
-        if (*c == '-')
-          {
-            last=(ssize_t) strtol(c+1,&c,10);
-            if (last < 0)
-              last+=(ssize_t) component_image->colors;
-          }
-        step=(ssize_t) (first > last ? -1 : 1);
-        for ( ; first != (last+step); first+=step)
-          if ((first >= 0) &&
-              (first < (ssize_t) component_image->colors))
-            object[first].merge=MagickFalse;
-      }
+      MergeObjectsByID(artifact,component_image->colors,MagickFalse,object);
     }
   artifact=GetImageArtifact(image,"connected-components:keep-top");
   if (artifact != (const char *) NULL)
@@ -1002,8 +1086,7 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
           ThrowImageException(ResourceLimitError,"MemoryAllocationFailed");
         }
       (void) memcpy(top_objects,object,component_image->colors*sizeof(*object));
-      qsort((void *) top_objects,component_image->colors,sizeof(*top_objects),
-        CCObjectInfoCompare);
+      qsort((void *) top_objects,component_image->colors,sizeof(*top_objects),CCObjectInfoCompare);
       for (i=top_ids+1; i < (ssize_t) component_image->colors; i++)
       {
         ssize_t id = (ssize_t) top_objects[i].id;
@@ -1014,83 +1097,25 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     }
   artifact=GetImageArtifact(image,"connected-components:remove-colors");
   if (artifact != (const char *) NULL)
-    {
-      const char
-        *p;
-
-      /*
-        Remove selected objects based on color, keep others.
-      */
-      for (p=artifact;  ; )
-      {
-        char
-          color[MagickPathExtent];
-
-        PixelInfo
-          pixel;
-
-        const char
-          *q;
-
-        for (q=p; *q != '\0'; q++)
-          if (*q == ';')
-            break;
-        (void) CopyMagickString(color,p,(size_t) MagickMin(q-p+1,
-          MagickPathExtent));
-        (void) QueryColorCompliance(color,AllCompliance,&pixel,exception);
-        for (i=0; i < (ssize_t) component_image->colors; i++)
-          if (IsFuzzyEquivalencePixelInfo(&object[i].color,&pixel) != MagickFalse)
-            object[i].merge=MagickTrue;
-        if (*q == '\0')
-          break;
-        p=q+1;
-      }
-    }
+    MergeObjectsByColor(artifact,component_image->colors,MagickTrue,object,exception);
   artifact=GetImageArtifact(image,"connected-components:remove-ids");
   if (artifact == (const char *) NULL)
     artifact=GetImageArtifact(image,"connected-components:remove");
   if (artifact != (const char *) NULL)
-    for (c=(char *) artifact; *c != '\0'; )
-    {
-      /*
-        Remove selected objects based on id, keep others.
-      */
-      while ((isspace((int) ((unsigned char) *c)) != 0) || (*c == ','))
-        c++;
-      d=c;
-      first=(ssize_t) strtol(c,&d,10);
-      if (d == c)
-        break;
-      c=d;
-      if (first < 0)
-        first+=(ssize_t) component_image->colors;
-      last=first;
-      while (isspace((int) ((unsigned char) *c)) != 0)
-        c++;
-      if (*c == '-')
-        {
-          last=(ssize_t) strtol(c+1,&c,10);
-          if (last < 0)
-            last+=(ssize_t) component_image->colors;
-        }
-      step=(ssize_t) (first > last ? -1 : 1);
-      for ( ; first != (last+step); first+=step)
-        if ((first >= 0) &&
-            (first < (ssize_t) component_image->colors))
-          object[first].merge=MagickTrue;
-    }
+    MergeObjectsByID(artifact,component_image->colors,MagickTrue,object);
   artifact=GetImageArtifact(image,"connected-components:perimeter-threshold");
   if ((artifact != (const char *) NULL) && ((n+1) < (ssize_t) CCMaxMetrics))
     {
       /*
         Merge any object not within the min and max perimeter threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="perimeter";
-      PerimeterThreshold(component_image,object,n,exception);
+      if (PerimeterThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].metric[n] < min_threshold) ||
-             (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:circularity-threshold");
@@ -1099,12 +1124,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max circularity threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="circularity";
-      CircularityThreshold(component_image,object,n,exception);
+      if (CircularityThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].metric[n] < min_threshold) ||
-             (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:diameter-threshold");
@@ -1113,13 +1139,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max diameter threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="diameter";
       for (i=0; i < (ssize_t) component_image->colors; i++)
       {
         object[i].metric[n]=ceil(sqrt(4.0*object[i].area/MagickPI)-0.5);
-        if (((object[i].metric[n] < min_threshold) ||
-            (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
       }
     }
@@ -1129,12 +1155,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max ellipse major threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="major-axis";
-      MajorAxisThreshold(component_image,object,n,exception);
+      if (MajorAxisThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].metric[n] < min_threshold) ||
-             (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:minor-axis-threshold");
@@ -1143,12 +1170,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max ellipse minor threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="minor-axis";
-      MinorAxisThreshold(component_image,object,n,exception);
+      if (MinorAxisThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].metric[n] < min_threshold) ||
-             (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:eccentricity-threshold");
@@ -1157,12 +1185,13 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max eccentricity threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="eccentricity";
-      EccentricityThreshold(component_image,object,n,exception);
+      if (EccentricityThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
-        if (((object[i].metric[n] < min_threshold) ||
-             (object[i].metric[n] >= max_threshold)) && (i != background_id))
+        if (((object[i].metric[n] < min_threshold) || (object[i].metric[n] >= max_threshold)) &&
+            (i != background_id))
           object[i].merge=MagickTrue;
     }
   artifact=GetImageArtifact(image,"connected-components:angle-threshold");
@@ -1171,16 +1200,17 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       /*
         Merge any object not within the min and max ellipse angle threshold.
       */
-      (void) MagickSscanf(artifact,"%lf%*[ -]%lf",&min_threshold,&max_threshold);
+      GetThresholdRange(artifact,&min_threshold,&max_threshold);
       metrics[++n]="angle";
-      AngleThreshold(component_image,object,n,exception);
+      if (AngleThreshold(component_image,object,n,exception) == MagickFalse)
+        status=MagickFalse;
       for (i=0; i < (ssize_t) component_image->colors; i++)
         if (((object[i].metric[n] < min_threshold) ||
              (object[i].metric[n] >= max_threshold)) && (i != background_id))
           object[i].merge=MagickTrue;
     }
   /*
-    Merge any object not within the min and max area threshold.
+    Merge selected objects with their neighbors.
   */
   neighbors=(size_t *) AcquireQuantumMemory(component_image->colors+1,
     sizeof(*neighbors));
@@ -1192,7 +1222,6 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     }
   component_view=AcquireAuthenticCacheView(component_image,exception);
   object_view=AcquireVirtualCacheView(component_image,exception);
-  (void) SetCacheViewVirtualPixelMethod(object_view,TileVirtualPixelMethod);
   for (i=0; i < (ssize_t) component_image->colors; i++)
   {
     RectangleInfo
@@ -1224,42 +1253,36 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
 
       if (status == MagickFalse)
         continue;
-      p=GetCacheViewVirtualPixels(component_view,bounding_box.x,
-        bounding_box.y+y,bounding_box.width,1,exception);
+      /*
+        Get this row, the rows above and below, and a pixel on either side.
+      */
+      p=GetCacheViewVirtualPixels(object_view,bounding_box.x-1,bounding_box.y+y-1,
+        bounding_box.width+2,3,exception);
       if (p == (const Quantum *) NULL)
         {
           status=MagickFalse;
           continue;
         }
+      p+=(ptrdiff_t) GetPixelChannels(component_image)*(bounding_box.width+3);
       for (x=0; x < (ssize_t) bounding_box.width; x++)
       {
         ssize_t
           k;
 
-        if (status == MagickFalse)
-          continue;
-        j=(ssize_t) GetPixelIndex(component_image,p);
-        if (j == i)
-          for (k=0; k < (ssize_t) (connectivity > 4 ? 4 : 2); k++)
+        if ((ssize_t) GetPixelIndex(component_image,p) == i)
+          for (k=0; k < (ssize_t) (connectivity > 4 ? 8 : 4); k++)
           {
-            const Quantum
-              *q;
-
             /*
               Compute area of adjacent objects.
             */
-            if (status == MagickFalse)
-              continue;
-            dx=connectivity > 4 ? connect8[k][1] : connect4[k][1];
-            dy=connectivity > 4 ? connect8[k][0] : connect4[k][0];
-            q=GetCacheViewVirtualPixels(object_view,bounding_box.x+x+dx,
-              bounding_box.y+y+dy,1,1,exception);
-            if (q == (const Quantum *) NULL)
-              {
-                status=MagickFalse;
-                break;
-              }
-            j=(ssize_t) GetPixelIndex(component_image,q);
+            dx=connectivity > 4 ? neighbor8[k][1] : neighbor4[k][1];
+            dy=connectivity > 4 ? neighbor8[k][0] : neighbor4[k][0];
+            if (((bounding_box.x+x+dx) < 0) || ((bounding_box.y+y+dy) < 0) ||
+                ((bounding_box.x+x+dx) >= (ssize_t) component_image->columns) ||
+                ((bounding_box.y+y+dy) >= (ssize_t) component_image->rows))
+              continue;  /* not an authentic pixel */
+            j=(ssize_t) GetPixelIndex(component_image,p+(dy*((ssize_t) bounding_box.width+2)+dx)*
+              (ssize_t) GetPixelChannels(component_image));
             if (j != i)
               {
                 if (object[j].census == 0.0)
@@ -1273,8 +1296,10 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     /*
       Merge with object of greatest adjacent area.
     */
-    id=0;
-    for (j=0; j < (ssize_t) count; j++)
+    if (count == 0)
+      continue;  /* there is no object to merge with */
+    id=neighbors[0];
+    for (j=1; j < (ssize_t) count; j++)
       if ((object[neighbors[j]].census > object[id].census) ||
           ((object[neighbors[j]].census == object[id].census) &&
            (neighbors[j] < id)))
@@ -1282,6 +1307,17 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
     for (j=0; j < (ssize_t) count; j++)
       object[neighbors[j]].census=0.0;
     object[i].area=0.0;
+    /*
+      The target may be merged later, its bounding box must include this object.
+    */
+    j=MagickMax(object[id].bounding_box.x+(ssize_t) object[id].bounding_box.width,bounding_box.x+
+      (ssize_t) bounding_box.width);
+    object[id].bounding_box.x=MagickMin(object[id].bounding_box.x,bounding_box.x);
+    object[id].bounding_box.width=(size_t) (j-object[id].bounding_box.x);
+    j=MagickMax(object[id].bounding_box.y+(ssize_t) object[id].bounding_box.height,bounding_box.y+
+      (ssize_t) bounding_box.height);
+    object[id].bounding_box.y=MagickMin(object[id].bounding_box.y,bounding_box.y);
+    object[id].bounding_box.height=(size_t) (j-object[id].bounding_box.y);
     for (y=0; y < (ssize_t) bounding_box.height; y++)
     {
       Quantum
@@ -1321,10 +1357,11 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
       for (i=0; i < (ssize_t) component_image->colors; i++)
         component_image->colormap[i]=object[i].color;
     }
-  (void) SyncImage(component_image,exception);
+  if (SyncImage(component_image,exception) == MagickFalse)
+    status=MagickFalse;
   artifact=GetImageArtifact(image,"connected-components:verbose");
-  if ((IsStringTrue(artifact) != MagickFalse) ||
-      (objects != (CCObjectInfo **) NULL))
+  if ((status != MagickFalse) && ((IsStringTrue(artifact) != MagickFalse) ||
+      (objects != (CCObjectInfo **) NULL)))
     {
       ssize_t
         key,
@@ -1355,8 +1392,7 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
 
         if (status == MagickFalse)
           continue;
-        p=GetCacheViewVirtualPixels(component_view,0,y,component_image->columns,
-          1,exception);
+        p=GetCacheViewVirtualPixels(component_view,0,y,component_image->columns,1,exception);
         if (p == (const Quantum *) NULL)
           {
             status=MagickFalse;
@@ -1382,19 +1418,18 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
           p+=(ptrdiff_t) GetPixelChannels(component_image);
         }
       }
+      component_view=DestroyCacheView(component_view);
       for (i=0; i < (ssize_t) component_image->colors; i++)
       {
+        if (object[i].area == 0.0)
+          continue;  /* object was merged */
         object[i].bounding_box.width=(size_t) ((ssize_t)
           object[i].bounding_box.width-(object[i].bounding_box.x-1));
         object[i].bounding_box.height=(size_t) ((ssize_t)
           object[i].bounding_box.height-(object[i].bounding_box.y-1));
-        if (object[i].area > 0.0)
-          {
-            object[i].centroid.x=object[i].centroid.x/object[i].area;
-            object[i].centroid.y=object[i].centroid.y/object[i].area;
-          }
+        object[i].centroid.x/=object[i].area;
+        object[i].centroid.y/=object[i].area;
       }
-      component_view=DestroyCacheView(component_view);
       order=1;
       artifact=GetImageArtifact(image,"connected-components:sort-order");
       if (artifact != (const char *) NULL)
@@ -1416,21 +1451,18 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
             key=5;
         }
       for (i=0; i < (ssize_t) component_image->colors; i++)
-         object[i].key=order*key;
-      qsort((void *) object,component_image->colors,sizeof(*object),
-        CCObjectInfoCompare);
+        object[i].key=order*key;
+      qsort((void *) object,component_image->colors,sizeof(*object),CCObjectInfoCompare);
       if (objects == (CCObjectInfo **) NULL)
         {
           ssize_t
             j;
 
-          artifact=GetImageArtifact(image,
-            "connected-components:exclude-header");
+          artifact=GetImageArtifact(image,"connected-components:exclude-header");
           if (IsStringTrue(artifact) == MagickFalse)
             {
               (void) fprintf(stdout,"Objects (");
-              artifact=GetImageArtifact(image,
-                "connected-components:exclude-ids");
+              artifact=GetImageArtifact(image,"connected-components:exclude-ids");
               if (IsStringTrue(artifact) == MagickFalse)
                 (void) fprintf(stdout,"id: ");
               (void) fprintf(stdout,"bounding-box centroid area mean-color");
@@ -1446,25 +1478,20 @@ MagickExport Image *ConnectedComponentsImage(const Image *image,
 
                 GetColorTuple(&object[i].color,MagickFalse,mean_color);
                 (void) fprintf(stdout,"  ");
-                artifact=GetImageArtifact(image,
-                  "connected-components:exclude-ids");
+                artifact=GetImageArtifact(image,"connected-components:exclude-ids");
                 if (IsStringTrue(artifact) == MagickFalse)
                   (void) fprintf(stdout,"%.17g: ",(double) object[i].id);
-                (void) fprintf(stdout,
-                  "%.17gx%.17g%+.20g%+.20g %.1f,%.1f %.*g %s",(double)
-                  object[i].bounding_box.width,(double)
-                  object[i].bounding_box.height,(double)
-                  object[i].bounding_box.x,(double) object[i].bounding_box.y,
-                  object[i].centroid.x,object[i].centroid.y,
-                  GetMagickPrecision(),(double) object[i].area,mean_color);
+                (void) fprintf(stdout,"%.17gx%.17g%+.20g%+.20g %.1f,%.1f %.*g %s",(double)
+                  object[i].bounding_box.width,(double) object[i].bounding_box.height,(double)
+                  object[i].bounding_box.x,(double) object[i].bounding_box.y,object[i].centroid.x,
+                  object[i].centroid.y,GetMagickPrecision(),(double) object[i].area,mean_color);
                 for (j=0; j <= n; j++)
-                  (void) fprintf(stdout," %.*g",GetMagickPrecision(),
-                    object[i].metric[j]);
+                  (void) fprintf(stdout," %.*g",GetMagickPrecision(),object[i].metric[j]);
                 (void) fprintf(stdout,"\n");
               }
         }
     }
-  if (objects == (CCObjectInfo **) NULL)
+  if ((objects == (CCObjectInfo **) NULL) || (status == MagickFalse))
     object=(CCObjectInfo *) RelinquishMagickMemory(object);
   else
     *objects=object;
@@ -1502,7 +1529,8 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
 #define IntegralImageTag  "Integral/Image"
 
   CacheView
-    *integral_view;
+    *integral_view,
+    *previous_view;
 
   Image
     *integral_image;
@@ -1539,10 +1567,14 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
   status=MagickTrue;
   progress=0;
   integral_view=AcquireAuthenticCacheView(integral_image,exception);
+  previous_view=AcquireVirtualCacheView(integral_image,exception);
   for (y=0; y < (ssize_t) integral_image->rows; y++)
   {
     const Quantum
       *magick_restrict p;
+
+    double
+      row_sum[MaxPixelChannels];
 
     MagickBooleanType
       sync;
@@ -1555,7 +1587,10 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(integral_view,0,y-1,integral_image->columns,1,
+    /*
+      A cache view returns one region at a time, the previous row needs its own.
+    */
+    p=GetCacheViewVirtualPixels(previous_view,0,y-1,integral_image->columns,1,
       exception);
     q=GetCacheViewAuthenticPixels(integral_view,0,y,integral_image->columns,1,
       exception);
@@ -1564,6 +1599,7 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
         status=MagickFalse;
         continue;
       }
+    (void) memset(row_sum,0,sizeof(row_sum));
     for (x=0; x < (ssize_t) integral_image->columns; x++)
     {
       ssize_t
@@ -1571,23 +1607,17 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
 
       for (i=0; i < (ssize_t) GetPixelChannels(integral_image); i++)
       {
-        double
-          sum;
-
-        PixelTrait traits = GetPixelChannelTraits(integral_image,
-          (PixelChannel) i);
+        PixelChannel channel = GetPixelChannelChannel(integral_image,i);
+        PixelTrait traits = GetPixelChannelTraits(integral_image,channel);
         if (traits == UndefinedPixelTrait)
           continue;
         if ((traits & CopyPixelTrait) != 0)
           continue;
-        sum=(double) q[i];
-        if (x > 0)
-          sum+=(double) (q-GetPixelChannels(integral_image))[i];
-        if (y > 0)
-          sum+=(double) p[i];
-        if ((x > 0) && (y > 0))
-          sum-=(double) (p-GetPixelChannels(integral_image))[i];
-        q[i]=ClampToQuantum(sum);
+        /*
+          Sum of this row, up to and including this pixel, plus the sum above.
+        */
+        row_sum[i]+=(double) q[i];
+        q[i]=ClampToQuantum(row_sum[i]+(y > 0 ? (double) p[i] : 0.0));
       }
       p+=(ptrdiff_t) GetPixelChannels(integral_image);
       q+=(ptrdiff_t) GetPixelChannels(integral_image);
@@ -1607,6 +1637,7 @@ MagickExport Image *IntegralImage(const Image *image,ExceptionInfo *exception)
           status=MagickFalse;
       }
   }
+  previous_view=DestroyCacheView(previous_view);
   integral_view=DestroyCacheView(integral_view);
   if (status == MagickFalse)
     integral_image=DestroyImage(integral_image);
