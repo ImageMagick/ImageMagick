@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the virtual canvas of -transpose and -transverse.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..4"
+
+# A 30x10 image at +7+20 in a canvas of 100x80.
+check() {
+  expected=$1
+  shift
+  actual=`${MAGICK} -size 30x10 xc:red -repage 100x80+7+20 "$@" \
+    -format '%wx%h %g' info: 2>/dev/null`
+  [ "X$actual" = "X$expected" ] && echo "ok" || \
+    echo "not ok # $*: $actual, expected $expected"
+}
+
+# The canvas is turned with the image, like the documented -flip -rotate 90
+# and -flop -rotate 90.
+check "10x30 80x100+20+7" -transpose
+check "10x30 80x100+50+63" -transverse
+
+# Twice is the image itself.
+check "30x10 100x80+7+20" -transpose -transpose
+check "30x10 100x80+7+20" -transverse -transverse
+
+:

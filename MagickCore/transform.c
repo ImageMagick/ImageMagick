@@ -2374,7 +2374,7 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
   image_view=DestroyCacheView(image_view);
   transpose_image->mask_trait=image->mask_trait;
   transpose_image->type=image->type;
-  page=transpose_image->page;
+  page=image->page;
   Swap(page.width,page.height);
   Swap(page.x,page.y);
   transpose_image->page=page;
@@ -2530,7 +2530,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
   image_view=DestroyCacheView(image_view);
   transverse_image->mask_trait=image->mask_trait;
   transverse_image->type=image->type;
-  page=transverse_image->page;
+  page=image->page;
   Swap(page.width,page.height);
   Swap(page.x,page.y);
   if (page.width != 0)
