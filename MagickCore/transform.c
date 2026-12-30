@@ -74,6 +74,11 @@
 #include "MagickCore/transform-private.h"
 
 /*
+  Define declarations.
+*/
+#define TransposeBandExtent  32
+
+/*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
 %                                                                             %
@@ -190,6 +195,92 @@ MagickExport Image *AutoOrientImage(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static MagickBooleanType IsPixelLayoutEqual(const Image *source,const Image *destination)
+{
+  ssize_t
+    i;
+
+  /*
+    Both images store the same channels at the same offsets: pixels can be copied
+    verbatim.
+  */
+  if (GetPixelChannels(source) != GetPixelChannels(destination))
+    return(MagickFalse);
+  for (i=0; i < (ssize_t) GetPixelChannels(source); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(source,i);
+    if ((channel != GetPixelChannelChannel(destination,i)) ||
+        (GetPixelChannelTraits(source,channel) == UndefinedPixelTrait) ||
+        (GetPixelChannelTraits(destination,channel) == UndefinedPixelTrait) ||
+        (GetPixelChannelOffset(source,channel) != i) ||
+        (GetPixelChannelOffset(destination,channel) != i))
+      return(MagickFalse);
+  }
+  return(MagickTrue);
+}
+
+static inline void CopyPixel(const Image *magick_restrict source,const Quantum *magick_restrict p,
+  const Image *magick_restrict destination,const MagickBooleanType verbatim,
+  Quantum *magick_restrict q)
+{
+  ssize_t
+    i;
+
+  if (verbatim != MagickFalse)
+    {
+      const ssize_t
+        number_channels = (ssize_t) GetPixelChannels(source);
+
+      /*
+        A constant extent permits the compiler to inline the common cases.
+      */
+      switch (number_channels)
+      {
+        case 1: q[0]=p[0]; break;
+        case 3: (void) memcpy(q,p,3*sizeof(*q)); break;
+        case 4: (void) memcpy(q,p,4*sizeof(*q)); break;
+        default:
+        {
+          for (i=0; i < number_channels; i++)
+            q[i]=p[i];
+          break;
+        }
+      }
+      return;
+    }
+  for (i=0; i < (ssize_t) GetPixelChannels(source); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(source,i);
+    PixelTrait source_traits = GetPixelChannelTraits(source,channel);
+    PixelTrait destination_traits = GetPixelChannelTraits(destination,channel);
+    if ((source_traits == UndefinedPixelTrait) ||
+        (destination_traits == UndefinedPixelTrait))
+      continue;
+    SetPixelChannel(destination,channel,p[i],q);
+  }
+}
+
+static void CopyPixels(const Image *magick_restrict source,const Quantum *magick_restrict p,
+  const Image *magick_restrict destination,const MagickBooleanType verbatim,const size_t columns,
+  Quantum *magick_restrict q)
+{
+  ssize_t
+    x;
+
+  if (verbatim != MagickFalse)
+    {
+      (void) memcpy(q,p,columns*GetPixelChannels(source)*sizeof(*q));
+      return;
+    }
+  for (x=0; x < (ssize_t) columns; x++)
+  {
+    CopyPixel(source,p,destination,verbatim,q);
+    p+=(ptrdiff_t) GetPixelChannels(source);
+    q+=(ptrdiff_t) GetPixelChannels(destination);
+  }
+}
+
 MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
   ExceptionInfo *exception)
 {
@@ -203,7 +294,8 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     *chop_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -270,121 +362,39 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     Extract chop image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,chop_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   chop_view=AcquireAuthenticCacheView(chop_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(status) \
-    magick_number_threads(image,chop_image,(size_t) extent.y,2)
-#endif
-  for (y=0; y < (ssize_t) extent.y; y++)
-  {
-    const Quantum
-      *magick_restrict p;
-
-    ssize_t
-      x;
-
-    Quantum
-      *magick_restrict q;
-
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(chop_view,0,y,chop_image->columns,1,
-      exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      {
-        status=MagickFalse;
-        continue;
-      }
-    for (x=0; x < (ssize_t) image->columns; x++)
-    {
-      if ((x < extent.x) || (x >= (extent.x+(ssize_t) extent.width)))
-        {
-          ssize_t
-            i;
-
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            PixelTrait chop_traits=GetPixelChannelTraits(chop_image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                (chop_traits == UndefinedPixelTrait))
-              continue;
-            SetPixelChannel(chop_image,channel,p[i],q);
-          }
-          q+=(ptrdiff_t) GetPixelChannels(chop_image);
-        }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-    }
-    if (SyncCacheViewAuthenticPixels(chop_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,ChopImageTag,progress,image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
-      }
-  }
-  /*
-    Extract chop image.
-  */
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,chop_image,image->rows-((size_t) extent.y+extent.height),2)
+    magick_number_threads(image,chop_image,chop_image->rows,2)
 #endif
-  for (y=0; y < (ssize_t) (image->rows-((size_t) extent.y+extent.height)); y++)
+  for (y=0; y < (ssize_t) chop_image->rows; y++)
   {
     const Quantum
       *magick_restrict p;
-
-    ssize_t
-      x;
 
     Quantum
       *magick_restrict q;
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,0,extent.y+(ssize_t) extent.height+y,
+    p=GetCacheViewVirtualPixels(image_view,0,y < extent.y ? y : y+(ssize_t) extent.height,
       image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(chop_view,0,extent.y+y,chop_image->columns,
-      1,exception);
+    q=QueueCacheViewAuthenticPixels(chop_view,0,y,chop_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) image->columns; x++)
-    {
-      if ((x < extent.x) || (x >= (extent.x+(ssize_t) extent.width)))
-        {
-          ssize_t
-            i;
-
-          for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-          {
-            PixelChannel channel = GetPixelChannelChannel(image,i);
-            PixelTrait traits = GetPixelChannelTraits(image,channel);
-            PixelTrait chop_traits=GetPixelChannelTraits(chop_image,channel);
-            if ((traits == UndefinedPixelTrait) ||
-                (chop_traits == UndefinedPixelTrait))
-              continue;
-            SetPixelChannel(chop_image,channel,p[i],q);
-          }
-          q+=(ptrdiff_t) GetPixelChannels(chop_image);
-        }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-    }
+    /*
+      Copy the pixels to the left and to the right of the chopped columns.
+    */
+    CopyPixels(image,p,chop_image,verbatim,(size_t) extent.x,q);
+    p+=(ptrdiff_t) GetPixelChannels(image)*(extent.x+(ssize_t) extent.width);
+    q+=(ptrdiff_t) GetPixelChannels(chop_image)*extent.x;
+    CopyPixels(image,p,chop_image,verbatim,chop_image->columns-(size_t) extent.x,q);
     if (SyncCacheViewAuthenticPixels(chop_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -396,7 +406,7 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ChopImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,ChopImageTag,progress,chop_image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -435,8 +445,7 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *ConsolidateCMYKImages(const Image *images,
-  ExceptionInfo *exception)
+MagickExport Image *ConsolidateCMYKImages(const Image *images,ExceptionInfo *exception)
 {
   CacheView
     *cmyk_view,
@@ -446,6 +455,9 @@ MagickExport Image *ConsolidateCMYKImages(const Image *images,
     *cmyk_image,
     *cmyk_images,
     *p_image;
+
+  MagickBooleanType
+    status;
 
   ssize_t
     j,
@@ -494,8 +506,8 @@ MagickExport Image *ConsolidateCMYKImages(const Image *images,
         (plane_images[3]->columns != plane_images[0]->columns) ||
         (plane_images[3]->rows != plane_images[0]->rows))
       {
-        ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "ImagesAreNotTheSameSize","`%s'",p_image->filename);
+        ThrowMagickException(exception,GetMagickModule(),OptionError,"ImagesAreNotTheSameSize",
+          "`%s'",p_image->filename);
         break;
       }
     cmyk_image=CloneImage(plane_images[0],0,0,MagickTrue,exception);
@@ -507,6 +519,7 @@ MagickExport Image *ConsolidateCMYKImages(const Image *images,
         break;
       }
     (void) SetImageColorspace(cmyk_image,CMYKColorspace,exception);
+    status=MagickTrue;
     cmyk_view=AcquireAuthenticCacheView(cmyk_image,exception);
     for (i=0; i < 4; i++)
     {
@@ -524,17 +537,19 @@ MagickExport Image *ConsolidateCMYKImages(const Image *images,
 
         p=GetCacheViewVirtualPixels(image_view,0,y,plane_images[i]->columns,1,
           exception);
-        q=QueueCacheViewAuthenticPixels(cmyk_view,0,y,cmyk_image->columns,1,
+        q=GetCacheViewAuthenticPixels(cmyk_view,0,y,cmyk_image->columns,1,
           exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-          break;
+          {
+            status=MagickFalse;
+            break;
+          }
         for (x=0; x < (ssize_t) plane_images[i]->columns; x++)
         {
           Quantum
             pixel;
 
-          pixel=ClampToQuantum((double) QuantumRange-
-            GetPixelIntensity(plane_images[i],p));
+          pixel=ClampToQuantum((double) QuantumRange-GetPixelIntensity(plane_images[i],p));
           switch (i)
           {
             case 0: SetPixelCyan(cmyk_image,pixel,q);  break;
@@ -546,16 +561,25 @@ MagickExport Image *ConsolidateCMYKImages(const Image *images,
           p+=(ptrdiff_t) GetPixelChannels(plane_images[i]);
           q+=(ptrdiff_t) GetPixelChannels(cmyk_image);
         }
+        /*
+          Sync each row, otherwise it is lost when the cache is not in memory.
+        */
+        if (SyncCacheViewAuthenticPixels(cmyk_view,exception) == MagickFalse)
+          {
+            status=MagickFalse;
+            break;
+          }
       }
       image_view=DestroyCacheView(image_view);
+      if (status == MagickFalse)
+        break;
     }
-    if (SyncCacheViewAuthenticPixels(cmyk_view,exception) == MagickFalse)
+    cmyk_view=DestroyCacheView(cmyk_view);
+    if (status == MagickFalse)
       {
-        cmyk_view=DestroyCacheView(cmyk_view);
         cmyk_image=DestroyImage(cmyk_image);
         break;
       }
-    cmyk_view=DestroyCacheView(cmyk_view);
     AppendImageToList(&cmyk_images,cmyk_image);
     for (i=0; (i < 4) && (p_image != (Image *) NULL); i++)
       p_image=GetNextImageInList(p_image);
@@ -608,7 +632,8 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     *crop_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -646,16 +671,16 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     page.height=bounding_box.height;
   if ((((double) bounding_box.x-page.x) >= (double) page.width) ||
       (((double) bounding_box.y-page.y) >= (double) page.height) ||
-      (((double) page.x-bounding_box.x) > (double) image->columns) ||
-      (((double) page.y-bounding_box.y) > (double) image->rows))
+      (((double) page.x-bounding_box.x) >= (double) image->columns) ||
+      (((double) page.y-bounding_box.y) >= (double) image->rows))
     {
       /*
         Crop is not within virtual canvas, return 1 pixel transparent image.
       */
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "GeometryDoesNotContainImage","(\"%.17gx%.17g%+.20g%+.20g\") `%s'",
-        (double) geometry->width,(double) geometry->height,
-        (double) geometry->x,(double) geometry->y,image->filename);
+        (double) geometry->width,(double) geometry->height,(double) geometry->x,
+        (double) geometry->y,image->filename);
       crop_image=CloneImage(image,1,1,MagickTrue,exception);
       if (crop_image == (Image *) NULL)
         return((Image *) NULL);
@@ -669,39 +694,45 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
         crop_image->dispose=NoneDispose;
       return(crop_image);
     }
-  if ((page.x < 0) && (bounding_box.x >= 0))
+  /*
+    Intersect the crop region with the image.  The width and height can be as
+    large as SIZE_MAX (the geometry parser saturates): never convert them to a
+    signed type or add an offset to them before they are clipped to the image.
+  */
+  if (page.x < bounding_box.x)
     {
-      page.width=CastDoubleToSizeT((double) page.width+page.x-bounding_box.x);
+      size_t
+        delta;
+
+      delta=(size_t) bounding_box.x-(size_t) page.x;
+      page.width=page.width > delta ? page.width-delta : 0;
       page.x=0;
     }
   else
     {
-      page.width=CastDoubleToSizeT((double) page.width-(bounding_box.x-page.x));
       page.x-=bounding_box.x;
-      if (page.x < 0)
-        page.x=0;
+      if (geometry->width == 0)
+        page.width+=(size_t) page.x;
     }
-  if ((page.y < 0) && (bounding_box.y >= 0))
+  if (page.y < bounding_box.y)
     {
-      page.height=CastDoubleToSizeT((double) page.height+page.y-bounding_box.y);
+      size_t
+        delta;
+
+      delta=(size_t) bounding_box.y-(size_t) page.y;
+      page.height=page.height > delta ? page.height-delta : 0;
       page.y=0;
     }
   else
     {
-      page.height=CastDoubleToSizeT((double) page.height-(bounding_box.y-
-        page.y));
       page.y-=bounding_box.y;
-      if (page.y < 0)
-        page.y=0;
+      if (geometry->height == 0)
+        page.height+=(size_t) page.y;
     }
-  if ((page.x+(ssize_t) page.width) > (ssize_t) image->columns)
-    page.width=(size_t) ((ssize_t) image->columns-page.x);
-  if ((geometry->width != 0) && (page.width > geometry->width))
-    page.width=geometry->width;
-  if ((page.y+(ssize_t) page.height) > (ssize_t) image->rows)
-    page.height=CastDoubleToSizeT((double) image->rows-page.y);
-  if ((geometry->height != 0) && (page.height > geometry->height))
-    page.height=geometry->height;
+  if (page.width > (image->columns-(size_t) page.x))
+    page.width=image->columns-(size_t) page.x;
+  if (page.height > (image->rows-(size_t) page.y))
+    page.height=image->rows-(size_t) page.y;
   bounding_box.x+=page.x;
   bounding_box.y+=page.y;
   if ((page.width == 0) || (page.height == 0))
@@ -734,6 +765,7 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     Crop image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,crop_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   crop_view=AcquireAuthenticCacheView(crop_image,exception);
@@ -749,38 +781,16 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     Quantum
       *magick_restrict q;
 
-    ssize_t
-      x;
-
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,page.x,page.y+y,crop_image->columns,
-      1,exception);
-    q=QueueCacheViewAuthenticPixels(crop_view,0,y,crop_image->columns,1,
-      exception);
+    p=GetCacheViewVirtualPixels(image_view,page.x,page.y+y,crop_image->columns,1,exception);
+    q=QueueCacheViewAuthenticPixels(crop_view,0,y,crop_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) crop_image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait crop_traits=GetPixelChannelTraits(crop_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (crop_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(crop_image,channel,p[i],q);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(crop_image);
-    }
+    CopyPixels(image,p,crop_image,verbatim,crop_image->columns,q);
     if (SyncCacheViewAuthenticPixels(crop_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -792,7 +802,8 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,CropImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,CropImageTag,progress,
+          crop_image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -807,11 +818,9 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
         transform[MagickPathExtent];
 
       (void) FormatLocaleString(transform,MagickPathExtent,
-        "crop %.17gx%.17g %.17gx%.17g%+.20g%+.20g",
-        (double) image->columns,(double) image->rows,(double) page.width,
-        (double) page.height,(double) page.x,(double) page.y);
-      AppendImageProfileProperty(crop_image,"hdrgm","hdrgm:Transform",
-        transform,exception);
+        "crop %.17gx%.17g %.17gx%.17g%+.20g%+.20g",(double) image->columns,(double) image->rows,
+        (double) page.width,(double) page.height,(double) page.x,(double) page.y);
+      AppendImageProfileProperty(crop_image,"hdrgm","hdrgm:Transform",transform,exception);
     }
   if (status == MagickFalse)
     crop_image=DestroyImage(crop_image);
@@ -845,6 +854,11 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
 %    o exception: return any errors or warnings in this structure.
 %
 */
+
+static inline size_t GetOffsetMagnitude(const ssize_t offset)
+{
+  return(offset < 0 ? (size_t) 0-(size_t) offset : (size_t) offset);
+}
 
 static inline ssize_t PixelRoundOffset(double x)
 {
@@ -891,23 +905,31 @@ MagickExport Image *CropImageToTiles(const Image *image,
         Crop into NxM tiles (@ flag).
       */
       crop_image=NewImageList();
-      width=image->columns;
-      height=image->rows;
+      width=GetOffsetMagnitude(geometry.x);
+      height=GetOffsetMagnitude(geometry.y);
       if (geometry.width == 0)
         geometry.width=1;
       if (geometry.height == 0)
         geometry.height=1;
       if ((flags & AspectValue) == 0)
         {
-          width=(size_t) ((ssize_t) width-(geometry.x < 0 ? -1 : 1)*geometry.x);
-          height=(size_t) ((ssize_t) height-(geometry.y < 0 ? -1 : 1)*
-            geometry.y);
+          if ((width >= image->columns) || (height >= image->rows))
+            {
+              /*
+                The tile overlap exceeds the image.
+              */
+              (void) ThrowMagickException(exception,GetMagickModule(),
+                OptionWarning,"GeometryDoesNotContainImage","`%s'",
+                image->filename);
+              return((Image *) NULL);
+            }
+          width=image->columns-width;
+          height=image->rows-height;
         }
       else
         {
-          width=(size_t) ((ssize_t) width+(geometry.x < 0 ? -1 : 1)*geometry.x);
-          height=(size_t) ((ssize_t) height+(geometry.y < 0 ? -1 : 1)*
-            geometry.y);
+          width+=image->columns;
+          height+=image->rows;
         }
       delta.x=(double) width/geometry.width;
       delta.y=(double) height/geometry.height;
@@ -919,40 +941,47 @@ MagickExport Image *CropImageToTiles(const Image *image,
       {
         if ((flags & AspectValue) == 0)
           {
-            crop.y=PixelRoundOffset((double) (offset.y-
-              (geometry.y > 0 ? 0 : geometry.y)));
-            offset.y+=delta.y;   /* increment now to find width */
+            crop.y=PixelRoundOffset((double) (offset.y-(geometry.y > 0 ? 0 : geometry.y)));
+            offset.y+=delta.y;  /* increment now to find height */
             crop.height=(size_t) PixelRoundOffset((double) (offset.y+
               (geometry.y < 0 ? 0 : geometry.y)));
           }
         else
           {
-            crop.y=PixelRoundOffset((double) (offset.y-
-              (geometry.y > 0 ? geometry.y : 0)));
-            offset.y+=delta.y;  /* increment now to find width */
+            crop.y=PixelRoundOffset((double) (offset.y-(geometry.y > 0 ? geometry.y : 0)));
+            offset.y+=delta.y;  /* increment now to find height */
             crop.height=(size_t) PixelRoundOffset((double)
-              (offset.y+(geometry.y < -1 ? geometry.y : 0)));
+              (offset.y+(geometry.y < 0 ? geometry.y : 0)));
           }
+        /*
+          Skip empty tiles: CropImage() treats a zero extent as the full canvas.
+        */
+        if (crop.y >= (ssize_t) image->rows)
+          break;
+        if ((ssize_t) crop.height <= crop.y)
+          continue;
         crop.height=(size_t) ((ssize_t) crop.height-crop.y);
         crop.y+=image->page.y;
         for (offset.x=0; offset.x < (double) width; )
         {
           if ((flags & AspectValue) == 0)
             {
-              crop.x=PixelRoundOffset((double) (offset.x-
-                (geometry.x > 0 ? 0 : geometry.x)));
-              offset.x+=delta.x;  /* increment now to find height */
+              crop.x=PixelRoundOffset((double) (offset.x-(geometry.x > 0 ? 0 : geometry.x)));
+              offset.x+=delta.x;  /* increment now to find width */
               crop.width=(size_t) PixelRoundOffset((double) (offset.x+
                 (geometry.x < 0 ? 0 : geometry.x)));
             }
           else
             {
-              crop.x=PixelRoundOffset((double) (offset.x-
-                (geometry.x > 0 ? geometry.x : 0)));
-              offset.x+=delta.x;  /* increment now to find height */
+              crop.x=PixelRoundOffset((double) (offset.x-(geometry.x > 0 ? geometry.x : 0)));
+              offset.x+=delta.x;  /* increment now to find width */
               crop.width=(size_t) PixelRoundOffset((double) (offset.x+
                 (geometry.x < 0 ? geometry.x : 0)));
             }
+          if (crop.x >= (ssize_t) image->columns)
+            break;
+          if ((ssize_t) crop.width <= crop.x)
+            continue;
           crop.width=(size_t) ((ssize_t) crop.width-crop.x);
           crop.x+=image->page.x;
           next=CropImage(image,&crop,exception);
@@ -961,6 +990,9 @@ MagickExport Image *CropImageToTiles(const Image *image,
         }
       }
       ClearMagickException(exception);
+      if (crop_image == (Image *) NULL)
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
+          "GeometryDoesNotContainImage","`%s'",image->filename);
       return(crop_image);
     }
   if (((geometry.width == 0) && (geometry.height == 0)) ||
@@ -1006,6 +1038,11 @@ MagickExport Image *CropImageToTiles(const Image *image,
       height=geometry.height;
       if (height == 0)
         height=page.height;
+      /*
+        Prevent overflow when the tile offsets are incremented.
+      */
+      width=MagickMin(width,(size_t) (MAGICK_SSIZE_MAX/2));
+      height=MagickMin(height,(size_t) (MAGICK_SSIZE_MAX/2));
       next=(Image *) NULL;
       crop_image=NewImageList();
       for (y=0; y < (ssize_t) page.height; y+=(ssize_t) height)
@@ -1057,8 +1094,8 @@ MagickExport Image *CropImageToTiles(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *ExcerptImage(const Image *image,
-  const RectangleInfo *geometry,ExceptionInfo *exception)
+MagickExport Image *ExcerptImage(const Image *image,const RectangleInfo *geometry,
+  ExceptionInfo *exception)
 {
 #define ExcerptImageTag  "Excerpt/Image"
 
@@ -1070,7 +1107,8 @@ MagickExport Image *ExcerptImage(const Image *image,
     *excerpt_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -1088,8 +1126,7 @@ MagickExport Image *ExcerptImage(const Image *image,
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  excerpt_image=CloneImage(image,geometry->width,geometry->height,MagickTrue,
-    exception);
+  excerpt_image=CloneImage(image,geometry->width,geometry->height,MagickTrue,exception);
   if (excerpt_image == (Image *) NULL)
     return((Image *) NULL);
   if (CloneImageMaskChannels(excerpt_image,image,exception) == MagickFalse)
@@ -1098,6 +1135,7 @@ MagickExport Image *ExcerptImage(const Image *image,
     Excerpt each row.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,excerpt_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   excerpt_view=AcquireAuthenticCacheView(excerpt_image,exception);
@@ -1113,38 +1151,16 @@ MagickExport Image *ExcerptImage(const Image *image,
     Quantum
       *magick_restrict q;
 
-    ssize_t
-      x;
-
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,geometry->x,geometry->y+y,
-      geometry->width,1,exception);
-    q=GetCacheViewAuthenticPixels(excerpt_view,0,y,excerpt_image->columns,1,
-      exception);
+    p=GetCacheViewVirtualPixels(image_view,geometry->x,geometry->y+y,geometry->width,1,exception);
+    q=QueueCacheViewAuthenticPixels(excerpt_view,0,y,excerpt_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) excerpt_image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait excerpt_traits=GetPixelChannelTraits(excerpt_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (excerpt_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(excerpt_image,channel,p[i],q);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(excerpt_image);
-    }
+    CopyPixels(image,p,excerpt_image,verbatim,excerpt_image->columns,q);
     if (SyncCacheViewAuthenticPixels(excerpt_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -1156,7 +1172,8 @@ MagickExport Image *ExcerptImage(const Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ExcerptImageTag,progress,image->rows);
+        proceed=SetImageProgress(image,ExcerptImageTag,progress,
+          excerpt_image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -1200,8 +1217,8 @@ MagickExport Image *ExcerptImage(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *ExtentImage(const Image *image,
-  const RectangleInfo *geometry,ExceptionInfo *exception)
+MagickExport Image *ExtentImage(const Image *image,const RectangleInfo *geometry,
+  ExceptionInfo *exception)
 {
   Image
     *extent_image;
@@ -1232,9 +1249,10 @@ MagickExport Image *ExtentImage(const Image *image,
   DisableCompositeClampUnlessSpecified(extent_image);
   status=CompositeImage(extent_image,image,image->compose,MagickTrue,
     (geometry->x == MAGICK_SSIZE_MIN) ? MAGICK_SSIZE_MAX : -geometry->x,
-    (geometry->y == MAGICK_SSIZE_MIN) ? MAGICK_SSIZE_MAX : -geometry->y,
-    exception);
-  if (status != MagickFalse)
+    (geometry->y == MAGICK_SSIZE_MIN) ? MAGICK_SSIZE_MAX : -geometry->y,exception);
+  if (status == MagickFalse)
+    extent_image=DestroyImage(extent_image);
+  else
     Update8BIMClipPath(extent_image,image->columns,image->rows,geometry);
   return(extent_image);
 }
@@ -1276,7 +1294,8 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
     *flip_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -1302,6 +1321,7 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
     Flip image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,flip_image);
   progress=0;
   page=image->page;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -1318,37 +1338,17 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
     Quantum
       *magick_restrict q;
 
-    ssize_t
-      x;
-
     if (status == MagickFalse)
       continue;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(flip_view,0,((ssize_t) flip_image->rows-y-
-      1),flip_image->columns,1,exception);
+    q=QueueCacheViewAuthenticPixels(flip_view,0,((ssize_t) flip_image->rows-y-1),
+      flip_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) flip_image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait flip_traits = GetPixelChannelTraits(flip_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (flip_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(flip_image,channel,p[i],q);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(flip_image);
-    }
+    CopyPixels(image,p,flip_image,verbatim,flip_image->columns,q);
     if (SyncCacheViewAuthenticPixels(flip_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -1379,8 +1379,7 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
 
       (void) FormatLocaleString(transform,MagickPathExtent,
         "flip %.17gx%.17g",(double) image->columns,(double) image->rows);
-      AppendImageProfileProperty(flip_image,"hdrgm","hdrgm:Transform",
-        transform,exception);
+      AppendImageProfileProperty(flip_image,"hdrgm","hdrgm:Transform",transform,exception);
     }
   if (status == MagickFalse)
     flip_image=DestroyImage(flip_image);
@@ -1424,7 +1423,8 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     *flop_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -1450,6 +1450,7 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     Flop each row.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,flop_image);
   progress=0;
   page=image->page;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -1472,8 +1473,7 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     if (status == MagickFalse)
       continue;
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(flop_view,0,y,flop_image->columns,1,
-      exception);
+    q=QueueCacheViewAuthenticPixels(flop_view,0,y,flop_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
@@ -1482,20 +1482,8 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     q+=(ptrdiff_t) GetPixelChannels(flop_image)*flop_image->columns;
     for (x=0; x < (ssize_t) flop_image->columns; x++)
     {
-      ssize_t
-        i;
-
-      q-=GetPixelChannels(flop_image);
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait flop_traits=GetPixelChannelTraits(flop_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (flop_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(flop_image,channel,p[i],q);
-      }
+      q-=(ptrdiff_t) GetPixelChannels(flop_image);
+      CopyPixel(image,p,flop_image,verbatim,q);
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(flop_view,exception) == MagickFalse)
@@ -1526,10 +1514,9 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
       char
         transform[MagickPathExtent];
 
-      (void) FormatLocaleString(transform,MagickPathExtent,
-        "flop %.17gx%.17g",(double) image->columns,(double) image->rows);
-      AppendImageProfileProperty(flop_image,"hdrgm","hdrgm:Transform",
-        transform,exception);
+      (void) FormatLocaleString(transform,MagickPathExtent,"flop %.17gx%.17g",
+        (double) image->columns,(double) image->rows);
+      AppendImageProfileProperty(flop_image,"hdrgm","hdrgm:Transform",transform,exception);
     }
   if (status == MagickFalse)
     flop_image=DestroyImage(flop_image);
@@ -1566,22 +1553,25 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
 %
 */
 
-static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,  const size_t columns,const size_t rows,const ssize_t sx,const ssize_t sy,
-  const ssize_t dx,const ssize_t dy,ExceptionInfo *exception)
+static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
+  const size_t columns,const size_t rows,const ssize_t sx,const ssize_t sy,const ssize_t dx,
+  const ssize_t dy,ExceptionInfo *exception)
 {
   CacheView
     *source_view,
     *destination_view;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   ssize_t
     y;
 
-  if (columns == 0)
+  if ((columns == 0) || (rows == 0))
     return(MagickTrue);
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(source,destination);
   source_view=AcquireVirtualCacheView(source,exception);
   destination_view=AcquireAuthenticCacheView(destination,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -1599,40 +1589,20 @@ static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
     Quantum
       *magick_restrict q;
 
-    ssize_t
-      x;
-
     /*
       Transfer scanline.
     */
     if (status == MagickFalse)
       continue;
     p=GetCacheViewVirtualPixels(source_view,sx,sy+y,columns,1,exception);
-    q=GetCacheViewAuthenticPixels(destination_view,dx,dy+y,columns,1,exception);
+    q=QueueCacheViewAuthenticPixels(destination_view,dx,dy+y,columns,1,
+      exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < (ssize_t) columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(source); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(source,i);
-        PixelTrait source_traits=GetPixelChannelTraits(source,channel);
-        PixelTrait destination_traits=GetPixelChannelTraits(destination,
-          channel);
-        if ((source_traits == UndefinedPixelTrait) ||
-            (destination_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(destination,channel,p[i],q);
-      }
-      p+=(ptrdiff_t) GetPixelChannels(source);
-      q+=(ptrdiff_t) GetPixelChannels(destination);
-    }
+    CopyPixels(source,p,destination,verbatim,columns,q);
     sync=SyncCacheViewAuthenticPixels(destination_view,exception);
     if (sync == MagickFalse)
       status=MagickFalse;
@@ -1668,12 +1638,13 @@ MagickExport Image *RollImage(const Image *image,const ssize_t x_offset,
   roll_image=CloneImage(image,0,0,MagickTrue,exception);
   if (roll_image == (Image *) NULL)
     return((Image *) NULL);
+  if (CloneImageMaskChannels(roll_image,image,exception) == MagickFalse)
+    return(DestroyImage(roll_image));
   /*
     Normalize the offsets into [0,columns) and [0,rows).
   */
   if ((image->columns == 0) || (image->rows == 0) ||
-      (image->columns > (size_t) MAGICK_SSIZE_MAX) ||
-      (image->rows > (size_t) MAGICK_SSIZE_MAX))
+      (image->columns > (size_t) MAGICK_SSIZE_MAX) || (image->rows > (size_t) MAGICK_SSIZE_MAX))
     {
       roll_image=DestroyImage(roll_image);
       ThrowImageException(ImageError,"NegativeOrZeroImageSize");
@@ -1687,22 +1658,22 @@ MagickExport Image *RollImage(const Image *image,const ssize_t x_offset,
   /*
     Roll image.
   */
-  status=CopyImageRegion(roll_image,image,(size_t) offset.x,
-    (size_t) offset.y,(ssize_t) image->columns-offset.x,(ssize_t) image->rows-
-    offset.y,0,0,exception);
+  status=CopyImageRegion(roll_image,image,(size_t) offset.x,(size_t) offset.y,
+    (ssize_t) image->columns-offset.x,(ssize_t) image->rows-offset.y,0,0,exception);
   (void) SetImageProgress(image,RollImageTag,0,3);
   status&=(MagickStatusType) CopyImageRegion(roll_image,image,(size_t)
-    ((ssize_t) image->columns-offset.x),(size_t) offset.y,0,(ssize_t)
-    image->rows-offset.y,offset.x,0,exception);
+    ((ssize_t) image->columns-offset.x),(size_t) offset.y,0,(ssize_t) image->rows-offset.y,
+    offset.x,0,exception);
   (void) SetImageProgress(image,RollImageTag,1,3);
-  status&=(MagickStatusType) CopyImageRegion(roll_image,image,(size_t)
-    offset.x,(size_t) ((ssize_t) image->rows-offset.y),(ssize_t)
-    image->columns-offset.x,0,0,offset.y,exception);
+  status&=(MagickStatusType) CopyImageRegion(roll_image,image,(size_t) offset.x,
+    (size_t) ((ssize_t) image->rows-offset.y),(ssize_t) image->columns-offset.x,0,0,offset.y,
+    exception);
   (void) SetImageProgress(image,RollImageTag,2,3);
   status&=(MagickStatusType) CopyImageRegion(roll_image,image,(size_t)
-    ((ssize_t) image->columns-offset.x),(size_t) ((ssize_t) image->rows-
-    offset.y),0,0,offset.x,offset.y,exception);
+    ((ssize_t) image->columns-offset.x),(size_t) ((ssize_t) image->rows-offset.y),0,0,offset.x,
+      offset.y,exception);
   (void) SetImageProgress(image,RollImageTag,3,3);
+  roll_image->mask_trait=image->mask_trait;
   roll_image->type=image->type;
   if (status == MagickFalse)
     roll_image=DestroyImage(roll_image);
@@ -1743,8 +1714,8 @@ MagickExport Image *RollImage(const Image *image,const ssize_t x_offset,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *ShaveImage(const Image *image,
-  const RectangleInfo *shave_info,ExceptionInfo *exception)
+MagickExport Image *ShaveImage(const Image *image,const RectangleInfo *shave_info,
+  ExceptionInfo *exception)
 {
   Image
     *shave_image;
@@ -1756,8 +1727,11 @@ MagickExport Image *ShaveImage(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (((2*shave_info->width) >= image->columns) ||
-      ((2*shave_info->height) >= image->rows))
+  /*
+    Do not double the shave extents before they are validated, it can wrap.
+  */
+  if ((shave_info->width >= ((image->columns+1)/2)) ||
+      (shave_info->height >= ((image->rows+1)/2)))
     ThrowImageException(OptionWarning,"GeometryDoesNotContainImage");
   SetGeometry(image,&geometry);
   geometry.width-=2*shave_info->width;
@@ -1767,8 +1741,17 @@ MagickExport Image *ShaveImage(const Image *image,
   shave_image=CropImage(image,&geometry,exception);
   if (shave_image == (Image *) NULL)
     return((Image *) NULL);
-  shave_image->page.width-=2*shave_info->width;
-  shave_image->page.height-=2*shave_info->height;
+  /*
+    The virtual canvas can be smaller than the shaved region.
+  */
+  if (shave_image->page.width > (2*shave_info->width))
+    shave_image->page.width-=2*shave_info->width;
+  else
+    shave_image->page.width=shave_image->columns;
+  if (shave_image->page.height > (2*shave_info->height))
+    shave_image->page.height-=2*shave_info->height;
+  else
+    shave_image->page.height=shave_image->rows;
   shave_image->page.x-=(ssize_t) shave_info->width;
   shave_image->page.y-=(ssize_t) shave_info->height;
   return(shave_image);
@@ -1803,8 +1786,8 @@ MagickExport Image *ShaveImage(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static inline ssize_t AddSpliceOffset(const ssize_t offset,
-  const ssize_t delta)
+
+static inline ssize_t AddSpliceOffset(const ssize_t offset,const ssize_t delta)
 {
   if ((delta > 0) && (offset > (MAGICK_SSIZE_MAX-delta)))
     return(MAGICK_SSIZE_MAX);
@@ -1813,8 +1796,32 @@ static inline ssize_t AddSpliceOffset(const ssize_t offset,
   return(offset+delta);
 }
 
-MagickExport Image *SpliceImage(const Image *image,
-  const RectangleInfo *geometry,ExceptionInfo *exception)
+static void SplicePixels(const Image *magick_restrict image,const Quantum *magick_restrict p,
+  const Image *magick_restrict splice_image,const MagickBooleanType verbatim,const size_t columns,
+  Quantum *magick_restrict q)
+{
+  ssize_t
+    x;
+
+  CopyPixels(image,p,splice_image,verbatim,columns,q);
+  if (verbatim != MagickFalse)
+    return;
+  /*
+    The splice image may have more channels than the source, e.g. gray to sRGB.
+  */
+  for (x=0; x < (ssize_t) columns; x++)
+  {
+    SetPixelRed(splice_image,GetPixelRed(image,p),q);
+    SetPixelGreen(splice_image,GetPixelGreen(image,p),q);
+    SetPixelBlue(splice_image,GetPixelBlue(image,p),q);
+    SetPixelAlpha(splice_image,GetPixelAlpha(image,p),q);
+    p+=(ptrdiff_t) GetPixelChannels(image);
+    q+=(ptrdiff_t) GetPixelChannels(splice_image);
+  }
+}
+
+MagickExport Image *SpliceImage(const Image *image,const RectangleInfo *geometry,
+  ExceptionInfo *exception)
 {
 #define SpliceImageTag  "Splice/Image"
 
@@ -1826,7 +1833,8 @@ MagickExport Image *SpliceImage(const Image *image,
     *splice_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -1834,8 +1842,13 @@ MagickExport Image *SpliceImage(const Image *image,
   RectangleInfo
     splice_geometry;
 
+  size_t
+    number_columns;
+
   ssize_t
     columns,
+    offset_x,
+    offset_y,
     rows,
     y;
 
@@ -1857,10 +1870,8 @@ MagickExport Image *SpliceImage(const Image *image,
   */
   if ((splice_geometry.width > (size_t) MAGICK_SSIZE_MAX) ||
       (splice_geometry.height > (size_t) MAGICK_SSIZE_MAX) ||
-      ((size_t) image->columns > ((size_t) MAGICK_SSIZE_MAX-
-        splice_geometry.width)) ||
-      ((size_t) image->rows > ((size_t) MAGICK_SSIZE_MAX-
-        splice_geometry.height)))
+      ((size_t) image->columns > ((size_t) MAGICK_SSIZE_MAX-splice_geometry.width)) ||
+      ((size_t) image->rows > ((size_t) MAGICK_SSIZE_MAX-splice_geometry.height)))
     ThrowImageException(ImageError,"ImageSizeLimitExceeded");
   splice_image=CloneImage(image,image->columns+splice_geometry.width,
     image->rows+splice_geometry.height,MagickTrue,exception);
@@ -1889,58 +1900,46 @@ MagickExport Image *SpliceImage(const Image *image,
       break;
     case NorthGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width/2);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width/2);
       break;
     }
     case NorthEastGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width);
       break;
     }
     case WestGravity:
     {
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height/2);
       break;
     }
     case CenterGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width/2);
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height/2);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height/2);
       break;
     }
     case EastGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width);
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height/2);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height/2);
       break;
     }
     case SouthWestGravity:
     {
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height);
       break;
     }
     case SouthGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width/2);
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width/2);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height);
       break;
     }
     case SouthEastGravity:
     {
-      splice_geometry.x=AddSpliceOffset(splice_geometry.x,
-        (ssize_t) splice_geometry.width);
-      splice_geometry.y=AddSpliceOffset(splice_geometry.y,
-        (ssize_t) splice_geometry.height);
+      splice_geometry.x=AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width);
+      splice_geometry.y=AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height);
       break;
     }
   }
@@ -1948,174 +1947,49 @@ MagickExport Image *SpliceImage(const Image *image,
     Splice image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,splice_image);
   progress=0;
-  columns=MagickMin(splice_geometry.x,(ssize_t) splice_image->columns);
-  rows=MagickMin(splice_geometry.y,(ssize_t) splice_image->rows);
+  /*
+    The splice occupies columns [columns,offset_x) and rows [rows,offset_y) of
+    the spliced image.
+  */
+  columns=MagickMin(MagickMax(splice_geometry.x,0),(ssize_t) splice_image->columns);
+  rows=MagickMin(MagickMax(splice_geometry.y,0),(ssize_t) splice_image->rows);
+  offset_x=MagickMin(MagickMax(AddSpliceOffset(splice_geometry.x,(ssize_t) splice_geometry.width),
+    columns),(ssize_t) splice_image->columns);
+  offset_y=MagickMin(MagickMax(AddSpliceOffset(splice_geometry.y,(ssize_t) splice_geometry.height),
+    rows),(ssize_t) splice_image->rows);
+  number_columns=(size_t) (columns+(ssize_t) splice_image->columns-offset_x);
   image_view=AcquireVirtualCacheView(image,exception);
   splice_view=AcquireAuthenticCacheView(splice_image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
-    magick_number_threads(image,splice_image,rows,2)
-#endif
-  for (y=0; y < rows; y++)
-  {
-    const Quantum
-      *magick_restrict p;
-
-    ssize_t
-      x;
-
-    Quantum
-      *magick_restrict q;
-
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewVirtualPixels(image_view,0,y,splice_image->columns,1,
-      exception);
-    q=QueueCacheViewAuthenticPixels(splice_view,0,y,splice_image->columns,1,
-      exception);
-    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
-      {
-        status=MagickFalse;
-        continue;
-      }
-    for (x=0; x < columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait splice_traits=GetPixelChannelTraits(splice_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (splice_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(splice_image,channel,p[i],q);
-      }
-      SetPixelRed(splice_image,GetPixelRed(image,p),q);
-      SetPixelGreen(splice_image,GetPixelGreen(image,p),q);
-      SetPixelBlue(splice_image,GetPixelBlue(image,p),q);
-      SetPixelAlpha(splice_image,GetPixelAlpha(image,p),q);
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    }
-    for ( ; x < (splice_geometry.x+(ssize_t) splice_geometry.width); x++)
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    for ( ; x < (ssize_t) splice_image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait splice_traits=GetPixelChannelTraits(splice_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (splice_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(splice_image,channel,p[i],q);
-      }
-      SetPixelRed(splice_image,GetPixelRed(image,p),q);
-      SetPixelGreen(splice_image,GetPixelGreen(image,p),q);
-      SetPixelBlue(splice_image,GetPixelBlue(image,p),q);
-      SetPixelAlpha(splice_image,GetPixelAlpha(image,p),q);
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    }
-    if (SyncCacheViewAuthenticPixels(splice_view,exception) == MagickFalse)
-      status=MagickFalse;
-    if (image->progress_monitor != (MagickProgressMonitor) NULL)
-      {
-        MagickBooleanType
-          proceed;
-
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp atomic
-#endif
-        progress++;
-        proceed=SetImageProgress(image,SpliceImageTag,progress,
-          splice_image->rows);
-        if (proceed == MagickFalse)
-          status=MagickFalse;
-      }
-  }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,splice_image,splice_image->rows,2)
 #endif
-  for (y=splice_geometry.y+(ssize_t) splice_geometry.height; y < (ssize_t) splice_image->rows; y++)
+  for (y=0; y < (ssize_t) splice_image->rows; y++)
   {
     const Quantum
       *magick_restrict p;
-
-    ssize_t
-      x;
 
     Quantum
       *magick_restrict q;
 
     if (status == MagickFalse)
       continue;
-    if ((y < 0) || (y >= (ssize_t) splice_image->rows))
+    if ((y >= rows) && (y < offset_y))
       continue;
-    p=GetCacheViewVirtualPixels(image_view,0,y-(ssize_t) splice_geometry.height,
-      splice_image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(splice_view,0,y,splice_image->columns,1,
-      exception);
+    p=GetCacheViewVirtualPixels(image_view,0,y < rows ? y : y-(ssize_t) splice_geometry.height,
+      number_columns,1,exception);
+    q=GetCacheViewAuthenticPixels(splice_view,0,y,splice_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    for (x=0; x < columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait splice_traits=GetPixelChannelTraits(splice_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (splice_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(splice_image,channel,p[i],q);
-      }
-      SetPixelRed(splice_image,GetPixelRed(image,p),q);
-      SetPixelGreen(splice_image,GetPixelGreen(image,p),q);
-      SetPixelBlue(splice_image,GetPixelBlue(image,p),q);
-      SetPixelAlpha(splice_image,GetPixelAlpha(image,p),q);
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    }
-    for ( ; x < (splice_geometry.x+(ssize_t) splice_geometry.width); x++)
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    for ( ; x < (ssize_t) splice_image->columns; x++)
-    {
-      ssize_t
-        i;
-
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait splice_traits=GetPixelChannelTraits(splice_image,channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (splice_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(splice_image,channel,p[i],q);
-      }
-      SetPixelRed(splice_image,GetPixelRed(image,p),q);
-      SetPixelGreen(splice_image,GetPixelGreen(image,p),q);
-      SetPixelBlue(splice_image,GetPixelBlue(image,p),q);
-      SetPixelAlpha(splice_image,GetPixelAlpha(image,p),q);
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(splice_image);
-    }
+    SplicePixels(image,p,splice_image,verbatim,(size_t) columns,q);
+    p+=(ptrdiff_t) GetPixelChannels(image)*columns;
+    q+=(ptrdiff_t) GetPixelChannels(splice_image)*offset_x;
+    SplicePixels(image,p,splice_image,verbatim,splice_image->columns-(size_t) offset_x,q);
     if (SyncCacheViewAuthenticPixels(splice_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -2128,7 +2002,7 @@ MagickExport Image *SpliceImage(const Image *image,
 #endif
         progress++;
         proceed=SetImageProgress(image,SpliceImageTag,progress,
-          splice_image->rows);
+          (MagickSizeType) (rows+(ssize_t) splice_image->rows-offset_y));
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -2211,29 +2085,24 @@ MagickPrivate MagickBooleanType TransformImage(Image **image,
         Crop image to a user specified size.
       */
       crop_image=CropImageToTiles(*image,crop_geometry,exception);
-      if (crop_image == (Image *) NULL)
-        transform_image=CloneImage(*image,0,0,MagickTrue,exception);
-      else
+      if (crop_image != (Image *) NULL)
         {
           transform_image=DestroyImage(transform_image);
           transform_image=GetFirstImageInList(crop_image);
+          *image=transform_image;
         }
-      *image=transform_image;
     }
-  if (transform_image == (Image *) NULL)
-    return(MagickFalse);
   /*
     Scale image to a user specified size.
   */
   if (image_geometry == (const char *) NULL)
     return(MagickTrue);
-  (void) ParseRegionGeometry(transform_image,image_geometry,&geometry,
-    exception);
+  (void) ParseRegionGeometry(transform_image,image_geometry,&geometry,exception);
   if ((transform_image->columns == geometry.width) &&
       (transform_image->rows == geometry.height))
     return(MagickTrue);
-  resize_image=ResizeImage(transform_image,geometry.width,geometry.height,
-    transform_image->filter,exception);
+  resize_image=ResizeImage(transform_image,geometry.width,geometry.height,transform_image->filter,
+    exception);
   if (resize_image == (Image *) NULL)
     return(MagickFalse);
   transform_image=DestroyImage(transform_image);
@@ -2279,7 +2148,8 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
     *transpose_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -2306,17 +2176,26 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
     Transpose image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,transpose_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   transpose_view=AcquireAuthenticCacheView(transpose_image,exception);
+  /*
+    Process bands of rows rather than one row at a time: writing a single column
+    of the destination at a time misses the CPU cache on every pixel.
+  */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,transpose_image,image->rows,2)
 #endif
-  for (y=0; y < (ssize_t) image->rows; y++)
+  for (y=0; y < (ssize_t) image->rows; y+=TransposeBandExtent)
   {
     const Quantum
       *magick_restrict p;
+
+    const ssize_t
+      rows = MagickMin(TransposeBandExtent,(ssize_t) image->rows-y),
+      stride = (ssize_t) image->columns;
 
     Quantum
       *magick_restrict q;
@@ -2326,10 +2205,9 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,0,(ssize_t) image->rows-y-1,
-      image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(transpose_view,(ssize_t) image->rows-y-1,
-      0,1,transpose_image->rows,exception);
+    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,(size_t) rows,exception);
+    q=QueueCacheViewAuthenticPixels(transpose_view,y,0,(size_t) rows,transpose_image->rows,
+      exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
@@ -2337,22 +2215,19 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
+      const Quantum
+        *magick_restrict r;
+
       ssize_t
         i;
 
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      r=p+(ptrdiff_t) GetPixelChannels(image)*x;
+      for (i=0; i < rows; i++)
       {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait transpose_traits=GetPixelChannelTraits(transpose_image,
-          channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (transpose_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(transpose_image,channel,p[i],q);
+        CopyPixel(image,r,transpose_image,verbatim,q);
+        r+=(ptrdiff_t) GetPixelChannels(image)*stride;
+        q+=(ptrdiff_t) GetPixelChannels(transpose_image);
       }
-      p+=(ptrdiff_t) GetPixelChannels(image);
-      q+=(ptrdiff_t) GetPixelChannels(transpose_image);
     }
     if (SyncCacheViewAuthenticPixels(transpose_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -2364,7 +2239,7 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
         #pragma omp atomic
 #endif
-        progress++;
+        progress+=rows;
         proceed=SetImageProgress(image,TransposeImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
@@ -2383,9 +2258,8 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
       char
         transform[MagickPathExtent];
 
-      (void) FormatLocaleString(transform,MagickPathExtent,
-        "transpose %.17gx%.17g",(double) image->columns,
-        (double) image->rows);
+      (void) FormatLocaleString(transform,MagickPathExtent,"transpose %.17gx%.17g",
+        (double) image->columns,(double) image->rows);
       AppendImageProfileProperty(transpose_image,"hdrgm","hdrgm:Transform",
         transform,exception);
     }
@@ -2431,7 +2305,8 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     *transverse_image;
 
   MagickBooleanType
-    status;
+    status,
+    verbatim;
 
   MagickOffsetType
     progress;
@@ -2448,8 +2323,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  transverse_image=CloneImage(image,image->rows,image->columns,MagickTrue,
-    exception);
+  transverse_image=CloneImage(image,image->rows,image->columns,MagickTrue,exception);
   if (transverse_image == (Image *) NULL)
     return((Image *) NULL);
   if (CloneImageMaskChannels(transverse_image,image,exception) == MagickFalse)
@@ -2458,6 +2332,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     Transverse image.
   */
   status=MagickTrue;
+  verbatim=IsPixelLayoutEqual(image,transverse_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   transverse_view=AcquireAuthenticCacheView(transverse_image,exception);
@@ -2465,13 +2340,14 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
   #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,transverse_image,image->rows,2)
 #endif
-  for (y=0; y < (ssize_t) image->rows; y++)
+  for (y=0; y < (ssize_t) image->rows; y+=TransposeBandExtent)
   {
-    MagickBooleanType
-      sync;
-
     const Quantum
       *magick_restrict p;
+
+    const ssize_t
+      rows = MagickMin(TransposeBandExtent,(ssize_t) image->rows-y),
+      stride = (ssize_t) image->columns;
 
     Quantum
       *magick_restrict q;
@@ -2479,38 +2355,37 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     ssize_t
       x;
 
+    /*
+      Process bands of rows rather than one row at a time: writing a single column
+      of the destination at a time misses the CPU cache on every pixel.
+    */
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
-    q=QueueCacheViewAuthenticPixels(transverse_view,(ssize_t) image->rows-y-1,
-      0,1,transverse_image->rows,exception);
+    p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,(size_t) rows,exception);
+    q=QueueCacheViewAuthenticPixels(transverse_view,
+      (ssize_t) image->rows-y-rows,0,(size_t) rows,transverse_image->rows,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    q+=(ptrdiff_t) GetPixelChannels(transverse_image)*image->columns;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
+      const Quantum
+        *magick_restrict r;
+
       ssize_t
         i;
 
-      q-=GetPixelChannels(transverse_image);
-      for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+      r=p+(ptrdiff_t) GetPixelChannels(image)*(stride*rows-x-1);
+      for (i=0; i < rows; i++)
       {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait transverse_traits=GetPixelChannelTraits(transverse_image,
-          channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (transverse_traits == UndefinedPixelTrait))
-          continue;
-        SetPixelChannel(transverse_image,channel,p[i],q);
+        CopyPixel(image,r,transverse_image,verbatim,q);
+        r-=(ptrdiff_t) GetPixelChannels(image)*stride;
+        q+=(ptrdiff_t) GetPixelChannels(transverse_image);
       }
-      p+=(ptrdiff_t) GetPixelChannels(image);
     }
-    sync=SyncCacheViewAuthenticPixels(transverse_view,exception);
-    if (sync == MagickFalse)
+    if (SyncCacheViewAuthenticPixels(transverse_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
@@ -2520,7 +2395,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
         #pragma omp atomic
 #endif
-        progress++;
+        progress+=rows;
         proceed=SetImageProgress(image,TransverseImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
@@ -2546,8 +2421,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
       (void) FormatLocaleString(transform,MagickPathExtent,
         "transverse %.17gx%.17g",(double) image->columns,
         (double) image->rows);
-      AppendImageProfileProperty(transverse_image,"hdrgm","hdrgm:Transform",
-        transform,exception);
+      AppendImageProfileProperty(transverse_image,"hdrgm","hdrgm:Transform",transform,exception);
     }
   if (status == MagickFalse)
     transverse_image=DestroyImage(transverse_image);
@@ -2629,8 +2503,9 @@ MagickExport Image *TrimImage(const Image *image,ExceptionInfo *exception)
       */
       minSize=geometry;
       (void) ParseAbsoluteGeometry(artifact,&minSize);
-      if ((geometry.width < minSize.width) ||
-          (geometry.height < minSize.height))
+      minSize.width=MagickMin(minSize.width,image->columns);
+      minSize.height=MagickMin(minSize.height,image->rows);
+      if ((geometry.width < minSize.width) || (geometry.height < minSize.height))
         {
           minSize.x=(geometry.width < minSize.width) ? (ssize_t)
             (minSize.width-geometry.width) : 0;
