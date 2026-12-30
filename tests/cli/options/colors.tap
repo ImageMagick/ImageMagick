@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..8"
 
 same() {
   actual=`${MAGICK} compare -metric AE colors_option_out.ppm colors_option_out.miff null: 2>&1`
@@ -33,5 +33,37 @@ for start in black red; do
   ${MAGICK} colors_option_out.ppm -dither FloydSteinberg -type palette colors_option_out.miff
   same "$start palette"
 done
-rm -f colors_option_out.ppm colors_option_out.miff
+
+pixels() {
+  ${MAGICK} "$@" -depth 8 RGBA:- | od -An -v -tu1 | tr -s ' \n' ' ' | \
+    sed 's/^ //;s/ $//'
+}
+
+check() {
+  [ "X$2" = "X$3" ] && echo "ok" || echo "not ok # $1: $2, expected $3"
+}
+
+# A pixel gets the closest color, even if it is not in the same cube as the
+# pixel: the first color shares more bits with the pixel than the second one.
+printf 'P3 2 1 255 96 96 90 128 128 120\n' > colors_option_map.ppm
+printf 'P3 1 1 255 127 127 119\n' > colors_option_out.ppm
+actual=`pixels colors_option_out.ppm +dither -remap colors_option_map.ppm`
+check "closest color" "$actual" "128 128 120 255"
+
+# Semi-transparent pixels are associated with alpha once, not twice.
+${MAGICK} -size 1x1 'xc:rgba(240,0,0,0.5)' 'xc:rgba(236,0,0,0.5)' \
+  'xc:rgba(120,0,0,0.5)' 'xc:rgba(124,0,0,0.5)' +append -depth 8 \
+  PAM:colors_option_out.pam
+actual=`pixels PAM:colors_option_out.pam +dither -colors 2`
+check "alpha" "$actual" "238 0 0 128 238 0 0 128 122 0 0 128 122 0 0 128"
+
+# All of the requested colors are in use if the image has enough of them.
+${MAGICK} -size 1x250 gradient:black-white -depth 8 colors_option_out.ppm
+for colors in 13 64; do
+  actual=`${MAGICK} colors_option_out.ppm +dither -colors $colors \
+    -format '%k' info:`
+  check "$colors colors" "$actual" "$colors"
+done
+rm -f colors_option_out.ppm colors_option_out.miff colors_option_out.pam \
+  colors_option_map.ppm
 :
