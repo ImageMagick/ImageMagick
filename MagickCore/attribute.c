@@ -518,21 +518,21 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
       if ((x < bounding_box.x) &&
           (IsFuzzyEquivalencePixelInfo(&pixel,&target[0]) == MagickFalse))
         bounding_box.x=x;
-      if ((x > (ssize_t) bounding_box.width) &&
+      if ((x >= (ssize_t) bounding_box.width) &&
           (IsFuzzyEquivalencePixelInfo(&pixel,&target[1]) == MagickFalse))
-        bounding_box.width=(size_t) x;
+        bounding_box.width=(size_t) x+1;
       if ((y < bounding_box.y) &&
           (IsFuzzyEquivalencePixelInfo(&pixel,&target[0]) == MagickFalse))
         bounding_box.y=y;
-      if ((y > (ssize_t) bounding_box.height) &&
+      if ((y >= (ssize_t) bounding_box.height) &&
           (IsFuzzyEquivalencePixelInfo(&pixel,&target[2]) == MagickFalse))
-        bounding_box.height=(size_t) y;
-      if ((x < (ssize_t) bounding_box.width) &&
-          (y > (ssize_t) bounding_box.height) &&
+        bounding_box.height=(size_t) y+1;
+      if (((x+1) < (ssize_t) bounding_box.width) &&
+          (y >= (ssize_t) bounding_box.height) &&
           (IsFuzzyEquivalencePixelInfo(&pixel,&target[3]) == MagickFalse))
         {
-          bounding_box.width=(size_t) x;
-          bounding_box.height=(size_t) y;
+          bounding_box.width=(size_t) x+1;
+          bounding_box.height=(size_t) y+1;
         }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -552,14 +552,14 @@ MagickExport RectangleInfo GetImageBoundingBox(const Image *image,
   }
   image_view=DestroyCacheView(image_view);
   if ((bounds.width == 0) || (bounds.height == 0) ||
-      (bounds.x > (ssize_t) bounds.width) ||
-      (bounds.y > (ssize_t) bounds.height))
+      (bounds.x >= (ssize_t) bounds.width) ||
+      (bounds.y >= (ssize_t) bounds.height))
     (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
       "GeometryDoesNotContainImage","`%s'",image->filename);
   else
     {
-      bounds.width-=(size_t) (bounds.x-1);
-      bounds.height-=(size_t) (bounds.y-1);
+      bounds.width-=(size_t) bounds.x;
+      bounds.height-=(size_t) bounds.y;
     }
   return(bounds);
 }
