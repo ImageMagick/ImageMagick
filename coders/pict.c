@@ -908,7 +908,9 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
     flags,
     j,
     version,
-    y;
+    x_offset,
+    y,
+    y_offset;
 
   StringInfo
     *profile;
@@ -1004,6 +1006,8 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
     Interpret PICT opcodes.
   */
   jpeg=MagickFalse;
+  x_offset=0;
+  y_offset=0;
   for (code=0; EOFBlob(image) == MagickFalse; )
   {
     if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
@@ -1536,10 +1540,15 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
             unsigned char
               *pixels;
 
-            for (i=0; i < 6; i++)
-              (void) ReadBlobMSBLong(image);
-            if (ReadRectangle(image,&frame) == MagickFalse)
-              ThrowPICTException(CorruptImageError,"ImproperImageHeader");
+            /*
+              The matrix after the version has the position of the image, as
+              fixed-point numbers.
+            */
+            for (i=0; i < 13; i++)
+              (void) ReadBlobMSBShort(image);
+            x_offset=(ssize_t) ReadBlobMSBSignedShort(image)-origin.left;
+            (void) ReadBlobMSBShort(image);
+            y_offset=(ssize_t) ReadBlobMSBSignedShort(image)-origin.top;
             for (i=0; i < 122; i++)
               if (ReadBlobByte(image) == EOF)
                 break;
@@ -1564,17 +1573,19 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
         if (tile_image == (Image *) NULL)
           continue;
         {
-          size_t
+          ssize_t
             columns,
             rows;
 
           /*
             Enlarge the canvas, if necessary, to hold the tile at its offset.
           */
-          columns=MagickMax(image->columns,(size_t) frame.left+
+          columns=MagickMax((ssize_t) image->columns,x_offset+(ssize_t)
             tile_image->columns);
-          rows=MagickMax(image->rows,(size_t) frame.top+tile_image->rows);
-          if ((columns != image->columns) || (rows != image->rows))
+          rows=MagickMax((ssize_t) image->rows,y_offset+(ssize_t)
+            tile_image->rows);
+          if ((columns != (ssize_t) image->columns) ||
+              (rows != (ssize_t) image->rows))
             {
               Image
                 *canvas;
@@ -1586,7 +1597,8 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                 Clear the enlarged canvas so it cannot leak process memory,
                 then restore the prior contents.
               */
-              status=SetImageExtent(image,columns,rows,exception);
+              status=SetImageExtent(image,(size_t) columns,(size_t) rows,
+                exception);
               if (status != MagickFalse)
                 status=ResetImagePixels(image,exception);
               if (status != MagickFalse)
@@ -1601,7 +1613,7 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
             exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
         if (CompositeImage(image,tile_image,CopyCompositeOp,MagickTrue,
-            (ssize_t) frame.left,(ssize_t) frame.top,exception) == MagickFalse)
+            x_offset,y_offset,exception) == MagickFalse)
           ThrowPICTException(CorruptImageError,"UnableToReadImageData");
         image->compression=tile_image->compression;
         tile_image=DestroyImage(tile_image);
