@@ -1970,7 +1970,8 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
   (void) memset(dash_polygon,0,(2UL*number_vertices+32UL)*
     sizeof(*dash_polygon));
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
-  clone_info->miterlimit=0;
+  if (clone_info->linejoin != MiterJoin)
+    clone_info->miterlimit=0;
   dash_polygon[0]=primitive_info[0];
   dash_polygon[0].closed_subpath=MagickFalse;
   scale=ExpandAffine(&draw_info->affine);
@@ -8302,10 +8303,16 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
             (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
-          if (dot_product <= miterlimit)
+            if (dot_product <= miterlimit)
             {
-              stroke_q[q++]=box_q[4];
-              stroke_p[p++]=box_p[4];
+                stroke_q[q++]=box_q[4];
+                if (draw_info->dash_pattern == (double *) NULL)
+                  stroke_p[p++]=box_p[4];
+                else
+                  {
+                    stroke_p[p++]=box_p[1];
+                    stroke_p[p++]=box_p[2];
+                  }
             }
           else
             {
@@ -8377,10 +8384,16 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
             (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
-          if (dot_product <= miterlimit)
+            if (dot_product <= miterlimit)
             {
-              stroke_q[q++]=box_q[4];
-              stroke_p[p++]=box_p[4];
+                stroke_p[p++]=box_p[4];
+                if (draw_info->dash_pattern == (double *) NULL)
+                  stroke_q[q++]=box_q[4];
+                else
+                  {
+                    stroke_q[q++]=box_q[1];
+                    stroke_q[q++]=box_q[2];
+                  }
             }
           else
             {
