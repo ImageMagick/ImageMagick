@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..7"
+echo "1..13"
 
 # A 4x3 rectangle at +6+7 in a 12x12 image.
 check() {
@@ -41,4 +41,22 @@ check "8x6 20x30+6+9" -repage 20x30+2+3 -gravity center \
 # So does an image without anything to keep.
 check "1x1 12x12-1-1" -fill white -colorize 100 -trim
 check "1x1 20x30-1-1" -repage 20x30+2+3 -fill white -colorize 100 -trim
+
+# Pixels in the first row or column are found like all others.
+box() {
+  expected=$1
+  shift
+  actual=`${MAGICK} -size 9x6 xc:white -fill red "$@" -format '%@' info: \
+    2>/dev/null`
+  [ "X$actual" = "X$expected" ] && echo "ok" || \
+    echo "not ok # $*: $actual, expected $expected"
+}
+box "1x1+4+3" -draw 'point 4,3'
+box "1x1+4+0" -draw 'point 4,0'
+box "1x1+0+3" -draw 'point 0,3'
+box "3x1+4+0" -draw 'line 4,0 6,0'
+
+# With trim:edges the other edges stay where they are.
+box "9x3+0+3" -draw 'point 4,3' -define trim:edges=north
+box "5x6+0+0" -draw 'point 4,3' -define trim:edges=east
 :
