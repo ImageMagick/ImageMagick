@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="ISO-8859-1"?>
 <!DOCTYPE quantization-tables [
-  <!ELEMENT quantization-tables (table)>
+  <!ELEMENT quantization-tables (table)+>
   <!ATTLIST quantization-tables xmlns CDATA #FIXED "">
   <!ELEMENT table (description , levels)>
   <!ATTLIST table xmlns CDATA #FIXED "">
@@ -58,6 +58,7 @@
 
     <table slot="1" alias="chroma">
       <description>Chroma Quantization Table</description>
+      <levels width="8" height="8" divisor="1">
       INSERT 64 POSITIVE INTEGERS HERE, COMMA-SEPARATED
       </levels>
     </table>

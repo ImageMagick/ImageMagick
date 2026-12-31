@@ -112,8 +112,8 @@
     upper-case form is the image format name, the lower-case form also stops
     a program of that name from being executed.
   -->
-  <policy domain="delegate" rights="none" pattern="{BLENDER,DOC,DOCX,DOT,DVI,EMF,EPUB,HPG,HPGL,HTM,HTML,ODG,ODT,PPT,PPTX,SHTML,WMF,XLS,XLSX}"/>
-  <policy domain="delegate" rights="none" pattern="{blender,doc,docx,dot,dvi,emf,epub,hpg,hpgl,htm,html,odg,odt,ppt,pptx,shtml,wmf,xls,xlsx}"/>
+  <policy domain="delegate" rights="none" pattern="{BLENDER,DOC,DOCX,DOT,DVI,EMF,EPUB,HPG,HPGL,HTM,HTML,ODG,ODT,PPT,PPTX,SHTML,VSD,VSDX,WMF,XLS,XLSX}"/>
+  <policy domain="delegate" rights="none" pattern="{blender,doc,docx,dot,dvi,emf,epub,hpg,hpgl,htm,html,odg,odt,ppt,pptx,shtml,vsd,vsdx,wmf,xls,xlsx}"/>
   <!--
     Deny the delegates that open a window, an editor, a browser, the clipboard
     or a print queue.  They are selected by an output or input format name

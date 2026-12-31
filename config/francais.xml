@@ -167,9 +167,6 @@
         <message name="NoDataReturned">
           aucune donnée fournie
         </message>
-        <message name="NoImagesDefined">
-          aucune image définie
-        </message>
         <message name="NoImageVectorGraphics">
           pas d'image en graphique vectoriel; unable to generate SVG
         </message>
@@ -269,6 +266,9 @@
           </message>
           <message name="ImageFileDoesNotContainAnyImageData">
             le fichier image ne contient pas de données d'image
+          </message>
+          <message name="ImproperImageHeader">
+            En-tête d'image incorrect
           </message>
           <message name="InsufficientImageDataInFile">
             Pas assez de données d'image dans le fichier
@@ -543,9 +543,6 @@
         <message name="ImageSizeLimitExceeded">
           Image dimension exceeds maximum supported size
         </message>
-        <message name="ImproperImageHeader">
-          En-tête d'image incorrect
-        </message>
         <message name="NegativeOrZeroImageSize">
           Taille d'image négative ou nulle
         </message>
@@ -637,7 +634,7 @@
         <message name="CurlyBracesNestedTooDeeply">
           trop d'imbrication de curly braces
         </message>
-        <message name="DepreciatedOptionNoCode">
+        <message name="DeprecatedOptionNoCode">
           l'option dépréciée, incapable d'exécuter
         </message>
         <message name="DivideByZero">
@@ -735,6 +732,9 @@
         </message>
         <message name="NoImagesFound">
           pas d'image pour un fonctionnement
+        </message>
+        <message name="NoImagesDefined">
+          aucune image définie
         </message>
         <message name="NoImageVectorGraphics">
           pas de graphiques vectoriels
@@ -892,7 +892,7 @@
         <message name="UnrecognizedPixelMap">
           table de pixels non reconnue
         </message>
-        <message name="UnrecognizePreviewType">
+        <message name="UnrecognizedPreviewType">
           type de preview non reconnu
         </message>
         <message name="UnrecognizedResourceType">
@@ -992,7 +992,7 @@
         </message>
       </fatalerror>
       <warning>
-        <message name="DepreciatedOption">
+        <message name="ReplacedOption">
           Option a été remplacée
         </message>
         <message name="GeometryDoesNotContainImage">
@@ -1475,11 +1475,11 @@
         Charger les images
       </message>
     </Load>
-    <Magnfiy>
+    <Magnify>
       <message name="Image">
-        Magnfiy image
+        Magnify image
       </message>
-    </Magnfiy>
+    </Magnify>
     <MedianFilter>
       <message name="Image">
         Filter image with neighborhood ranking
