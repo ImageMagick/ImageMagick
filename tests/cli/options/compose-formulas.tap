@@ -5,7 +5,7 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..8"
+echo "1..13"
 
 # 50% soft-light 50% leaves the backdrop unchanged
 r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
@@ -38,4 +38,18 @@ test "X$r" = "X1" && echo "ok" || echo "not ok # replace: $r"
 # coalesce: the first frame keeps its color if it is larger than the canvas
 r=`${MAGICK} -size 2x2 'xc:rgba(100%,50%,0%,0.5)' -repage 1x1+0+0 -coalesce -format '%[fx:abs(u.r-1)<0.01]' info:`
 test "X$r" = "X1" && echo "ok" || echo "not ok # coalesce: $r"
+
+# hue, saturate, colorize and luminize: with a source alpha of 50%, halfway
+# between the backdrop and the result of an opaque source
+for compose in Hue Saturate Colorize Luminize; do
+  r=`${MAGICK} -size 1x1 'xc:srgb(60,120,180)' \
+    \( -clone 0 'xc:srgb(200,100,50)' -compose $compose -composite \) \
+    \( -clone 0 'xc:rgba(200,100,50,0.5)' -compose $compose -composite \) \
+    -format '%[fx:abs((u.r+v.r)/2-u[2].r)+abs((u.g+v.g)/2-u[2].g)+abs((u.b+v.b)/2-u[2].b)<0.01]\n' info:- | sed -n 1p`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $compose: $r"
+done
+
+# hue: the alpha of two translucent images is 0.5+0.5-0.5*0.5
+r=`${MAGICK} -size 1x1 'xc:rgba(60,120,180,0.5)' 'xc:rgba(200,100,50,0.5)' -compose Hue -composite -format '%[fx:abs(u.a-0.75)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # hue alpha: $r"
 :
