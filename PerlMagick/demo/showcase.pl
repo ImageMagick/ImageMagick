@@ -519,6 +519,6 @@ $logo->Zoom('40%');
 $montage->Composite(image=>$logo,gravity=>'North');
 
 print "Write...\n";
-$montage->Write('demo.pam');
+$montage->Write('showcase.pam');
 print "Display...\n";
-$montage->Write(magick=>'SHOW',title=>"PerlMagick Demo");
+$montage->Write(magick=>'SHOW',title=>"PerlMagick Showcase");
