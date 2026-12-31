@@ -426,7 +426,7 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
     if (LocaleCompare(option,"(") == 0)
       {
         FireImageStack(MagickFalse,MagickTrue,pend);
-        if (k == MaxImageStackDepth)
+        if (k >= (MaxImageStackDepth-1))
           ThrowImportException(OptionError,"ParenthesisNestedTooDeeply",
             option);
         PushImageStack();

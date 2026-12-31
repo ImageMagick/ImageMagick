@@ -1120,7 +1120,6 @@ static MagickBooleanType MagickCommandUsage(void)
       "  -undercolor color    annotation bounding box color\n"
       "  -units type          the units of image resolution\n"
       "  -verbose             print detailed information about the image\n"
-      "  -view                FlashPix viewing transforms\n"
       "  -virtual-pixel method\n"
       "                       virtual pixel access method\n"
       "  -weight type         render text with this font weight\n"

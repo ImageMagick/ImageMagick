@@ -366,7 +366,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
     if (LocaleCompare(option,"(") == 0)
       {
         FireImageStack(MagickTrue,MagickTrue,pend);
-        if (k == MaxImageStackDepth)
+        if (k >= (MaxImageStackDepth-1))
           ThrowMontageException(OptionError,"ParenthesisNestedTooDeeply",
             option);
         PushImageStack();
@@ -409,11 +409,11 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
               /*
                 Form filename for multi-part images.
               */
-              (void) InterpretImageFilename(image_info,(Image *) NULL,
-                image_info->filename,(int) scene,scene_filename,exception);
-              if (LocaleCompare(filename,image_info->filename) == 0)
+              (void) InterpretImageFilename(image_info,(Image *) NULL,filename,
+                (int) scene,scene_filename,exception);
+              if (LocaleCompare(scene_filename,filename) == 0)
                 (void) FormatLocaleString(scene_filename,MagickPathExtent,
-                  "%s.%.17g",image_info->filename,(double) scene);
+                  "%s.%.17g",filename,(double) scene);
               images=ReadImages(image_info,scene_filename,exception);
             }
           status&=(MagickStatusType) (images != (Image *) NULL) &&
@@ -534,7 +534,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
           {
             if (k == 0)
               {
-                (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+                (void) CopyMagickString(argv[i]+1,*option == '+' ? "noop" :
+                  "sans",MagickPathExtent);
                 montage_info->border_width=0;
               }
             if (*option == '+')
@@ -1035,7 +1036,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
           {
             if (k == 0)
               {
-                (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+                (void) CopyMagickString(argv[i]+1,*option == '+' ? "noop" :
+                  "sans",MagickPathExtent);
                 (void) CloneString(&montage_info->frame,(char *) NULL);
               }
             if (*option == '+')
@@ -1290,7 +1292,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
             MontageMode
               mode;
 
-            (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+            (void) CopyMagickString(argv[i]+1,*option == '+' ? "noop" :
+              "sans",MagickPathExtent);
             if (*option == '+')
               break;
             i++;
@@ -1552,7 +1555,7 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
           {
             if (k == 0)
               {
-                (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+                (void) CopyMagickString(argv[i]+1,"noop",MagickPathExtent);
                 montage_info->shadow=(*option == '-') ? MagickTrue :
                   MagickFalse;
                 break;
@@ -1683,7 +1686,8 @@ WandExport MagickBooleanType MontageImageCommand(ImageInfo *image_info,
           {
             if (k == 0)
               {
-                (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+                (void) CopyMagickString(argv[i]+1,*option == '+' ? "noop" :
+                  "sans",MagickPathExtent);
                 (void) CloneString(&montage_info->tile,(char *) NULL);
               }
             if (*option == '+')

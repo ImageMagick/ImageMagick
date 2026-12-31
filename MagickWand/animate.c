@@ -393,7 +393,7 @@ WandExport MagickBooleanType AnimateImageCommand(ImageInfo *image_info,
     if (LocaleCompare(option,"(") == 0)
       {
         FireImageStack(MagickFalse,MagickTrue,pend);
-        if (k == MaxImageStackDepth)
+        if (k >= (MaxImageStackDepth-1))
           ThrowAnimateException(OptionError,"ParenthesisNestedTooDeeply",
             option);
         PushImageStack();

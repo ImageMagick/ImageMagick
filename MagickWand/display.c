@@ -461,7 +461,7 @@ do \
     if (LocaleCompare(option,"(") == 0)
       {
         FireImageStack(MagickFalse,MagickTrue,pend);
-        if (k == MaxImageStackDepth)
+        if (k >= (MaxImageStackDepth-1))
           ThrowDisplayException(OptionError,"ParenthesisNestedTooDeeply",
             option);
         PushImageStack();
@@ -521,13 +521,11 @@ do \
               /*
                 Display image to a specified X window.
               */
-              status=XDisplayBackgroundImage(display,&resource_info,
-                display_image,exception);
-              if (status != MagickFalse)
-                {
-                  state|=RetainColorsState;
-                  status=MagickFalse;
-                }
+              if (XDisplayBackgroundImage(display,&resource_info,display_image,
+                    exception) != MagickFalse)
+                state|=RetainColorsState;
+              else
+                status=MagickFalse;
             }
           else
             do

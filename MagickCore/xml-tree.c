@@ -1672,6 +1672,7 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "ParseError","UTF16 to UTF8 failed");
+      (void) DestroyXMLTree(&root->root);
       return((XMLTreeInfo *) NULL);
     }
   if (length == 0)
@@ -1679,6 +1680,7 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
       utf8=DestroyString(utf8);
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "ParseError","root tag missing");
+      (void) DestroyXMLTree(&root->root);
       return((XMLTreeInfo *) NULL);
     }
   terminal=utf8[length-1];
@@ -1691,6 +1693,7 @@ MagickExport XMLTreeInfo *NewXMLTree(const char *xml,ExceptionInfo *exception)
       (void) ThrowMagickException(exception,GetMagickModule(),OptionWarning,
         "ParseError","root tag missing");
       utf8=DestroyString(utf8);
+      (void) DestroyXMLTree(&root->root);
       return((XMLTreeInfo *) NULL);
     }
   attribute=(char **) NULL;

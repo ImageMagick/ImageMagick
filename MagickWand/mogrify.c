@@ -3646,7 +3646,6 @@ static MagickBooleanType MogrifyUsage(void)
       "  -auto-orient         automagically orient (rotate) image\n"
       "  -auto-threshold method\n"
       "                       automatically perform image thresholding\n"
-      "  -bench iterations    measure performance\n"
       "  -bilateral-blur geometry\n"
       "                       non-linear, edge-preserving, and noise-reducing smoothing filter\n"
       "  -black-threshold value\n"
@@ -3934,7 +3933,6 @@ static MagickBooleanType MogrifyUsage(void)
       "  -undercolor color    annotation bounding box color\n"
       "  -units type          the units of image resolution\n"
       "  -verbose             print detailed information about the image\n"
-      "  -view                FlashPix viewing transforms\n"
       "  -virtual-pixel method\n"
       "                       virtual pixel access method\n"
       "  -weight type         render text with this font weight\n"
@@ -5370,7 +5368,8 @@ WandExport MagickBooleanType MogrifyImageCommand(ImageInfo *image_info,
           }
         if (LocaleCompare("format",option+1) == 0)
           {
-            (void) CopyMagickString(argv[i]+1,"sans",MagickPathExtent);
+            (void) CopyMagickString(argv[i]+1,*option == '+' ? "noop" : "sans",
+              MagickPathExtent);
             (void) CloneString(&format,(char *) NULL);
             if (*option == '+')
               break;

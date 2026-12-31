@@ -532,7 +532,7 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
     if (LocaleCompare(option,"(") == 0)
       {
         FireImageStack(MagickFalse,MagickTrue,pend);
-        if (k == MaxImageStackDepth)
+        if (k >= (MaxImageStackDepth-1))
           ThrowCompositeException(OptionError,"ParenthesisNestedTooDeeply",
             option);
         PushImageStack();
@@ -635,13 +635,20 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
           {
             (void) CloneString(&composite_options.compose_args,(char *) NULL);
             if (*option == '+')
-              break;
+              {
+                (void) CopyMagickString(argv[i]+1,"noop",MagickPathExtent);
+                break;
+              }
             i++;
             if (i == (ssize_t) argc)
               ThrowCompositeException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowCompositeInvalidArgumentException(option,argv[i]);
             (void) CloneString(&composite_options.compose_args,argv[i]);
+            /*
+              Compose argument: do not also apply the -blur image operator.
+            */
+            (void) CopyMagickString(argv[i-1]+1,"sans",MagickPathExtent);
             composite_options.compose=BlurCompositeOp;
             break;
           }
@@ -912,13 +919,20 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
           {
             (void) CloneString(&composite_options.compose_args,(char *) NULL);
             if (*option == '+')
-              break;
+              {
+                (void) CopyMagickString(argv[i]+1,"noop",MagickPathExtent);
+                break;
+              }
             i++;
             if (i == (ssize_t) argc)
               ThrowCompositeException(OptionError,"MissingArgument",option);
             if (IsGeometry(argv[i]) == MagickFalse)
               ThrowCompositeInvalidArgumentException(option,argv[i]);
             (void) CloneString(&composite_options.compose_args,argv[i]);
+            /*
+              Compose argument: do not also apply the -distort image operator.
+            */
+            (void) CopyMagickString(argv[i-1]+1,"sans",MagickPathExtent);
             composite_options.compose=DistortCompositeOp;
             break;
           }
@@ -1495,7 +1509,7 @@ WandExport MagickBooleanType CompositeImageCommand(ImageInfo *image_info,
         if (LocaleCompare("tile",option+1) == 0)
           {
             composite_options.tile=(*option == '-') ? MagickTrue : MagickFalse;
-            (void) CopyMagickString(argv[i]+1,"sans",strlen(argv[i]));
+            (void) CopyMagickString(argv[i]+1,"noop",MagickPathExtent);
             break;
           }
         if (LocaleCompare("transform",option+1) == 0)
