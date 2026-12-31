@@ -18,7 +18,9 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
+echo "1..34"
 
+(
 raw_source=cli-uhdr-offset-raw.jpg
 source=cli-uhdr-offset-source.jpg
 output=cli-uhdr-offset-output.jpg
@@ -102,7 +104,10 @@ if ! ${MAGICK} -list configure 2>/dev/null | awk '
     }
     END { exit(found ? 0 : 1) }
   '; then
-  echo "1..0 # SKIP UHDR coder unavailable"
+  skipped=0; while [ "$skipped" -lt 24 ]; do
+    echo "ok # SKIP UHDR coder unavailable"
+    skipped=$((skipped + 1))
+  done
   cleanup
   exit 0
 fi
@@ -111,19 +116,21 @@ if ${MAGICK} "${SRCDIR}/rose.pnm" "$jpeg_probe" >/dev/null 2>&1; then
   jpeg_format=`${IDENTIFY} -quiet -format '%m' "$jpeg_probe" 2>/dev/null`
 fi
 if [ "X$jpeg_format" != "XJPEG" ]; then
-  echo "1..0 # SKIP JPEG coder unavailable"
+  skipped=0; while [ "$skipped" -lt 24 ]; do
+    echo "ok # SKIP JPEG coder unavailable"
+    skipped=$((skipped + 1))
+  done
   cleanup
   exit 0
 fi
 
-echo "1..24"
 if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 \) \
     \( "${SRCDIR}/rose.pnm" -depth 16 \) \
     -define uhdr:hdr-color-transfer=linear "UHDR:$raw_source" \
     >/dev/null 2>&1; then
   echo "Bail out! unable to create UHDR test image"
   cleanup
-  exit 0
+  exit 1
 fi
 if ! ${MAGICK} "UHDR:$raw_source" \
     -set hdrgm:OffsetSDR '0.0000001,0.0000001,0.0000001' \
@@ -131,13 +138,13 @@ if ! ${MAGICK} "UHDR:$raw_source" \
     "UHDR:$source" >/dev/null 2>&1; then
   echo "Bail out! unable to create UHDR metadata fixture"
   cleanup
-  exit 0
+  exit 1
 fi
 if ! ${MAGICK} "UHDR:$source" -set comment "$source_comment" \
     "UHDR:$commented_source" >/dev/null 2>&1; then
   echo "Bail out! unable to create UHDR comment fixture"
   cleanup
-  exit 0
+  exit 1
 fi
 # Enlarge only the base while retaining the original 35x23 map profile.
 if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 -resize 50% \) \
@@ -149,7 +156,7 @@ if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -depth 8 -resize 50% \) \
     -set hdrgm:Transform '' "UHDR:$reduced_source" >/dev/null 2>&1; then
   echo "Bail out! unable to create reduced-map UHDR fixture"
   cleanup
-  exit 0
+  exit 1
 fi
 
 if ${MAGICK} -define jpeg:detect-uhdr=false "$iptc_fixture" \
@@ -486,3 +493,252 @@ else
 fi
 cleanup
 :
+) || exit 1
+
+(
+encoder_error=cli-uhdr-encoder-failure.jpg
+encoder_sdr=cli-uhdr-encoder-sdr.miff
+encoder_hdr=cli-uhdr-encoder-hdr.miff
+pattern_output=cli-uhdr-encoder-pattern-%d.jpg
+pattern_first=cli-uhdr-encoder-pattern-0.jpg
+pattern_wrong=cli-uhdr-encoder-pattern-1.jpg
+gray_source=cli-uhdr-encoder-gray-source.jpg
+gray_roundtrip=cli-uhdr-encoder-gray-roundtrip.jpg
+
+cleanup()
+{
+  rm -f "$encoder_error" "$encoder_sdr" "$encoder_hdr" \
+    "$pattern_first" "$pattern_wrong" "$gray_source" "$gray_roundtrip"
+}
+
+cleanup
+if ! ${MAGICK} -list configure 2>/dev/null | awk '
+    $1 == "DELEGATES" {
+      for (i=2; i <= NF; i++)
+        {
+          if ($i == "jpeg")
+            jpeg=1
+          if ($i == "uhdr")
+            uhdr=1
+        }
+    }
+    END { exit(jpeg && uhdr ? 0 : 1) }
+  '; then
+  skipped=0; while [ "$skipped" -lt 7 ]; do
+    echo "ok # SKIP JPEG or UHDR coder unavailable"
+    skipped=$((skipped + 1))
+  done
+  exit 0
+fi
+
+if ! ${MAGICK} "${SRCDIR}/rose.pnm" -depth 8 "$encoder_sdr" \
+    >/dev/null 2>&1 ||
+   ! ${MAGICK} "${SRCDIR}/rose.pnm" -depth 16 "$encoder_hdr" \
+    >/dev/null 2>&1; then
+  echo "Bail out! unable to create encoder test inputs"
+  cleanup
+  exit 1
+fi
+
+printf 'existing encoder destination' > "$encoder_error"
+encoder_error_message=`${MAGICK} "$encoder_sdr" "$encoder_hdr" \
+  -define uhdr:hdr-color-transfer=linear \
+  -define uhdr:gainmap-quality=101 "UHDR:$encoder_error" 2>&1`
+encoder_error_status=$?
+if [ "$encoder_error_status" = "0" ]; then
+  echo "not ok - invalid encoder setting fails"
+else
+  echo "ok - invalid encoder setting fails"
+fi
+case "$encoder_error_message" in
+  *quality*101*) echo "ok - invalid setting reaches the UHDR encoder" ;;
+  *)
+    echo "not ok - invalid setting reaches the UHDR encoder"
+    echo "# got '$encoder_error_message'"
+    ;;
+esac
+encoder_error_contents=`cat "$encoder_error"`
+if [ "X$encoder_error_contents" = "Xexisting encoder destination" ]; then
+  echo "ok - encoder failure preserves its destination"
+else
+  echo "not ok - encoder failure preserves its destination"
+  echo "# expected 'existing encoder destination', got '$encoder_error_contents'"
+fi
+
+printf 'existing second scene' > "$pattern_wrong"
+pattern_status=0
+${MAGICK} "$encoder_sdr" "$encoder_hdr" \
+  -define uhdr:hdr-color-transfer=linear "UHDR:$pattern_output" \
+  >/dev/null 2>&1 || pattern_status=$?
+if [ "$pattern_status" = "0" ]; then
+  echo "ok - patterned output succeeds"
+else
+  echo "not ok - patterned output succeeds"
+fi
+pattern_decode=`${IDENTIFY} -quiet -format '%m|%[profiles]' \
+  "UHDR:$pattern_first" 2>/dev/null`
+case "$pattern_status:$pattern_decode" in
+  0:UHDR\|*hdrgm*)
+    echo "ok - patterned output writes a decodable UHDR to the first scene" ;;
+  *)
+    echo "not ok - patterned output writes a decodable UHDR to the first scene"
+    echo "# status=$pattern_status decode='$pattern_decode'"
+    ;;
+esac
+if printf 'existing second scene' | cmp -s - "$pattern_wrong"; then
+  echo "ok - patterned output preserves the second scene destination"
+else
+  echo "not ok - patterned output preserves the second scene destination"
+  pattern_wrong_size=`wc -c < "$pattern_wrong" 2>/dev/null`
+  echo "# destination changed or is missing (size=$pattern_wrong_size)"
+fi
+
+if ! ${MAGICK} \( "${SRCDIR}/rose.pnm" -colorspace Gray -colorspace sRGB \
+    -type TrueColor -depth 8 \) \
+  \( "${SRCDIR}/rose.pnm" -colorspace Gray -colorspace sRGB \
+    -type TrueColor -depth 16 \) \
+  -define uhdr:hdr-color-transfer=linear "UHDR:$gray_source" \
+  >/dev/null 2>&1 || \
+   ! ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$gray_source" null: >/dev/null 2>&1; then
+  echo "Bail out! unable to create or decode grayscale UHDR source"
+  cleanup
+  exit 1
+fi
+
+if ${MAGICK} "$gray_source" "$gray_roundtrip" >/dev/null 2>&1 && \
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$gray_roundtrip" null: >/dev/null 2>&1; then
+  echo "ok - grayscale UHDR roundtrip decodes as linear HDR"
+else
+  echo "not ok - grayscale UHDR roundtrip decodes as linear HDR"
+fi
+cleanup
+:
+) || exit 1
+
+(
+resize_sdr=cli-uhdr-resize-filter-sdr.miff
+resize_hdr=cli-uhdr-resize-filter-hdr.miff
+resize_source=cli-uhdr-resize-filter-source.jpg
+resize_point=cli-uhdr-resize-filter-point.jpg
+resize_lanczos=cli-uhdr-resize-filter-lanczos.jpg
+resize_point_linear=cli-uhdr-resize-filter-point-linear.miff
+resize_lanczos_linear=cli-uhdr-resize-filter-lanczos-linear.miff
+legacy_output=cli-uhdr-resize-filter-legacy.jpg
+modern_output=cli-uhdr-resize-filter-modern.jpg
+legacy_linear=cli-uhdr-resize-filter-legacy-linear.miff
+modern_linear=cli-uhdr-resize-filter-modern-linear.miff
+default_point=cli-uhdr-resize-filter-default-point.jpg
+default_lanczos=cli-uhdr-resize-filter-default-lanczos.jpg
+default_point_linear=cli-uhdr-resize-filter-default-point-linear.miff
+default_lanczos_linear=cli-uhdr-resize-filter-default-lanczos-linear.miff
+
+cleanup()
+{
+  rm -f "$resize_sdr" "$resize_hdr" "$resize_source" "$resize_point" \
+    "$resize_lanczos" "$resize_point_linear" "$resize_lanczos_linear" \
+    "$legacy_output" "$modern_output" "$legacy_linear" "$modern_linear" \
+    "$default_point" "$default_lanczos" "$default_point_linear" \
+    "$default_lanczos_linear"
+}
+
+check_metric()
+{
+  description=$1
+  first=$2
+  second=$3
+  actual=`${MAGICK} compare -metric AE "$first" "$second" null: 2>&1`
+  status=$?
+  metric=`echo "$actual" | awk '{print $1}'`
+  if [ "$status" = "0" ] && [ "X$metric" = "X0" ]; then
+    echo "ok - $description"
+  else
+    echo "not ok - $description"
+    echo "# expected zero absolute error, got '$actual'"
+  fi
+}
+
+cleanup
+if ! ${MAGICK} -list configure 2>/dev/null | awk '
+    $1 == "DELEGATES" {
+      for (i=2; i <= NF; i++)
+        {
+          if ($i == "jpeg")
+            jpeg=1
+          if ($i == "uhdr")
+            uhdr=1
+        }
+    }
+    END { exit(jpeg && uhdr ? 0 : 1) }
+  '; then
+  skipped=0; while [ "$skipped" -lt 3 ]; do
+    echo "ok # SKIP JPEG or UHDR coder unavailable"
+    skipped=$((skipped + 1))
+  done
+  exit 0
+fi
+
+if ! ${MAGICK} "${SRCDIR}/rose.pnm" -depth 8 "$resize_sdr" \
+    >/dev/null 2>&1 ||
+   ! ${MAGICK} "${SRCDIR}/rose.pnm" -depth 16 -evaluate multiply 1.4 \
+    "$resize_hdr" >/dev/null 2>&1 ||
+   ! ${MAGICK} "$resize_sdr" "$resize_hdr" \
+    -define uhdr:hdr-color-transfer=linear "UHDR:$resize_source" \
+    >/dev/null 2>&1; then
+  echo "Bail out! unable to create spatial gain-map fixture"
+  cleanup
+  exit 1
+fi
+
+if ${MAGICK} "UHDR:$resize_source" \
+    -filter point -resize 35x23 -filter box -resize 18x12 -filter point \
+    "UHDR:$resize_point" >/dev/null 2>&1 &&
+   ${MAGICK} "UHDR:$resize_source" \
+    -filter point -resize 35x23 -filter box -resize 18x12 -filter lanczos \
+    "UHDR:$resize_lanczos" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$resize_point" "$resize_point_linear" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$resize_lanczos" "$resize_lanczos_linear" >/dev/null 2>&1; then
+  check_metric "historical resize filters are independent of final filter" \
+    "$resize_point_linear" "$resize_lanczos_linear"
+else
+  echo "not ok - historical resize filters are independent of final filter"
+  echo "# unable to create or decode resize outputs"
+fi
+
+if ${MAGICK} "UHDR:$resize_source" -filter point -resize 35x23 \
+    -set hdrgm:Transform 'resize 70x46 35x23' -filter point \
+    "UHDR:$legacy_output" >/dev/null 2>&1 &&
+   ${MAGICK} "UHDR:$resize_source" -filter point -resize 35x23 \
+    -filter point "UHDR:$modern_output" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$legacy_output" "$legacy_linear" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$modern_output" "$modern_linear" >/dev/null 2>&1; then
+  check_metric "legacy four-field resize records remain compatible" \
+    "$legacy_linear" "$modern_linear"
+else
+  echo "not ok - legacy four-field resize records remain compatible"
+  echo "# unable to create or decode legacy outputs"
+fi
+
+if ${MAGICK} "UHDR:$resize_source" -resize 35x23 -filter point \
+    "UHDR:$default_point" >/dev/null 2>&1 &&
+   ${MAGICK} "UHDR:$resize_source" -resize 35x23 -filter lanczos \
+    "UHDR:$default_lanczos" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$default_point" "$default_point_linear" >/dev/null 2>&1 &&
+   ${MAGICK} -define uhdr:output-color-transfer=linear \
+    "UHDR:$default_lanczos" "$default_lanczos_linear" >/dev/null 2>&1; then
+  check_metric "resolved default resize filter is recorded" \
+    "$default_point_linear" "$default_lanczos_linear"
+else
+  echo "not ok - resolved default resize filter is recorded"
+  echo "# unable to create or decode default-filter outputs"
+fi
+
+cleanup
+:
+) || exit 1
