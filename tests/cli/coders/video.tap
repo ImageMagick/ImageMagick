@@ -22,7 +22,7 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "1..0 # SKIP ffmpeg unavailable"
   exit 0
 fi
-echo "1..1"
+echo "1..3"
 
 # APNG is lossless, so the frames must not pass through a lossy intermediate.
 ${MAGICK} -size 64x64 gradient:red-blue -fill white -draw 'circle 32,32 32,20' \
@@ -36,4 +36,33 @@ ${MAGICK} -size 64x64 gradient:red-blue -fill white -draw 'circle 32,32 32,20' \
 }
 
 rm -f video_apng_out.png video_apng_out.apng
+
+# check_frames EXPECTED IMAGE...: the colors of the pixels 1,1 and 6,6
+check_frames()
+{
+  expected=$1
+  shift
+  ${MAGICK} -delay 20 -size 16x16 "$@" apng:video_frames_out.apng
+  actual=$(${MAGICK} apng:video_frames_out.apng \
+    -format '%[pixel:p{1,1}] %[pixel:p{6,6}]\n' info: | uniq | tr '\n' ' ')
+  rm -f video_frames_out.apng
+  [ "$actual" = "$expected" ] && echo "ok" || {
+    echo "not ok"
+    echo "# expected '$expected', got '$actual'"
+  }
+}
+
+red='srgba(255,0,0,1)'
+lime='srgba(0,255,0,1)'
+blue='srgba(0,0,255,1)'
+none='srgba(0,0,0,0)'
+# Frames that cover a part of the canvas, the first one is cleared.
+check_frames "$red $red $none $blue $lime $blue " \
+  -dispose Background xc:red -dispose None \
+  \( -size 8x8 xc:blue -repage 16x16+4+4 \) \
+  \( -size 4x4 xc:lime -repage 16x16+0+0 \)
+# Frames that are transparent where they keep the previous frame.
+check_frames "$red $red $red $blue $lime $blue " -dispose None -page 16x16 \
+  xc:red \( xc:none -fill blue -draw 'rectangle 4,4 11,11' \) \
+  \( xc:none -fill lime -draw 'rectangle 0,0 3,3' \)
 :

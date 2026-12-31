@@ -41,6 +41,8 @@
 #include "MagickCore/studio.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
+#include "MagickCore/cache.h"
+#include "MagickCore/channel.h"
 #include "MagickCore/constitute.h"
 #include "MagickCore/constitute-private.h"
 #include "MagickCore/delegate.h"
@@ -58,6 +60,7 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/module.h"
 #include "MagickCore/option.h"
+#include "MagickCore/pixel-accessor.h"
 #include "MagickCore/policy.h"
 #include "MagickCore/policy-private.h"
 #include "MagickCore/resource_.h"
@@ -744,6 +747,60 @@ static MagickBooleanType WriteAPNGTiming(const char *path,Image *image,const siz
   return(status);
 }
 
+static MagickBooleanType IsCanvasCovered(const Image *image)
+{
+  if ((image->page.width == 0) || (image->page.height == 0))
+    return(MagickTrue);
+  return((image->page.x == 0) && (image->page.y == 0) &&
+    (image->page.width == image->columns) && (image->page.height == image->rows) ? MagickTrue :
+    MagickFalse);
+}
+
+static MagickBooleanType IsOverlayFrame(const Image *previous,const Image *image,
+  ExceptionInfo *exception)
+{
+  const Quantum
+    *p,
+    *q;
+
+  ssize_t
+    x,
+    y;
+
+  /*
+    Is the previous frame visible around or below the image?  Images of different sizes that cover
+    their canvas are not frames of an animation.
+  */
+  if ((image->columns != previous->columns) || (image->rows != previous->rows) ||
+      (image->page.x != previous->page.x) || (image->page.y != previous->page.y))
+    return((IsCanvasCovered(image) == MagickFalse) ||
+      (IsCanvasCovered(previous) == MagickFalse) ? MagickTrue : MagickFalse);
+  if (previous->dispose == PreviousDispose)
+    return(MagickTrue);
+  if (image->alpha_trait == UndefinedPixelTrait)
+    return(MagickFalse);
+  if ((previous->dispose != NoneDispose) && ((previous->dispose != UndefinedDispose) ||
+      (LocaleCompare(image->magick,"GIF") != 0) ||
+      (LocaleCompare(image->magick_filename,previous->magick_filename) != 0)))
+    return(MagickFalse);
+  for (y=0; y < (ssize_t) image->rows; y++)
+  {
+    p=GetVirtualPixels(previous,0,y,previous->columns,1,exception);
+    q=GetVirtualPixels(image,0,y,image->columns,1,exception);
+    if ((p == (const Quantum *) NULL) || (q == (const Quantum *) NULL))
+      break;
+    for (x=0; x < (ssize_t) image->columns; x++)
+    {
+      if ((GetPixelAlpha(previous,p) >= (Quantum) (QuantumRange/2)) &&
+          (GetPixelAlpha(image,q) <= (Quantum) TransparentAlpha))
+        return(MagickTrue);
+      p+=(ptrdiff_t) GetPixelChannels(previous);
+      q+=(ptrdiff_t) GetPixelChannels(image);
+    }
+  }
+  return(MagickFalse);
+}
+
 static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
@@ -802,9 +859,25 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
   /*
     Write intermediate files.
   */
-  clone_images=CloneImageList(image,exception);
+  for (p=GetNextImageInList(image); p != (Image *) NULL; p=GetNextImageInList(p))
+    if (IsOverlayFrame(GetPreviousImageInList(p),p,exception) != MagickFalse)
+      break;
+  if (p != (Image *) NULL)
+    clone_images=CoalesceImages(image,exception);
+  else
+    clone_images=CloneImageList(image,exception);
   if (clone_images == (Image *) NULL)
     return(MagickFalse);
+  /*
+    FFmpeg takes the pixel format from the first image.
+  */
+  if (clone_images->alpha_trait == UndefinedPixelTrait)
+    for (p=GetNextImageInList(clone_images); p != (Image *) NULL; p=GetNextImageInList(p))
+      if (p->alpha_trait != UndefinedPixelTrait)
+        {
+          (void) SetImageAlphaChannel(clone_images,OpaqueAlphaChannel,exception);
+          break;
+        }
   *basename='\0';
   file=AcquireUniqueFileResource(basename);
   if (file == -1)
