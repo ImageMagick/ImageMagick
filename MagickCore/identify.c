@@ -800,7 +800,6 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
       p=GetVirtualPixels(image,0,0,1,1,exception);
       ping=p == (const Quantum *) NULL ? MagickTrue : MagickFalse;
     }
-  (void) SignatureImage(image,exception);
   channel_statistics=(ChannelStatistics *) NULL;
   channel_moments=(ChannelMoments *) NULL;
   channel_phash=(ChannelPerceptualHash *) NULL;
@@ -808,6 +807,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   depth=0;
   if (ping == MagickFalse)
     {
+      (void) SignatureImage(image,exception);
       depth=GetImageDepth(image,exception);
       channel_statistics=GetImageStatistics(image,exception);
       artifact=GetImageArtifact(image,"identify:moments");

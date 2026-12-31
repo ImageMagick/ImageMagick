@@ -31,21 +31,23 @@ ${MAGICK} ${SRCDIR}/rose.pnm -write info: +delete null: && echo "ok" || echo "no
 } > read_write_ping_out.ff
 
 # Verbose identification after pinging must not inspect undecoded pixels.
-if output=`${MAGICK} -ping read_write_ping_out.ff -verbose -identify null:` &&
+if output=`${MAGICK} -debug trace -ping read_write_ping_out.ff -verbose -identify null: 2> read_write_ping_trace.txt` &&
    printf '%s\n' "$output" | grep -q '^  Geometry: 3x2+0+0$' &&
-   ! printf '%s\n' "$output" | grep -qE '^  (Channel statistics:|Alpha:)'; then
+   ! printf '%s\n' "$output" | grep -qE '^  (Channel statistics:|Alpha:)' &&
+   ! grep -qF 'signature.c/SignatureImage/' read_write_ping_trace.txt; then
   echo "ok"
 else
   echo "not ok # verbose identification of a pinged image"
 fi
 
 # Fully decoded images must still report pixel-dependent information.
-if output=`${MAGICK} read_write_ping_out.ff -verbose -identify null:` &&
+if output=`${MAGICK} -debug trace read_write_ping_out.ff -verbose -identify null: 2> read_write_ping_trace.txt` &&
    printf '%s\n' "$output" | grep -q '^  Channel statistics:$' &&
-   printf '%s\n' "$output" | grep -q '^  Alpha:'; then
+   printf '%s\n' "$output" | grep -q '^  Alpha:' &&
+   grep -qF 'signature.c/SignatureImage/' read_write_ping_trace.txt; then
   echo "ok"
 else
   echo "not ok # verbose identification of a decoded image"
 fi
-rm -f read_write_ping_out.ff
+rm -f read_write_ping_out.ff read_write_ping_trace.txt
 :
