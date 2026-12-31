@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..7"
 
 for format in DPX EXR JNG PFM PHM
 do
@@ -30,5 +30,13 @@ do
   actual=`${MAGICK} $format:cmyk_out.img -fuzz 2% -fill black +opaque red \
     -scale 1x1 -format '%[fx:r>0.9&&g<0.1&&b<0.1]' info:-`
   [ "X$actual" = "X1" ] && echo "ok" || echo "not ok # $format: $actual"
+done
+
+# Paper without ink is white, also as PGM.
+for compress in Undefined None
+do
+  actual=`${MAGICK} -size 8x8 xc:'cmyk(0,0,0,0)' -compress $compress pgm:- |
+    ${MAGICK} pgm:- -format '%[fx:mean]' info:-`
+  [ "X$actual" = "X1" ] && echo "ok" || echo "not ok # PGM: $actual"
 done
 :
