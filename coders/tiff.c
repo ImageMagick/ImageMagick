@@ -2158,12 +2158,11 @@ static Image *ReadTIFFImageInternal(const ImageInfo *image_info,MagickBooleanTyp
       method=ReadGenericMethod;
     if (image->compression == JPEGCompression)
       {
-        if ((photometric == PHOTOMETRIC_SEPARATED) &&
-            (method == ReadStripMethod) && (compress_tag != COMPRESSION_OJPEG))
-          method=GetJPEGMethod(image,tiff,bits_per_sample,samples_per_pixel);
+        if (compress_tag == COMPRESSION_OJPEG)
+          method=ReadGenericMethod;
         else
-          if ((method != ReadStripMethod) || (compress_tag == COMPRESSION_OJPEG))
-            method=ReadGenericMethod;
+          if ((photometric == PHOTOMETRIC_SEPARATED) && (method == ReadStripMethod))
+            method=GetJPEGMethod(image,tiff,bits_per_sample,samples_per_pixel);
       }
 #if defined(WORDS_BIGENDIAN)
     (void) SetQuantumEndian(image,quantum_info,MSBEndian);
