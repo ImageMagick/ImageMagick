@@ -119,6 +119,7 @@ TESTS_TESTS = \
   tests/cli/options/region.tap \
   tests/cli/coders/svg.tap \
   tests/cli/options/retinex.tap \
+  tests/cli/coders/raw.tap \
   tests/cli/coders/rla.tap \
   tests/cli/options/sample.tap \
   tests/cli/options/sketch.tap \

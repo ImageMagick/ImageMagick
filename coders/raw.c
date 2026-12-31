@@ -43,7 +43,9 @@
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/cache.h"
+#include "MagickCore/channel.h"
 #include "MagickCore/colorspace.h"
+#include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
@@ -483,7 +485,7 @@ static MagickBooleanType WriteRAWImage(const ImageInfo *image_info,Image *image,
   status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
   if (status == MagickFalse)
     return(status);
-  switch (*image->magick)
+  switch (*image_info->magick)
   {
     case 'A':
     case 'a':
@@ -566,6 +568,13 @@ static MagickBooleanType WriteRAWImage(const ImageInfo *image_info,Image *image,
     /*
       Convert image to RAW raster pixels.
     */
+    if (((quantum_type == RedQuantum) || (quantum_type == GreenQuantum) ||
+         (quantum_type == BlueQuantum)) &&
+        (IssRGBCompatibleColorspace(image->colorspace) == MagickFalse))
+      (void) TransformImageColorspace(image,sRGBColorspace,exception);
+    if (((quantum_type == AlphaQuantum) || (quantum_type == OpacityQuantum)) &&
+        (image->alpha_trait == UndefinedPixelTrait))
+      (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowWriterException(ResourceLimitError,"MemoryAllocationFailed");
