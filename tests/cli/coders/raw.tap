@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the raw samples of one channel.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..13"
+
+# check_samples CHANNEL EXPECTED IMAGE...: the image is read as MIFF first, the
+# channel must not depend on the format of the input.
+check_samples()
+{
+  channel=$1
+  expected=$2
+  shift 2
+  sample=`LC_ALL=C ${MAGICK} "$@" miff:- |
+    LC_ALL=C ${MAGICK} miff:- -depth 8 ${channel}:- 2>/dev/null |
+    od -An -tx1 | tr -d ' \n'`
+  if [ "X$sample" = "X$expected" ]; then
+    echo "ok"
+  else
+    echo "not ok # $channel $*: $sample, expected $expected"
+  fi
+}
+
+check_samples R c80a -size 1x1 'xc:rgb(200,100,50)' 'xc:rgb(10,20,30)'
+check_samples G 6414 -size 1x1 'xc:rgb(200,100,50)' 'xc:rgb(10,20,30)'
+check_samples B 321e -size 1x1 'xc:rgb(200,100,50)' 'xc:rgb(10,20,30)'
+check_samples A 33 -size 1x1 'xc:rgba(200,100,50,0.2)'
+check_samples O cc -size 1x1 'xc:rgba(200,100,50,0.2)'
+check_samples C 33 -size 1x1 'xc:cmyk(20%,40%,60%,80%)'
+check_samples M 66 -size 1x1 'xc:cmyk(20%,40%,60%,80%)'
+check_samples Y 99 -size 1x1 'xc:cmyk(20%,40%,60%,80%)'
+check_samples K cc -size 1x1 'xc:cmyk(20%,40%,60%,80%)'
+# An image without an alpha channel is opaque.
+check_samples A ff -size 1x1 'xc:rgb(200,100,50)'
+check_samples O 00 -size 1x1 'xc:rgb(200,100,50)'
+# The red channel of CMYK images is not cyan.
+check_samples R ff -size 1x1 'xc:cmyk(0%,100%,100%,0%)'
+check_samples G 00 -size 1x1 'xc:cmyk(0%,100%,100%,0%)'
+:
