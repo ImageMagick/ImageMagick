@@ -3163,6 +3163,18 @@ MagickExport MagickBooleanType SetImageInfo(ImageInfo *image_info,
       */
       sans_exception=AcquireExceptionInfo();
       magic_info=GetMagicInfo(magick,(size_t) count,sans_exception);
+      if ((magic_info != (const MagicInfo *) NULL) &&
+          (LocaleCompare(GetMagicName(magic_info),"TIFF") == 0) &&
+          (count >= 132) && (memcmp(magick+128,"DICM",4) == 0) &&
+          ((magick_info == (const MagickInfo *) NULL) ||
+           (LocaleCompare(magick_info->magick_module,"TIFF") != 0)))
+        {
+          /*
+            DICOM with a TIFF header in its preamble.
+          */
+          (void) memset(magick,0,128);
+          magic_info=GetMagicInfo(magick,(size_t) count,sans_exception);
+        }
       magick=(unsigned char *) RelinquishMagickMemory(magick);
       if ((magic_info != (const MagicInfo *) NULL) &&
           (GetMagicName(magic_info) != (char *) NULL))
