@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..14"
+echo "1..16"
 
 many=''
 i=1
@@ -39,7 +39,8 @@ rm -f mpc_meta_out.mpc mpc_meta_out.cache
 (
 checksum()
 {
-  ${MAGICK} "$@" -depth 16 txt:- | cksum
+  # Apply the mask to the requested operation, not to the depth conversion.
+  ${MAGICK} "$@" +write-mask -depth 16 txt:- | cksum
 }
 
 check()
@@ -71,10 +72,24 @@ ${MAGICK} mpc_rgb.miff -read-mask mpc_gradient.miff \
   -write-mask mpc_gradient.miff mpc_out.mpc
 check "read and write masks" "`checksum mpc_out.mpc`" "`checksum mpc_rgb.miff`"
 for mask in read write; do
-  check "restored ${mask} mask" \
-    "`${MAGICK} mpc_out.mpc -channel-fx ${mask}mask -depth 16 gray:- | cksum`" \
-    "`${MAGICK} mpc_gradient.miff -depth 16 gray:- | cksum`"
+  if ${MAGICK} mpc_rgb.miff -read-mask mpc_gradient.miff \
+      -write-mask mpc_gradient.miff -channel-fx ${mask}mask +write-mask \
+      -depth 16 gray:- > mpc_mask_before.gray &&
+     ${MAGICK} mpc_out.mpc -channel-fx ${mask}mask +write-mask \
+      -depth 16 gray:- > mpc_mask_after.gray &&
+     ${MAGICK} mpc_gradient.miff -depth 16 gray:- > mpc_mask_expected.gray; then
+    check "restored ${mask} mask" \
+      "`cksum < mpc_mask_after.gray`" "`cksum < mpc_mask_before.gray`"
+    # Allow one 16-bit level of rounding when converting the gradient to a mask.
+    actual=`${MAGICK} compare -size 23x17 -depth 16 -metric AE -fuzz 0.002% \
+      gray:mpc_mask_after.gray gray:mpc_mask_expected.gray null: 2>&1`
+    check "${mask} mask matches gradient" "$actual" "0 (0)"
+  else
+    echo "not ok # restored ${mask} mask: extraction failed"
+    echo "not ok # ${mask} mask matches gradient: extraction failed"
+  fi
 done
+rm -f mpc_mask_expected.gray mpc_mask_before.gray mpc_mask_after.gray
 
 # A restored write mask still protects the pixels.
 ${MAGICK} mpc_rgb.miff -write-mask mpc_gradient.miff mpc_out.mpc
