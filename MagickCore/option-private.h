@@ -22,6 +22,30 @@
 extern "C" {
 #endif
 
+static inline MagickBooleanType IsMinimumDelayOption(
+  const ImageInfo *image_info)
+{
+  const char
+    *option;
+
+  GeometryInfo
+    geometry_info;
+
+  MagickStatusType
+    flags;
+
+  /*
+    A minimum with a tick rate, AcquireImage() has set it for a new image.
+  */
+  option=GetImageOption(image_info,"delay");
+  if (option == (const char *) NULL)
+    return(MagickFalse);
+  flags=ParseGeometry(option,&geometry_info);
+  if (((flags & LessValue) != 0) && ((flags & SigmaValue) != 0))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
 #if defined(__cplusplus) || defined(c_plusplus)
 }
 #endif

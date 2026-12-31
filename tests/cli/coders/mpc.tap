@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..16"
+echo "1..19"
 
 many=''
 i=1
@@ -34,6 +34,17 @@ else
   echo "not ok # 40 meta channels: write failed"
 fi
 rm -f mpc_meta_out.mpc mpc_meta_out.cache
+
+# A single image can have a delay without a tick rate, or the other way around.
+for delays in '40 200x1000>' '0x25 200x1000<' '0x25 20x100<'; do
+  actual=`${MAGICK} -size 1x1 -delay "${delays% *}" xc:red \
+      mpc_delay_out.mpc && \
+    ${MAGICK} -delay "${delays#* }" mpc_delay_out.mpc mpc_delay_out.gif && \
+    ${MAGICK} mpc_delay_out.gif -format '%T' info:`
+  [ "X$actual" = "X20" ] && echo "ok" || echo "not ok # $delays: $actual"
+done
+rm -f mpc_delay_out.mpc mpc_delay_out.cache mpc_delay_out.gif
+
 :
 
 (

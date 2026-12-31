@@ -1105,6 +1105,7 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
             while (ReadBlobBlock(image,buffer) != 0) ;
             meta_image->dispose=(DisposeType) ((buffer[0] >> 2) & 0x07);
             meta_image->delay=((size_t) buffer[2] << 8) | buffer[1];
+            meta_image->ticks_per_second=100;
             if ((ssize_t) (buffer[0] & 0x01) == 0x01)
               opacity=(ssize_t) buffer[3];
             break;
@@ -1304,7 +1305,6 @@ static Image *ReadGIFImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->colors++;
     else if (opacity > (ssize_t) image->colors)
       opacity=(-1);
-    image->ticks_per_second=100;
     image->alpha_trait=opacity >= 0 ? BlendPixelTrait : UndefinedPixelTrait;
     if ((image->columns == 0) || (image->rows == 0))
       ThrowGIFException(CorruptImageError,"NegativeOrZeroImageSize");

@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..12"
+echo "1..15"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -144,6 +144,16 @@ else
   echo "not ok # 40 meta channels: write failed"
 fi
 rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
+
+# A single image can have a delay without a tick rate, or the other way around.
+for delays in '40 200x1000>' '0x25 200x1000<' '0x25 20x100<'; do
+  actual=`${MAGICK} -size 1x1 -delay "${delays% *}" xc:red \
+      miff_delay_out.miff && \
+    ${MAGICK} -delay "${delays#* }" miff_delay_out.miff miff_delay_out.gif && \
+    ${MAGICK} miff_delay_out.gif -format '%T' info:`
+  [ "X$actual" = "X20" ] && echo "ok" || echo "not ok # $delays: $actual"
+done
+rm -f miff_delay_out.miff miff_delay_out.gif
 
 rm -f "$pipe_direct_output" "$pipe_stdout_output" \
   "$pipe_direct_error" "$pipe_stdout_error"

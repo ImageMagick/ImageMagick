@@ -63,6 +63,7 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/option-private.h"
 #include "MagickCore/pixel-private.h"
 #include "MagickCore/profile-private.h"
 #include "MagickCore/property.h"
@@ -171,6 +172,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
     *profiles;
 
   MagickBooleanType
+    has_delay,
     status;
 
   MagickOffsetType
@@ -187,7 +189,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
 
   ssize_t
     count,
-    i;
+    i,
+    ticks_per_second;
 
   StringInfo
     *nonce;
@@ -227,6 +230,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
     /*
       Decode image header;  header terminates one character beyond a ':'.
     */
+    has_delay=MagickFalse;
+    ticks_per_second=UndefinedTicksPerSecond;
     SetGeometryInfo(&geometry_info);
     *id='\0';
     profiles=(LinkedListInfo *) NULL;
@@ -478,6 +483,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (LocaleCompare(keyword,"delay") == 0)
                   {
                     image->delay=StringToUnsignedLong(options);
+                    has_delay=MagickTrue;
                     break;
                   }
                 if (LocaleCompare(keyword,"depth") == 0)
@@ -767,7 +773,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
               {
                 if (LocaleCompare(keyword,"ticks-per-second") == 0)
                   {
-                    image->ticks_per_second=(ssize_t) StringToLong(options);
+                    ticks_per_second=(ssize_t) StringToLong(options);
                     break;
                   }
                 if (LocaleCompare(keyword,"tile-offset") == 0)
@@ -852,6 +858,10 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
         ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
       }
     (void) ReadBlobByte(image);
+    if ((has_delay != MagickFalse) ||
+        ((ticks_per_second != UndefinedTicksPerSecond) &&
+         (IsMinimumDelayOption(image_info) == MagickFalse)))
+      image->ticks_per_second=ticks_per_second;
     /*
       Verify that required image information is defined.
     */

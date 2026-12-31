@@ -18,13 +18,36 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..13"
 
 # Frame delays are rounded to the nearest 1/100 second.
 delays=`${MAGICK} -size 1x1 -delay 17x1000 xc:red -delay 1x60 xc:lime \
   -delay 33x1000 xc:blue -delay 7x100 xc:white gif_delay_out.gif && \
   ${MAGICK} gif_delay_out.gif -format '%T ' info:-`
 [ "X$delays" = "X2 2 3 7 " ] && echo "ok" || echo "not ok # $delays"
+
+# A delay limit compares durations, not the ticks of two different tick rates.
+${MAGICK} -size 1x1 -delay 10 xc:red -delay 40 xc:blue gif_delay_out.gif
+for limit in '200x1000>' '200x1000<'; do
+  case "$limit" in
+    *'>') expected="10 20 " ;;
+    *) expected="20 40 " ;;
+  esac
+  delays=`${MAGICK} -delay "$limit" gif_delay_out.gif gif_limit_out.gif && \
+    ${MAGICK} gif_limit_out.gif -format '%T ' info:-`
+  [ "X$delays" = "X$expected" ] && echo "ok" || echo "not ok # $limit: $delays"
+  delays=`${MAGICK} gif_delay_out.gif -set delay "$limit" gif_limit_out.gif && \
+    ${MAGICK} gif_limit_out.gif -format '%T ' info:-`
+  [ "X$delays" = "X$expected" ] && echo "ok" || echo "not ok # $limit: $delays"
+done
+
+# A GIF frame without a delay gets the minimum delay.
+printf 'GIF87a\001\000\001\000\200\000\000\377\377\377\000\000\000,\000\000\000\000\001\000\001\000\000\002\002D\001\000;' \
+  > gif_delay_out.gif
+delays=`${MAGICK} -delay '200x1000<' gif_delay_out.gif gif_limit_out.gif && \
+  ${MAGICK} gif_limit_out.gif -format '%T ' info:-`
+[ "X$delays" = "X20 " ] && echo "ok" || echo "not ok # $delays"
+rm -f gif_delay_out.gif gif_limit_out.gif
 
 # Read-only streams may be flushed before EOF when probing a file with
 # trailing data.

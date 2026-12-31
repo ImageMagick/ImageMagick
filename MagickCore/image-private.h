@@ -250,6 +250,42 @@ static inline double DegreesToRadians(const double degrees)
   return((double) (MagickPI*degrees/180.0));
 }
 
+static inline void LimitImageDelay(Image *image,const size_t delay,
+  const ssize_t ticks_per_second,const MagickStatusType flags)
+{
+  double
+    image_delay,
+    limit;
+
+  /*
+    Compare durations, the limit can have a different tick rate.
+  */
+  image_delay=(double) image->delay*ticks_per_second;
+  limit=(double) delay;
+  if (image->ticks_per_second > 0)
+    limit*=image->ticks_per_second;
+  if ((flags & GreaterValue) != 0)
+    {
+      if (image_delay <= limit)
+        return;
+    }
+  else
+    if (image_delay >= limit)
+      return;
+  limit/=ticks_per_second;
+  if ((image->ticks_per_second > 0) && (limit == floor(limit)) &&
+      (limit < (double) MAGICK_SSIZE_MAX))
+    {
+      /*
+        The limit is exact in the tick rate of the image.
+      */
+      image->delay=CastDoubleToSizeT(limit);
+      return;
+    }
+  image->delay=delay;
+  image->ticks_per_second=ticks_per_second;
+}
+
 static inline MagickBooleanType IsValidFormatSpecifier(const char *start,
   const char *end)
 {

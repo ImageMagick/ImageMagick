@@ -60,6 +60,7 @@
 #include "MagickCore/geometry.h"
 #include "MagickCore/histogram.h"
 #include "MagickCore/image.h"
+#include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
 #include "MagickCore/locale-private.h"
 #include "MagickCore/list.h"
@@ -4679,6 +4680,15 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
           delay=CastDoubleToSsizeT(floor(geometry_info.rho+0.5));
           if (delay < 0)
             delay=0;
+          ticks_per_second=0;
+          if ((flags & SigmaValue) != 0)
+            ticks_per_second=CastDoubleToSsizeT(floor(geometry_info.sigma+0.5));
+          if (((flags & (GreaterValue | LessValue)) != 0) &&
+              (ticks_per_second > 0))
+            {
+              LimitImageDelay(image,(size_t) delay,ticks_per_second,flags);
+              return(MagickTrue);
+            }
           if ((flags & GreaterValue) != 0)
             {
               if (image->delay > (size_t) delay)
@@ -4692,13 +4702,8 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
               }
             else
               image->delay=(size_t) delay;
-          if ((flags & SigmaValue) != 0)
-            {
-              ticks_per_second=CastDoubleToSsizeT(floor(
-                geometry_info.sigma+0.5));
-              if (ticks_per_second > 0)
-                image->ticks_per_second=ticks_per_second;
-            }
+          if (ticks_per_second > 0)
+            image->ticks_per_second=ticks_per_second;
           return(MagickTrue);
         }
       if (LocaleCompare("delay_units",property) == 0)

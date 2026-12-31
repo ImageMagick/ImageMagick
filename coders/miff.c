@@ -66,6 +66,7 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/option.h"
+#include "MagickCore/option-private.h"
 #include "MagickCore/pixel.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/profile-private.h"
@@ -439,6 +440,7 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
 #endif
 
   MagickBooleanType
+    has_delay,
     status;
 
   PixelInfo
@@ -466,6 +468,7 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
   ssize_t
     count,
     i,
+    ticks_per_second,
     y;
 
   unsigned char
@@ -512,6 +515,8 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
     /*
       Decode image header;  header terminates one character beyond a ':'.
     */
+    has_delay=MagickFalse;
+    ticks_per_second=UndefinedTicksPerSecond;
     SetGeometryInfo(&geometry_info);
     length=MagickPathExtent;
     options=AcquireString((char *) NULL);
@@ -753,6 +758,7 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
                 if (LocaleCompare(keyword,"delay") == 0)
                   {
                     image->delay=StringToUnsignedLong(options);
+                    has_delay=MagickTrue;
                     break;
                   }
                 if (LocaleCompare(keyword,"depth") == 0)
@@ -1048,7 +1054,7 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
               {
                 if (LocaleCompare(keyword,"ticks-per-second") == 0)
                   {
-                    image->ticks_per_second=(ssize_t) StringToLong(options);
+                    ticks_per_second=(ssize_t) StringToLong(options);
                     break;
                   }
                 if (LocaleCompare(keyword,"tile-offset") == 0)
@@ -1149,6 +1155,10 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
         break;
       }
     (void) ReadBlobByte(image);
+    if ((has_delay != MagickFalse) ||
+        ((ticks_per_second != UndefinedTicksPerSecond) &&
+         (IsMinimumDelayOption(image_info) == MagickFalse)))
+      image->ticks_per_second=ticks_per_second;
     /*
       Verify that required image information is defined.
     */
