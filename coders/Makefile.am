@@ -1565,7 +1565,7 @@ coders_xc_la_LIBADD        = $(MAGICKCORE_LIBS)
 coders_xcf_la_SOURCES      = coders/xcf.c
 coders_xcf_la_CPPFLAGS     = $(MAGICK_CODER_CPPFLAGS)
 coders_xcf_la_LDFLAGS      = $(MODULECOMMONFLAGS)
-coders_xcf_la_LIBADD       = $(MAGICKCORE_LIBS)
+coders_xcf_la_LIBADD       = $(MAGICKCORE_LIBS) $(ZLIB_LIBS)
 
 # XPM coder module
 coders_xpm_la_SOURCES      = coders/xpm.c
