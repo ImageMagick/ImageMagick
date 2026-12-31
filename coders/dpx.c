@@ -1513,6 +1513,8 @@ static MagickBooleanType WriteDPXImage(const ImageInfo *image_info,Image *image,
     }
   if (image->colorspace == CMYKColorspace)
     (void) TransformImageColorspace(image,sRGBColorspace,exception);
+  if (image->depth > 32)
+    image->depth=32;
   if ((IsYCbCrCompatibleColorspace(image->colorspace) != MagickFalse) &&
       ((horizontal_factor == 2) || (vertical_factor == 2)))
     if ((image->columns % 2) != 0)
