@@ -91,6 +91,7 @@ TESTS_TESTS = \
   tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
   tests/cli/coders/mat.tap \
+  tests/cli/coders/mpc-mask.tap \
   tests/cli/options/mask.tap \
   tests/cli/options/mean-shift.tap \
   tests/cli/meta-channels.tap \

@@ -79,6 +79,8 @@
   Define declarations.
 */
 #define MagickPixelCacheNonce  "MagickPixelCache"
+#define MaskChannels  \
+  (ReadMaskChannel | WriteMaskChannel | CompositeMaskChannel)
 
 /*
   Forward declarations.
@@ -180,7 +182,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
   size_t
     depth,
     extent,
-    length;
+    length,
+    number_channels;
 
   ssize_t
     count,
@@ -232,6 +235,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
     nonce=StringToStringInfo(MagickPixelCacheNonce);
     signature=GetMagickSignature(nonce);
     nonce=DestroyStringInfo(nonce);
+    number_channels=0;
     image->depth=8;
     image->compression=NoCompression;
     while ((c != EOF) && (isgraph((int) ((unsigned char) c)) != 0) &&
@@ -565,6 +569,24 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                     signature=(unsigned int) StringToUnsignedLong(options);
                     break;
                   }
+                if (LocaleCompare(keyword,"mask-channels") == 0)
+                  {
+                    image->channels=(ChannelType) (strtoull(options,
+                      (char **) NULL,16) & (unsigned long long) MaskChannels);
+                    break;
+                  }
+                if (LocaleCompare(keyword,"mask-trait") == 0)
+                  {
+                    ssize_t
+                      mask_trait;
+
+                    mask_trait=ParseCommandOption(MagickPixelTraitOptions,
+                      MagickFalse,options);
+                    if (mask_trait < 0)
+                      break;
+                    image->mask_trait=(PixelTrait) mask_trait;
+                    break;
+                  }
                 if (LocaleCompare(keyword,"mattecolor") == 0)
                   {
                     (void) QueryColorCompliance(options,AllCompliance,
@@ -597,6 +619,7 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (LocaleCompare(keyword,"number-channels") == 0)
                   {
                     image->number_channels=StringToUnsignedLong(options);
+                    number_channels=image->number_channels;
                     break;
                   }
                 if (LocaleCompare(keyword,"number-meta-channels") == 0)
@@ -1078,6 +1101,15 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
         status=SetImageExtent(image,image->columns,image->rows,exception);
         ThrowReaderException(CacheError,"UnableToPersistPixelCache");
       }
+    if ((number_channels != 0) &&
+        (number_channels != GetPixelChannels(image)))
+      {
+        /*
+          The pixel stride does not match the header, e.g. a cache with mask
+          channels from a release that did not record them.
+        */
+        ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+      }
     if (EOFBlob(image) != MagickFalse)
       {
         ThrowFileException(exception,CorruptImageError,"UnexpectedEndOfFile",
@@ -1284,6 +1316,17 @@ static MagickBooleanType WriteMPCImage(const ImageInfo *image_info,Image *image,
       (double) image->number_channels,(double) image->number_meta_channels,
       (unsigned long long) image->channel_mask);
     (void) WriteBlobString(image,buffer);
+    if ((image->channels & MaskChannels) != 0)
+      {
+        /*
+          Mask channels are part of the pixel cache: note which are present.
+        */
+        (void) FormatLocaleString(buffer,MagickPathExtent,
+          "mask-channels=0x%llx mask-trait=%s\n",(unsigned long long)
+          (image->channels & MaskChannels),CommandOptionToMnemonic(
+          MagickPixelTraitOptions,(ssize_t) image->mask_trait));
+        (void) WriteBlobString(image,buffer);
+      }
     (void) FormatLocaleString(buffer,MagickPathExtent,
       "columns=%.17g rows=%.17g depth=%.17g\n",(double) image->columns,
       (double) image->rows,(double) image->depth);

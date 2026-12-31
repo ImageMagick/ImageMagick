@@ -1,0 +1,71 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for pixel masks in the MPC format.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..13"
+
+checksum()
+{
+  ${MAGICK} "$@" -depth 16 txt:- | cksum
+}
+
+check()
+{
+  [ "X$2" = "X$3" ] && echo "ok" || {
+    echo "not ok"
+    echo "# $1: expected '$3', got '$2'"
+  }
+}
+
+${MAGICK} -size 23x17 gradient:red-blue -depth 16 mpc_rgb.miff
+${MAGICK} -size 23x17 gradient: mpc_gradient.miff
+${MAGICK} mpc_rgb.miff mpc_gradient.miff -compose CopyAlpha -composite \
+  mpc_alpha.miff
+${MAGICK} mpc_rgb.miff -colorspace CMYK mpc_cmyk.miff
+${MAGICK} mpc_rgb.miff -colorspace Gray mpc_gray.miff
+
+for image in rgb alpha cmyk gray; do
+  for mask in read write; do
+    # The pixels survive the round trip.
+    ${MAGICK} mpc_${image}.miff -${mask}-mask mpc_gradient.miff mpc_out.mpc
+    check "${image} ${mask}-mask" "`checksum mpc_out.mpc`" \
+      "`checksum mpc_${image}.miff`"
+  done
+done
+
+# The masks survive the round trip too.
+${MAGICK} mpc_rgb.miff -read-mask mpc_gradient.miff \
+  -write-mask mpc_gradient.miff mpc_out.mpc
+check "read and write masks" "`checksum mpc_out.mpc`" "`checksum mpc_rgb.miff`"
+for mask in read write; do
+  check "restored ${mask} mask" \
+    "`${MAGICK} mpc_out.mpc -channel-fx ${mask}mask -depth 16 gray:- | cksum`" \
+    "`${MAGICK} mpc_gradient.miff -depth 16 gray:- | cksum`"
+done
+
+# A restored write mask still protects the pixels.
+${MAGICK} mpc_rgb.miff -write-mask mpc_gradient.miff mpc_out.mpc
+check "restored mask is active" "`checksum mpc_out.mpc -negate`" \
+  "`checksum mpc_rgb.miff -write-mask mpc_gradient.miff -negate`"
+
+# Later images in the same file stay aligned.
+${MAGICK} '(' mpc_rgb.miff -write-mask mpc_gradient.miff ')' mpc_cmyk.miff \
+  mpc_out.mpc
+check "image list" "`checksum 'mpc_out.mpc[1]'`" "`checksum mpc_cmyk.miff`"
+:
