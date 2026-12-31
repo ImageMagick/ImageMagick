@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..18"
+echo "1..6"
 
 # RGB, alpha, and two meta channels.
 meta_source="xc:gray(10%) xc:gray(20%) xc:gray(30%) xc:gray(40%) xc:gray(50%) xc:gray(60%)"
@@ -40,48 +40,6 @@ check()
 }
 
 expect='26,51,77,102,128,153'
-${MAGICK} -size 3x2 gradient: meta_mask.miff
-for format in miff tif; do
-  # An active channel mask must not change what is written.
-  ${MAGICK} meta_source.miff -channel R meta_out.${format}
-  check "${format} -channel" "`samples meta_out.${format}`" "${expect}"
-
-  # A pixel mask is not a meta channel.
-  ${MAGICK} meta_source.miff -write-mask meta_mask.miff meta_out.${format}
-  check "${format} -write-mask" "`samples meta_out.${format}`" "${expect}"
-
-  # A colormapped image keeps its meta channels.
-  ${MAGICK} meta_source.miff -colors 4 meta_out.${format}
-  last=`samples meta_out.${format}`
-  check "${format} colormap" "${last#*,*,*,}" '102,128,153'
-
-  # A gray-valued sRGB image keeps its meta channels.
-  ${MAGICK} -size 3x2 'xc:gray(20%)' 'xc:gray(20%)' 'xc:gray(20%)' \
-    'xc:gray(40%)' 'xc:gray(60%)' -set colorspace sRGB -combine -depth 8 \
-    meta_out.${format}
-  check "${format} gray" "`samples meta_out.${format}`" '51,51,51,102,153'
-done
-
-# Forty meta channels survive a round trip.
-i=1
-many=''
-last=''
-while [ $i -le 44 ]; do
-  many="${many} xc:gray(${i}%)"
-  i=`expr $i + 1`
-done
-for format in miff mpc tif; do
-  ${MAGICK} -size 3x2 ${many} -set colorspace sRGB -combine -depth 8 \
-    meta_out.${format}
-  last=`samples meta_out.${format}`
-  check "${format} 40 meta channels" "${last##*,}" '112'
-done
-
-# Each PSD channel has its own planes.
-${MAGICK} meta_source.miff meta_out.psd
-last=`samples 'meta_out.psd[0]'`
-check "psd" "${last#*,*,*,*,}" '128,153'
-
 check "-channel meta" "`samples meta_source.miff -channel meta -negate`" \
   '26,51,77,102,127,153'
 check "-white-threshold" "`samples meta_source.miff -white-threshold 55%`" \

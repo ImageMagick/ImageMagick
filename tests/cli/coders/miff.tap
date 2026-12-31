@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..7"
+echo "1..12"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -93,6 +93,57 @@ for size in 1x2 5x5; do
   fi
 done
 rm -f miff_lzma_out.miff
+
+# Meta channels survive different MIFF image configurations.
+rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
+${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
+  'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+  -set colorspace sRGB -combine -depth 8 miff_meta_source.miff
+${MAGICK} -size 3x2 gradient: miff_meta_mask.miff
+
+if ${MAGICK} miff_meta_source.miff -channel R miff_meta_out.miff; then
+  actual=`${MAGICK} miff_meta_out.miff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X26,51,77,102,128,153" ] && echo "ok" || echo "not ok # channel mask: $actual"
+else
+  echo "not ok # channel mask: write failed"
+fi
+
+if ${MAGICK} miff_meta_source.miff -write-mask miff_meta_mask.miff miff_meta_out.miff; then
+  actual=`${MAGICK} miff_meta_out.miff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X26,51,77,102,128,153" ] && echo "ok" || echo "not ok # write mask: $actual"
+else
+  echo "not ok # write mask: write failed"
+fi
+
+if ${MAGICK} miff_meta_source.miff -colors 4 miff_meta_out.miff; then
+  actual=`${MAGICK} miff_meta_out.miff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${actual#*,*,*,}" = "X102,128,153" ] && echo "ok" || echo "not ok # colormap: $actual"
+else
+  echo "not ok # colormap: write failed"
+fi
+
+if ${MAGICK} -size 3x2 'xc:gray(20%)' 'xc:gray(20%)' 'xc:gray(20%)' \
+    'xc:gray(40%)' 'xc:gray(60%)' -set colorspace sRGB -combine -depth 8 \
+    miff_meta_out.miff; then
+  actual=`${MAGICK} miff_meta_out.miff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X51,51,51,102,153" ] && echo "ok" || echo "not ok # gray: $actual"
+else
+  echo "not ok # gray: write failed"
+fi
+
+many=''
+i=1
+while [ $i -le 44 ]; do
+  many="${many} xc:gray(${i}%)"
+  i=`expr $i + 1`
+done
+if ${MAGICK} -size 3x2 ${many} -set colorspace sRGB -combine -depth 8 miff_meta_out.miff; then
+  actual=`${MAGICK} miff_meta_out.miff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${actual##*,}" = "X112" ] && echo "ok" || echo "not ok # 40 meta channels: $actual"
+else
+  echo "not ok # 40 meta channels: write failed"
+fi
+rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
 
 rm -f "$pipe_direct_output" "$pipe_stdout_output" \
   "$pipe_direct_error" "$pipe_stdout_error"

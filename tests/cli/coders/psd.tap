@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..46"
+echo "1..47"
 
 # Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
 case `${MAGICK} -version | head -n 1` in
@@ -147,4 +147,16 @@ mode() {
 }
 mode MinusSrc white 10
 mode Divide 'gray(10%)' 50
+
+# Each PSD channel has its own planes.
+if ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
+    'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+    -set colorspace sRGB -combine -depth 8 psd_meta_source_out.miff &&
+    ${MAGICK} psd_meta_source_out.miff psd_meta_out.psd; then
+  meta_actual=`${MAGICK} 'psd_meta_out.psd[0]' -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${meta_actual#*,*,*,*,}" = "X128,153" ] && echo "ok" || echo "not ok # psd channels: $meta_actual"
+else
+  echo "not ok # psd channels: write failed"
+fi
+rm -f psd_meta_source_out.miff psd_meta_out.psd
 :

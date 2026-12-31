@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*TIFF\*?[[:space:]]+(TIFF[[:s
   echo "1..0 # SKIP TIFF coder unavailable"
   exit 0
 fi
-echo "1..4"
+echo "1..9"
 
 ${MAGICK} -size 100x100 xc:white -alpha set -colorspace gray \
   -threshold 50% -compress group4 tiff_group4_alpha.tiff &&
@@ -91,6 +91,57 @@ pixel=`${MAGICK} tiff_planes_gray_out.tiff -depth 8 graya:- | od -An -tu1`
 tiff_planes 2 1 0 0 10 20 30 40 > tiff_planes_meta_out.tiff
 pixel=`${MAGICK} tiff_planes_meta_out.tiff -depth 8 rgb:- | od -An -tu1`
 [ "X`echo $pixel`" = "X10 20 30" ] && echo "ok" || echo "not ok"
+
+# Meta channels survive different TIFF image configurations.
+rm -f tiff_meta_source.miff tiff_meta_mask.miff tiff_meta_out.tiff
+${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
+  'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+  -set colorspace sRGB -combine -depth 8 tiff_meta_source.miff
+${MAGICK} -size 3x2 gradient: tiff_meta_mask.miff
+
+if ${MAGICK} tiff_meta_source.miff -channel R tiff_meta_out.tiff; then
+  actual=`${MAGICK} tiff_meta_out.tiff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X26,51,77,102,128,153" ] && echo "ok" || echo "not ok # channel mask: $actual"
+else
+  echo "not ok # channel mask: write failed"
+fi
+
+if ${MAGICK} tiff_meta_source.miff -write-mask tiff_meta_mask.miff tiff_meta_out.tiff; then
+  actual=`${MAGICK} tiff_meta_out.tiff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X26,51,77,102,128,153" ] && echo "ok" || echo "not ok # write mask: $actual"
+else
+  echo "not ok # write mask: write failed"
+fi
+
+if ${MAGICK} tiff_meta_source.miff -colors 4 tiff_meta_out.tiff; then
+  actual=`${MAGICK} tiff_meta_out.tiff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${actual#*,*,*,}" = "X102,128,153" ] && echo "ok" || echo "not ok # colormap: $actual"
+else
+  echo "not ok # colormap: write failed"
+fi
+
+if ${MAGICK} -size 3x2 'xc:gray(20%)' 'xc:gray(20%)' 'xc:gray(20%)' \
+    'xc:gray(40%)' 'xc:gray(60%)' -set colorspace sRGB -combine -depth 8 \
+    tiff_meta_out.tiff; then
+  actual=`${MAGICK} tiff_meta_out.tiff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X$actual" = "X51,51,51,102,153" ] && echo "ok" || echo "not ok # gray: $actual"
+else
+  echo "not ok # gray: write failed"
+fi
+
+many=''
+i=1
+while [ $i -le 44 ]; do
+  many="${many} xc:gray(${i}%)"
+  i=`expr $i + 1`
+done
+if ${MAGICK} -size 3x2 ${many} -set colorspace sRGB -combine -depth 8 tiff_meta_out.tiff; then
+  actual=`${MAGICK} tiff_meta_out.tiff -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${actual##*,}" = "X112" ] && echo "ok" || echo "not ok # 40 meta channels: $actual"
+else
+  echo "not ok # 40 meta channels: write failed"
+fi
+rm -f tiff_meta_source.miff tiff_meta_mask.miff tiff_meta_out.tiff
 
 rm -f tiff_group4_alpha.tiff
 :

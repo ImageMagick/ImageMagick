@@ -1,0 +1,37 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the MPC coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..1"
+
+many=''
+i=1
+while [ $i -le 44 ]; do
+  many="${many} xc:gray(${i}%)"
+  i=`expr $i + 1`
+done
+rm -f mpc_meta_out.mpc mpc_meta_out.cache
+if ${MAGICK} -size 3x2 ${many} -set colorspace sRGB -combine -depth 8 mpc_meta_out.mpc; then
+  actual=`${MAGICK} mpc_meta_out.mpc -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
+  [ "X${actual##*,}" = "X112" ] && echo "ok" || echo "not ok # 40 meta channels: $actual"
+else
+  echo "not ok # 40 meta channels: write failed"
+fi
+rm -f mpc_meta_out.mpc mpc_meta_out.cache
+:

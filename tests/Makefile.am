@@ -86,6 +86,7 @@ TESTS_TESTS = \
   tests/cli/coders/mat.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/mpc-mask.tap \
+  tests/cli/coders/mpc.tap \
   tests/cli/coders/palm.tap \
   tests/cli/coders/pam.tap \
   tests/cli/coders/pcx.tap \
