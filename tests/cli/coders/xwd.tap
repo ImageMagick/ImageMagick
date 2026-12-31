@@ -1,0 +1,56 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the XWD coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+if ! ${MAGICK} -list format | grep 'XWD\*.* rw' > /dev/null; then
+  echo "1..0 # SKIP XWD coder unsupported"
+  exit 0
+fi
+
+echo "1..2"
+
+# An 8-bit StaticGray (0) or GrayScale (1) ZPixmap with a colormap, as written
+# by netpbm's pnmtoxwd or dumped from a gray X visual, is read through its
+# colormap.
+for class in 0 1; do
+  {
+    printf '\000\000\000\145\000\000\000\007\000\000\000\002\000\000\000\010'
+    printf '\000\000\000\003\000\000\000\001\000\000\000\000\000\000\000\001'
+    printf '\000\000\000\010\000\000\000\001\000\000\000\010\000\000\000\010'
+    printf '\000\000\000\003\000\000\000\00'$class'\000\000\000\000\000\000\000\000'
+    printf '\000\000\000\000\000\000\000\010\000\000\000\002\000\000\000\002'
+    printf '\000\000\000\003\000\000\000\001\000\000\000\000\000\000\000\000'
+    printf '\000\000\000\000\000'
+    printf '\000\000\000\000\000\000\000\000\000\000\007\000'
+    printf '\000\000\000\001\377\377\377\377\377\377\007\000'
+    printf '\001\000\001'
+  } > xwd_gray_out.xwd
+  actual=`LC_ALL=C ${MAGICK} xwd:xwd_gray_out.xwd \
+    -format '%wx%h %[pixel:p{0,0}] %[pixel:p{1,0}] %[pixel:p{2,0}]' info:- 2>&1`
+  if [ "X$actual" = "X3x1 srgb(255,255,255) srgb(0,0,0) srgb(255,255,255)" ]; then
+    echo "ok - XWD 8-bit gray visual class $class"
+  else
+    echo "not ok - XWD 8-bit gray visual class $class"
+    echo "# got '$actual'"
+  fi
+done
+
+rm -f xwd_gray_out.xwd
+:

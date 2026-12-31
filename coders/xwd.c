@@ -249,7 +249,8 @@ static Image *ReadXWDImage(const ImageInfo *image_info,ExceptionInfo *exception)
     case StaticGray:
     case GrayScale:
     {
-      if (header.bits_per_pixel != 1)
+      if ((header.bits_per_pixel < 1) || (header.bits_per_pixel > 15) ||
+          ((header.bits_per_pixel != 1) && (header.colormap_entries == 0)))
         ThrowReaderException(CorruptImageError,"ImproperImageHeader");
       break;
     }
