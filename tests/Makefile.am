@@ -115,6 +115,7 @@ TESTS_TESTS = \
   tests/cli/policy.tap \
   tests/cli/property.tap \
   tests/cli/coders/ps.tap \
+  tests/cli/coders/psd-groups.tap \
   tests/cli/coders/psd.tap \
   tests/cli/reader-blob-size.tap \
   tests/cli/options/read-write.tap \
@@ -174,6 +175,7 @@ TESTS_EXTRA_DIST = \
   tests/input/bilevel.miff \
   tests/input/gray.miff \
   tests/input/gray_opacity.xcf \
+  tests/input/layer_groups.psd \
   tests/input/layer_groups.xcf \
   tests/input/layer_mask.xcf \
   tests/input/layer_modes.xcf \
