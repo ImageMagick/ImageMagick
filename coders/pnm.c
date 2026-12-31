@@ -214,10 +214,10 @@ static unsigned int PNMInteger(Image *image,CommentInfo *comment_info,
   value=0;
   while (isdigit((int) ((unsigned char) c)) != 0)
   {
-    if (value <= (unsigned int) (INT_MAX/10))
+    if (value <= (UINT_MAX/10))
       {
         value*=10;
-        if (value <= (unsigned int) (INT_MAX-(c-(int) '0')))
+        if (value <= (UINT_MAX-(unsigned int) (c-(int) '0')))
           value+=(unsigned int) (c-(int) '0');
       }
     c=ReadBlobByte(image);
