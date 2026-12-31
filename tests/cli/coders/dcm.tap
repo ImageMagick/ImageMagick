@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..9"
 
 zeros() {
   dd if=/dev/zero bs=1 count=$1 2>/dev/null
@@ -74,7 +74,7 @@ check() {
     return
   fi
   printf '\376\377\335\340\000\000\000\000' >> dcm_out.dcm
-  actual=`${MAGICK} DCM:dcm_out.dcm -depth $2 -endian MSB $3:- 2>&1 | \
+  actual=`${MAGICK} $5 DCM:dcm_out.dcm -depth $2 -endian MSB $3:- 2>&1 | \
     od -An -v -tu1 | tr -s ' \n' ' '`
   [ "X$actual" = "X $4 " ] && echo "ok" || \
     echo "not ok # $1: $actual, expected $4"
@@ -98,5 +98,41 @@ for planar in 000 001; do
     check "color, planar configuration $planar" 8 RGB \
       "1 9 1 2 9 2 3 9 3 4 9 4 5 9 5 6 7 6"
 done
+
+# 3x2 pixels with 12 of 16 bits stored, signed.  The unused bits may have the
+# sign or not: -2048 -137 136 2047 -2048 -137.
+signed() {
+  zeros 128
+  printf 'DICM\002\000\020\000UI\024\0001.2.840.10008.1.2.1\000'
+  short 002 000 001
+  short 020 000 002
+  short 021 000 003
+  short 000 001 020
+  short 001 001 014
+  short 003 001 001
+  printf '\340\177\020\000OW\000\000\014\000\000\000'
+  printf '\000\370\167\017\210\000\377\007\000\010\167\377'
+}
+signed | check "signed 12 bits" 16 GRAY \
+  "0 0 119 119 136 136 255 255 0 0 119 119"
+signed | check "signed 12 bits, window" 16 GRAY \
+  "0 0 0 0 255 255 255 255 0 0 0 0" "-define dcm:window=0x256"
+
+# Write an unsigned short element of group 0028 in big-endian order.
+big_short() {
+  printf "\\000\\050\\$1\\$2US\\000\\002\\000\\$3"
+}
+{
+  zeros 128
+  printf 'DICM\002\000\020\000UI\024\0001.2.840.10008.1.2.2\000'
+  big_short 000 002 001
+  big_short 000 020 002
+  big_short 000 021 003
+  big_short 001 000 020
+  big_short 001 001 020
+  big_short 001 003 000
+  printf '\177\340\000\020OW\000\000\000\000\000\014'
+  printf '\001\002\003\004\005\006\007\010\011\012\013\014'
+} | check "16 bits, big-endian" 16 GRAY "1 2 3 4 5 6 7 8 9 10 11 12"
 rm -f dcm_out.dcm
 :
