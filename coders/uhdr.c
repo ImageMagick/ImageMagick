@@ -1766,7 +1766,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,Image *image
     images, so there is no need to convert the pixels to raw intents.
   */
   intent_count=(preserve_gainmap != MagickFalse) ? 0 : (ssize_t) image_count;
-  for (i=0; i < intent_count; i++)
+  for (i=0; i < (ssize_t) intent_count; i++)
   {
     /* Classify image as hdr/sdr intent basing on depth */
     int
