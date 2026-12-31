@@ -33,7 +33,7 @@ check_pixels()
     echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
 }
 
-echo "1..11"
+echo "1..14"
 # RLE with a float opacity of 0.5 following its legacy value of 127.
 check_pixels '128 64 64' "${rgb}[1]" -format "$alphas"
 # No layer opacity or stored alpha on the white background.
@@ -58,3 +58,15 @@ check_pixels '10x10 40x30+28+18' "${offsets}[1]" -format '%wx%h %g'
 check_pixels '40x30 40x30+0+0 100 100 100 0' "$offsets" -background none \
   -flatten -format '%wx%h %g %[fx:round(100*p{19,20}.r)] %[fx:round(100*p{37,27}.g)] %[fx:round(100*p{0,29}.b)] %[fx:round(100*p{39,0}.a)]'
 check_pixels '40x30 40x30 40x30 ' "$offsets" -coalesce -format '%wx%h '
+# On white: a hidden group with a red layer, a blue group with an opacity of 50%
+# in the third pixel, a green group with a mask that hides the first pixel, and
+# a group that passes through with a gray multiply layer in the last pixel.
+check_pixels '100,100,100 0,100,0 50,50,100 50,50,50 ' "${SRCDIR}/layer_groups.xcf" -flatten \
+  -crop 1x1 -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)] '
+# A layer of a hidden group is visible if it is selected by its index.
+check_pixels '100,0,0' "${SRCDIR}/layer_groups.xcf[1]" -flatten \
+  -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)]'
+# A hidden layer does not change the color of translucent pixels.
+check_pixels '100,50,0' -size 1x1 'xc:rgba(100%,50%,0%,0.5)' xc:blue \
+  -compose None -composite \
+  -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)]'
