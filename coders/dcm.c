@@ -3395,7 +3395,9 @@ static Image *ReadDCMImage(const ImageInfo *image_info,ExceptionInfo *exception)
   explicit_vr[2]='\0';
   explicit_file=MagickFalse;
   colors=0;
+  length=0;
   number_scenes=1;
+  quantum=0;
   use_explicit=MagickFalse;
   explicit_retry=MagickFalse;
   blob_size=GetBlobSize(image);

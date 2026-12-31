@@ -31,8 +31,13 @@ samples()
   ${MAGICK} "$@" -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'
 }
 
+tiff=`${MAGICK} -list format | grep '^ *TIFF.* rw'`
 check()
 {
+  case "$1" in
+    tif*)
+      [ -n "${tiff}" ] || { echo "ok # SKIP TIFF coder unavailable"; return; }
+  esac
   [ "X$2" = "X$3" ] && echo "ok" || {
     echo "not ok"
     echo "# $1: expected '$3', got '$2'"
