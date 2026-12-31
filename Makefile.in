@@ -6485,6 +6485,7 @@ TESTS_EXTRA_DIST = \
   tests/input/svg_font_shorthand.svg \
   tests/input/svg_gradient_transform.svg \
   tests/input/svg_inline_style.svg \
+  tests/input/indexed.xcf \
   tests/input/256c.miff \
   tests/input/bilevel.miff \
   tests/input/gray.miff \
@@ -6493,11 +6494,13 @@ TESTS_EXTRA_DIST = \
   tests/input/layer_mask.xcf \
   tests/input/layer_modes.xcf \
   tests/input/layer_offsets.xcf \
+  tests/input/linear_float.xcf \
   tests/input/premultiplied_alpha.avif \
   tests/input/rgb_opacity.xcf \
   tests/input/truecolor.miff \
   tests/input/sequence.miff \
   tests/input/sketch.miff \
+  tests/input/zlib_16bit.xcf \
   tests/input/resize-filter-pixels.q16.txt \
   $(TESTS_TESTS)
 

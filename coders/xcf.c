@@ -63,6 +63,9 @@
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
 #include "MagickCore/module.h"
+#if defined(MAGICKCORE_ZLIB_DELEGATE)
+#include <zlib.h>
+#endif
 
 /*
   Typedef declarations.
@@ -110,7 +113,7 @@ typedef enum
 {
   COMPRESS_NONE              =  0,
   COMPRESS_RLE               =  1,
-  COMPRESS_ZLIB              =  2,  /* unused */
+  COMPRESS_ZLIB              =  2,
   COMPRESS_FRACTAL           =  3   /* unused */
 } XcfCompressionType;
 
@@ -121,7 +124,18 @@ typedef struct
     width,
     height,
     image_type,
+    bytes_per_sample,
     bytes_per_pixel;
+
+  MagickBooleanType
+    floating_point,
+    linear;
+
+  unsigned char
+    colormap[256][3];
+
+  size_t
+    colors;
 
   int
     compression;
@@ -461,6 +475,190 @@ static MagickOffsetType GetXCFOffset(Image *image, XCFDocInfo *inDocInfo)
     return (MagickOffsetType) ReadBlobMSBLong(image);
 }
 
+/*
+  A tile that is stored with run lengths has one plane for each byte of a pixel.
+*/
+static MagickBooleanType load_tile_rle(const unsigned char *xcfdata,
+  const size_t data_length,const size_t bytes_per_pixel,const size_t extent,
+  unsigned char *pixels)
+{
+  const unsigned char
+    *xcfdatalimit;
+
+  size_t
+    i;
+
+  xcfdatalimit=xcfdata+data_length;
+  for (i=0; i < bytes_per_pixel; i++)
+  {
+    size_t
+      size;
+
+    unsigned char
+      *q;
+
+    q=pixels+i;
+    size=extent/bytes_per_pixel;
+    while (size > 0)
+    {
+      MagickBooleanType
+        literal;
+
+      size_t
+        length;
+
+      if (xcfdata >= xcfdatalimit)
+        return(MagickFalse);
+      length=(size_t) (*xcfdata++);
+      literal=length >= 128 ? MagickTrue : MagickFalse;
+      length=literal != MagickFalse ? 256-length : length+1;
+      if (length == 128)
+        {
+          if ((xcfdatalimit-xcfdata) < 2)
+            return(MagickFalse);
+          length=((size_t) xcfdata[0] << 8) | xcfdata[1];
+          xcfdata+=(ptrdiff_t) 2;
+        }
+      if ((length < 1) || (length > size) || ((size_t) (xcfdatalimit-xcfdata) <
+          (literal != MagickFalse ? length : 1)))
+        return(MagickFalse);
+      size-=length;
+      while (length-- > 0)
+      {
+        *q=(*xcfdata);
+        if (literal != MagickFalse)
+          xcfdata++;
+        q+=(ptrdiff_t) bytes_per_pixel;
+      }
+      if (literal == MagickFalse)
+        xcfdata++;
+    }
+  }
+  return(MagickTrue);
+}
+
+#if defined(MAGICKCORE_ZLIB_DELEGATE)
+static MagickBooleanType load_tile_zlib(const unsigned char *xcfdata,
+  const size_t data_length,const size_t extent,unsigned char *pixels)
+{
+  int
+    status;
+
+  z_stream
+    stream;
+
+  (void) memset(&stream,0,sizeof(stream));
+  stream.next_in=(Bytef *) xcfdata;
+  stream.avail_in=(uInt) data_length;
+  stream.next_out=(Bytef *) pixels;
+  stream.avail_out=(uInt) extent;
+  if (inflateInit(&stream) != Z_OK)
+    return(MagickFalse);
+  status=inflate(&stream,Z_FINISH);
+  (void) inflateEnd(&stream);
+  if ((status != Z_STREAM_END) && (stream.avail_out != 0))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+#endif
+
+/*
+  The pixels are interleaved: gray, RGB or an index into the colormap, with or
+  without alpha.
+*/
+static MagickBooleanType ImportTilePixels(Image *tile_image,
+  const XCFDocInfo *inDocInfo,const XCFLayerInfo *inLayerInfo,
+  const unsigned char *pixels,ExceptionInfo *exception)
+{
+  MagickBooleanType
+    has_alpha,
+    status;
+
+  QuantumInfo
+    *quantum_info;
+
+  QuantumType
+    quantum_type;
+
+  size_t
+    channels;
+
+  ssize_t
+    y;
+
+  channels=inDocInfo->bytes_per_pixel/inDocInfo->bytes_per_sample;
+  has_alpha=(channels == 2) || (channels == 4) ? MagickTrue : MagickFalse;
+  if (inDocInfo->image_type == GIMP_RGB)
+    quantum_type=has_alpha != MagickFalse ? RGBAQuantum : RGBQuantum;
+  else
+    quantum_type=has_alpha != MagickFalse ? GrayAlphaQuantum : GrayQuantum;
+  quantum_info=AcquireQuantumInfo((const ImageInfo *) NULL,tile_image);
+  if (quantum_info == (QuantumInfo *) NULL)
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
+      tile_image->filename);
+  status=SetQuantumDepth(tile_image,quantum_info,8*inDocInfo->bytes_per_sample);
+  if ((status != MagickFalse) && (inDocInfo->floating_point != MagickFalse))
+    status=SetQuantumFormat(tile_image,quantum_info,FloatingPointQuantumFormat);
+  if (status != MagickFalse)
+    status=SetQuantumEndian(tile_image,quantum_info,inDocInfo->version < 12 ?
+      LSBEndian : MSBEndian);
+  for (y=0; (y < (ssize_t) tile_image->rows) && (status != MagickFalse); y++)
+  {
+    Quantum
+      *q;
+
+    ssize_t
+      x;
+
+    q=GetAuthenticPixels(tile_image,0,y,tile_image->columns,1,exception);
+    if (q == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        break;
+      }
+    if (inDocInfo->image_type != GIMP_INDEXED)
+      (void) ImportQuantumPixels(tile_image,(CacheView *) NULL,quantum_info,
+        quantum_type,pixels,exception);
+    for (x=0; x < (ssize_t) tile_image->columns; x++)
+    {
+      if (inDocInfo->image_type == GIMP_INDEXED)
+        {
+          const unsigned char
+            *color;
+
+          color=inDocInfo->colormap[MagickMin((size_t) pixels[(size_t) x*
+            channels],inDocInfo->colors-1)];
+          SetPixelRed(tile_image,ScaleCharToQuantum(color[0]),q);
+          SetPixelGreen(tile_image,ScaleCharToQuantum(color[1]),q);
+          SetPixelBlue(tile_image,ScaleCharToQuantum(color[2]),q);
+          if (has_alpha != MagickFalse)
+            SetPixelAlpha(tile_image,ScaleCharToQuantum(pixels[(size_t) x*
+              channels+1]),q);
+        }
+      if (inDocInfo->linear != MagickFalse)
+        {
+          SetPixelRed(tile_image,ClampToQuantum(EncodePixelGamma(
+            (MagickRealType) GetPixelRed(tile_image,q))),q);
+          if (inDocInfo->image_type == GIMP_RGB)
+            {
+              SetPixelGreen(tile_image,ClampToQuantum(EncodePixelGamma(
+                (MagickRealType) GetPixelGreen(tile_image,q))),q);
+              SetPixelBlue(tile_image,ClampToQuantum(EncodePixelGamma(
+                (MagickRealType) GetPixelBlue(tile_image,q))),q);
+            }
+        }
+      SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*
+        (has_alpha != MagickFalse ? (double) GetPixelAlpha(tile_image,q) :
+        (double) QuantumRange)),q);
+      q+=(ptrdiff_t) GetPixelChannels(tile_image);
+    }
+    status=SyncAuthenticPixels(tile_image,exception);
+    pixels+=(ptrdiff_t) (tile_image->columns*inDocInfo->bytes_per_pixel);
+  }
+  quantum_info=DestroyQuantumInfo(quantum_info);
+  return(status);
+}
+
 static MagickBooleanType load_tile(Image *image,Image *tile_image,
   XCFDocInfo *inDocInfo,XCFLayerInfo *inLayerInfo,size_t data_length,
   ExceptionInfo *exception)
@@ -468,267 +666,56 @@ static MagickBooleanType load_tile(Image *image,Image *tile_image,
   MagickBooleanType
     status;
 
-  Quantum
-    alpha,
-    *q;
-
   size_t
-    bytes_per_pixel,
     extent;
 
   ssize_t
-    count,
-    x,
-    y;
+    count;
 
   unsigned char
-    *p,
-    *pixels;
+    *pixels,
+    *xcfdata;
 
-  /*
-    Uncompressed tiles hold interleaved pixels, bytes_per_pixel bytes each
-    (gray, gray+alpha, RGB or RGBA).
-  */
-  bytes_per_pixel=inDocInfo->bytes_per_pixel;
-  if ((bytes_per_pixel == 0) || (bytes_per_pixel > 4))
-    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
-      image->filename);
-  extent=tile_image->columns*tile_image->rows*bytes_per_pixel;
-  if (extent > data_length)
-    ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
-      image->filename);
-  pixels=(unsigned char *) AcquireQuantumMemory(extent,sizeof(*pixels));
-  if (pixels == (unsigned char *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
-  count=ReadBlob(image,extent,pixels);
-  if (count != (ssize_t) extent)
+  extent=tile_image->columns*tile_image->rows*inDocInfo->bytes_per_pixel;
+  if (inDocInfo->compression == COMPRESS_NONE)
     {
-      pixels=(unsigned char *) RelinquishMagickMemory(pixels);
-      ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
-        image->filename);
+      if (extent > data_length)
+        ThrowBinaryException(CorruptImageError,"NotEnoughPixelData",
+          image->filename);
+      data_length=extent;
     }
-  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
-  status=MagickTrue;
-  p=pixels;
-  for (y=0; y < (ssize_t) tile_image->rows; y++)
-  {
-    q=GetAuthenticPixels(tile_image,0,y,tile_image->columns,1,exception);
-    if (q == (Quantum *) NULL)
-      {
-        status=MagickFalse;
-        break;
-      }
-    for (x=0; x < (ssize_t) tile_image->columns; x++)
-    {
-      if (inDocInfo->image_type == GIMP_GRAY)
-        {
-          SetPixelGray(tile_image,ScaleCharToQuantum(p[0]),q);
-          SetPixelAlpha(tile_image,bytes_per_pixel > 1 ?
-            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[1])) : alpha,q);
-        }
-      else
-        {
-          SetPixelRed(tile_image,ScaleCharToQuantum(p[0]),q);
-          SetPixelGreen(tile_image,ScaleCharToQuantum(p[1]),q);
-          SetPixelBlue(tile_image,ScaleCharToQuantum(p[2]),q);
-          SetPixelAlpha(tile_image,bytes_per_pixel > 3 ?
-            ClampToQuantum(inLayerInfo->opacity*ScaleCharToQuantum(p[3])) : alpha,q);
-        }
-      p+=bytes_per_pixel;
-      q+=(ptrdiff_t) GetPixelChannels(tile_image);
-    }
-    if (SyncAuthenticPixels(tile_image,exception) == MagickFalse)
-      {
-        status=MagickFalse;
-        break;
-      }
-  }
-  pixels=(unsigned char *) RelinquishMagickMemory(pixels);
-  return(status);
-}
-
-static MagickBooleanType load_tile_rle(Image *image,Image *tile_image,
-  XCFDocInfo *inDocInfo,XCFLayerInfo *inLayerInfo,size_t data_length,
-  ExceptionInfo *exception)
-{
-  MagickOffsetType
-    size;
-
-  Quantum
-    alpha,
-    data;
-
-  Quantum
-    *q;
-
-  size_t
-    length;
-
-  ssize_t
-    bytes_per_pixel,
-    count,
-    i,
-    j;
-
-  unsigned char
-    pixel,
-    *xcfdata,
-    *xcfodata,
-    *xcfdatalimit;
-
-  bytes_per_pixel=(ssize_t) inDocInfo->bytes_per_pixel;
-  if ((bytes_per_pixel < 1) || (bytes_per_pixel > 4) || (data_length == 0))
-    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
-      image->filename);
-  xcfdata=(unsigned char *) AcquireQuantumMemory(data_length,sizeof(*xcfdata));
+  xcfdata=(unsigned char *) AcquireQuantumMemory(data_length+extent,
+    sizeof(*xcfdata));
   if (xcfdata == (unsigned char *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
       image->filename);
-  (void) memset(xcfdata,0,(size_t) data_length*sizeof(*xcfdata));
-  xcfodata=xcfdata;
-  count=ReadBlob(image, (size_t) data_length, xcfdata);
-  if (count <= 0)
-    goto bogus_rle;
-  xcfdatalimit=xcfodata+count-1;
-  alpha=ClampToQuantum(QuantumRange*inLayerInfo->opacity);
-  for (i=0; i < bytes_per_pixel; i++)
-  {
-    q=GetAuthenticPixels(tile_image,0,0,tile_image->columns,tile_image->rows,
-      exception);
-    if (q == (Quantum *) NULL)
-      goto bogus_rle;
-    size=(MagickOffsetType) (tile_image->rows*tile_image->columns);
-    while (size > 0)
+  pixels=xcfdata+data_length;
+  (void) memset(pixels,0,extent);
+  status=MagickFalse;
+  count=ReadBlob(image,data_length,xcfdata);
+  if (count > 0)
+    switch (inDocInfo->compression)
     {
-      if (xcfdata > xcfdatalimit)
-        goto bogus_rle;
-      pixel=(*xcfdata++);
-      length=(size_t) pixel;
-      if (length >= 128)
-        {
-          length=255-(length-1);
-          if (length == 128)
-            {
-              if (xcfdata >= xcfdatalimit)
-                goto bogus_rle;
-              length=(size_t) ((*xcfdata << 8) + xcfdata[1]) & 0xffff;
-              xcfdata+=2;
-            }
-          size-=(MagickOffsetType) length;
-          if (size < 0)
-            goto bogus_rle;
-          if ((length < 1) || (length > data_length))
-            goto bogus_rle;
-          if (&xcfdata[length-1] > xcfdatalimit)
-            goto bogus_rle;
-          while (length-- > 0)
-          {
-            data=ScaleCharToQuantum(*xcfdata++);
-            switch (i)
-            {
-              case 0:
-              {
-                if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelGray(tile_image,data,q);
-                else
-                  {
-                    SetPixelRed(tile_image,data,q);
-                    SetPixelGreen(tile_image,data,q);
-                    SetPixelBlue(tile_image,data,q);
-                  }
-                SetPixelAlpha(tile_image,alpha,q);
-                break;
-              }
-              case 1:
-              {
-                if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
-                else
-                  SetPixelGreen(tile_image,data,q);
-                break;
-              }
-              case 2:
-              {
-                SetPixelBlue(tile_image,data,q);
-                break;
-              }
-              case 3:
-              {
-                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
-                break;
-              }
-            }
-            q+=(ptrdiff_t) GetPixelChannels(tile_image);
-          }
-        }
-      else
-        {
-          length+=1;
-          if (length == 128)
-            {
-              if (xcfdata >= xcfdatalimit)
-                goto bogus_rle;
-              length=(size_t) ((*xcfdata << 8) + xcfdata[1]) & 0xffff;
-              xcfdata+=2;
-            }
-          size-=(MagickOffsetType) length;
-          if (size < 0)
-            goto bogus_rle;
-          if (xcfdata > xcfdatalimit)
-            goto bogus_rle;
-          pixel=(*xcfdata++);
-          for (j=0; j < (ssize_t) length; j++)
-          {
-            data=ScaleCharToQuantum(pixel);
-            switch (i)
-            {
-              case 0:
-              {
-                if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelGray(tile_image,data,q);
-                else
-                  {
-                    SetPixelRed(tile_image,data,q);
-                    SetPixelGreen(tile_image,data,q);
-                    SetPixelBlue(tile_image,data,q);
-                  }
-                SetPixelAlpha(tile_image,alpha,q);
-                break;
-              }
-              case 1:
-              {
-                if (inDocInfo->image_type == GIMP_GRAY)
-                  SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
-                else
-                  SetPixelGreen(tile_image,data,q);
-                break;
-              }
-              case 2:
-              {
-                SetPixelBlue(tile_image,data,q);
-                break;
-              }
-              case 3:
-              {
-                SetPixelAlpha(tile_image,ClampToQuantum(inLayerInfo->opacity*data),q);
-                break;
-              }
-            }
-            q+=(ptrdiff_t) GetPixelChannels(tile_image);
-          }
-        }
+      case COMPRESS_NONE:
+        pixels=xcfdata;
+        status=count == (ssize_t) extent ? MagickTrue : MagickFalse;
+        break;
+      case COMPRESS_RLE:
+        status=load_tile_rle(xcfdata,(size_t) count,inDocInfo->bytes_per_pixel,
+          extent,pixels);
+        break;
+#if defined(MAGICKCORE_ZLIB_DELEGATE)
+      case COMPRESS_ZLIB:
+        status=load_tile_zlib(xcfdata,(size_t) count,extent,pixels);
+        break;
+#endif
+      default:
+        break;
     }
-    if (SyncAuthenticPixels(tile_image,exception) == MagickFalse)
-      goto bogus_rle;
-  }
-  xcfodata=(unsigned char *) RelinquishMagickMemory(xcfodata);
-  return(MagickTrue);
-
-  bogus_rle:
-  if (xcfodata != (unsigned char *) NULL)
-    xcfodata=(unsigned char *) RelinquishMagickMemory(xcfodata);
-  return(MagickFalse);
+  if (status != MagickFalse)
+    status=ImportTilePixels(tile_image,inDocInfo,inLayerInfo,pixels,exception);
+  xcfdata=(unsigned char *) RelinquishMagickMemory(xcfdata);
+  return(status);
 }
 
 static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
@@ -788,7 +775,6 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
   ntiles=ntile_rows*ntile_cols;
   for (i = 0; i < (ssize_t) ntiles; i++)
   {
-    status=MagickFalse;
     if ((offset <= 0) || ((MagickSizeType) offset >= inDocInfo->file_size))
       ThrowBinaryException(CorruptImageError,"NotEnoughTiles",image->filename);
     /*
@@ -804,7 +790,8 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
     /* if the offset is 0 then we need to read in the maximum possible
        allowing for negative compression */
     if (offset2 == 0)
-      offset2=(MagickOffsetType) (offset+TILE_WIDTH*TILE_WIDTH*(3*4)/2);
+      offset2=(MagickOffsetType) (offset+(MagickOffsetType) (TILE_WIDTH*
+        TILE_HEIGHT*inDocInfo->bytes_per_pixel*3/2));
     /* seek to the tile offset */
     if ((offset > offset2) || (SeekBlob(image, offset, SEEK_SET) != offset))
       ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
@@ -829,25 +816,8 @@ static MagickBooleanType load_level(Image *image,XCFDocInfo *inDocInfo,
     (void) SetImageBackgroundColor(tile_image,exception);
 
     /* read in the tile */
-    switch (inDocInfo->compression)
-    {
-      case COMPRESS_NONE:
-        status=load_tile(image,tile_image,inDocInfo,inLayerInfo,(size_t)
-          (offset2-offset),exception);
-        break;
-      case COMPRESS_RLE:
-        status=load_tile_rle(image,tile_image,inDocInfo,inLayerInfo,(size_t)
-          (offset2-offset),exception);
-        break;
-      case COMPRESS_ZLIB:
-        tile_image=DestroyImage(tile_image);
-        ThrowBinaryException(CoderError,"ZipCompressNotSupported",
-          image->filename)
-      case COMPRESS_FRACTAL:
-        tile_image=DestroyImage(tile_image);
-        ThrowBinaryException(CoderError,"FractalCompressNotSupported",
-          image->filename)
-    }
+    status=load_tile(image,tile_image,inDocInfo,inLayerInfo,(size_t)
+      (offset2-offset),exception);
 
     /* composite the tile onto the layer's image, and then destroy it */
     if (status != MagickFalse)
@@ -889,22 +859,22 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
     offset,
     junk;
 
+  size_t
+    channels,
+    length;
+
   (void) ReadBlobMSBLong(image); /* width */
   (void) ReadBlobMSBLong(image); /* height */
   inDocInfo->bytes_per_pixel=ReadBlobMSBLong(image);
   /*
-    Only 8-bit samples are supported: gray (+alpha) or RGB (+alpha).
+    One channel for gray or indexed images and three for RGB (+alpha).
   */
-  if (inDocInfo->image_type == GIMP_GRAY)
-    {
-      if ((inDocInfo->bytes_per_pixel < 1) || (inDocInfo->bytes_per_pixel > 2))
-        ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
-          image->filename);
-    }
-  else
-    if ((inDocInfo->bytes_per_pixel < 3) || (inDocInfo->bytes_per_pixel > 4))
-      ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
-        image->filename);
+  channels=inDocInfo->image_type == GIMP_RGB ? 3 : 1;
+  length=channels*inDocInfo->bytes_per_sample;
+  if ((inDocInfo->bytes_per_pixel != length) &&
+      (inDocInfo->bytes_per_pixel != (length+inDocInfo->bytes_per_sample)))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
 
   /* load in the levels...we make sure that the number of levels
    *  calculated when the TileManager was created is the same
@@ -1000,6 +970,7 @@ static MagickBooleanType ApplyLayerMask(Image *image,XCFDocInfo *inDocInfo,
     return(MagickFalse);
   mask_doc=(*inDocInfo);
   mask_doc.image_type=GIMP_GRAY;
+  mask_doc.linear=MagickFalse;
   status=SetImageColorspace(mask.image,GRAYColorspace,exception);
   if (status != MagickFalse)
     status=ResetImagePixels(mask.image,exception);
@@ -1045,6 +1016,39 @@ static MagickBooleanType ApplyLayerMask(Image *image,XCFDocInfo *inDocInfo,
   }
   mask.image=DestroyImage(mask.image);
   return(status);
+}
+
+static MagickBooleanType SetXCFPrecision(XCFDocInfo *doc_info,size_t precision)
+{
+  static const size_t
+    precisions[] = { 150, 250, 300, 500, 600 };
+
+  /*
+    The development versions 4 to 6 of the format have other values.
+  */
+  if ((doc_info->version == 4) && (precision < 5))
+    precision=precisions[precision];
+  else
+    if ((doc_info->version < 7) && (precision >= 400))
+      precision+=100;
+  switch (precision/100)
+  {
+    case 1: doc_info->bytes_per_sample=1; break;
+    case 2: case 5: doc_info->bytes_per_sample=2; break;
+    case 3: case 6: doc_info->bytes_per_sample=4; break;
+    case 7: doc_info->bytes_per_sample=8; break;
+    default: return(MagickFalse);
+  }
+  doc_info->floating_point=precision >= 500 ? MagickTrue : MagickFalse;
+  switch (precision % 100)
+  {
+    case 0: doc_info->linear=MagickTrue; break;
+    case 50: case 75: doc_info->linear=MagickFalse; break;
+    default: return(MagickFalse);
+  }
+  if ((doc_info->image_type == GIMP_INDEXED) && (precision != 150))
+    return(MagickFalse);
+  return(MagickTrue);
 }
 
 static void InitXCFImage(const XCFDocInfo *inDocInfo,XCFLayerInfo *outLayer,
@@ -1406,24 +1410,12 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if ((doc_info.width > 262144) || (doc_info.height > 262144))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
   doc_info.image_type=ReadBlobMSBLong(image);
-  if (doc_info.image_type == GIMP_INDEXED)
-    ThrowReaderException(CoderError,"ColormapTypeNotSupported");
-  if ((doc_info.image_type != GIMP_RGB) && (doc_info.image_type != GIMP_GRAY))
+  if ((doc_info.image_type != GIMP_RGB) && (doc_info.image_type != GIMP_GRAY) &&
+      (doc_info.image_type != GIMP_INDEXED))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
-  if (doc_info.version >= 4)
-    {
-      size_t
-        precision;
-
-      precision=ReadBlobMSBLong(image);
-      if ((precision == 0) && (doc_info.version == 4))
-        precision=150;
-      if ((precision == 100) && (doc_info.version < 7))
-        precision=150;
-      /* we only support 8-bit gamma integer */
-      if (precision != 150)
-        ThrowReaderException(CoderError,"DataStorageTypeIsNotSupported");
-    }
+  if (SetXCFPrecision(&doc_info,doc_info.version >= 4 ? ReadBlobMSBLong(image) :
+        150) == MagickFalse)
+    ThrowReaderException(CoderError,"DataStorageTypeIsNotSupported");
   /*
     Initialize image attributes.
   */
@@ -1431,7 +1423,7 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   image->rows=doc_info.height;
   doc_info.file_size=(size_t) GetBlobSize(image);
   image->compression=NoCompression;
-  image->depth=8;
+  image->depth=8*doc_info.bytes_per_sample;
   if ((image->columns > GetBlobSize(image)) ||
       (image->rows > GetBlobSize(image)))
     ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
@@ -1465,6 +1457,17 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
            by some Gimp versions.
         */
         size_t num_colors = ReadBlobMSBLong(image);
+        if (doc_info.image_type == GIMP_INDEXED)
+          {
+            length=3*num_colors;
+            if ((num_colors == 0) || (length > sizeof(doc_info.colormap)))
+              ThrowReaderException(CorruptImageError,"ImproperImageHeader");
+            count=ReadBlob(image,length,&doc_info.colormap[0][0]);
+            if (count != (ssize_t) length)
+              ThrowReaderException(CorruptImageError,"UnexpectedEndOfFile");
+            doc_info.colors=num_colors;
+            break;
+          }
         if (DiscardBlobBytes(image,3*num_colors) == MagickFalse)
           ThrowFileException(exception,CorruptImageError,
             "UnexpectedEndOfFile",image->filename);
@@ -1507,6 +1510,12 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
             (doc_info.compression != COMPRESS_ZLIB) &&
             (doc_info.compression != COMPRESS_FRACTAL))
           ThrowReaderException(CorruptImageError,"UnrecognizedImageCompression");
+        if (doc_info.compression == COMPRESS_FRACTAL)
+          ThrowReaderException(CoderError,"FractalCompressNotSupported");
+#if !defined(MAGICKCORE_ZLIB_DELEGATE)
+        if (doc_info.compression == COMPRESS_ZLIB)
+          ThrowReaderException(CoderError,"ZipCompressNotSupported");
+#endif
       }
       break;
 
@@ -1617,7 +1626,8 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
     break;
   }
   }
-  if (foundPropEnd == MagickFalse)
+  if ((foundPropEnd == MagickFalse) ||
+      ((doc_info.image_type == GIMP_INDEXED) && (doc_info.colors == 0)))
     ThrowReaderException(CorruptImageError,"ImproperImageHeader");
 
   if ((image_info->ping != MagickFalse) && (image_info->number_scenes != 0))
