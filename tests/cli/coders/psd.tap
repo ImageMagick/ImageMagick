@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..44"
+echo "1..46"
 
 # Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
 case `${MAGICK} -version | head -n 1` in
@@ -136,4 +136,15 @@ ${MAGICK} -size 1x1 xc:'gray(25%)' xc:'gray(75%)' -endian LSB pfm:- |
   ${MAGICK} pfm:- -depth 16 psd_endian_out.psd
 actual=`${MAGICK} psd_endian_out.psd[1] -format '%[fx:round(100*mean)]' info:-`
 [ "X$actual" = "X75" ] && echo "ok" || echo "not ok # little-endian: $actual"
+
+# The Subtract and Divide modes: 100%-50%-40% and 10%/50%/40%.
+mode() {
+  ${MAGICK} -size 1x1 xc:white xc:'gray(50%)' xc:'gray(40%)' -compose $1 \
+    psd_mode_out.psd
+  actual=`${MAGICK} psd_mode_out.psd[1--1] -background "$2" -flatten \
+    -format '%[fx:round(100*r)]' info:-`
+  [ "X$actual" = "X$3" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+mode MinusSrc white 10
+mode Divide 'gray(10%)' 50
 :
