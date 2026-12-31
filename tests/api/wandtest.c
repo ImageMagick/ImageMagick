@@ -205,6 +205,155 @@ cleanup:
   return(status);
 }
 
+static MagickBooleanType ExportScaledImage(MagickWand *wand,const ssize_t scene,
+  unsigned short *pixels)
+{
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *image_wand;
+
+  if (MagickSetIteratorIndex(wand,scene) == MagickFalse)
+    return(MagickFalse);
+  image_wand=MagickGetImage(wand);
+  if (image_wand == (MagickWand *) NULL)
+    return(MagickFalse);
+  status=MagickScaleImage(image_wand,16,16);
+  if (status != MagickFalse)
+    status=MagickExportImagePixels(image_wand,0,0,16,16,"RGBA",ShortPixel,
+      pixels);
+  image_wand=DestroyMagickWand(image_wand);
+  return(status);
+}
+
+static MagickBooleanType ValidatePixelCacheExhaustion(void)
+{
+#define ExhaustionFrames  4
+#define ExhaustionSamples  (16*16*4)
+
+  /*
+    Fail a different pixel cache allocation with each memory limit.  Coalescing
+    must either fail or return the expected frames, and an image whose write
+    failed must not expose pixels that were never set.
+  */
+  static const char
+    *colors[ExhaustionFrames] = { "#ff0000", "#00ff00", "#0000ff", "#ffff00" };
+
+  static unsigned short
+    expect[ExhaustionFrames][ExhaustionSamples],
+    original[ExhaustionSamples],
+    pixels[ExhaustionSamples];
+
+  MagickBooleanType
+    status = MagickFalse;
+
+  MagickSizeType
+    disk_limit,
+    limit,
+    map_limit,
+    memory_limit;
+
+  MagickWand
+    *clone_wand = (MagickWand *) NULL,
+    *coalesce_wand = (MagickWand *) NULL,
+    *frame_wand,
+    *wand = NewMagickWand();
+
+  PixelWand
+    *color = NewPixelWand();
+
+  size_t
+    failures = 0,
+    successes = 0,
+    write_failures = 0;
+
+  ssize_t
+    i;
+
+  disk_limit=MagickGetResourceLimit(DiskResource);
+  map_limit=MagickGetResourceLimit(MapResource);
+  memory_limit=MagickGetResourceLimit(MemoryResource);
+  for (i=0; i < ExhaustionFrames; i++)
+  {
+    MagickBooleanType
+      added;
+
+    size_t
+      extent;
+
+    extent=i == 0 ? 64 : 16;
+    frame_wand=NewMagickWand();
+    added=PixelSetColor(color,colors[i]);
+    if (added != MagickFalse)
+      added=MagickNewImage(frame_wand,extent,extent,color);
+    if (added != MagickFalse)
+      added=MagickSetImagePage(frame_wand,64,64,8*i,8*i);
+    if ((added != MagickFalse) && (i == 1))
+      added=MagickSetImageDispose(frame_wand,BackgroundDispose);
+    if (added != MagickFalse)
+      added=MagickAddImage(wand,frame_wand);
+    frame_wand=DestroyMagickWand(frame_wand);
+    if (added == MagickFalse)
+      goto cleanup;
+  }
+  coalesce_wand=MagickCoalesceImages(wand);
+  if ((coalesce_wand == (MagickWand *) NULL) ||
+      (ExportScaledImage(wand,0,original) == MagickFalse))
+    goto cleanup;
+  for (i=0; i < ExhaustionFrames; i++)
+    if (ExportScaledImage(coalesce_wand,i,expect[i]) == MagickFalse)
+      goto cleanup;
+  coalesce_wand=DestroyMagickWand(coalesce_wand);
+  for (limit=0; limit < (MagickSizeType) (2*1024*1024); limit+=4096)
+  {
+    MagickBooleanType
+      write_status;
+
+    (void) MagickSetIteratorIndex(wand,0);
+    clone_wand=MagickGetImage(wand);
+    if (clone_wand == (MagickWand *) NULL)
+      goto cleanup;
+    (void) MagickSetResourceLimit(DiskResource,0);
+    (void) MagickSetResourceLimit(MapResource,0);
+    (void) MagickSetResourceLimit(MemoryResource,limit);
+    coalesce_wand=MagickCoalesceImages(wand);
+    write_status=MagickSetImageAlphaChannel(clone_wand,OpaqueAlphaChannel);
+    (void) MagickSetResourceLimit(DiskResource,disk_limit);
+    (void) MagickSetResourceLimit(MapResource,map_limit);
+    (void) MagickSetResourceLimit(MemoryResource,memory_limit);
+    if (coalesce_wand == (MagickWand *) NULL)
+      failures++;
+    else
+      {
+        successes++;
+        for (i=0; i < ExhaustionFrames; i++)
+          if ((ExportScaledImage(coalesce_wand,i,pixels) == MagickFalse) ||
+              (memcmp(pixels,expect[i],sizeof(pixels)) != 0))
+            goto cleanup;
+        coalesce_wand=DestroyMagickWand(coalesce_wand);
+      }
+    if (write_status == MagickFalse)
+      {
+        write_failures++;
+        if ((ExportScaledImage(clone_wand,0,pixels) != MagickFalse) &&
+            (memcmp(pixels,original,sizeof(pixels)) != 0))
+          goto cleanup;
+      }
+    clone_wand=DestroyMagickWand(clone_wand);
+  }
+  if ((failures != 0) && (successes != 0) && (write_failures != 0))
+    status=MagickTrue;
+cleanup:
+  if (clone_wand != (MagickWand *) NULL)
+    clone_wand=DestroyMagickWand(clone_wand);
+  if (coalesce_wand != (MagickWand *) NULL)
+    coalesce_wand=DestroyMagickWand(coalesce_wand);
+  color=DestroyPixelWand(color);
+  wand=DestroyMagickWand(wand);
+  return(status);
+}
+
 int main(int argc,char **argv)
 {
 #define ThrowAPIException(wand) \
@@ -5361,6 +5510,12 @@ do \
   if (ValidateJPEGXMPExtensionProfiles() == MagickFalse)
     {
       (void) FormatLocaleFile(stderr,"JPEG Extended XMP profile lifecycle failed\n");
+      MagickWandTerminus();
+      return(1);
+    }
+  if (ValidatePixelCacheExhaustion() == MagickFalse)
+    {
+      (void) FormatLocaleFile(stderr,"Pixel cache exhaustion validation failed\n");
       MagickWandTerminus();
       return(1);
     }

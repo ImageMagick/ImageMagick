@@ -1914,9 +1914,13 @@ static Cache GetImagePixelCache(Image *image,const MagickBooleanType clone,
           Image
             clone_image;
 
+          PixelChannelMap
+            channel_map[MaxPixelChannels];
+
           /*
             Clone pixel cache.
           */
+          (void) memcpy(channel_map,image->channel_map,sizeof(channel_map));
           clone_image=(*image);
           clone_image.semaphore=AcquireSemaphoreInfo();
           clone_image.reference_count=1;
@@ -1931,8 +1935,8 @@ static Cache GetImagePixelCache(Image *image,const MagickBooleanType clone,
                 A write or composite mask blends with the prior pixels, so
                 they must be valid even if the caller does not need them.
               */
-              if ((clone != MagickFalse) ||
-                  (((image->mask_trait & UpdatePixelTrait) != 0) && ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) != 0)))
+              if ((clone != MagickFalse) || (((image->mask_trait & UpdatePixelTrait) != 0) &&
+                  ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) != 0)))
                 status=ClonePixelCacheRepository(clone_info,cache_info,exception);
               if (status == MagickFalse)
                 clone_info=(CacheInfo *) DestroyPixelCache(clone_info);
@@ -1940,6 +1944,23 @@ static Cache GetImagePixelCache(Image *image,const MagickBooleanType clone,
                 {
                   destroy=MagickTrue;
                   image->cache=clone_info;
+                }
+            }
+          if (status == MagickFalse)
+            {
+              /*
+                The clone shares its channel map with the image, which keeps
+                its current pixels: restore the map and the properties that
+                describe them.  Otherwise channels are skipped, or expected but
+                never set, when the image is copied to a new pixel cache.
+              */
+              (void) memcpy(image->channel_map,channel_map,sizeof(channel_map));
+              if (cache_info->type != UndefinedCache)
+                {
+                  image->storage_class=cache_info->storage_class;
+                  image->colorspace=cache_info->colorspace;
+                  image->alpha_trait=cache_info->alpha_trait;
+                  image->channels=cache_info->channels;
                 }
             }
           RelinquishSemaphoreInfo(&clone_image.semaphore);

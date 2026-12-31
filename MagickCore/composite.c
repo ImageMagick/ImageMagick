@@ -1507,7 +1507,11 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
   source_image=CloneImage(composite,0,0,MagickTrue,exception);
   if (source_image == (const Image *) NULL)
     return(MagickFalse);
-  (void) SetImageColorspace(source_image,image->colorspace,exception);
+  if (SetImageColorspace(source_image,image->colorspace,exception) == MagickFalse)
+    {
+      source_image=DestroyImage(source_image);
+      return(MagickFalse);
+    }
   if ((compose == OverCompositeOp) || (compose == SrcOverCompositeOp))
     {
       status=CompositeOverImage(image,source_image,clip_to_self,cx_offset,cy_offset,exception);
@@ -1573,8 +1577,12 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           (cy_offset > (ssize_t) (image->rows-source_image->rows)))
         break;
       if ((source_image->alpha_trait == UndefinedPixelTrait) &&
-          (image->alpha_trait != UndefinedPixelTrait))
-        (void) SetImageAlphaChannel(source_image,OpaqueAlphaChannel,exception);
+          (image->alpha_trait != UndefinedPixelTrait) &&
+          (SetImageAlphaChannel(source_image,OpaqueAlphaChannel,exception) == MagickFalse))
+        {
+          source_image=DestroyImage(source_image);
+          return(MagickFalse);
+        }
       status=MagickTrue;
       source_view=AcquireVirtualCacheView(source_image,exception);
       image_view=AcquireAuthenticCacheView(image,exception);
@@ -1732,8 +1740,12 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         Modify canvas outside the overlaid region and require an alpha
         channel to exist, to add transparency.
       */
-      if ((image->alpha_trait & BlendPixelTrait) == 0)
-        (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
+      if (((image->alpha_trait & BlendPixelTrait) == 0) &&
+          (SetImageAlphaChannel(image,OpaqueAlphaChannel,exception) == MagickFalse))
+        {
+          source_image=DestroyImage(source_image);
+          return(MagickFalse);
+        }
       break;
     }
     case BlurCompositeOp:
