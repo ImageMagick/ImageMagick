@@ -38,6 +38,7 @@
 */
 #include "MagickCore/studio.h"
 #include "MagickCore/MagickCore.h"
+#include "MagickCore/thread-private.h"
 
 /*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -77,13 +78,95 @@ typedef struct _StatisticsInfo
 {
   double
     area,
-    brightness,
     mean,
+    moment[5],  /* sums of powers of deviations from the mean, 2 through 4 */
     standard_deviation,
-    sum[5],
     kurtosis,
     skewness;
 } StatisticsInfo;
+
+/*
+  Accumulate central moments directly.  Deriving them from raw power sums
+  subtracts nearly equal numbers, which loses all precision (or takes the square
+  root of a negative number) when the variance is small relative to the mean.
+*/
+static inline void AddStatisticsSample(StatisticsInfo *statistics,
+  const double value)
+{
+  double
+    area,
+    delta,
+    ratio,
+    term;
+
+  area=statistics->area+1.0;
+  delta=value-statistics->mean;
+  ratio=delta/area;
+  term=delta*ratio*statistics->area;
+  statistics->moment[4]+=term*ratio*ratio*(area*area-3.0*area+3.0)+6.0*ratio*
+    ratio*statistics->moment[2]-4.0*ratio*statistics->moment[3];
+  statistics->moment[3]+=term*ratio*(area-2.0)-3.0*ratio*statistics->moment[2];
+  statistics->moment[2]+=term;
+  statistics->mean+=ratio;
+  statistics->area=area;
+}
+
+static inline void MergeStatistics(StatisticsInfo *statistics,
+  const StatisticsInfo *source)
+{
+  double
+    area,
+    delta,
+    p,
+    q,
+    ratio,
+    term;
+
+  if (source->area <= 0.0)
+    return;
+  if (statistics->area <= 0.0)
+    {
+      *statistics=(*source);
+      return;
+    }
+  area=statistics->area+source->area;
+  p=statistics->area;
+  q=source->area;
+  delta=source->mean-statistics->mean;
+  ratio=delta/area;
+  term=delta*ratio*p*q;
+  statistics->moment[4]+=source->moment[4]+term*ratio*ratio*(p*p-p*q+q*q)+6.0*
+    ratio*ratio*(p*p*source->moment[2]+q*q*statistics->moment[2])+4.0*ratio*
+    (p*source->moment[3]-q*statistics->moment[3]);
+  statistics->moment[3]+=source->moment[3]+term*ratio*(p-q)+3.0*ratio*
+    (p*source->moment[2]-q*statistics->moment[2]);
+  statistics->moment[2]+=source->moment[2]+term;
+  statistics->mean+=ratio*q;
+  statistics->area=area;
+}
+
+static inline void FinalizeStatistics(StatisticsInfo *statistics)
+{
+  double
+    variance;
+
+  if (statistics->area <= 0.0)
+    return;
+  variance=statistics->moment[2]/statistics->area;
+  statistics->standard_deviation=sqrt(variance);
+  if (statistics->standard_deviation < (MagickEpsilon*(double) QuantumRange))
+    {
+      /*
+        Only rounding error of the colorspace conversion remains.
+      */
+      statistics->standard_deviation=0.0;
+      return;
+    }
+  statistics->kurtosis=statistics->moment[4]/statistics->area/(variance*
+    variance)-3.0;
+  statistics->skewness=statistics->moment[3]/statistics->area/(variance*
+    statistics->standard_deviation);
+}
 
 ModuleExport size_t analyzeImage(Image **images,const int argc,
   const char **argv,ExceptionInfo *exception)
@@ -115,9 +198,6 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
     CacheView
       *image_view;
 
-    double
-      area;
-
     ssize_t
       y;
 
@@ -133,7 +213,8 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
     image_view=AcquireVirtualCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
   #pragma omp parallel for schedule(static) \
-    shared(progress,status,brightness,saturation)
+    shared(status,brightness,saturation) \
+    magick_number_threads(image,image,image->rows,1)
 #endif
     for (y=0; y < (ssize_t) image->rows; y++)
     {
@@ -141,7 +222,6 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
         *p;
 
       ssize_t
-        i,
         x;
 
       StatisticsInfo
@@ -167,73 +247,41 @@ ModuleExport size_t analyzeImage(Image **images,const int argc,
 
         ConvertRGBToHSL(GetPixelRed(image,p),GetPixelGreen(image,p),
           GetPixelBlue(image,p),&h,&s,&b);
-        b*=(double) QuantumRange;
-        for (i=1; i <= 4; i++)
-          local_brightness.sum[i]+=pow(b,(double) i);
-        s*=(double) QuantumRange;
-        for (i=1; i <= 4; i++)
-          local_saturation.sum[i]+=pow(s,(double) i);
+        AddStatisticsSample(&local_brightness,(double) QuantumRange*b);
+        AddStatisticsSample(&local_saturation,(double) QuantumRange*s);
         p+=(ptrdiff_t) GetPixelChannels(image);
       }
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
       #pragma omp critical (analyzeImage)
 #endif
-      for (i=1; i <= 4; i++)
       {
-        brightness.sum[i]+=local_brightness.sum[i];
-        saturation.sum[i]+=local_saturation.sum[i];
+        MergeStatistics(&brightness,&local_brightness);
+        MergeStatistics(&saturation,&local_saturation);
       }
     }
     image_view=DestroyCacheView(image_view);
-    area=(double) image->columns*image->rows;
-    brightness.mean=brightness.sum[1]/area;
+    if (status == MagickFalse)
+      continue;
+    FinalizeStatistics(&brightness);
+    FinalizeStatistics(&saturation);
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.mean);
     (void) SetImageProperty(image,"filter:brightness.mean",text,exception);
-    brightness.standard_deviation=sqrt(brightness.sum[2]/area-
-      (brightness.sum[1]/area*brightness.sum[1]/area));
     (void) FormatLocaleString(text,MagickPathExtent,"%g",
       brightness.standard_deviation);
     (void) SetImageProperty(image,"filter:brightness.standard-deviation",text,
       exception);
-    if (fabs(brightness.standard_deviation) >= MagickEpsilon)
-      brightness.kurtosis=(brightness.sum[4]/area-4.0*brightness.mean*
-        brightness.sum[3]/area+6.0*brightness.mean*brightness.mean*
-        brightness.sum[2]/area-3.0*brightness.mean*brightness.mean*
-        brightness.mean*brightness.mean)/(brightness.standard_deviation*
-        brightness.standard_deviation*brightness.standard_deviation*
-        brightness.standard_deviation)-3.0;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.kurtosis);
     (void) SetImageProperty(image,"filter:brightness.kurtosis",text,exception);
-    if (brightness.standard_deviation != 0)
-      brightness.skewness=(brightness.sum[3]/area-3.0*brightness.mean*
-        brightness.sum[2]/area+2.0*brightness.mean*brightness.mean*
-        brightness.mean)/(brightness.standard_deviation*
-        brightness.standard_deviation*brightness.standard_deviation);
     (void) FormatLocaleString(text,MagickPathExtent,"%g",brightness.skewness);
     (void) SetImageProperty(image,"filter:brightness.skewness",text,exception);
-    saturation.mean=saturation.sum[1]/area;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.mean);
     (void) SetImageProperty(image,"filter:saturation.mean",text,exception);
-    saturation.standard_deviation=sqrt(saturation.sum[2]/area-
-      (saturation.sum[1]/area*saturation.sum[1]/area));
     (void) FormatLocaleString(text,MagickPathExtent,"%g",
       saturation.standard_deviation);
     (void) SetImageProperty(image,"filter:saturation.standard-deviation",text,
       exception);
-    if (fabs(saturation.standard_deviation) >= MagickEpsilon)
-      saturation.kurtosis=(saturation.sum[4]/area-4.0*saturation.mean*
-        saturation.sum[3]/area+6.0*saturation.mean*saturation.mean*
-        saturation.sum[2]/area-3.0*saturation.mean*saturation.mean*
-        saturation.mean*saturation.mean)/(saturation.standard_deviation*
-        saturation.standard_deviation*saturation.standard_deviation*
-        saturation.standard_deviation)-3.0;
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.kurtosis);
     (void) SetImageProperty(image,"filter:saturation.kurtosis",text,exception);
-    if (fabs(saturation.standard_deviation) >= MagickEpsilon)
-      saturation.skewness=(saturation.sum[3]/area-3.0*saturation.mean*
-        saturation.sum[2]/area+2.0*saturation.mean*saturation.mean*
-        saturation.mean)/(saturation.standard_deviation*
-        saturation.standard_deviation*saturation.standard_deviation);
     (void) FormatLocaleString(text,MagickPathExtent,"%g",saturation.skewness);
     (void) SetImageProperty(image,"filter:saturation.skewness",text,exception);
     if (image->progress_monitor != (MagickProgressMonitor) NULL)

@@ -578,6 +578,7 @@ static MagickBooleanType GetMagickModulePath(const char *filename,
   assert(exception != (ExceptionInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",filename);
+  *path='\0';
   if ((strchr(filename,'/') != (char *) NULL) ||
       (strchr(filename,*DirectorySeparator) != (char *) NULL))
     return(MagickFalse);
@@ -1734,8 +1735,11 @@ MagickExport MagickBooleanType InvokeDynamicImageFilter(const char *tag,
     if (LocaleCompare("analyze",tag) == 0)
       image_filter=(ImageFilterHandler *) analyzeImage;
     if (image_filter == (ImageFilterHandler *) NULL)
-      (void) ThrowMagickException(exception,GetMagickModule(),ModuleError,
-        "UnableToLoadModule","`%s'",tag);
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),ModuleError,
+          "UnableToLoadModule","`%s'",tag);
+        return(MagickFalse);
+      }
     else
       {
         size_t
