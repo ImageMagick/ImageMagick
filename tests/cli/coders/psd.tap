@@ -20,10 +20,10 @@
 . ${srcdir}/tests/common.shi
 echo "1..53"
 
-# Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
+# Q8 rounds 16-bit gray and the inputs to the Divide test.
 case `${MAGICK} -version | head -n 1` in
-  *" Q8"*) fuzz=0.2% ;;
-  *) fuzz=0 ;;
+  *" Q8"*) fuzz=0.2%; divide=51 ;;
+  *) fuzz=0; divide=50 ;;
 esac
 
 # Compare image $1 with frame $3 of PSD $2.
@@ -146,7 +146,7 @@ mode() {
   [ "X$actual" = "X$3" ] && echo "ok" || echo "not ok # $1: $actual"
 }
 mode MinusSrc white 10
-mode Divide 'gray(10%)' 50
+mode Divide 'gray(10%)' $divide
 
 # Each PSD channel has its own planes.
 if ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \

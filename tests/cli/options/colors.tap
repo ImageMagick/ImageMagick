@@ -55,7 +55,12 @@ ${MAGICK} -size 1x1 'xc:rgba(240,0,0,0.5)' 'xc:rgba(236,0,0,0.5)' \
   'xc:rgba(120,0,0,0.5)' 'xc:rgba(124,0,0,0.5)' +append -depth 8 \
   PAM:colors_option_out.pam
 actual=`pixels PAM:colors_option_out.pam +dither -colors 2`
-check "alpha" "$actual" "238 0 0 128 238 0 0 128 122 0 0 128 122 0 0 128"
+# At Q8 the associated color is rounded before alpha is removed.
+case `${MAGICK} -version | head -n 1` in
+  *" Q8"*) red=237 ;;
+  *) red=238 ;;
+esac
+check "alpha" "$actual" "$red 0 0 128 $red 0 0 128 122 0 0 128 122 0 0 128"
 
 # All of the requested colors are in use if the image has enough of them.
 ${MAGICK} -size 1x250 gradient:black-white -depth 8 colors_option_out.ppm
