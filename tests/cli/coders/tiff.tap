@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*TIFF\*?[[:space:]]+(TIFF[[:s
   echo "1..0 # SKIP TIFF coder unavailable"
   exit 0
 fi
-echo "1..9"
+echo "1..11"
 
 ${MAGICK} -size 100x100 xc:white -alpha set -colorspace gray \
   -threshold 50% -compress group4 tiff_group4_alpha.tiff &&
@@ -37,6 +37,23 @@ colorspace=`${MAGICK} -size 1x1 xc:red -interlace plane tiff_planes_out.tiff &&
   ${MAGICK} tiff_planes_out.tiff tiff_planes_copy_out.tiff &&
   ${IDENTIFY} -format '%[colorspace]' tiff_planes_copy_out.tiff`
 [ "X$colorspace" = "XsRGB" ] && echo "ok" || echo "not ok"
+
+# Integer samples wider than 32 bits must produce a readable TIFF.
+${MAGICK} -size 1x1 'xc:#1a64e7' -depth 64 -define quantum:format=unsigned \
+  -interlace plane tiff_depth_out.tiff &&
+  depth=`${IDENTIFY} -format '%z' tiff_depth_out.tiff` &&
+  actual=`${MAGICK} tiff_depth_out.tiff -depth 8 rgb:- | od -An -tu1` &&
+  [ "X$depth" = "X32" ] && [ "X`echo $actual`" = "X26 100 231" ] &&
+  echo "ok" || echo "not ok # depth 64 integer TIFF: $depth, $actual"
+
+# Floating-point TIFF still retains 64-bit samples.
+${MAGICK} -size 1x1 'xc:#1a64e7' -depth 64 -define quantum:format=floating-point \
+  tiff_depth_out.tiff &&
+  depth=`${IDENTIFY} -format '%z' tiff_depth_out.tiff` &&
+  actual=`${MAGICK} tiff_depth_out.tiff -depth 8 rgb:- | od -An -tu1` &&
+  [ "X$depth" = "X64" ] && [ "X`echo $actual`" = "X26 100 231" ] &&
+  echo "ok" || echo "not ok # depth 64 floating-point TIFF: $depth, $actual"
+rm -f tiff_depth_out.tiff
 
 # Little-endian shorts.
 tiff_short()
@@ -95,7 +112,7 @@ pixel=`${MAGICK} tiff_planes_meta_out.tiff -depth 8 rgb:- | od -An -tu1`
 # Meta channels survive different TIFF image configurations.
 rm -f tiff_meta_source.miff tiff_meta_mask.miff tiff_meta_out.tiff
 ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
-  'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+  'xc:gray(40%)' 'xc:gray(128)' 'xc:gray(60%)' \
   -set colorspace sRGB -combine -depth 8 tiff_meta_source.miff
 ${MAGICK} -size 3x2 gradient: tiff_meta_mask.miff
 
