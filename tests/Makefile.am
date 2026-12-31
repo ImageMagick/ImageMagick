@@ -174,6 +174,7 @@ TESTS_EXTRA_DIST = \
   tests/input/gray_opacity.xcf \
   tests/input/layer_groups.xcf \
   tests/input/layer_mask.xcf \
+  tests/input/layer_modes.xcf \
   tests/input/layer_offsets.xcf \
   tests/input/premultiplied_alpha.avif \
   tests/input/rgb_opacity.xcf \

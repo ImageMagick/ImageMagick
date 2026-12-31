@@ -2221,6 +2221,8 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
       */
       SetGeometryInfo(&geometry_info);
       artifact=GetImageArtifact(image,"compose:args");
+      if (artifact == (char *) NULL)
+        artifact=GetImageArtifact(composite,"compose:args");
       if (artifact != (char *) NULL)
         {
           flags=ParseGeometry(artifact,&geometry_info);

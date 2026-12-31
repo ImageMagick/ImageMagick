@@ -40,6 +40,7 @@
   Include declarations.
 */
 #include "MagickCore/studio.h"
+#include "MagickCore/artifact.h"
 #include "MagickCore/blob.h"
 #include "MagickCore/blob-private.h"
 #include "MagickCore/cache.h"
@@ -304,7 +305,6 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
     case GIMP_LAYER_MODE_SCREEN_LEGACY:
     case GIMP_LAYER_MODE_SCREEN:
       return(ScreenCompositeOp);
-    case GIMP_LAYER_MODE_OVERLAY_LEGACY:
     case GIMP_LAYER_MODE_OVERLAY:
       return(OverlayCompositeOp);
     case GIMP_LAYER_MODE_DIFFERENCE_LEGACY:
@@ -312,10 +312,10 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
       return(DifferenceCompositeOp);
     case GIMP_LAYER_MODE_ADDITION_LEGACY:
     case GIMP_LAYER_MODE_ADDITION:
-      return(ModulusAddCompositeOp);
+      return(LinearDodgeCompositeOp);
     case GIMP_LAYER_MODE_SUBTRACT_LEGACY:
     case GIMP_LAYER_MODE_SUBTRACT:
-      return(ModulusSubtractCompositeOp);
+      return(MinusSrcCompositeOp);
     case GIMP_LAYER_MODE_DARKEN_ONLY_LEGACY:
     case GIMP_LAYER_MODE_DARKEN_ONLY:
     case GIMP_LAYER_MODE_LUMA_DARKEN_ONLY:
@@ -326,13 +326,21 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
       return(LightenCompositeOp);
     case GIMP_LAYER_MODE_HSV_HUE_LEGACY:
     case GIMP_LAYER_MODE_HSV_HUE:
+    case GIMP_LAYER_MODE_LCH_HUE:
       return(HueCompositeOp);
     case GIMP_LAYER_MODE_HSV_SATURATION_LEGACY:
     case GIMP_LAYER_MODE_HSV_SATURATION:
+    case GIMP_LAYER_MODE_LCH_CHROMA:
       return(SaturateCompositeOp);
     case GIMP_LAYER_MODE_HSL_COLOR_LEGACY:
     case GIMP_LAYER_MODE_HSL_COLOR:
+    case GIMP_LAYER_MODE_LCH_COLOR:
       return(ColorizeCompositeOp);
+    case GIMP_LAYER_MODE_HSV_VALUE_LEGACY:
+    case GIMP_LAYER_MODE_HSV_VALUE:
+    case GIMP_LAYER_MODE_LCH_LIGHTNESS:
+    case GIMP_LAYER_MODE_LUMINANCE:
+      return(LuminizeCompositeOp);
     case GIMP_LAYER_MODE_DODGE_LEGACY:
     case GIMP_LAYER_MODE_DODGE:
       return(ColorDodgeCompositeOp);
@@ -342,9 +350,15 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
     case GIMP_LAYER_MODE_HARDLIGHT_LEGACY:
     case GIMP_LAYER_MODE_HARDLIGHT:
       return(HardLightCompositeOp);
+    case GIMP_LAYER_MODE_OVERLAY_LEGACY:  /* GIMP uses soft light for it */
     case GIMP_LAYER_MODE_SOFTLIGHT_LEGACY:
     case GIMP_LAYER_MODE_SOFTLIGHT:
-      return(SoftLightCompositeOp);
+      return(PegtopLightCompositeOp);
+    case GIMP_LAYER_MODE_GRAIN_EXTRACT_LEGACY:
+    case GIMP_LAYER_MODE_GRAIN_EXTRACT:
+    case GIMP_LAYER_MODE_GRAIN_MERGE_LEGACY:
+    case GIMP_LAYER_MODE_GRAIN_MERGE:
+      return(MathematicsCompositeOp);
     case GIMP_LAYER_MODE_EXCLUSION:
       return(ExclusionCompositeOp);
     case GIMP_LAYER_MODE_VIVID_LIGHT:
@@ -353,6 +367,8 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
       return(PinLightCompositeOp);
     case GIMP_LAYER_MODE_LINEAR_LIGHT:
       return(LinearLightCompositeOp);
+    case GIMP_LAYER_MODE_HARD_MIX:
+      return(HardMixCompositeOp);
     case GIMP_LAYER_MODE_LINEAR_BURN:
       return(LinearBurnCompositeOp);
     case GIMP_LAYER_MODE_BEHIND_LEGACY:
@@ -360,7 +376,7 @@ static CompositeOperator GIMPBlendModeToCompositeOperator(
       return(DstOverCompositeOp);
     case GIMP_LAYER_MODE_DIVIDE_LEGACY:
     case GIMP_LAYER_MODE_DIVIDE:
-      return(DivideDstCompositeOp);
+      return(DivideCompositeOp);
     /* these are the ones we don't support...yet */
     default:
       return(OverCompositeOp);
@@ -1241,6 +1257,14 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
     {
       /* BOGUS: should really be separate member var! */
       outLayer->image->compose = NoCompositeOp;
+    }
+  if (outLayer->image->compose == MathematicsCompositeOp)
+    {
+      if ((outLayer->mode == GIMP_LAYER_MODE_GRAIN_EXTRACT_LEGACY) ||
+          (outLayer->mode == GIMP_LAYER_MODE_GRAIN_EXTRACT))
+        (void) SetImageArtifact(outLayer->image,"compose:args","0,-1,1,0.5");
+      else
+        (void) SetImageArtifact(outLayer->image,"compose:args","0,1,1,-0.5");
     }
 
   /* read the hierarchy and layer mask offsets */

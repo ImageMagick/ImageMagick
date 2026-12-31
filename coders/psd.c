@@ -290,6 +290,7 @@ static const char *CompositeOperatorToPSDBlendMode(const Image *image)
       return(image->endian == LSBEndian ? " tas" : "sat ");
     case ScreenCompositeOp:
       return(image->endian == LSBEndian ? "nrcs" : "scrn");
+    case PegtopLightCompositeOp:
     case SoftLightCompositeOp:
       return(image->endian == LSBEndian ? "tiLs" : "sLit");
     case VividLightCompositeOp:

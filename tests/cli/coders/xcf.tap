@@ -33,7 +33,7 @@ check_pixels()
     echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
 }
 
-echo "1..14"
+echo "1..15"
 # RLE with a float opacity of 0.5 following its legacy value of 127.
 check_pixels '128 64 64' "${rgb}[1]" -format "$alphas"
 # No layer opacity or stored alpha on the white background.
@@ -49,6 +49,14 @@ check_pixels '64 64 64' "${gray}[0]" -format "$alphas"
 check_pixels '255 128 64' "${mask}[0]" -format "$alphas"
 # A disabled mask is ignored.
 check_pixels '255 255 255' "${mask}[1]" -format "$alphas"
+# A gray(100) pixel for each mode on srgb(60,120,180): addition, subtract,
+# divide, overlay (which is soft light), grain extract and grain merge of old
+# GIMP versions, then addition, subtract, divide, soft light, grain extract,
+# grain merge, hard mix, and divide with an opacity of 50%.
+check_pixels '63,86,100 0,8,31 60,100,100 20,42,66 34,58,81 13,36,60 '\
+'63,86,100 0,8,31 60,100,100 20,42,66 34,58,81 13,36,60 0,0,100 42,74,85 ' \
+  "${SRCDIR}/layer_modes.xcf" -flatten -crop 1x1 \
+  -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)] '
 # Every layer has the canvas of the 40x30 GIMP image.
 check_pixels '16x16 40x30+4+5 10x10 40x30+28+18 12x12 40x30-4+24 ' "$offsets" \
   -format '%wx%h %g '
