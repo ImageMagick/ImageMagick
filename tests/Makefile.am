@@ -82,6 +82,7 @@ TESTS_TESTS = \
   tests/cli/coders/heic.tap \
   tests/cli/coders/icon.tap \
   tests/cli/coders/ipl.tap \
+  tests/cli/coders/jp2.tap \
   tests/cli/coders/jpeg.tap \
   tests/cli/coders/ktx2.tap \
   tests/cli/coders/mat.tap \
@@ -173,6 +174,7 @@ TESTS_EXTRA_DIST = \
   tests/input/indexed.xcf \
   tests/input/256c.miff \
   tests/input/bilevel.miff \
+  tests/input/cmyk.jp2 \
   tests/input/gray.miff \
   tests/input/gray_opacity.xcf \
   tests/input/layer_groups.psd \
