@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..10"
+echo "1..12"
 
 ${MAGICK} pnm:- null:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
 ${MAGICK} pnm:- info:   < ${SRCDIR}/rose.pnm && echo "ok" || echo "not ok"
@@ -40,5 +40,12 @@ for maxval in 255 65535; do
   else
     echo "not ok # PGM maxval $maxval with a floating-point quantum format"
   fi
+done
+
+# A maximum value of 4294967295 is written for 32-bit samples.
+for compress in Undefined None; do
+  actual=`${MAGICK} -size 8x8 xc:'gray(25%)' -depth 32 -compress $compress \
+    ppm:- | ${MAGICK} ppm:- -format '%[fx:abs(mean-0.25)<0.001]' info:-`
+  [ "X$actual" = "X1" ] && echo "ok" || echo "not ok # $compress"
 done
 :
