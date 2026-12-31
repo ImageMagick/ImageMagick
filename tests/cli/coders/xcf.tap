@@ -14,7 +14,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-#  Regression tests for XCF layer opacity, masks and offsets.
+#  Regression tests for XCF samples, layer opacity, masks and offsets.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
@@ -33,7 +33,7 @@ check_pixels()
     echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
 }
 
-echo "1..15"
+echo "1..18"
 # RLE with a float opacity of 0.5 following its legacy value of 127.
 check_pixels '128 64 64' "${rgb}[1]" -format "$alphas"
 # No layer opacity or stored alpha on the white background.
@@ -78,3 +78,17 @@ check_pixels '100,0,0' "${SRCDIR}/layer_groups.xcf[1]" -flatten \
 check_pixels '100,50,0' -size 1x1 'xc:rgba(100%,50%,0%,0.5)' xc:blue \
   -compose None -composite \
   -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)]'
+# The indexes of a palette image with a transparent last pixel.
+colors='%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)],%[fx:round(100*a)] '
+check_pixels '100,40,0,100 0,20,80,100 0,100,0,0 ' "${SRCDIR}/indexed.xcf" \
+  -crop 1x1 -format "$colors"
+# Linear 32-bit floats with a mask that halves the alpha of the last pixel.
+check_pixels '0,74,100,100 50,74,80,100 100,100,100,50 ' \
+  "${SRCDIR}/linear_float.xcf" -crop 1x1 -format "$colors"
+# 16-bit samples in tiles with zlib compression.
+case `"${MAGICK}" -version` in
+  *zlib*)
+    check_pixels '0,1,1,100 50,100,25,100 80,20,40,100 ' \
+      "${SRCDIR}/zlib_16bit.xcf" -crop 1x1 -format "$colors" ;;
+  *) echo "ok # SKIP zlib delegate unavailable" ;;
+esac
