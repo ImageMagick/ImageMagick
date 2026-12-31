@@ -262,6 +262,8 @@ static const char *CompositeOperatorToPSDBlendMode(const Image *image)
       return(image->endian == LSBEndian ? "ffid" : "diff");
     case DissolveCompositeOp:
       return(image->endian == LSBEndian ? "ssid" : "diss");
+    case DivideCompositeOp:
+      return(image->endian == LSBEndian ? "vidf" : "fdiv");
     case ExclusionCompositeOp:
       return(image->endian == LSBEndian ? "dums" : "smud");
     case HardLightCompositeOp:
@@ -280,6 +282,8 @@ static const char *CompositeOperatorToPSDBlendMode(const Image *image)
       return(image->endian == LSBEndian ? "tiLl" : "lLit");
     case LuminizeCompositeOp:
       return(image->endian == LSBEndian ? " mul" : "lum ");
+    case MinusSrcCompositeOp:
+      return(image->endian == LSBEndian ? "busf" : "fsub");
     case MultiplyCompositeOp:
       return(image->endian == LSBEndian ? " lum" : "mul ");
     case OverlayCompositeOp:
@@ -941,6 +945,10 @@ static CompositeOperator PSDBlendModeToCompositeOperator(const char *mode)
     return(PinLightCompositeOp);
   if (LocaleNCompare(mode,"hMix",4) == 0)
     return(HardMixCompositeOp);
+  if (LocaleNCompare(mode,"fsub",4) == 0)
+    return(MinusSrcCompositeOp);
+  if (LocaleNCompare(mode,"fdiv",4) == 0)
+    return(DivideCompositeOp);
   return(OverCompositeOp);
 }
 
