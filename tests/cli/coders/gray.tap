@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..7"
 
 sample=`LC_ALL=C ${MAGICK} -size 1x1 xc:white -depth 64 GRAY:- 2>/dev/null |
   od -An -tx1 | tr -d ' \n'`
@@ -50,4 +50,14 @@ for method in Rec601Luma Rec601Luminance Rec709Luma Rec709Luminance; do
     echo "not ok # $method: $sample"
   fi
 done
+
+# All images of a sequence have the same byte order.
+set -- `LC_ALL=C ${MAGICK} -size 1x1 xc:'gray(25%)' xc:'gray(25%)' \
+  -endian MSB pfm:- | ${MAGICK} pfm:- -depth 16 GRAY:- 2>/dev/null |
+  od -An -tx2`
+if [ "X$1" != 'X' ] && [ "X$1" = "X$2" ]; then
+  echo "ok"
+else
+  echo "not ok # sequence of big-endian images: $*"
+fi
 :

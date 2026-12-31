@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..43"
+echo "1..44"
 
 # Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
 case `${MAGICK} -version | head -n 1` in
@@ -130,4 +130,10 @@ ${MAGICK} -size 1x1 'xc:graya(99,0.6)' 'xc:graya(99,0.8)' 'xc:graya(10,1)' \
 blend 6 "161 130 10 153 204 255"
 unblend -noop
 unblend -colorspace sRGB
+
+# The layers are big-endian, also if they come from little-endian images.
+${MAGICK} -size 1x1 xc:'gray(25%)' xc:'gray(75%)' -endian LSB pfm:- |
+  ${MAGICK} pfm:- -depth 16 psd_endian_out.psd
+actual=`${MAGICK} psd_endian_out.psd[1] -format '%[fx:round(100*mean)]' info:-`
+[ "X$actual" = "X75" ] && echo "ok" || echo "not ok # little-endian: $actual"
 :

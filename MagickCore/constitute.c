@@ -1568,12 +1568,23 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
   sans_exception=DestroyExceptionInfo(sans_exception);
   if (magick_info != (const MagickInfo *) NULL)
     {
-      if (GetMagickEndianSupport(magick_info) == MagickFalse)
-        image->endian=UndefinedEndian;
-      else
-        if ((image_info->endian == UndefinedEndian) &&
-            (GetMagickRawSupport(magick_info) != MagickFalse))
-          image->endian=GetHostEndian();
+      Image
+        *next;
+
+      /*
+        The coder can also write the images that follow, with the same endian.
+      */
+      for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
+      {
+        if (GetMagickEndianSupport(magick_info) == MagickFalse)
+          next->endian=UndefinedEndian;
+        else
+          if ((image_info->endian == UndefinedEndian) &&
+              (GetMagickRawSupport(magick_info) != MagickFalse))
+            next->endian=GetHostEndian();
+        if (write_info->adjoin == MagickFalse)
+          break;
+      }
     }
   if ((image->ping != MagickFalse) &&
       (SyncImagePixelCache(image,exception) == MagickFalse))
