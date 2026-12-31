@@ -58,7 +58,7 @@ jobs:
           make install
 
   build_linux_gcc_pr:
-    name: Build Q${{ matrix.quantum }} hdri=${{ matrix.hdri }} (gcc)
+    name: Build Linux Q${{ matrix.quantum }} hdri=${{ matrix.hdri }} (gcc)
     if: github.event_name == 'pull_request'
     container:
       image: ubuntu:22.04
