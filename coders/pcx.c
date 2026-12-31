@@ -649,34 +649,34 @@ static Image *ReadPCXImage(const ImageInfo *image_info,ExceptionInfo *exception)
             else
               if (image->colors > 16)
                 {
-                  MagickOffsetType
-                    colormap_offset;
-
                   /*
                     256 color images have their color map at the end of the file,
                     there can be more data between the pixels and the color map.
                   */
                   offset=TellBlob(image);
-                  colormap_offset=(MagickOffsetType) GetBlobSize(image);
-                  if ((page_table != (MagickOffsetType *) NULL) &&
-                      (page_table[id] > offset))
-                    colormap_offset=page_table[id];
-                  colormap_offset-=(MagickOffsetType) (3*image->colors+1);
-                  pcx_info.colormap_signature=0;
-                  if ((offset >= 0) && (colormap_offset > offset))
+                  pcx_info.colormap_signature=(unsigned char) ReadBlobByte(image);
+                  if ((pcx_info.colormap_signature != 0x0c) && (offset >= 0))
                     {
-                      if (SeekBlob(image,colormap_offset,SEEK_SET) ==
-                          colormap_offset)
-                        pcx_info.colormap_signature=(unsigned char)
-                          ReadBlobByte(image);
-                      if ((pcx_info.colormap_signature != 0x0c) &&
-                          (SeekBlob(image,offset,SEEK_SET) != offset))
-                        ThrowPCXException(CorruptImageError,
-                          "ImproperImageHeader");
+                      MagickOffsetType
+                        colormap_offset;
+
+                      colormap_offset=(MagickOffsetType) GetBlobSize(image);
+                      if ((page_table != (MagickOffsetType *) NULL) &&
+                          (page_table[id] > offset))
+                        colormap_offset=page_table[id];
+                      colormap_offset-=(MagickOffsetType) (3*image->colors+1);
+                      if (colormap_offset > offset)
+                        {
+                          if (SeekBlob(image,colormap_offset,SEEK_SET) ==
+                              colormap_offset)
+                            pcx_info.colormap_signature=(unsigned char)
+                              ReadBlobByte(image);
+                          if ((pcx_info.colormap_signature != 0x0c) &&
+                              (SeekBlob(image,offset+1,SEEK_SET) != (offset+1)))
+                            ThrowPCXException(CorruptImageError,
+                              "ImproperImageHeader");
+                        }
                     }
-                  if (pcx_info.colormap_signature != 0x0c)
-                    pcx_info.colormap_signature=(unsigned char)
-                      ReadBlobByte(image);
                   count=ReadBlob(image,3*image->colors,pcx_colormap);
                   if (count != (ssize_t) (3*image->colors))
                     ThrowPCXException(CorruptImageError,
