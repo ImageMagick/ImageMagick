@@ -43,8 +43,9 @@ page=`${MAGICK} -size 2x2 xc:red -set page 2x2+65535+65535 \
   printf '\000\001\001\000\001\000'
   dd if=/dev/zero bs=58 count=1 2>/dev/null
   printf '\240'; } > pcx_mono_out.pcx
-pixels=`${MAGICK} pcx_mono_out.pcx -depth 8 gray:- | od -An -tu1 | tr -s ' '`
-[ "X$pixels" = "X 255 0 255 0 0 0 0 0" ] && echo "ok" || echo "not ok"
+pixels=`${MAGICK} pcx_mono_out.pcx -depth 8 gray:- | od -An -v -tu1 | \
+  tr -s ' \n' ' ' | sed -e 's/^ //' -e 's/ $//'`
+[ "X$pixels" = "X255 0 255 0 0 0 0 0" ] && echo "ok" || echo "not ok"
 
 # Monochrome images are written with white as a set bit.
 bits=`${MAGICK} -size 8x1 xc:black -fill white -draw 'point 0,0' \
