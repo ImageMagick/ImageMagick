@@ -328,11 +328,11 @@ static void ReadVIDEOTiming(const ImageInfo *image_info,const DelegateInfo *dele
 
         if (*line == '#')
           {
-            (void) sscanf(line,"#tb 0: %lf/%lf",&numerator,&denominator);
+            (void) MagickSscanf(line,"#tb 0: %lf/%lf",&numerator,&denominator);
             continue;
           }
         if ((numerator < 1.0) || (denominator < 1.0) ||
-            (sscanf(line,"%*d, %*[^,], %lf, %lf",&timestamp,&duration) != 2))
+            (MagickSscanf(line,"%*d, %*[^,], %lf, %lf",&timestamp,&duration) != 2))
           break;
         if (constant_frame_rate != MagickFalse)
           {
