@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the canvas of PSD layers.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+check()
+{
+  expected=$1
+  shift
+  actual=`"${MAGICK}" "$@" info:-` && [ "$actual" = "$expected" ] &&
+    echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
+}
+
+"${MAGICK}" -size 40x30 xc:none \
+  \( -size 10x10 xc:red -repage +28+18 \) \
+  \( -size 16x16 xc:blue -repage -4+5 \) psd_canvas_out.psd
+
+echo "1..3"
+# Each layer has the canvas of the image, also without reading the pixels.
+check '40x30 40x30+0+0 10x10 40x30+28+18 16x16 40x30-4+5 ' \
+  psd_canvas_out.psd -format '%wx%h %g '
+check '40x30 40x30+0+0 10x10 40x30+28+18 16x16 40x30-4+5 ' \
+  -ping psd_canvas_out.psd -format '%wx%h %g '
+# Flattening the layers keeps what is outside of the first one.
+check '40x30 100 0 100 0' 'psd_canvas_out.psd[1--1]' -background none -flatten \
+  -format '%wx%h %[fx:round(100*p{30,20}.r)] %[fx:round(100*p{20,20}.a)] %[fx:round(100*p{5,10}.b)] %[fx:round(100*p{39,29}.a)]'
+:

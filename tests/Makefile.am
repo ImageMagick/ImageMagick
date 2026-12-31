@@ -116,6 +116,7 @@ TESTS_TESTS = \
   tests/cli/property.tap \
   tests/cli/coders/ps.tap \
   tests/cli/coders/psd.tap \
+  tests/cli/coders/psd-canvas.tap \
   tests/cli/reader-blob-size.tap \
   tests/cli/options/read-write.tap \
   tests/cli/options/regard-warnings.tap \

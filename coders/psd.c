@@ -1839,6 +1839,8 @@ static void AttachPSDLayers(Image *image,LayerInfo *layer_info,
     if (i < (number_layers-1))
       layer_info[i].image->next=layer_info[i+1].image;
     layer_info[i].image->page=layer_info[i].page;
+    layer_info[i].image->page.width=image->columns;
+    layer_info[i].image->page.height=image->rows;
   }
   image->next=layer_info[0].image;
   layer_info[0].image->previous=image;
