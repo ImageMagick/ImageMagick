@@ -1037,6 +1037,16 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
+        if (channel >= MetaPixelChannels)
+          {
+            /*
+              A meta channel is not part of the pixel color: compare its own
+              value to the first threshold.
+            */
+            if ((double) q[i] < threshold.red)
+              q[i]=(Quantum) 0;
+            continue;
+          }
         if (image->channel_mask != AllChannels)
           pixel=(double) q[i];
         if (pixel < GetPixelInfoChannel(&threshold,channel))
@@ -1378,6 +1388,8 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
+        if (channel >= MetaPixelChannels)
+          continue;  /* a color range says nothing about meta channels */
         if (((double) q[i] < GetPixelInfoChannel(&start,channel)) ||
             ((double) q[i] > GetPixelInfoChannel(&stop,channel)))
           foreground=MagickFalse;
@@ -2645,6 +2657,16 @@ MagickExport MagickBooleanType WhiteThresholdImage(Image *image,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
+        if (channel >= MetaPixelChannels)
+          {
+            /*
+              A meta channel is not part of the pixel color: compare its own
+              value to the first threshold.
+            */
+            if ((double) q[i] > threshold.red)
+              q[i]=QuantumRange;
+            continue;
+          }
         if (image->channel_mask != AllChannels)
           pixel=(double) q[i];
         if (pixel > GetPixelInfoChannel(&threshold,channel))

@@ -576,7 +576,7 @@ static Image *ReadTXTImage(const ImageInfo *image_info,ExceptionInfo *exception)
             status=MagickFalse;
             break;
           }
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
           q[i]=ScaleAnyToQuantum(CastDoubleToQuantumAny(channels[i+2]),range);
         if (SyncAuthenticPixels(image,exception) == MagickFalse)
           {

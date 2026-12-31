@@ -178,7 +178,7 @@ static const OptionInfo
     { "M", MagentaChannel, UndefinedOptionFlag, MagickFalse },
     { "Magenta", MagentaChannel, UndefinedOptionFlag, MagickFalse },
     { "Matte", AlphaChannel, DeprecateOptionFlag, MagickTrue },/*depreciate*/
-    { "Meta", MetaChannel, UndefinedOptionFlag, MagickFalse },
+    { "Meta", MetaPixelChannelBit(0), UndefinedOptionFlag, MagickFalse },
     { "Meta0", MetaPixelChannelBit(0), UndefinedOptionFlag, MagickFalse },
     { "Meta1", MetaPixelChannelBit(1), UndefinedOptionFlag, MagickFalse },
     { "Meta2", MetaPixelChannelBit(2), UndefinedOptionFlag, MagickFalse },

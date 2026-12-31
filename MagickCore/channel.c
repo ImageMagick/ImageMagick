@@ -599,6 +599,15 @@ MagickExport Image *CombineImages(const Image *image,
       combine_image=DestroyImage(combine_image);
       return((Image *) NULL);
     }
+  /*
+    Meta channels are assigned from the image sequence, do not inherit them.
+  */
+  if ((combine_image->number_meta_channels != 0) &&
+      (SetPixelMetaChannels(combine_image,0,exception) == MagickFalse))
+    {
+      combine_image=DestroyImage(combine_image);
+      return((Image *) NULL);
+    }
   number_channels=GetImageListLength(image);
   switch (combine_image->colorspace)
   {

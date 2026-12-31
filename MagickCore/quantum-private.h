@@ -127,6 +127,43 @@ extern MagickExport MagickBooleanType
 extern MagickPrivate void
   ResetQuantumState(QuantumInfo *);
 
+/*
+  Gather the offsets of the color, alpha, and meta channels, i.e. the samples of
+  a multispectral pixel.  The set does not depend on the channel mask, and it
+  excludes the colormap index and mask channels, which sit between the alpha and
+  meta channels.
+*/
+static inline size_t GetMultispectralOffsets(const Image *image,
+  ssize_t offsets[MaxPixelChannels])
+{
+  size_t
+    number_offsets;
+
+  ssize_t
+    i;
+
+  number_offsets=0;
+  for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
+  {
+    PixelChannel channel = GetPixelChannelChannel(image,i);
+    if ((channel >= IndexPixelChannel) && (channel < MetaPixelChannels))
+      continue;
+    if ((channel == AlphaPixelChannel) &&
+        (image->alpha_trait == UndefinedPixelTrait))
+      continue;  /* alpha is disabled but still in the channel map */
+    offsets[number_offsets++]=i;
+  }
+  return(number_offsets);
+}
+
+static inline size_t GetMultispectralChannels(const Image *image)
+{
+  ssize_t
+    offsets[MaxPixelChannels];
+
+  return(GetMultispectralOffsets(image,offsets));
+}
+
 static inline MagickSizeType GetQuantumRange(const size_t depth)
 {
   MagickSizeType

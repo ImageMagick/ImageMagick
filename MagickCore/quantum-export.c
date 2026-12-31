@@ -2971,8 +2971,12 @@ static void ExportMultispectralQuantum(const Image *image,
   const Quantum *magick_restrict p,unsigned char *magick_restrict q,
   ExceptionInfo *exception)
 {
+  size_t
+    number_channels;
+
   ssize_t
     i,
+    offsets[MaxPixelChannels],
     x;
 
   if (image->number_meta_channels == 0)
@@ -2993,6 +2997,7 @@ static void ExportMultispectralQuantum(const Image *image,
         (PixelChannel) (MetaPixelChannels+quantum_info->meta_channel-1));
       return;
     }
+  number_channels=GetMultispectralOffsets(image,offsets);
   switch (quantum_info->depth)
   {
     case 8:
@@ -3002,9 +3007,9 @@ static void ExportMultispectralQuantum(const Image *image,
 
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
-          pixel=ScaleQuantumToChar(p[i]);
+          pixel=ScaleQuantumToChar(p[offsets[i]]);
           q=PopCharPixel(pixel,q);
         }
         p+=(ptrdiff_t) GetPixelChannels(image);
@@ -3021,9 +3026,9 @@ static void ExportMultispectralQuantum(const Image *image,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
-              pixel=SinglePrecisionToHalf(QuantumScale*(double) p[i]);
+              pixel=SinglePrecisionToHalf(QuantumScale*(double) p[offsets[i]]);
               q=PopShortPixel(quantum_info->endian,pixel,q);
             }
             p+=(ptrdiff_t) GetPixelChannels(image);
@@ -3033,9 +3038,9 @@ static void ExportMultispectralQuantum(const Image *image,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
-          pixel=ScaleQuantumToShort(p[i]);
+          pixel=ScaleQuantumToShort(p[offsets[i]]);
           q=PopShortPixel(quantum_info->endian,pixel,q);
         }
         p+=(ptrdiff_t) GetPixelChannels(image);
@@ -3052,8 +3057,8 @@ static void ExportMultispectralQuantum(const Image *image,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
-              q=PopQuantumFloatPixel(quantum_info,(float) p[i],q);
+            for (i=0; i < (ssize_t) number_channels; i++)
+              q=PopQuantumFloatPixel(quantum_info,(float) p[offsets[i]],q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
           }
@@ -3061,9 +3066,9 @@ static void ExportMultispectralQuantum(const Image *image,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
-          pixel=ScaleQuantumToLong(p[i]);
+          pixel=ScaleQuantumToLong(p[offsets[i]]);
           q=PopLongPixel(quantum_info->endian,pixel,q);
         }
         p+=(ptrdiff_t) GetPixelChannels(image);
@@ -3077,8 +3082,8 @@ static void ExportMultispectralQuantum(const Image *image,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
-              q=PopQuantumFloat24Pixel(quantum_info,(float) p[i],q);
+            for (i=0; i < (ssize_t) number_channels; i++)
+              q=PopQuantumFloat24Pixel(quantum_info,(float) p[offsets[i]],q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
           }
@@ -3092,8 +3097,8 @@ static void ExportMultispectralQuantum(const Image *image,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
-              q=PopQuantumDoublePixel(quantum_info,(double) p[i],q);
+            for (i=0; i < (ssize_t) number_channels; i++)
+              q=PopQuantumDoublePixel(quantum_info,(double) p[offsets[i]],q);
             p+=(ptrdiff_t) GetPixelChannels(image);
             q+=(ptrdiff_t) quantum_info->pad;
           }
@@ -3109,8 +3114,8 @@ static void ExportMultispectralQuantum(const Image *image,
       range=GetQuantumRange(quantum_info->depth);
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
-          q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(p[i],range),q);
+        for (i=0; i < (ssize_t) number_channels; i++)
+          q=PopQuantumPixel(quantum_info,ScaleQuantumToAny(p[offsets[i]],range),q);
         p+=(ptrdiff_t) GetPixelChannels(image);
         q+=(ptrdiff_t) quantum_info->pad;
       }

@@ -607,8 +607,17 @@ MagickExport Image *AppendImages(const Image *images,
       GetPixelInfo(next,&pixel);
       for (x=0; x < (ssize_t) next->columns; x++)
       {
+        ssize_t
+          i;
+
         GetPixelInfoPixel(next,p,&pixel);
         SetPixelViaPixelInfo(append_image,&pixel,q);
+        for (i=0; i < (ssize_t) GetPixelMetaChannels(append_image); i++)
+        {
+          PixelChannel channel = (PixelChannel) (MetaPixelChannels+i);
+          SetPixelChannel(append_image,channel,GetPixelChannel(next,channel,p),
+            q);
+        }
         p+=(ptrdiff_t) GetPixelChannels(next);
         q+=(ptrdiff_t) GetPixelChannels(append_image);
       }

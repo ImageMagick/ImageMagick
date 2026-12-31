@@ -1158,9 +1158,8 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
         (image->colorspace == UndefinedColorspace) ||
         (image->columns == 0) || (image->rows == 0) ||
         (image->number_channels > (size_t) MaxPixelChannels) ||
-        (image->number_meta_channels >
+        (image->number_meta_channels >=
          (size_t) (MaxPixelChannels-MetaPixelChannels)) ||
-        ((image->number_channels+image->number_meta_channels) >= MaxPixelChannels) ||
         (image->depth == 0) || (image->depth > 64))
       {
         if (profiles != (LinkedListInfo *) NULL)
@@ -1392,7 +1391,7 @@ static Image *ReadMIFFImage(const ImageInfo *image_info,
           ThrowMIFFException(ResourceLimitError,"MemoryAllocationFailed");
       }
     if (image->number_meta_channels != 0)
-      packet_size=GetImageChannels(image)*image->depth/8;
+      packet_size=GetMultispectralChannels(image)*image->depth/8;
     else
       {
         packet_size=(size_t) (image->depth/8);
@@ -2251,6 +2250,10 @@ static MagickBooleanType WriteMIFFImage(const ImageInfo *image_info,
     if ((image->storage_class == PseudoClass) && (image->colors != 0) &&
         ((MagickSizeType) (image->colors-1) > GetQuantumRange(image->depth)))
       (void) SetImageStorageClass(image,DirectClass,exception);
+    /* Colormapped pixels have no room for meta channels. */
+    if ((image->storage_class == PseudoClass) &&
+        (image->number_meta_channels != 0))
+      (void) SetImageStorageClass(image,DirectClass,exception);
     image->depth=image->depth <= 8 ? 8UL : image->depth <= 16 ? 16UL : 32UL;
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
@@ -2300,7 +2303,7 @@ static MagickBooleanType WriteMIFFImage(const ImageInfo *image_info,
         break;
     }
     if (image->number_meta_channels != 0)
-      packet_size=GetImageChannels(image)*image->depth/8;
+      packet_size=GetMultispectralChannels(image)*image->depth/8;
     else
       {
         packet_size=(size_t) (image->depth/8);

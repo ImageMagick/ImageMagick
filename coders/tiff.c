@@ -4042,6 +4042,15 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,Image *image
       default:
         break;
     }
+    /*
+      Colormapped pixels have no room for meta channels.
+    */
+    if ((image->storage_class == PseudoClass) && (image->number_meta_channels != 0))
+      (void) SetImageStorageClass(image,DirectClass,exception);
+    if ((image->number_meta_channels != 0) &&
+        (IsGrayColorspace(image->colorspace) != MagickFalse) &&
+        ((image_info->type == TrueColorType) || (image_info->type == TrueColorAlphaType)))
+      (void) TransformImageColorspace(image,sRGBColorspace,exception);
     quantum_info=AcquireQuantumInfo(image_info,image);
     if (quantum_info == (QuantumInfo *) NULL)
       ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
@@ -4194,7 +4203,13 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,Image *image
         (void) TIFFSetField(tiff,TIFFTAG_SAMPLESPERPIXEL,3);
         if ((image_info->type != TrueColorType) && (image_info->type != TrueColorAlphaType))
           {
+            /*
+              Multispectral pixels are written as stored: only a gray colorspace
+              has a single color sample per pixel.
+            */
             if ((image_info->type != PaletteType) &&
+                ((image->number_meta_channels == 0) ||
+                 (IsGrayColorspace(image->colorspace) != MagickFalse)) &&
                 (IdentifyImageCoderGray(image,exception) != MagickFalse))
               {
                 photometric=(uint16) (quantum_info->min_is_white != MagickFalse ?

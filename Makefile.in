@@ -6408,6 +6408,7 @@ TESTS_TESTS = \
   tests/cli/coders/mat.tap \
   tests/cli/options/mask.tap \
   tests/cli/options/mean-shift.tap \
+  tests/cli/meta-channels.tap \
   tests/cli/mogrify.tap \
   tests/cli/options/limit.tap \
   tests/cli/options/kuwahara.tap \

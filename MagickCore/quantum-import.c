@@ -3260,8 +3260,12 @@ static void ImportMultispectralQuantum(const Image *image,
   QuantumAny
     range;
 
+  size_t
+    number_channels;
+
   ssize_t
     i,
+    offsets[MaxPixelChannels],
     x;
 
   if (image->number_meta_channels == 0)
@@ -3282,6 +3286,7 @@ static void ImportMultispectralQuantum(const Image *image,
         (PixelChannel) (MetaPixelChannels+quantum_info->meta_channel-1));
       return;
     }
+  number_channels=GetMultispectralOffsets(image,offsets);
   switch (quantum_info->depth)
   {
     case 8:
@@ -3291,10 +3296,10 @@ static void ImportMultispectralQuantum(const Image *image,
 
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
           p=PushCharPixel(p,&pixel);
-          q[i]=ScaleCharToQuantum(pixel);
+          q[offsets[i]]=ScaleCharToQuantum(pixel);
         }
         p+=(ptrdiff_t) quantum_info->pad;
         q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3310,10 +3315,10 @@ static void ImportMultispectralQuantum(const Image *image,
         {
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
               p=PushShortPixel(quantum_info->endian,p,&pixel);
-              q[i]=ClampToQuantum((double) QuantumRange*(double)
+              q[offsets[i]]=ClampToQuantum((double) QuantumRange*(double)
                 HalfToSinglePrecision(pixel));
             }
             p+=(ptrdiff_t) quantum_info->pad;
@@ -3323,10 +3328,10 @@ static void ImportMultispectralQuantum(const Image *image,
         }
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
           p=PushShortPixel(quantum_info->endian,p,&pixel);
-          q[i]=ScaleShortToQuantum(pixel);
+          q[offsets[i]]=ScaleShortToQuantum(pixel);
         }
         p+=(ptrdiff_t) quantum_info->pad;
         q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3342,10 +3347,10 @@ static void ImportMultispectralQuantum(const Image *image,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
               p=PushQuantumFloatPixel(quantum_info,p,&pixel);
-              q[i]=ClampToQuantum(pixel);
+              q[offsets[i]]=ClampToQuantum(pixel);
             }
             p+=(ptrdiff_t) quantum_info->pad;
             q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3359,10 +3364,10 @@ static void ImportMultispectralQuantum(const Image *image,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
               p=PushLongPixel(quantum_info->endian,p,&pixel);
-              q[i]=ScaleLongToQuantum(pixel);
+              q[offsets[i]]=ScaleLongToQuantum(pixel);
             }
             p+=(ptrdiff_t) quantum_info->pad;
             q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3379,10 +3384,10 @@ static void ImportMultispectralQuantum(const Image *image,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
               p=PushQuantumFloat24Pixel(quantum_info,p,&pixel);
-              q[i]=ClampToQuantum(pixel);
+              q[offsets[i]]=ClampToQuantum(pixel);
             }
             p+=(ptrdiff_t) quantum_info->pad;
             q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3400,10 +3405,10 @@ static void ImportMultispectralQuantum(const Image *image,
 
           for (x=0; x < (ssize_t) number_pixels; x++)
           {
-            for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+            for (i=0; i < (ssize_t) number_channels; i++)
             {
               p=PushDoublePixel(quantum_info,p,&pixel);
-              q[i]=ClampToQuantum(pixel);
+              q[offsets[i]]=ClampToQuantum(pixel);
             }
             p+=(ptrdiff_t) quantum_info->pad;
             q+=(ptrdiff_t) GetPixelChannels(image);
@@ -3420,10 +3425,10 @@ static void ImportMultispectralQuantum(const Image *image,
       range=GetQuantumRange(quantum_info->depth);
       for (x=0; x < (ssize_t) number_pixels; x++)
       {
-        for (i=0; i < (ssize_t) GetImageChannels(image); i++)
+        for (i=0; i < (ssize_t) number_channels; i++)
         {
           p=PushQuantumAnyPixel(quantum_info,p,&pixel);
-          q[i]=ScaleAnyToQuantum(pixel,range);
+          q[offsets[i]]=ScaleAnyToQuantum(pixel,range);
         }
         q+=(ptrdiff_t) GetPixelChannels(image);
       }
