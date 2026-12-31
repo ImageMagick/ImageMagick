@@ -79,6 +79,75 @@ static MagickBooleanType ProfileMatches(MagickWand *wand,const char *name,
   return(matches);
 }
 
+static MagickBooleanType ValidatePingPixelAccess(void)
+{
+  static const unsigned char
+    farbfeld[48] = { 'f', 'a', 'r', 'b', 'f', 'e', 'l', 'd',
+      0, 0, 0, 2, 0, 0, 0, 2 };
+
+  double
+    mean,
+    standard_deviation;
+
+  ExceptionInfo
+    *exception;
+
+  FILE
+    *file;
+
+  Image
+    *image;
+
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *wand;
+
+  Quantum
+    pixel[MaxPixelChannels];
+
+  exception=AcquireExceptionInfo();
+  file=(FILE *) NULL;
+  wand=NewMagickWand();
+  status=MagickFalse;
+  if (MagickPingImageBlob(wand,farbfeld,sizeof(farbfeld)) == MagickFalse)
+    goto cleanup;
+  image=GetImageFromMagickWand(wand);
+  if ((GetVirtualPixels(image,0,0,1,1,exception) != (const Quantum *) NULL) ||
+      (exception->severity < ErrorException) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) != MagickFalse))
+    goto cleanup;
+  (void) ClearMagickException(exception);
+  if ((GetOneVirtualPixel(image,0,0,pixel,exception) != MagickFalse) ||
+      (exception->severity < ErrorException))
+    goto cleanup;
+  ClearMagickWand(wand);
+  file=tmpfile();
+  if ((file == (FILE *) NULL) ||
+      (fwrite(farbfeld,1,sizeof(farbfeld),file) != sizeof(farbfeld)))
+    goto cleanup;
+  rewind(file);
+  if ((MagickPingImageFile(wand,file) == MagickFalse) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) != MagickFalse))
+    goto cleanup;
+  ClearMagickWand(wand);
+  (void) ClearMagickException(exception);
+  if ((MagickReadImageBlob(wand,farbfeld,sizeof(farbfeld)) == MagickFalse) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) == MagickFalse))
+    goto cleanup;
+  image=GetImageFromMagickWand(wand);
+  if (GetVirtualPixels(image,0,0,1,1,exception) == (const Quantum *) NULL)
+    goto cleanup;
+  status=MagickTrue;
+cleanup:
+  if (file != (FILE *) NULL)
+    (void) fclose(file);
+  wand=DestroyMagickWand(wand);
+  exception=DestroyExceptionInfo(exception);
+  return(status);
+}
+
 static MagickBooleanType ValidateJPEGXMPExtensionProfiles(void)
 {
   static const unsigned char
@@ -5283,6 +5352,12 @@ do \
   (void) argc;
   (void) argv;
   MagickWandGenesis();
+  if (ValidatePingPixelAccess() == MagickFalse)
+    {
+      (void) FormatLocaleFile(stderr,"Ping pixel access validation failed\n");
+      MagickWandTerminus();
+      return(1);
+    }
   if (ValidateJPEGXMPExtensionProfiles() == MagickFalse)
     {
       (void) FormatLocaleFile(stderr,"JPEG Extended XMP profile lifecycle failed\n");
