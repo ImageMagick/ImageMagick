@@ -20,10 +20,11 @@
 . ${srcdir}/tests/common.shi
 echo "1..3"
 
-# The mean of equal pixels is the pixel itself, also with an alpha channel.
+# The mean of equal pixels is the pixel itself, also with an alpha channel. Q8
+# stores an alpha of 0.5 as 128/255.
 for alpha in 0 0.5 1; do
   actual=`${MAGICK} -size 5x5 "xc:rgba(200,100,50,$alpha)" -mean-shift 3x3+10% \
-    -format "%[fx:abs(p{2,2}.a-$alpha)<0.001]" info: 2>/dev/null`
+    -format "%[fx:abs(p{2,2}.a-$alpha)<0.002]" info: 2>/dev/null`
   [ "X$actual" = "X1" ] && echo "ok" || echo "not ok # alpha $alpha: $actual"
 done
 :
