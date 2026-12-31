@@ -1635,10 +1635,6 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,Image *image
   const char
     *option;
 
-  const size_t
-    image_count,
-    intent_count;
-
   const StringInfo
     *gainmap_profile;
 
@@ -1650,6 +1646,10 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,Image *image
 
   MagickBooleanType
     status = MagickTrue;
+
+  size_t
+    image_count,
+    intent_count;
 
   uhdr_raw_image_t
     hdrImgDescriptor = { 0 },
