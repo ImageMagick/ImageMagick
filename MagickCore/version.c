@@ -164,6 +164,9 @@ MagickExport const char *GetMagickDelegates(void)
 #if defined(MAGICKCORE_JXL_DELEGATE)
   " jxl"
 #endif
+#if defined(MAGICKCORE_KTX_DELEGATE)
+  " ktx"
+#endif
 #if defined(MAGICKCORE_LCMS_DELEGATE)
   " lcms"
 #endif

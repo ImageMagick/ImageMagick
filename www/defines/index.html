@@ -1080,6 +1080,22 @@
             <td class="text-body">Set JPEG XL encoding effort (3 to 9).</td>
           </tr>
           <tr>
+            <td class="fw-semibold text-primary">ktx2:cubemap=<var class="text-secondary">true|false</var></td>
+            <td class="text-body">Write six square images (+X, -X, +Y, -Y, +Z, -Z) as a KTX2 cube map rather than a texture array.</td>
+          </tr>
+          <tr>
+            <td class="fw-semibold text-primary">ktx2:encode=<var class="text-secondary">none|etc1s|uastc</var></td>
+            <td class="text-body">Block compress a KTX2 texture with Basis Universal. The default is none, which is lossless.</td>
+          </tr>
+          <tr>
+            <td class="fw-semibold text-primary">ktx2:mipmaps=<var class="text-secondary">true|value</var></td>
+            <td class="text-body">Set the number of KTX2 mipmaps to write in addition to the image, or true for a complete mipmap pyramid. The default is 0.</td>
+          </tr>
+          <tr>
+            <td class="fw-semibold text-primary">ktx2:skip-mipmaps=<var class="text-secondary">true|false</var></td>
+            <td class="text-body">Set to false to read all KTX2 mipmap levels. The default is to read only the largest.</td>
+          </tr>
+          <tr>
             <td class="fw-semibold text-primary">minimum-bounding-box:orientation=<var class="text-secondary">val</var></td>
             <td class="text-body">Find smallest perpendicular distance (horizontal or vertical).</td>
           </tr>

@@ -82,6 +82,7 @@ TESTS_TESTS = \
   tests/cli/coders/icon.tap \
   tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
+  tests/cli/coders/ktx2.tap \
   tests/cli/coders/mat.tap \
   tests/cli/coders/miff.tap \
   tests/cli/coders/mpc.tap \

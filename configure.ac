@@ -2543,6 +2543,64 @@ AC_SUBST([JXL_LIBS])
 dnl ===========================================================================
 
 #
+# Check for Khronos texture (KTX) delegate library.
+#
+AC_ARG_WITH([ktx],
+    [AS_HELP_STRING([--without-ktx],
+                    [disable Khronos texture (KTX2) support])],
+    [with_ktx=$withval],
+    [with_ktx='yes'])
+
+if test "$with_ktx" != 'yes'; then
+    DISTCHECK_CONFIG_FLAGS="${DISTCHECK_CONFIG_FLAGS} --with-ktx=$with_ktx "
+fi
+
+# Check for the KTX library, it does not install a pkg-config file.
+AC_ARG_VAR([KTX_CFLAGS],[C compiler flags for KTX])
+AC_ARG_VAR([KTX_LIBS],[linker flags for KTX, the default is -lktx])
+have_ktx='no'
+if test "$with_ktx" != 'no' && test "$ac_cv_c_bigendian" = 'yes'; then
+  AC_MSG_WARN([libktx does not support KTX2 on big endian hosts, disabling KTX])
+elif test "$with_ktx" != 'no'; then
+  AC_MSG_RESULT([-------------------------------------------------------------])
+  AC_MSG_CHECKING([for libktx >= 4.4.0])
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  CPPFLAGS="$KTX_CFLAGS $saved_CPPFLAGS"
+  for ktx_libs in "${KTX_LIBS:--lktx}" "${KTX_LIBS:--lktx} -lstdc++" "${KTX_LIBS:--lktx} -lc++"; do
+    LIBS="$ktx_libs $MATH_LIBS $saved_LIBS"
+    AC_LINK_IFELSE(
+      [AC_LANG_PROGRAM([[#include <ktx.h>]],
+        [[ktxTexture2 *texture=(ktxTexture2 *) 0;
+          ktxBasisParams params={0};
+          (void) ktxTexture2_CompressBasisEx(texture,&params);
+          (void) ktxTexture2_DecodeAstc(texture);
+          (void) ktxTexture2_GetTransferFunction_e(texture);]])],
+      [KTX_LIBS="$ktx_libs"
+       have_ktx='yes'
+       break])
+  done
+  CPPFLAGS="$saved_CPPFLAGS"
+  LIBS="$saved_LIBS"
+  AC_MSG_RESULT([$have_ktx])
+  AC_MSG_RESULT([])
+fi
+
+if test "$have_ktx" = 'yes'; then
+  AC_DEFINE([KTX_DELEGATE],[1],[Define if you have Khronos texture library])
+  CFLAGS="$KTX_CFLAGS $CFLAGS"
+else
+  KTX_CFLAGS=''
+  KTX_LIBS=''
+fi
+
+AM_CONDITIONAL([KTX_DELEGATE],[test "$have_ktx" = 'yes'])
+AC_SUBST([KTX_CFLAGS])
+AC_SUBST([KTX_LIBS])
+
+dnl ===========================================================================
+
+#
 # Check for LCMS delegate library.
 #
 AC_ARG_WITH([lcms],
@@ -4198,6 +4256,9 @@ fi
 if test "$have_jxl"   = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES jxl"
 fi
+if test "$have_ktx"   = 'yes' ; then
+   MAGICK_DELEGATES="$MAGICK_DELEGATES ktx"
+fi
 if test "$have_lcms" = 'yes' || test "$have_lcms2" = 'yes' ; then
    MAGICK_DELEGATES="$MAGICK_DELEGATES lcms"
 fi
@@ -4327,7 +4388,7 @@ fi
 if test "$build_modules" != 'no'; then
     MAGICK_DEP_LIBS="$USER_LIBS $LCMS_LIBS $DMR_LIBS $FREETYPE_LIBS $RAQM_LIBS $LQR_LIBS $FFTW_LIBS $XML_LIBS $FLIF_LIBS $FONTCONFIG_LIBS $XEXT_LIBS $IPC_LIBS $X11_LIBS $XT_LIBS $BZLIB_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS"
 else
-    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $THORVG_LIBS $UHDR_LIBS"
+    MAGICK_DEP_LIBS="$USER_LIBS $JBIG_LIBS $LCMS_LIBS $DMR_LIBS $TIFF_LIBS $FREETYPE_LIBS $RAQM_LIBS $JPEG_LIBS $JXL_LIBS $KTX_LIBS $GS_LIBS $LQR_LIBS $PNG_LIBS $AUTOTRACE_LIBS $DJVU_LIBS $FFTW_LIBS $FLIF_LIBS $FPX_LIBS $FONTCONFIG_LIBS $HEIF_LIBS $WEBPMUX_LIBS $WEBP_LIBS $WMF_LIBS $DPS_LIBS $XEXT_LIBS $XT_LIBS $IPC_LIBS $X11_LIBS $LZMA_LIBS $BZLIB_LIBS $OPENEXR_LIBS $LIBOPENJP2_LIBS $PANGO_LIBS $RAW_R_LIBS $RSVG_LIBS $XML_LIBS $GVC_LIBS $ZLIB_LIBS $ZIP_LIBS $ZSTD_LIBS $LTDL_LIBS $GDI32_LIBS $MATH_LIBS $CL_LIBS $UMEM_LIBS $JEMALLOC_LIBS $THREAD_LIBS $TCMALLOC_LIBS $MTMALLOC_LIBS $THORVG_LIBS $UHDR_LIBS"
 fi
 MAGICK_EXTRA_DEP_LIBS="$GOMP_LIBS"
 AC_SUBST([MAGICK_DEP_LIBS])
@@ -4513,6 +4574,7 @@ Delegate library configuration:
   JBIG              --with-jbig=$with_jbig			$have_jbig
   JPEG v1           --with-jpeg=$with_jpeg			$have_jpeg
   JPEG XL           --with-jxl=$with_jxl			$have_jxl
+  KTX               --with-ktx=$with_ktx			$have_ktx
   DMR               --with-dmr=$with_dmr			$have_dmr
   LCMS              --with-lcms=$with_lcms			$have_lcms
   LQR               --with-lqr=$with_lqr			$have_lqr

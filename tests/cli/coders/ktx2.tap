@@ -1,0 +1,117 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the WebP coder.
+#  Regression tests for the KTX2 coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+if ! ${MAGICK} -list format | grep 'KTX2\*.* rw+' > /dev/null; then
+  echo "1..0 # SKIP KTX2 coder unsupported"
+  exit 0
+fi
+
+echo "1..13"
+
+source=cli-ktx2-source.miff
+output=cli-ktx2-output.ktx2
+corrupt=cli-ktx2-corrupt.ktx2
+
+check_value()
+{
+  description=$1
+  actual=$2
+  expected=$3
+
+  if [ "X$actual" = "X$expected" ]; then
+    echo "ok - $description"
+  else
+    echo "not ok - $description"
+    echo "# expected '$expected', got '$actual'"
+  fi
+}
+
+# Write the source with the given options, and verify it is lossless.
+check_lossless()
+{
+  description=$1
+  shift
+  if ${MAGICK} "$source" "$@" "$output" &&
+     ${MAGICK} compare -metric AE "$source" "$output" null: 2>/dev/null; then
+    echo "ok - $description"
+  else
+    echo "not ok - $description"
+  fi
+}
+
+${MAGICK} ${SRCDIR}/rose.pnm -depth 8 "$source"
+check_lossless "RGB round trip is lossless"
+check_lossless "Zstandard supercompression is lossless" -compress zstd
+check_lossless "zlib supercompression is lossless" -compress zip
+
+format=`${MAGICK} - -format '%m %wx%h' info: < "$output"`
+check_value "format is identified from its content" "$format" "KTX2 70x46"
+
+${MAGICK} ${SRCDIR}/rose.pnm -alpha set -channel A -evaluate set 50% +channel \
+  -depth 8 "$source"
+check_lossless "RGBA round trip is lossless"
+
+${MAGICK} ${SRCDIR}/rose.pnm -colorspace gray -depth 8 "$source"
+check_lossless "grayscale round trip is lossless"
+
+# Round to 16-bit samples, the source is otherwise floating-point with HDRI.
+${MAGICK} -size 16x16 -depth 16 gradient:'rgb(1.5%,20.01%,3%)'-white ppm:- | \
+  ${MAGICK} ppm:- "$source"
+check_lossless "16-bit round trip is lossless"
+
+${MAGICK} -size 9x5 xc:red xc:lime xc:blue "$output"
+scenes=`${MAGICK} "$output" -format '%wx%h:%[pixel:p{4,2}] ' info:`
+check_value "image sequence is an array texture" "$scenes" \
+  "9x5:srgb(255,0,0) 9x5:srgb(0,255,0) 9x5:srgb(0,0,255) "
+
+${MAGICK} -size 4x4 xc:red xc:lime xc:blue xc:cyan xc:magenta xc:yellow \
+  -define ktx2:cubemap=true "$output"
+faces=`${MAGICK} identify -format '%[ktx2:faces]' "$output[0]"`
+check_value "cube map has six faces" "$faces" 6
+
+${MAGICK} ${SRCDIR}/rose.pnm -define ktx2:mipmaps=true "$output"
+levels=`${MAGICK} -define ktx2:skip-mipmaps=false "$output" -format '%wx%h ' \
+  info:`
+check_value "mipmap levels" "$levels" "70x46 35x23 17x11 8x5 4x2 2x1 1x1 "
+
+for encode in etc1s uastc; do
+  ${MAGICK} ${SRCDIR}/rose.pnm -define ktx2:encode=$encode "$output"
+  if ${MAGICK} compare -metric RMSE -dissimilarity-threshold 1 \
+      ${SRCDIR}/rose.pnm "$output" null: 2>&1 | \
+      sed 's/.*(\([0-9.e-]*\)).*/\1/' | awk '{ exit($1 < 0.08 ? 0 : 1) }'; then
+    echo "ok - Basis Universal $encode"
+  else
+    echo "not ok - Basis Universal $encode"
+  fi
+done
+
+# A level that extends beyond the end of the file.
+${MAGICK} ${SRCDIR}/rose.pnm "$output"
+dd if="$output" of="$corrupt" bs=1 count=4000 2>/dev/null
+if ${MAGICK} "$corrupt" null: 2>/dev/null; then
+  echo "not ok - truncated texture is rejected"
+else
+  echo "ok - truncated texture is rejected"
+fi
+
+rm -f "$source" "$output" "$corrupt"
+:
