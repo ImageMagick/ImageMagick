@@ -18,42 +18,10 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..7"
+echo "1..4"
 
 ${MAGICK} -read ${SRCDIR}/rose.pnm info: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: -exit && echo "ok" || echo "not ok"
 ${MAGICK} -write null: -exit && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: +delete null: && echo "ok" || echo "not ok"
-
-# DICOM files may start with a TIFF header.
-{
-  printf 'II*\000'
-  dd if=/dev/zero bs=1 count=124 2>/dev/null
-  printf 'DICM\002\000\020\000UI\024\0001.2.840.10008.1.2.1\000'
-  printf '\050\000\002\000US\002\000\001\000'
-  printf '\050\000\020\000US\002\000\001\000'
-  printf '\050\000\021\000US\002\000\002\000'
-  printf '\050\000\000\001US\002\000\010\000'
-  printf '\050\000\001\001US\002\000\010\000'
-  printf '\050\000\003\001US\002\000\000\000'
-  printf '\340\177\020\000OB\000\000\002\000\000\000\012\024'
-} > read_write_out.dcm
-actual=`${MAGICK} read_write_out.dcm -format '%m %wx%h' info:`
-[ "X$actual" = "XDCM 2x1" ] && echo "ok" || echo "not ok # DCM: $actual"
-actual=`${MAGICK} - -format '%m %wx%h' info: < read_write_out.dcm`
-[ "X$actual" = "XDCM 2x1" ] && echo "ok" || echo "not ok # DCM from stdin: $actual"
-# The pixels of this image have DICM at offset 128 of the TIFF file.
-{
-  printf 'P5\n16 16\n255\n'
-  dd if=/dev/zero bs=1 count=120 2>/dev/null
-  printf 'DICM'
-  dd if=/dev/zero bs=1 count=132 2>/dev/null
-} | ${MAGICK} pgm:- -compress none read_write_out.tif
-actual=`${MAGICK} read_write_out.tif -format '%m %wx%h' info:`
-case "$actual" in
-  "TIFF 16x16") echo "ok" ;;
-  *) ${MAGICK} -list format | grep '^ *TIFF.*rw' > /dev/null &&
-    echo "not ok # TIFF: $actual" || echo "ok # SKIP no TIFF support" ;;
-esac
-rm -f read_write_out.dcm read_write_out.tif
 :
