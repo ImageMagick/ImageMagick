@@ -140,19 +140,17 @@ static MagickBooleanType IsUHDR(const unsigned char *magick,
 static uhdr_color_transfer_t map_ct_to_uhdr_ct(const char *input_ct)
 {
   if (LocaleCompare(input_ct,"hlg") == 0)
-    return UHDR_CT_HLG;
+    return(UHDR_CT_HLG);
   if (LocaleCompare(input_ct,"pq") == 0)
-    return UHDR_CT_PQ;
+    return(UHDR_CT_PQ);
   if (LocaleCompare(input_ct,"linear") == 0)
-    return UHDR_CT_LINEAR;
+    return(UHDR_CT_LINEAR);
   if (LocaleCompare(input_ct,"srgb") == 0)
-    return UHDR_CT_SRGB;
-  else
-    return UHDR_CT_UNSPECIFIED;
+    return(UHDR_CT_SRGB);
+  return(UHDR_CT_UNSPECIFIED);
 }
 
-static Image *ReadUHDRImage(const ImageInfo *image_info,
-  ExceptionInfo *exception)
+static Image *ReadUHDRImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
 #define SetHDRGMProperty(name,value) \
   (void) FormatLocaleString(buffer,sizeof(buffer),"%.9g",(double) (value)); \
@@ -180,8 +178,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
   if (retval.error_code != UHDR_CODEC_OK) \
     { \
       (void) ThrowMagickException(exception,GetMagickModule(),CoderError, \
-        retval.has_detail ? retval.detail : "unknown error","`%s'", \
-        image->filename); \
+        retval.has_detail ? retval.detail : "unknown error","`%s'", image->filename); \
       status=MagickFalse; \
       goto cleanup; \
     } \
@@ -238,8 +235,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
-    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
-      image_info->filename);
+    (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image_info->filename);
   image=AcquireImage(image_info,exception);
   status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
   if (status == MagickFalse)
@@ -254,12 +250,10 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
   blob_data=(const unsigned char *) GetBlobStreamData(image);
   if (blob_data == (const unsigned char *) NULL)
     {
-      blob_buffer=(unsigned char *) AcquireQuantumMemory((size_t) blob_size,
-        sizeof(*blob_buffer));
+      blob_buffer=(unsigned char *) AcquireQuantumMemory((size_t) blob_size,sizeof(*blob_buffer));
       if (blob_buffer == (unsigned char *) NULL)
         ThrowUHDRReadError(ResourceLimitError,"MemoryAllocationFailed");
-      if (ReadBlob(image,(size_t) blob_size,blob_buffer) !=
-          (ssize_t) blob_size)
+      if (ReadBlob(image,(size_t) blob_size,blob_buffer) != (ssize_t) blob_size)
         ThrowUHDRReadError(CorruptImageError,"UnexpectedEndOfFile");
       blob_data=blob_buffer;
     }
@@ -273,8 +267,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
   if (handle == (uhdr_codec_private_t *) NULL)
     ThrowUHDRReadError(CoderError,"FailedToCreateDecoder");
   option=GetImageOption(image_info,"uhdr:output-color-transfer");
-  decoded_img_ct=(option != (const char *) NULL) ?
-    map_ct_to_uhdr_ct(option) : UHDR_CT_SRGB;
+  decoded_img_ct=(option != (const char *) NULL) ? map_ct_to_uhdr_ct(option) : UHDR_CT_SRGB;
   profile_skip=GetImageOption(image_info,"profile:skip");
   skip_app_profiles=IsOptionMember("APP",profile_skip);
   skip_exif_profile=IsOptionMember("EXIF",profile_skip);
@@ -297,8 +290,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
   CHECK_IF_ERR(uhdr_dec_set_out_color_transfer(handle,decoded_img_ct))
   CHECK_IF_ERR(uhdr_dec_set_out_img_format(handle,decoded_img_fmt))
   CHECK_IF_ERR(uhdr_dec_probe(handle))
-  if ((uhdr_dec_get_image_width(handle) <= 0) ||
-      (uhdr_dec_get_image_height(handle) <= 0))
+  if ((uhdr_dec_get_image_width(handle) <= 0) || (uhdr_dec_get_image_height(handle) <= 0))
     ThrowUHDRReadError(CorruptImageError,"ImproperImageHeader");
   image->columns=(size_t) uhdr_dec_get_image_width(handle);
   image->rows=(size_t) uhdr_dec_get_image_height(handle);
@@ -309,8 +301,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
     goto cleanup;
   CHECK_IF_ERR(uhdr_decode(handle))
   dst=uhdr_get_decoded_image(handle);
-  if ((dst == (uhdr_raw_image_t *) NULL) ||
-      (dst->planes[UHDR_PLANE_PACKED] == NULL) ||
+  if ((dst == (uhdr_raw_image_t *) NULL) || (dst->planes[UHDR_PLANE_PACKED] == NULL) ||
       (dst->w != image->columns) || (dst->h != image->rows))
     ThrowUHDRReadError(CorruptImageError,"ImproperImageHeader");
   /*
@@ -323,8 +314,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
     uhdr_gainmap_metadata_t
       *gainmap_info = uhdr_dec_get_gainmap_metadata(handle);
 
-    if ((skip_gainmap_profile == MagickFalse) &&
-        (gainmap_image != (uhdr_mem_block_t *) NULL) &&
+    if ((skip_gainmap_profile == MagickFalse) && (gainmap_image != (uhdr_mem_block_t *) NULL) &&
         (gainmap_image->data != NULL) && (gainmap_image->data_sz != 0) &&
         (gainmap_info != (uhdr_gainmap_metadata_t *) NULL))
     {
@@ -337,26 +327,23 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
       /*
         Set gainmap as a binary profile.
       */
-      gainmap_profile=BlobToProfileStringInfo("hdrgm",gainmap_image->data,
-        gainmap_image->data_sz,exception);
+      gainmap_profile=BlobToProfileStringInfo("hdrgm",gainmap_image->data,gainmap_image->data_sz,
+        exception);
       if (gainmap_profile != (StringInfo *) NULL)
         (void) SetImageProfilePrivate(image,gainmap_profile,exception);
-
       /*
         Set metadata as properties.
       */
-      SetHDRGMProperty3("GainMapMax",
-        gainmap_info->max_content_boost[0],gainmap_info->max_content_boost[1],
-        gainmap_info->max_content_boost[2]);
-      SetHDRGMProperty3("GainMapMin",
-        gainmap_info->min_content_boost[0],gainmap_info->min_content_boost[1],
-        gainmap_info->min_content_boost[2]);
-      SetHDRGMProperty3("Gamma",gainmap_info->gamma[0],
-        gainmap_info->gamma[1],gainmap_info->gamma[2]);
-      SetHDRGMProperty3("OffsetSDR",gainmap_info->offset_sdr[0],
-        gainmap_info->offset_sdr[1],gainmap_info->offset_sdr[2]);
-      SetHDRGMProperty3("OffsetHDR",gainmap_info->offset_hdr[0],
-        gainmap_info->offset_hdr[1],gainmap_info->offset_hdr[2]);
+      SetHDRGMProperty3("GainMapMax",gainmap_info->max_content_boost[0],
+        gainmap_info->max_content_boost[1],gainmap_info->max_content_boost[2]);
+      SetHDRGMProperty3("GainMapMin",gainmap_info->min_content_boost[0],
+        gainmap_info->min_content_boost[1],gainmap_info->min_content_boost[2]);
+      SetHDRGMProperty3("Gamma",gainmap_info->gamma[0],gainmap_info->gamma[1],
+        gainmap_info->gamma[2]);
+      SetHDRGMProperty3("OffsetSDR",gainmap_info->offset_sdr[0],gainmap_info->offset_sdr[1],
+        gainmap_info->offset_sdr[2]);
+      SetHDRGMProperty3("OffsetHDR",gainmap_info->offset_hdr[0],gainmap_info->offset_hdr[1],
+        gainmap_info->offset_hdr[2]);
       SetHDRGMProperty("HDRCapacityMin",gainmap_info->hdr_capacity_min);
       SetHDRGMProperty("HDRCapacityMax",gainmap_info->hdr_capacity_max);
       SetHDRGMPropertyInt("UseBaseColorGrade",gainmap_info->use_base_cg);
@@ -371,8 +358,7 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
     StringInfo
       *exif_data;
 
-    exif_data=BlobToProfileStringInfo("exif",exif->data,exif->data_sz,
-      exception);
+    exif_data=BlobToProfileStringInfo("exif",exif->data,exif->data_sz,exception);
     if (exif_data != (StringInfo *) NULL)
       (void) SetImageProfilePrivate(image,exif_data,exception);
   }
@@ -393,14 +379,12 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
       libultrahdr returns JPEG APP2 ICC chunk data. ImageMagick stores the
       raw ICC payload and adds the APP2 wrapper itself when writing JPEG.
     */
-    if ((icc_data_size > 14) &&
-        (memcmp(icc_data_start,"ICC_PROFILE\0",12) == 0))
+    if ((icc_data_size > 14) && (memcmp(icc_data_start,"ICC_PROFILE\0",12) == 0))
       {
         icc_data_start+=14;
         icc_data_size-=14;
       }
-    icc_data=BlobToProfileStringInfo("icc",icc_data_start,icc_data_size,
-      exception);
+    icc_data=BlobToProfileStringInfo("icc",icc_data_start,icc_data_size,exception);
     if (icc_data != (StringInfo *) NULL)
       (void) SetImageProfilePrivate(image,icc_data,exception);
   }
@@ -479,16 +463,13 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
         const uint16_t
           *row;
 
-        row=(const uint16_t *) dst->planes[UHDR_PLANE_PACKED]+
-          (size_t) y*dst->stride[UHDR_PLANE_PACKED]*4;
+        row=(const uint16_t *) dst->planes[UHDR_PLANE_PACKED]+(size_t) y*
+          dst->stride[UHDR_PLANE_PACKED]*4;
         for (x=0; x < (ssize_t) image->columns; x++)
         {
-          SetPixelRed(image,ClampToQuantum(QuantumRange*
-            (HalfToSinglePrecision(*row++))),q);
-          SetPixelGreen(image,ClampToQuantum(QuantumRange*
-            (HalfToSinglePrecision(*row++))),q);
-          SetPixelBlue(image,ClampToQuantum(QuantumRange*
-            (HalfToSinglePrecision(*row++))),q);
+          SetPixelRed(image,ClampToQuantum(QuantumRange*(HalfToSinglePrecision(*row++))),q);
+          SetPixelGreen(image,ClampToQuantum(QuantumRange*(HalfToSinglePrecision(*row++))),q);
+          SetPixelBlue(image,ClampToQuantum(QuantumRange*(HalfToSinglePrecision(*row++))),q);
           row++;
           q+=GetPixelChannels(image);
         }
@@ -499,8 +480,8 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
           const uint32_t
             *row;
 
-          row=(const uint32_t *) dst->planes[UHDR_PLANE_PACKED]+
-            (size_t) y*dst->stride[UHDR_PLANE_PACKED];
+          row=(const uint32_t *) dst->planes[UHDR_PLANE_PACKED]+(size_t) y*
+            dst->stride[UHDR_PLANE_PACKED];
           for (x=0; x < (ssize_t) image->columns; x++)
           {
             unsigned int
@@ -517,12 +498,9 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
             r=pixel & 0x3FF;
             g=(pixel >> 10) & 0x3FF;
             b=(pixel >> 20) & 0x3FF;
-            SetPixelRed(image,ScaleShortToQuantum((unsigned short)
-              ((r << 6) | (r >> 4))),q);
-            SetPixelGreen(image,ScaleShortToQuantum((unsigned short)
-              ((g << 6) | (g >> 4))),q);
-            SetPixelBlue(image,ScaleShortToQuantum((unsigned short)
-              ((b << 6) | (b >> 4))),q);
+            SetPixelRed(image,ScaleShortToQuantum((unsigned short) ((r << 6) | (r >> 4))),q);
+            SetPixelGreen(image,ScaleShortToQuantum((unsigned short) ((g << 6) | (g >> 4))),q);
+            SetPixelBlue(image,ScaleShortToQuantum((unsigned short) ((b << 6) | (b >> 4))),q);
             q+=GetPixelChannels(image);
           }
         }
@@ -532,15 +510,13 @@ static Image *ReadUHDRImage(const ImageInfo *image_info,
             const uint8_t
               *row;
 
-            row=(const uint8_t *) dst->planes[UHDR_PLANE_PACKED]+
-              (size_t) y*dst->stride[UHDR_PLANE_PACKED]*4;
+            row=(const uint8_t *) dst->planes[UHDR_PLANE_PACKED]+(size_t) y*
+              dst->stride[UHDR_PLANE_PACKED]*4;
             for (x=0; x < (ssize_t) image->columns; x++)
             {
               SetPixelRed(image,ScaleCharToQuantum((unsigned char) (*row++)),q);
-              SetPixelGreen(image,ScaleCharToQuantum((unsigned char) (*row++)),
-                q);
-              SetPixelBlue(image,ScaleCharToQuantum((unsigned char) (*row++)),
-                q);
+              SetPixelGreen(image,ScaleCharToQuantum((unsigned char) (*row++)),q);
+              SetPixelBlue(image,ScaleCharToQuantum((unsigned char) (*row++)),q);
               row++;
               q+=GetPixelChannels(image);
             }
@@ -667,33 +643,27 @@ ModuleExport void UnregisterUHDRImage(void)
 %
 */
 
-static MagickBooleanType IsFloatEqual(float fa, float fb)
+static MagickBooleanType IsFloatEqual(float fa,float fb)
 {
-  float diff = fa - fb;
+  float diff = fa-fb;
 
-  return (diff < 0.0001 && diff > -0.0001) ? MagickTrue : MagickFalse;
+  return((diff < 0.0001 && diff > -0.0001) ? MagickTrue : MagickFalse);
 }
 
 static uhdr_color_gamut_t getImageColorGamut(ChromaticityInfo *info)
 {
-  if (!(IsFloatEqual(info->white_point.x, 0.3127f) &&
-        IsFloatEqual(info->white_point.y, 0.3290f)))
+  if (!(IsFloatEqual(info->white_point.x, 0.3127f) && IsFloatEqual(info->white_point.y, 0.3290f)))
     return UHDR_CG_UNSPECIFIED;
 
-  if (IsFloatEqual(info->blue_primary.x, 0.150f) &&
-      IsFloatEqual(info->blue_primary.y, 0.060f))
+  if (IsFloatEqual(info->blue_primary.x, 0.150f) && IsFloatEqual(info->blue_primary.y, 0.060f))
   {
-    if (IsFloatEqual(info->red_primary.x, 0.64f) &&
-        IsFloatEqual(info->red_primary.y, 0.33f) &&
-        IsFloatEqual(info->green_primary.x, 0.30f) &&
-        IsFloatEqual(info->green_primary.y, 0.60f))
+    if (IsFloatEqual(info->red_primary.x, 0.64f) && IsFloatEqual(info->red_primary.y, 0.33f) &&
+        IsFloatEqual(info->green_primary.x, 0.30f) && IsFloatEqual(info->green_primary.y, 0.60f))
     {
       return UHDR_CG_BT_709;
     }
-    if (IsFloatEqual(info->red_primary.x, 0.680f) &&
-        IsFloatEqual(info->red_primary.y, 0.320f) &&
-        IsFloatEqual(info->green_primary.x, 0.265f) &&
-        IsFloatEqual(info->green_primary.y, 0.690f))
+    if (IsFloatEqual(info->red_primary.x, 0.680f) && IsFloatEqual(info->red_primary.y, 0.320f) &&
+        IsFloatEqual(info->green_primary.x, 0.265f) && IsFloatEqual(info->green_primary.y, 0.690f))
     {
       return UHDR_CG_DISPLAY_P3;
     }
@@ -719,8 +689,7 @@ static uhdr_color_gamut_t map_cg_to_uhdr_cg(const char *input_cg)
     return UHDR_CG_BT_709;
   if (LocaleCompare(input_cg,"bt2100") == 0)
     return UHDR_CG_BT_2100;
-  else
-    return UHDR_CG_UNSPECIFIED;
+  return UHDR_CG_UNSPECIFIED;
 }
 
 static uhdr_mem_block_t GetExifProfile(Image *image, ExceptionInfo *exception)
@@ -732,8 +701,7 @@ static uhdr_mem_block_t GetExifProfile(Image *image, ExceptionInfo *exception)
     uhdr_profile = { 0 };
 
   profile=GetImageProfile(image,"exif");
-  if ((profile == (const StringInfo *) NULL) ||
-      (GetStringInfoLength(profile) == 0))
+  if ((profile == (const StringInfo *) NULL) || (GetStringInfoLength(profile) == 0))
     return(uhdr_profile);
   if (GetStringInfoLength(profile) > 65533UL)
     {
@@ -751,37 +719,34 @@ static uhdr_mem_block_t GetExifProfile(Image *image, ExceptionInfo *exception)
   return(uhdr_profile);
 }
 
-static void fillRawImageDescriptor(uhdr_raw_image_t *imgDescriptor, const ImageInfo *image_info,
-                                   Image *image, uhdr_img_fmt_t fmt, uhdr_color_transfer_t ct)
+static void fillRawImageDescriptor(uhdr_raw_image_t *imgDescriptor,const ImageInfo *image_info,
+  Image *image,uhdr_img_fmt_t fmt,uhdr_color_transfer_t ct)
 {
   const char
     *option;
 
-  imgDescriptor->fmt = fmt;
-
-  option = GetImageOption(image_info, image->depth >= 10 ?
-    "uhdr:hdr-color-gamut" : "uhdr:sdr-color-gamut");
-  imgDescriptor->cg = (option != (const char *)NULL) ? map_cg_to_uhdr_cg(option)
-                                                     : getImageColorGamut(&image->chromaticity);
+  imgDescriptor->fmt=fmt;
+  option=GetImageOption(image_info, image->depth >= 10 ? "uhdr:hdr-color-gamut" :
+    "uhdr:sdr-color-gamut");
+  imgDescriptor->cg=(option != (const char *)NULL) ? map_cg_to_uhdr_cg(option) :
+    getImageColorGamut(&image->chromaticity);
   if (imgDescriptor->cg == UHDR_CG_UNSPECIFIED)
-  {
-    /*
-      libultrahdr rejects raw images with an unspecified gamut; fall back on
-      the colorspace, then on BT.709 (sRGB primaries).
-    */
-    imgDescriptor->cg = (image->colorspace == DisplayP3Colorspace) ?
-      UHDR_CG_DISPLAY_P3 : UHDR_CG_BT_709;
-  }
-
-  imgDescriptor->range = imgDescriptor->fmt == UHDR_IMG_FMT_24bppYCbCrP010 ? UHDR_CR_LIMITED_RANGE
-                                                                           : UHDR_CR_FULL_RANGE;
-  imgDescriptor->ct = ct;
-  imgDescriptor->w = image->columns;
-  imgDescriptor->h = image->rows;
+    {
+      /*
+        libultrahdr rejects raw images with an unspecified gamut; fall back on
+        the colorspace, then on BT.709 (sRGB primaries).
+      */
+      imgDescriptor->cg=(image->colorspace == DisplayP3Colorspace) ? UHDR_CG_DISPLAY_P3 :
+        UHDR_CG_BT_709;
+    }
+  imgDescriptor->range=imgDescriptor->fmt == UHDR_IMG_FMT_24bppYCbCrP010 ? UHDR_CR_LIMITED_RANGE :
+    UHDR_CR_FULL_RANGE;
+  imgDescriptor->ct=ct;
+  imgDescriptor->w=image->columns;
+  imgDescriptor->h=image->rows;
 }
 
-static size_t GetHDRGMPropertySize(const Image *image,const char *name,
-  ExceptionInfo *exception)
+static size_t GetHDRGMPropertySize(const Image *image,const char *name,ExceptionInfo *exception)
 {
   char
     property[MagickPathExtent];
@@ -812,8 +777,8 @@ static size_t ScaleGainMapExtent(const size_t extent,
   return(CastDoubleToSizeT(scale+0.5));
 }
 
-static ssize_t ScaleGainMapCoordinate(const double coordinate,
-  const size_t extent,const size_t base_extent)
+static ssize_t ScaleGainMapCoordinate(const double coordinate,const size_t extent,
+  const size_t base_extent)
 {
   double
     scale;
@@ -833,8 +798,7 @@ static MagickBooleanType IsGainMapBaseGeometry(const size_t base_columns,
 {
   if ((columns <= 0.0) || (rows <= 0.0))
     return(MagickFalse);
-  if ((base_columns != CastDoubleToSizeT(columns)) ||
-      (base_rows != CastDoubleToSizeT(rows)))
+  if ((base_columns != CastDoubleToSizeT(columns)) || (base_rows != CastDoubleToSizeT(rows)))
     return(MagickFalse);
   return(MagickTrue);
 }
@@ -882,9 +846,8 @@ static const UltraHDRGainMapOrientation
     { 1, 1, 0,-1,-1, 0, 1 }  /* transverse */
   };
 
-static void InitializeGainMapTransformState(
-  UltraHDRGainMapTransformState *state,const size_t columns,
-  const size_t rows)
+static void InitializeGainMapTransformState(UltraHDRGainMapTransformState *state,
+  const size_t columns,const size_t rows)
 {
   state->columns=columns;
   state->rows=rows;
@@ -898,8 +861,8 @@ static void InitializeGainMapTransformState(
   state->basis_y_y=1;
 }
 
-static MagickBooleanType AddGainMapTransformOffset(const ssize_t origin,
-  const size_t offset,const int direction,ssize_t *result)
+static MagickBooleanType AddGainMapTransformOffset(const ssize_t origin,const size_t offset,
+  const int direction,ssize_t *result)
 {
   if (offset > (size_t) MAGICK_SSIZE_MAX)
     return(MagickFalse);
@@ -923,9 +886,8 @@ static MagickBooleanType AddGainMapTransformOffset(const ssize_t origin,
   return(MagickTrue);
 }
 
-static MagickBooleanType AddGainMapTransformTerm(const ssize_t origin,
-  const size_t x,const int x_direction,const size_t y,const int y_direction,
-  ssize_t *result)
+static MagickBooleanType AddGainMapTransformTerm(const ssize_t origin,const size_t x,
+  const int x_direction,const size_t y,const int y_direction,ssize_t *result)
 {
   ssize_t
     value;
@@ -935,24 +897,20 @@ static MagickBooleanType AddGainMapTransformTerm(const ssize_t origin,
   return(AddGainMapTransformOffset(value,y,y_direction,result));
 }
 
-static MagickBooleanType UpdateGainMapTransformCrop(
-  UltraHDRGainMapTransformState *state,const size_t columns,
-  const size_t rows,const ssize_t x,const ssize_t y)
+static MagickBooleanType UpdateGainMapTransformCrop(UltraHDRGainMapTransformState *state,
+  const size_t columns,const size_t rows,const ssize_t x,const ssize_t y)
 {
   ssize_t
     origin_x,
     origin_y;
 
-  if ((columns == 0) || (rows == 0) || (columns > state->columns) ||
-      (rows > state->rows) || (x < 0) || (y < 0) ||
-      ((size_t) x > state->columns-columns) ||
+  if ((columns == 0) || (rows == 0) || (columns > state->columns) || (rows > state->rows) ||
+      (x < 0) || (y < 0) || ((size_t) x > state->columns-columns) ||
       ((size_t) y > state->rows-rows))
     return(MagickFalse);
-  if (AddGainMapTransformTerm(state->origin_x,(size_t) x,
-      state->basis_x_x,(size_t) y,state->basis_y_x,&origin_x) == MagickFalse)
+  if (AddGainMapTransformTerm(state->origin_x,(size_t) x,state->basis_x_x,(size_t) y,state->basis_y_x,&origin_x) == MagickFalse)
     return(MagickFalse);
-  if (AddGainMapTransformTerm(state->origin_y,(size_t) x,
-      state->basis_x_y,(size_t) y,state->basis_y_y,&origin_y) == MagickFalse)
+  if (AddGainMapTransformTerm(state->origin_y,(size_t) x,state->basis_x_y,(size_t) y,state->basis_y_y,&origin_y) == MagickFalse)
     return(MagickFalse);
   state->origin_x=origin_x;
   state->origin_y=origin_y;
@@ -961,8 +919,8 @@ static MagickBooleanType UpdateGainMapTransformCrop(
   return(MagickTrue);
 }
 
-static MagickBooleanType UpdateGainMapTransformOrientation(
-  UltraHDRGainMapTransformState *state,const size_t orientation)
+static MagickBooleanType UpdateGainMapTransformOrientation(UltraHDRGainMapTransformState *state,
+  const size_t orientation)
 {
   const UltraHDRGainMapOrientation
     *transform;
@@ -981,33 +939,18 @@ static MagickBooleanType UpdateGainMapTransformOrientation(
     columns,
     rows;
 
-  if (orientation >= (sizeof(gainmap_orientations)/
-      sizeof(*gainmap_orientations)))
+  if (orientation >= (sizeof(gainmap_orientations)/sizeof(*gainmap_orientations)))
     return(MagickFalse);
   transform=gainmap_orientations+orientation;
   columns=state->columns;
   rows=state->rows;
-  if (AddGainMapTransformTerm(state->origin_x,
-      transform->origin_columns > 0 ? columns : 0,
-      transform->origin_columns*state->basis_x_x,
-      transform->origin_rows > 0 ? rows : 0,
-      transform->origin_rows*state->basis_y_x,
-      &origin_x) == MagickFalse ||
-      AddGainMapTransformTerm(state->origin_y,
-      transform->origin_columns > 0 ? columns : 0,
-      transform->origin_columns*state->basis_x_y,
-      transform->origin_rows > 0 ? rows : 0,
-      transform->origin_rows*state->basis_y_y,
-      &origin_y) == MagickFalse)
+  if ((AddGainMapTransformTerm(state->origin_x,transform->origin_columns > 0 ? columns : 0,transform->origin_columns*state->basis_x_x,transform->origin_rows > 0 ? rows : 0,transform->origin_rows*state->basis_y_x,&origin_x) == MagickFalse) ||
+      (AddGainMapTransformTerm(state->origin_y,transform->origin_columns > 0 ? columns : 0,transform->origin_columns*state->basis_x_y,transform->origin_rows > 0 ? rows : 0,transform->origin_rows*state->basis_y_y,&origin_y) == MagickFalse))
     return(MagickFalse);
-  basis_x_x=transform->basis_x_columns*state->basis_x_x+
-    transform->basis_x_rows*state->basis_y_x;
-  basis_x_y=transform->basis_x_columns*state->basis_x_y+
-    transform->basis_x_rows*state->basis_y_y;
-  basis_y_x=transform->basis_y_columns*state->basis_x_x+
-    transform->basis_y_rows*state->basis_y_x;
-  basis_y_y=transform->basis_y_columns*state->basis_x_y+
-    transform->basis_y_rows*state->basis_y_y;
+  basis_x_x=transform->basis_x_columns*state->basis_x_x+transform->basis_x_rows*state->basis_y_x;
+  basis_x_y=transform->basis_x_columns*state->basis_x_y+transform->basis_x_rows*state->basis_y_y;
+  basis_y_x=transform->basis_y_columns*state->basis_x_x+transform->basis_y_rows*state->basis_y_x;
+  basis_y_y=transform->basis_y_columns*state->basis_x_y+transform->basis_y_rows*state->basis_y_y;
   if (transform->swaps != 0)
     Swap(columns,rows);
   state->origin_x=origin_x;
@@ -1041,18 +984,14 @@ static MagickBooleanType UpdateGainMapTransformStateFromRecord(
   if (LocaleNCompare(transform,"rotate ",7) == 0)
     {
       geometry=transform+7;
-      fields=sscanf(geometry,"%lfx%lf %lf",&source_columns,
-        &source_rows,&rotations);
+      fields=MagickSscanf(geometry,"%lfx%lf %lf",&source_columns,&source_rows,&rotations);
       if (fields != 3)
         return(MagickFalse);
-      if ((IsNaN(source_columns) != 0) ||
-          (IsNaN(source_rows) != 0) || (IsNaN(rotations) != 0) ||
+      if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) || (IsNaN(rotations) != 0) ||
           (source_columns > (double) MAGICK_SSIZE_MAX) ||
-          (source_rows > (double) MAGICK_SSIZE_MAX) ||
-          (rotations < 0.0) || (rotations > (double) MAGICK_SSIZE_MAX) ||
-          (rotations != floor(rotations)) ||
-          (IsGainMapBaseGeometry(state->columns,state->rows,source_columns,
-            source_rows) == MagickFalse))
+          (source_rows > (double) MAGICK_SSIZE_MAX) || (rotations < 0.0) ||
+          (rotations > (double) MAGICK_SSIZE_MAX) || (rotations != floor(rotations)) ||
+          (IsGainMapBaseGeometry(state->columns,state->rows,source_columns,source_rows) == MagickFalse))
         return(MagickFalse);
       orientation=CastDoubleToSizeT(rotations)%4;
       if (orientation == 0)
@@ -1070,14 +1009,12 @@ static MagickBooleanType UpdateGainMapTransformStateFromRecord(
   else
     return(MagickFalse);
   geometry=transform+(orientation < 5 ? 5 : orientation == 5 ? 10 : 11);
-  fields=sscanf(geometry,"%lfx%lf",&source_columns,&source_rows);
+  fields=MagickSscanf(geometry,"%lfx%lf",&source_columns,&source_rows);
   if (fields != 2)
     return(MagickFalse);
   if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) ||
-      (source_columns > (double) MAGICK_SSIZE_MAX) ||
-      (source_rows > (double) MAGICK_SSIZE_MAX) ||
-      (IsGainMapBaseGeometry(state->columns,state->rows,source_columns,
-        source_rows) == MagickFalse))
+      (source_columns > (double) MAGICK_SSIZE_MAX) || (source_rows > (double) MAGICK_SSIZE_MAX) ||
+      (IsGainMapBaseGeometry(state->columns,state->rows,source_columns,source_rows) == MagickFalse))
     return(MagickFalse);
   return(UpdateGainMapTransformOrientation(state,orientation));
 }
@@ -1092,9 +1029,9 @@ static MagickBooleanType ReplaceGainMapImage(Image **gainmap_image,
   return(MagickTrue);
 }
 
-static MagickBooleanType CropGainMapImage(Image **gainmap_image,
-  const size_t base_columns,const size_t base_rows,const double columns,
-  const double rows,const double x,const double y,ExceptionInfo *exception)
+static MagickBooleanType CropGainMapImage(Image **gainmap_image,const size_t base_columns,
+  const size_t base_rows,const double columns,const double rows,const double x,const double y,
+  ExceptionInfo *exception)
 {
   Image
     *crop_image;
@@ -1108,8 +1045,7 @@ static MagickBooleanType CropGainMapImage(Image **gainmap_image,
     y0,
     y1;
 
-  if ((base_columns == 0) || (base_rows == 0) || (columns <= 0.0) ||
-      (rows <= 0.0))
+  if ((base_columns == 0) || (base_rows == 0) || (columns <= 0.0) || (rows <= 0.0))
     return(MagickFalse);
   if ((x < 0.0) || (y < 0.0) || ((x+columns) > (double) base_columns) ||
       ((y+rows) > (double) base_rows))
@@ -1139,9 +1075,9 @@ static MagickBooleanType CropGainMapImage(Image **gainmap_image,
   return(ReplaceGainMapImage(gainmap_image,crop_image));
 }
 
-static MagickBooleanType ResizeGainMapImage(Image **gainmap_image,
-  size_t *base_columns,size_t *base_rows,const size_t columns,
-  const size_t rows,const FilterType filter_type,ExceptionInfo *exception)
+static MagickBooleanType ResizeGainMapImage(Image **gainmap_image,size_t *base_columns,
+  size_t *base_rows,const size_t columns,const size_t rows,const FilterType filter_type,
+  ExceptionInfo *exception)
 {
   Image
     *resize_image;
@@ -1150,16 +1086,13 @@ static MagickBooleanType ResizeGainMapImage(Image **gainmap_image,
     target_columns,
     target_rows;
 
-  target_columns=ScaleGainMapExtent((*gainmap_image)->columns,columns,
-    *base_columns);
+  target_columns=ScaleGainMapExtent((*gainmap_image)->columns,columns,*base_columns);
   target_rows=ScaleGainMapExtent((*gainmap_image)->rows,rows,*base_rows);
   if ((target_columns == 0) || (target_rows == 0))
     return(MagickFalse);
-  if ((target_columns != (*gainmap_image)->columns) ||
-      (target_rows != (*gainmap_image)->rows))
+  if ((target_columns != (*gainmap_image)->columns) || (target_rows != (*gainmap_image)->rows))
     {
-      resize_image=ResizeImage(*gainmap_image,target_columns,target_rows,
-        filter_type,exception);
+      resize_image=ResizeImage(*gainmap_image,target_columns,target_rows,filter_type,exception);
       if (ReplaceGainMapImage(gainmap_image,resize_image) == MagickFalse)
         return(MagickFalse);
     }
@@ -1168,9 +1101,8 @@ static MagickBooleanType ResizeGainMapImage(Image **gainmap_image,
   return(MagickTrue);
 }
 
-static MagickBooleanType ApplyGainMapTransform(Image **gainmap_image,
-  size_t *base_columns,size_t *base_rows,const Image *image,
-  const char *transform,ExceptionInfo *exception)
+static MagickBooleanType ApplyGainMapTransform(Image **gainmap_image,size_t *base_columns,
+  size_t *base_rows,const Image *image,const char *transform,ExceptionInfo *exception)
 {
   double
     columns,
@@ -1187,42 +1119,35 @@ static MagickBooleanType ApplyGainMapTransform(Image **gainmap_image,
 
   if (LocaleNCompare(transform,"resize ",7) == 0)
     {
-      fields=sscanf(transform+7,"%lfx%lf %lfx%lf %d",&source_columns,
-        &source_rows,&columns,&rows,&filter_value);
+      fields=MagickSscanf(transform+7,"%lfx%lf %lfx%lf %d",&source_columns,&source_rows,&columns,
+        &rows,&filter_value);
       if ((fields != 4) && (fields != 5))
         return(MagickFalse);
-      if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) ||
-          (IsNaN(columns) != 0) || (IsNaN(rows) != 0) ||
-          (source_columns > (double) MAGICK_SSIZE_MAX) ||
-          (source_rows > (double) MAGICK_SSIZE_MAX) ||
-          (columns <= 0.0) || (rows <= 0.0) ||
-          (columns > (double) MAGICK_SSIZE_MAX) ||
-          (rows > (double) MAGICK_SSIZE_MAX) ||
+      if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) || (IsNaN(columns) != 0) ||
+          (IsNaN(rows) != 0) || (source_columns > (double) MAGICK_SSIZE_MAX) ||
+          (source_rows > (double) MAGICK_SSIZE_MAX) || (columns <= 0.0) || (rows <= 0.0) ||
+          (columns > (double) MAGICK_SSIZE_MAX) || (rows > (double) MAGICK_SSIZE_MAX) ||
           (columns != floor(columns)) || (rows != floor(rows)))
         return(MagickFalse);
       filter_type=UndefinedFilter;
       if (fields == 5)
         {
-          if ((filter_value <= (int) UndefinedFilter) ||
-              (filter_value >= (int) SentinelFilter))
+          if ((filter_value <= (int) UndefinedFilter) || (filter_value >= (int) SentinelFilter))
             return(MagickFalse);
           filter_type=(FilterType) filter_value;
         }
       else
         filter_type=image->filter;
-      if (IsGainMapBaseGeometry(*base_columns,*base_rows,source_columns,
-          source_rows) == MagickFalse)
+      if (IsGainMapBaseGeometry(*base_columns,*base_rows,source_columns,source_rows) == MagickFalse)
         return(MagickFalse);
-      return(ResizeGainMapImage(gainmap_image,base_columns,base_rows,
-        CastDoubleToSizeT(columns),CastDoubleToSizeT(rows),filter_type,
-        exception));
+      return(ResizeGainMapImage(gainmap_image,base_columns,base_rows,CastDoubleToSizeT(columns),
+        CastDoubleToSizeT(rows),filter_type,exception));
     }
   return(MagickFalse);
 }
 
-static MagickBooleanType ApplyGainMapTransformOrientation(
-  Image **gainmap_image,const UltraHDRGainMapTransformState *state,
-  ExceptionInfo *exception)
+static MagickBooleanType ApplyGainMapTransformOrientation(Image **gainmap_image,
+  const UltraHDRGainMapTransformState *state,ExceptionInfo *exception)
 {
   Image
     *transform_image = (Image *) NULL;
@@ -1260,9 +1185,8 @@ static MagickBooleanType ApplyGainMapTransformOrientation(
   return(ReplaceGainMapImage(gainmap_image,transform_image));
 }
 
-static MagickBooleanType FlushGainMapTransform(
-  Image **gainmap_image,const UltraHDRGainMapTransformState *state,
-  ExceptionInfo *exception)
+static MagickBooleanType FlushGainMapTransform(Image **gainmap_image,
+  const UltraHDRGainMapTransformState *state,ExceptionInfo *exception)
 {
   ssize_t
     origin_x,
@@ -1284,39 +1208,29 @@ static MagickBooleanType FlushGainMapTransform(
     return(MagickFalse);
   origin_x=state->origin_x;
   origin_y=state->origin_y;
-  if (AddGainMapTransformTerm(state->origin_x,state->columns,
-      state->basis_x_x,state->rows,state->basis_y_x,&opposite_x) ==
-      MagickFalse ||
-      AddGainMapTransformTerm(state->origin_y,state->columns,
-      state->basis_x_y,state->rows,state->basis_y_y,&opposite_y) ==
-      MagickFalse)
+  if ((AddGainMapTransformTerm(state->origin_x,state->columns,state->basis_x_x,state->rows,state->basis_y_x,&opposite_x) == MagickFalse) ||
+      (AddGainMapTransformTerm(state->origin_y,state->columns,state->basis_x_y,state->rows,state->basis_y_y,&opposite_y) == MagickFalse))
     return(MagickFalse);
   min_x=MagickMin(origin_x,opposite_x);
   min_y=MagickMin(origin_y,opposite_y);
   max_x=MagickMax(origin_x,opposite_x);
   max_y=MagickMax(origin_y,opposite_y);
-  if ((min_x < 0) || (min_y < 0) ||
-      (max_x > (ssize_t) state->source_columns) ||
-      (max_y > (ssize_t) state->source_rows) || (max_x <= min_x) ||
-      (max_y <= min_y))
+  if ((min_x < 0) || (min_y < 0) || (max_x > (ssize_t) state->source_columns) ||
+      (max_y > (ssize_t) state->source_rows) || (max_x <= min_x) || (max_y <= min_y))
     return(MagickFalse);
   crop_width=(size_t) (max_x-min_x);
   crop_height=(size_t) (max_y-min_y);
-  if ((min_x != 0) || (min_y != 0) ||
-      (max_x != (ssize_t) state->source_columns) ||
+  if ((min_x != 0) || (min_y != 0) || (max_x != (ssize_t) state->source_columns) ||
       (max_y != (ssize_t) state->source_rows))
-    if (CropGainMapImage(gainmap_image,state->source_columns,
-        state->source_rows,(double) crop_width,(double) crop_height,
-        (double) min_x,(double) min_y,exception) == MagickFalse)
+    if (CropGainMapImage(gainmap_image,state->source_columns,state->source_rows,(double) crop_width,(double) crop_height,(double) min_x,(double) min_y,exception) == MagickFalse)
       return(MagickFalse);
-  if (ApplyGainMapTransformOrientation(gainmap_image,state,exception) ==
-      MagickFalse)
+  if (ApplyGainMapTransformOrientation(gainmap_image,state,exception) == MagickFalse)
     return(MagickFalse);
   return(MagickTrue);
 }
 
-static StringInfo *EncodeBaseImageProfile(const ImageInfo *image_info,
-  Image *image,ExceptionInfo *exception)
+static StringInfo *EncodeBaseImageProfile(const ImageInfo *image_info,Image *image,
+  ExceptionInfo *exception)
 {
   Image
     *base_image;
@@ -1341,8 +1255,7 @@ static StringInfo *EncodeBaseImageProfile(const ImageInfo *image_info,
   if (removed_profile != (StringInfo *) NULL)
     removed_profile=DestroyStringInfo(removed_profile);
   base_info=CloneImageInfo(image_info);
-  (void) CopyMagickString(base_info->filename,"JPEG:uhdr-base.jpg",
-    MagickPathExtent);
+  (void) CopyMagickString(base_info->filename,"JPEG:uhdr-base.jpg",MagickPathExtent);
   (void) CopyMagickString(base_info->magick,"JPEG",MagickPathExtent);
   base_info->type=TrueColorType;
   if (image->quality > 0)
@@ -1353,8 +1266,8 @@ static StringInfo *EncodeBaseImageProfile(const ImageInfo *image_info,
   base_info=DestroyImageInfo(base_info);
   if (blob == (void *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
-        "UnableToEncodeBaseImage","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,"UnableToEncodeBaseImage",
+        "`%s'",image->filename);
       return((StringInfo *) NULL);
     }
   profile=BlobToProfileStringInfo("uhdr-base",blob,length,exception);
@@ -1377,13 +1290,11 @@ static inline uint32_t ScaleQuantumTo10Bit(const Quantum quantum)
     Round 16-bit to 10-bit (instead of truncating) so that the mapping is the
     inverse of the bit replication used by the reader.
   */
-  return((uint32_t) (((uint32_t) ScaleQuantumToShort(quantum)*1023U+32767U)/
-    65535U));
+  return((uint32_t) (((uint32_t) ScaleQuantumToShort(quantum)*1023U+32767U)/65535U));
 }
 
-static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
-  const Image *image,const StringInfo *gainmap_profile,
-  MagickBooleanType *transform_status,ExceptionInfo *exception)
+static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,const Image *image,
+  const StringInfo *gainmap_profile,MagickBooleanType *transform_status,ExceptionInfo *exception)
 {
   const char
     *option,
@@ -1445,8 +1356,7 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
   if (transform_required == MagickFalse)
     return((StringInfo *) NULL);
   gainmap_info=CloneImageInfo(image_info);
-  (void) CopyMagickString(gainmap_info->filename,"JPEG:hdrgm.jpg",
-    MagickPathExtent);
+  (void) CopyMagickString(gainmap_info->filename,"JPEG:hdrgm.jpg",MagickPathExtent);
   (void) CopyMagickString(gainmap_info->magick,"JPEG",MagickPathExtent);
   (void) SetImageOption(gainmap_info,"jpeg:detect-uhdr","false");
   gainmap_images=BlobToImage(gainmap_info,GetStringInfoDatum(gainmap_profile),
@@ -1455,8 +1365,8 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
     {
       gainmap_info=DestroyImageInfo(gainmap_info);
       *transform_status=MagickFalse;
-      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
-        "UnableToDecodeGainMap","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,"UnableToDecodeGainMap",
+        "`%s'",image->filename);
       return((StringInfo *) NULL);
     }
   status=MagickTrue;
@@ -1496,29 +1406,21 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
                   crop_x,
                   crop_y;
 
-                if (sscanf(transform+5,"%lfx%lf %lfx%lf%lf%lf",
-                    &source_columns,&source_rows,&columns,&rows,&x,&y) != 6)
+                if (MagickSscanf(transform+5,"%lfx%lf %lfx%lf%lf%lf",&source_columns,&source_rows,&columns,&rows,&x,&y) != 6)
                   status=MagickFalse;
-                else if ((IsNaN(source_columns) != 0) ||
-                    (IsNaN(source_rows) != 0) || (IsNaN(columns) != 0) ||
-                    (IsNaN(rows) != 0) || (IsNaN(x) != 0) ||
-                    (IsNaN(y) != 0) ||
-                    (source_columns > (double) MAGICK_SSIZE_MAX) ||
+                else if ((IsNaN(source_columns) != 0) || (IsNaN(source_rows) != 0) ||
+                    (IsNaN(columns) != 0) || (IsNaN(rows) != 0) || (IsNaN(x) != 0) ||
+                    (IsNaN(y) != 0) || (source_columns > (double) MAGICK_SSIZE_MAX) ||
                     (source_rows > (double) MAGICK_SSIZE_MAX) ||
-                    (columns > (double) MAGICK_SSIZE_MAX) ||
-                    (rows > (double) MAGICK_SSIZE_MAX) ||
-                    (x > (double) MAGICK_SSIZE_MAX) ||
-                    (y > (double) MAGICK_SSIZE_MAX) ||
-                    (columns != floor(columns)) ||
-                    (rows != floor(rows)) || (x != floor(x)) ||
+                    (columns > (double) MAGICK_SSIZE_MAX) || (rows > (double) MAGICK_SSIZE_MAX) ||
+                    (x > (double) MAGICK_SSIZE_MAX) || (y > (double) MAGICK_SSIZE_MAX) ||
+                    (columns != floor(columns)) || (rows != floor(rows)) || (x != floor(x)) ||
                     (y != floor(y)))
                   status=MagickFalse;
-                else if (IsGainMapBaseGeometry(transform_state.columns,
-                    transform_state.rows,
-                    source_columns,source_rows) == MagickFalse)
-                  status=MagickFalse;
-                else if ((columns <= 0.0) || (rows <= 0.0) ||
-                    (x < 0.0) || (y < 0.0) ||
+                else
+                  if (IsGainMapBaseGeometry(transform_state.columns,transform_state.rows, source_columns,source_rows) == MagickFalse)
+                    status=MagickFalse;
+                else if ((columns <= 0.0) || (rows <= 0.0) || (x < 0.0) || (y < 0.0) ||
                     (columns > (double) transform_state.columns) ||
                     (rows > (double) transform_state.rows) ||
                     (x > ((double) transform_state.columns-columns)) ||
@@ -1532,12 +1434,11 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
                     crop_y=CastDoubleToSsizeT(y);
                     if (transform_pending == MagickFalse)
                       {
-                        InitializeGainMapTransformState(&transform_state,
-                          base_columns,base_rows);
+                        InitializeGainMapTransformState(&transform_state,base_columns,base_rows);
                         transform_pending=MagickTrue;
                       }
-                    status=UpdateGainMapTransformCrop(&transform_state,
-                      crop_columns,crop_rows,crop_x,crop_y);
+                    status=UpdateGainMapTransformCrop(&transform_state,crop_columns,crop_rows,
+                      crop_x,crop_y);
                     if (status != MagickFalse)
                       {
                         base_columns=transform_state.columns;
@@ -1550,13 +1451,12 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
               {
                 if (transform_pending != MagickFalse)
                   {
-                    status=FlushGainMapTransform(&gainmap_images,
-                      &transform_state,exception);
+                    status=FlushGainMapTransform(&gainmap_images,&transform_state,exception);
                     transform_pending=MagickFalse;
                   }
                 if (status != MagickFalse)
-                  status=ApplyGainMapTransform(&gainmap_images,&base_columns,
-                    &base_rows,image,transform,exception);
+                  status=ApplyGainMapTransform(&gainmap_images,&base_columns,&base_rows,image,
+                    transform,exception);
                 if (status != MagickFalse)
                   {
                     InitializeGainMapTransformState(&transform_state,
@@ -1576,8 +1476,7 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
                       base_columns,base_rows);
                     transform_pending=MagickTrue;
                   }
-                status=UpdateGainMapTransformStateFromRecord(
-                  &transform_state,transform);
+                status=UpdateGainMapTransformStateFromRecord(&transform_state,transform);
                 if (status != MagickFalse)
                   {
                     base_columns=transform_state.columns;
@@ -1600,8 +1499,7 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
     {
       status=FlushGainMapTransform(&gainmap_images,&transform_state,exception);
     }
-  if ((status != MagickFalse) &&
-      ((base_columns != image->columns) || (base_rows != image->rows)))
+  if ((status != MagickFalse) && ((base_columns != image->columns) || (base_rows != image->rows)))
     status=MagickFalse;
   if (status == MagickFalse)
     {
@@ -1630,8 +1528,8 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
   if (blob == (void *) NULL)
     {
       *transform_status=MagickFalse;
-      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
-        "UnableToEncodeGainMap","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,"UnableToEncodeGainMap",
+        "`%s'",image->filename);
       return((StringInfo *) NULL);
     }
   profile=BlobToProfileStringInfo("hdrgm",blob,length,exception);
@@ -1639,8 +1537,8 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
   if (profile == (StringInfo *) NULL)
     {
       *transform_status=MagickFalse;
-      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,
-        "UnableToEncodeGainMap","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),CoderError,"UnableToEncodeGainMap",
+        "`%s'",image->filename);
     }
   return(profile);
 }
@@ -1648,8 +1546,7 @@ static StringInfo *TransformGainMapProfile(const ImageInfo *image_info,
 static const char *SkipHDRGMWhitespace(const char *value)
 {
   while ((*value != '\0') &&
-         (strchr(" \f\n\r\t\v",(int) ((unsigned char) *value)) !=
-          (char *) NULL))
+         (strchr(" \f\n\r\t\v",(int) ((unsigned char) *value)) != (char *) NULL))
     value++;
   return(value);
 }
@@ -1661,15 +1558,14 @@ static MagickBooleanType ParseHDRGMProperty(const char *value,float *result)
 
   value=SkipHDRGMWhitespace(value);
   *result=StringToFloat(value,&q);
-  if ((q == value) || (IsNaN((double) *result) != 0) ||
-      (*result > FLT_MAX) || (*result < -FLT_MAX))
+  if ((q == value) || (IsNaN((double) *result) != 0) || (*result > FLT_MAX) ||
+      (*result < -FLT_MAX))
     return(MagickFalse);
   q=(char *) SkipHDRGMWhitespace(q);
   return(*q == '\0' ? MagickTrue : MagickFalse);
 }
 
-static MagickBooleanType ParseHDRGMProperty3(const char *value,
-  float values[3])
+static MagickBooleanType ParseHDRGMProperty3(const char *value,float values[3])
 {
   char
     *q;
@@ -1681,8 +1577,8 @@ static MagickBooleanType ParseHDRGMProperty3(const char *value,
   {
     value=SkipHDRGMWhitespace(value);
     values[i]=StringToFloat(value,&q);
-    if ((q == value) || (IsNaN((double) values[i]) != 0) ||
-        (values[i] > FLT_MAX) || (values[i] < -FLT_MAX))
+    if ((q == value) || (IsNaN((double) values[i]) != 0) || (values[i] > FLT_MAX) ||
+        (values[i] < -FLT_MAX))
       return(MagickFalse);
     q=(char *) SkipHDRGMWhitespace(q);
     if (i == 2)
@@ -1694,8 +1590,8 @@ static MagickBooleanType ParseHDRGMProperty3(const char *value,
   return(MagickFalse);
 }
 
-static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
-  Image *images,ExceptionInfo *exception)
+static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,Image *images,
+  ExceptionInfo *exception)
 {
 #define GetHDRGMProperty(name,field) \
   do { \
@@ -1736,8 +1632,21 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       } \
   } while (0)
 
+  const char
+    *option;
+
+  const size_t
+    image_count,
+    intent_count;
+
+  const StringInfo
+    *gainmap_profile;
+
   Image
     *image = images;
+
+  int
+    hdrIntentMinDepth;
 
   MagickBooleanType
     status = MagickTrue;
@@ -1750,9 +1659,16 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
     sdr_profile = { 0 },
     hdr_profile = { 0 };
 
+  ssize_t
+    i,
+    y;
+
   StringInfo
     *base_image_profile = (StringInfo *) NULL,
     *resized_gainmap_profile = (StringInfo *) NULL;
+
+  uhdr_color_transfer_t
+    hdr_ct;
 
   uhdr_compressed_image_t
     base_image = { 0 },
@@ -1771,11 +1687,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent, GetMagickModule(), "%s", image->filename);
-  const StringInfo *gainmap_profile = GetImageProfile(image,"hdrgm");
-
-  const size_t
-    image_count = GetImageListLength(image);
-
+  gainmap_profile=GetImageProfile(image,"hdrgm");
+  image_count=GetImageListLength(image);
   if (gainmap_profile != (const StringInfo *) NULL)
     {
       /*
@@ -1785,8 +1698,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       /*
         Compressed image descriptor.
       */
-      resized_gainmap_profile=TransformGainMapProfile(image_info,image,
-        gainmap_profile,&gainmap_transform_status,exception);
+      resized_gainmap_profile=TransformGainMapProfile(image_info,image,gainmap_profile,
+        &gainmap_transform_status,exception);
       if (gainmap_transform_status == MagickFalse)
         {
           status=MagickFalse;
@@ -1830,12 +1743,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       preserve_gainmap=MagickTrue;
     }
 
-  const char
-    *option = GetImageOption(image_info,"uhdr:hdr-color-transfer");
-
-  uhdr_color_transfer_t
-    hdr_ct = (option != (const char *) NULL) ? map_ct_to_uhdr_ct(option) : UHDR_CT_HLG;
-
+  option=GetImageOption(image_info,"uhdr:hdr-color-transfer");
+  hdr_ct=(option != (const char *) NULL) ? map_ct_to_uhdr_ct(option) : UHDR_CT_HLG;
   if (hdr_ct == UHDR_CT_UNSPECIFIED)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ConfigureWarning,
@@ -1843,7 +1752,6 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       status=MagickFalse;
       goto cleanup;
     }
-
   /*
     HDR intent:
       color transfer linear, MUST be rgba half float - bitdepth is ATLEAST 16
@@ -1852,17 +1760,13 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
     SDR intent
       color transfer sRGB MUST be rgba8888/yuv420 - bitdepth MUST be 8
   */
-  int
-    hdrIntentMinDepth = hdr_ct == UHDR_CT_LINEAR ? 16 : 10;
-
+  hdrIntentMinDepth=hdr_ct == UHDR_CT_LINEAR ? 16 : 10;
   /*
     When transcoding a preserved gain map the encoder is fed compressed
     images, so there is no need to convert the pixels to raw intents.
   */
-  const ssize_t
-    intent_count = (preserve_gainmap != MagickFalse) ? 0 : (ssize_t) image_count;
-
-  for (ssize_t i = 0; i < intent_count; i++)
+  intent_count=(preserve_gainmap != MagickFalse) ? 0 : (ssize_t) image_count;
+  for (i=0; i < intent_count; i++)
   {
     /* Classify image as hdr/sdr intent basing on depth */
     int
@@ -1898,7 +1802,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
     {
       if ((int) image->depth >= hdrIntentMinDepth && hdr_ct == UHDR_CT_LINEAR)
       {
-        (void) ThrowMagickException(exception, GetMagickModule(), ConfigureWarning,
+        (void) ThrowMagickException(exception, GetMagickModule(),ConfigureWarning,
           "linear color transfer inputs MUST be compatible with RGB Colorspace, ", "%s",
           "ignoring ...");
         goto next_image;
@@ -1910,7 +1814,6 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
         "Received image with color space incompatible with RGB/YCbCr, ","%s","ignoring ...");
       goto next_image;
     }
-
     aligned_width = image->columns + (image->columns & 1);
     aligned_height = image->rows + (image->rows & 1);
     if (HeapOverflowSanityCheckGetSize(aligned_width,aligned_height,&picSize) != MagickFalse)
@@ -1922,8 +1825,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       }
     if (HeapOverflowSanityCheckGetSize(picSize,bpp,&picSize) != MagickFalse)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          CorruptImageError,"ImproperImageHeader","%s",image->filename);
+        (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
+          "ImproperImageHeader","%s",image->filename);
         status=MagickFalse;
         break;
       }
@@ -1938,14 +1841,12 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
           }
         picSize/=2;
       }
-
     if (((int) image->depth < hdrIntentMinDepth) && (image->depth != 8))
     {
       (void) ThrowMagickException(exception, GetMagickModule(), ConfigureWarning,
         "Received image with unexpected bit depth","%s","ignoring ...");
       goto next_image;
     }
-
     if (((int) image->depth >= hdrIntentMinDepth) &&
         (hdrImgDescriptor.planes[UHDR_PLANE_Y] != NULL))
     {
@@ -1954,8 +1855,7 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       RelinquishMagickMemory(hdrImgDescriptor.planes[UHDR_PLANE_Y]);
       hdrImgDescriptor.planes[UHDR_PLANE_Y] = NULL;
     }
-    else if ((image->depth == 8) &&
-             (sdrImgDescriptor.planes[UHDR_PLANE_Y] != NULL))
+    else if ((image->depth == 8) && (sdrImgDescriptor.planes[UHDR_PLANE_Y] != NULL))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ConfigureWarning,
         "Received multiple sdr intent resources, ","%s","overwriting ...");
@@ -1966,13 +1866,12 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
     yBuffer = AcquireQuantumMemory(picSize,1);
     if (yBuffer == NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
-      status = MagickFalse;
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
+      status=MagickFalse;
       break;
     }
     (void) memset(yBuffer,0,picSize);
-
     if ((int) image->depth >= hdrIntentMinDepth)
     {
       if (IsYCbCrCompatibleColorspace(image->colorspace))
@@ -1980,33 +1879,26 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
         cbBuffer = ((uint16_t *) yBuffer) + aligned_width * aligned_height;
         crBuffer = ((uint16_t *) cbBuffer) + 1;
 
-        fillRawImageDescriptor(&hdrImgDescriptor, image_info, image, UHDR_IMG_FMT_24bppYCbCrP010,
-                               hdr_ct);
-
+        fillRawImageDescriptor(&hdrImgDescriptor,image_info,image,UHDR_IMG_FMT_24bppYCbCrP010,
+          hdr_ct);
         hdrImgDescriptor.planes[UHDR_PLANE_Y] = yBuffer;
         hdrImgDescriptor.planes[UHDR_PLANE_UV] = cbBuffer;
         hdrImgDescriptor.planes[UHDR_PLANE_V] = NULL;
-
         hdrImgDescriptor.stride[UHDR_PLANE_Y] = aligned_width;
         hdrImgDescriptor.stride[UHDR_PLANE_UV] = aligned_width;
         hdrImgDescriptor.stride[UHDR_PLANE_V] = 0;
       }
       else
       {
-        fillRawImageDescriptor(&hdrImgDescriptor, image_info, image,
-                               hdr_ct == UHDR_CT_LINEAR ? UHDR_IMG_FMT_64bppRGBAHalfFloat
-                                                        : UHDR_IMG_FMT_32bppRGBA1010102,
-                               hdr_ct);
-
+        fillRawImageDescriptor(&hdrImgDescriptor, image_info, image,hdr_ct == UHDR_CT_LINEAR ?
+          UHDR_IMG_FMT_64bppRGBAHalfFloat : UHDR_IMG_FMT_32bppRGBA1010102,hdr_ct);
         hdrImgDescriptor.planes[UHDR_PLANE_PACKED] = yBuffer;
         hdrImgDescriptor.planes[UHDR_PLANE_U] = NULL;
         hdrImgDescriptor.planes[UHDR_PLANE_V] = NULL;
-
         hdrImgDescriptor.stride[UHDR_PLANE_PACKED] = aligned_width;
         hdrImgDescriptor.stride[UHDR_PLANE_U] = 0;
         hdrImgDescriptor.stride[UHDR_PLANE_V] = 0;
       }
-
       hdr_profile = GetExifProfile(image, exception);
     }
     else if (image->depth == 8)
@@ -2015,14 +1907,11 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       {
         cbBuffer = ((uint8_t *) yBuffer) + aligned_width * aligned_height;
         crBuffer = ((uint8_t *) cbBuffer) + ((aligned_width / 2) * (aligned_height / 2));
-
         fillRawImageDescriptor(&sdrImgDescriptor, image_info, image, UHDR_IMG_FMT_12bppYCbCr420,
-                               UHDR_CT_SRGB);
-
+          UHDR_CT_SRGB);
         sdrImgDescriptor.planes[UHDR_PLANE_Y] = yBuffer;
         sdrImgDescriptor.planes[UHDR_PLANE_U] = cbBuffer;
         sdrImgDescriptor.planes[UHDR_PLANE_V] = crBuffer;
-
         sdrImgDescriptor.stride[UHDR_PLANE_Y] = aligned_width;
         sdrImgDescriptor.stride[UHDR_PLANE_U] = aligned_width / 2;
         sdrImgDescriptor.stride[UHDR_PLANE_V] = aligned_width / 2;
@@ -2030,21 +1919,17 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       else
       {
         fillRawImageDescriptor(&sdrImgDescriptor, image_info, image, UHDR_IMG_FMT_32bppRGBA8888,
-                               UHDR_CT_SRGB);
-
+          UHDR_CT_SRGB);
         sdrImgDescriptor.planes[UHDR_PLANE_PACKED] = yBuffer;
         sdrImgDescriptor.planes[UHDR_PLANE_U] = NULL;
         sdrImgDescriptor.planes[UHDR_PLANE_V] = NULL;
-
         sdrImgDescriptor.stride[UHDR_PLANE_PACKED] = aligned_width;
         sdrImgDescriptor.stride[UHDR_PLANE_U] = 0;
         sdrImgDescriptor.stride[UHDR_PLANE_V] = 0;
       }
-
       sdr_profile = GetExifProfile(image, exception);
     }
-
-    for (ssize_t y = 0; y < (ssize_t) image->rows; y++)
+    for (y=0; y < (ssize_t) image->rows; y++)
     {
       const Quantum
         *p;
@@ -2052,13 +1937,12 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
       ssize_t
         x;
 
-      p = GetVirtualPixels(image, 0, y, image->columns, 1, exception);
+      p=GetVirtualPixels(image, 0, y, image->columns, 1, exception);
       if (p == (const Quantum *) NULL)
       {
         status = MagickFalse;
         break;
       }
-
       for (x = 0; x < (ssize_t) image->columns; x++)
       {
         if ((int) image->depth >= hdrIntentMinDepth)
@@ -2068,13 +1952,13 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             uint16_t
               *crBase = crBuffer, *cbBase = cbBuffer, *yBase = yBuffer;
 
-            yBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_Y] + (size_t) x] =
+            yBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_Y] + (size_t) x]=
               (uint16_t) (ScaleQuantumTo10Bit(GetPixelY(image, p)) << 6);
             if ((y % 2 == 0) && (x % 2 == 0))
             {
-              cbBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV] + (size_t) x] =
+              cbBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV]+(size_t) x] =
                 (uint16_t) (ScaleQuantumTo10Bit(GetPixelCb(image, p)) << 6);
-              crBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV] + (size_t) x] =
+              crBase[(size_t) (y / 2) * hdrImgDescriptor.stride[UHDR_PLANE_UV]+(size_t) x] =
                 (uint16_t) (ScaleQuantumTo10Bit(GetPixelCr(image, p)) << 6);
             }
           }
@@ -2090,10 +1974,8 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             g = SinglePrecisionToHalf(QuantumScale * GetPixelGreen(image, p));
             b = SinglePrecisionToHalf(QuantumScale * GetPixelBlue(image, p));
             a = SinglePrecisionToHalf(QuantumScale * GetPixelAlpha(image, p));
-
-            rgbaBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
-                ((uint64_t)a << 48) | ((uint64_t)b << 32) |
-                ((uint64_t)g << 16) | (uint64_t)r;
+            rgbaBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x]=
+              ((uint64_t)a << 48) | ((uint64_t)b << 32) | ((uint64_t)g << 16) | (uint64_t)r;
           }
           else
           {
@@ -2103,12 +1985,11 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             uint32_t
               r, g, b;
 
-            r = ScaleQuantumTo10Bit(GetPixelRed(image, p));
-            g = ScaleQuantumTo10Bit(GetPixelGreen(image, p));
-            b = ScaleQuantumTo10Bit(GetPixelBlue(image, p));
-
+            r=ScaleQuantumTo10Bit(GetPixelRed(image, p));
+            g=ScaleQuantumTo10Bit(GetPixelGreen(image, p));
+            b=ScaleQuantumTo10Bit(GetPixelBlue(image, p));
             rgbBase[(size_t) y * hdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
-                (0x3U << 30) | (b << 20) | (g << 10) | r;
+              (0x3U << 30) | (b << 20) | (g << 10) | r;
           }
         }
         else if (image->depth == 8)
@@ -2139,13 +2020,12 @@ static MagickBooleanType WriteUHDRImage(const ImageInfo *image_info,
             r = ScaleQuantumToChar(GetPixelRed(image, p));
             g = ScaleQuantumToChar(GetPixelGreen(image, p));
             b = ScaleQuantumToChar(GetPixelBlue(image, p));
-
             rgbBase[(size_t) y * sdrImgDescriptor.stride[UHDR_PLANE_PACKED] + (size_t) x] =
-                ((uint32_t) 0xFF << 24) | ((uint32_t) b << 16) |
-                ((uint32_t) g << 8) | (uint32_t) r;
+              ((uint32_t) 0xFF << 24) | ((uint32_t) b << 16) |
+              ((uint32_t) g << 8) | (uint32_t) r;
           }
         }
-        p += GetPixelChannels(image);
+        p+=GetPixelChannels(image);
       }
     }
 
@@ -2212,12 +2092,10 @@ next_image:
         {
           CHECK_IF_ERR(uhdr_enc_set_raw_image(handle, &hdrImgDescriptor, UHDR_HDR_IMG))
         }
-
         if (status != MagickFalse && sdrImgDescriptor.planes[UHDR_PLANE_Y])
         {
           CHECK_IF_ERR(uhdr_enc_set_raw_image(handle, &sdrImgDescriptor, UHDR_SDR_IMG))
         }
-
         /*
           EXIF describes the base (SDR) image; fall back on the HDR intent's.
           The encoder takes a single EXIF block.
@@ -2233,8 +2111,7 @@ next_image:
 
     /* Configure encoding settings */
     if ((status != MagickFalse) && (GetUHDRQuality(image_info,images) > 0))
-      CHECK_IF_ERR(uhdr_enc_set_quality(handle,
-        GetUHDRQuality(image_info,images), UHDR_BASE_IMG))
+      CHECK_IF_ERR(uhdr_enc_set_quality(handle,GetUHDRQuality(image_info,images), UHDR_BASE_IMG))
 
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
     {
@@ -2257,15 +2134,15 @@ next_image:
     {
       option = GetImageOption(image_info, "uhdr:gainmap-gamma");
       if (option != (const char *)NULL)
-        CHECK_IF_ERR(uhdr_enc_set_gainmap_gamma(handle,
-          (float) StringToDouble(option,(char **) NULL)))
+        CHECK_IF_ERR(uhdr_enc_set_gainmap_gamma(handle,(float)
+          StringToDouble(option,(char **) NULL)))
     }
 
     if ((status != MagickFalse) && (preserve_gainmap == MagickFalse))
     {
       option = GetImageOption(image_info, "uhdr:gainmap-min-content-boost");
-      float minContentBoost = option != (const char *)NULL ?
-        (float) StringToDouble(option,(char **) NULL) : FLT_MIN;
+      float minContentBoost = option != (const char *)NULL ? (float)
+        StringToDouble(option,(char **) NULL) : FLT_MIN;
 
       option = GetImageOption(image_info, "uhdr:gainmap-max-content-boost");
       float maxContentBoost = option != (const char *)NULL ?
@@ -2292,7 +2169,6 @@ next_image:
     if (status != MagickFalse)
     {
       uhdr_compressed_image_t *output = uhdr_get_encoded_stream(handle);
-
       if ((output == (uhdr_compressed_image_t *) NULL) ||
           (output->data == NULL) || (output->data_sz == 0))
         {
@@ -2304,8 +2180,7 @@ next_image:
         status=OpenBlob(image_info,images,WriteBinaryBlobMode,exception);
       if (status != MagickFalse)
         {
-          if (WriteBlob(images,output->data_sz,output->data) !=
-              (ssize_t) output->data_sz)
+          if (WriteBlob(images,output->data_sz,output->data) != (ssize_t) output->data_sz)
             status=MagickFalse;
           if (CloseBlob(images) == MagickFalse)
             status=MagickFalse;
@@ -2322,16 +2197,12 @@ next_image:
 cleanup:
   if (hdrImgDescriptor.planes[UHDR_PLANE_Y])
     RelinquishMagickMemory(hdrImgDescriptor.planes[UHDR_PLANE_Y]);
-
   if (sdrImgDescriptor.planes[UHDR_PLANE_Y])
     RelinquishMagickMemory(sdrImgDescriptor.planes[UHDR_PLANE_Y]);
-
   if (resized_gainmap_profile != (StringInfo *) NULL)
     resized_gainmap_profile=DestroyStringInfo(resized_gainmap_profile);
-
   if (base_image_profile != (StringInfo *) NULL)
     base_image_profile=DestroyStringInfo(base_image_profile);
-
-  return status;
+  return(status);
 }
 #endif
