@@ -2464,6 +2464,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         case BumpmapCompositeOp:
         case ColorBurnCompositeOp:
         case ColorDodgeCompositeOp:
+        case ColorizeCompositeOp:
         case DarkenCompositeOp:
         case DifferenceCompositeOp:
         case DivideCompositeOp:
@@ -2473,11 +2474,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         case FreezeCompositeOp:
         case HardLightCompositeOp:
         case HardMixCompositeOp:
+        case HueCompositeOp:
         case InterpolateCompositeOp:
         case LightenCompositeOp:
         case LinearBurnCompositeOp:
         case LinearDodgeCompositeOp:
         case LinearLightCompositeOp:
+        case LuminizeCompositeOp:
         case MathematicsCompositeOp:
         case MinusDstCompositeOp:
         case MinusSrcCompositeOp:
@@ -2487,6 +2490,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
         case PegtopLightCompositeOp:
         case PinLightCompositeOp:
         case ReflectCompositeOp:
+        case SaturateCompositeOp:
         case ScreenCompositeOp:
         case SoftBurnCompositeOp:
         case SoftDodgeCompositeOp:
@@ -2649,11 +2653,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
                 pixel=(MagickRealType) TransparentAlpha;
                 break;
               }
-              case ColorizeCompositeOp:
-              case HueCompositeOp:
-              case LuminizeCompositeOp:
               case RMSECompositeOp:
-              case SaturateCompositeOp:
               {
                 if (fabs((double) QuantumRange*Sa-(double) TransparentAlpha) < MagickEpsilon)
                   {
@@ -2919,6 +2919,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case BluePixelChannel: pixel=blue; break;
               default: pixel=Dc; break;
             }
+            if (clamp != MagickFalse)
+              pixel=(MagickRealType) ClampPixel(pixel);
+            pixel=gamma*(Sa*Da*pixel+Sa*(1.0-Da)*Sc+Da*(1.0-Sa)*Dc);
             break;
           }
           case CopyAlphaCompositeOp:
@@ -3149,6 +3152,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case BluePixelChannel: pixel=blue; break;
               default: pixel=Dc; break;
             }
+            if (clamp != MagickFalse)
+              pixel=(MagickRealType) ClampPixel(pixel);
+            pixel=gamma*(Sa*Da*pixel+Sa*(1.0-Da)*Sc+Da*(1.0-Sa)*Dc);
             break;
           }
           case InCompositeOp:
@@ -3253,6 +3259,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case BluePixelChannel: pixel=blue; break;
               default: pixel=Dc; break;
             }
+            if (clamp != MagickFalse)
+              pixel=(MagickRealType) ClampPixel(pixel);
+            pixel=gamma*(Sa*Da*pixel+Sa*(1.0-Da)*Sc+Da*(1.0-Sa)*Dc);
             break;
           }
           case MathematicsCompositeOp:
@@ -3548,6 +3557,9 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
               case BluePixelChannel: pixel=blue; break;
               default: pixel=Dc; break;
             }
+            if (clamp != MagickFalse)
+              pixel=(MagickRealType) ClampPixel(pixel);
+            pixel=gamma*(Sa*Da*pixel+Sa*(1.0-Da)*Sc+Da*(1.0-Sa)*Dc);
             break;
           }
           case ScreenCompositeOp:
