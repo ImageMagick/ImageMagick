@@ -16,6 +16,7 @@ name: Main
 jobs:
   build_linux_gcc:
     name: Build Linux (gcc)
+    if: github.event_name != 'pull_request'
     container:
       image: ubuntu:22.04
     runs-on: ubuntu-24.04
@@ -55,6 +56,87 @@ jobs:
       - name: Install ImageMagick
         run: |
           make install
+
+  build_linux_gcc_pr:
+    name: Build Q${{ matrix.quantum }} hdri=${{ matrix.hdri }} (gcc)
+    if: github.event_name == 'pull_request'
+    container:
+      image: ubuntu:22.04
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - quantum: 8
+            hdri: no
+          - quantum: 16
+            hdri: no
+          - quantum: 16
+            hdri: yes
+          - quantum: 32
+            hdri: yes
+          - quantum: 64
+            hdri: yes
+
+    steps:
+      - name: Install dependencies
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -y
+          apt-get install -y autoconf automake curl g++ gcc git libltdl-dev libtool make pkg-config unzip
+
+      - name: Clone msttcorefonts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          repository: ImageMagick/msttcorefonts
+          persist-credentials: false
+
+      - name: Install msttcorefonts
+        run: |
+          set -e
+          ./install.sh
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download dependencies
+        shell: bash
+        run: |
+          bash .github/build/shared/download-dependencies.sh --dependencies-artifact linux-x64-static.zip
+          mv Artifacts /tmp/dependencies
+
+      - name: Configure ImageMagick
+        env:
+          CC: gcc
+          CXX: g++
+          CFLAGS: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch -Wno-missing-field-initializers
+          CXXFLAGS: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch -Wno-missing-field-initializers
+          CPPFLAGS: -I/tmp/dependencies/include
+          LDFLAGS: -L/tmp/dependencies/lib -L/tmp/dependencies/lib/x86_64-linux-gnu
+          PKG_CONFIG_PATH: /tmp/dependencies/lib/pkgconfig:/tmp/dependencies/lib/x86_64-linux-gnu/pkgconfig
+          PKG_CONFIG: pkg-config --static
+          ac_cv_c_volatile: yes
+        run: |
+          autoreconf -fiv
+          ./configure --with-perl --with-quantum-depth=${{ matrix.quantum }} --enable-hdri=${{ matrix.hdri }} --without-modules
+
+      - name: Build ImageMagick
+        run: |
+          make install
+
+      - name: Test ImageMagick
+        run: |
+          make check || exit_code=$?
+          if [ "$exit_code" != "0" ] ; then cat ./test-suite.log ; fi
+          exit $exit_code
+
+      - name: Test PerlMagick
+        run: |
+          cd PerlMagick
+          make test TEST_VERBOSE=1
 
   build_linux_clang:
     name: Build Linux (clang)
