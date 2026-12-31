@@ -3373,7 +3373,13 @@ MagickExport MagickBooleanType SetImageMask(Image *image,const PixelMask type,
           break;
         }
       }
-      return(SyncImagePixelCache(image,exception));
+      status=SyncImagePixelCache(image,exception);
+      /*
+        Removing one mask must not disable the masks that remain.
+      */
+      if ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) != 0)
+        image->mask_trait=UpdatePixelTrait;
+      return(status);
     }
   switch (type)
   {
@@ -3539,7 +3545,13 @@ MagickExport MagickBooleanType SetImageRegionMask(Image *image,
           break;
         }
       }
-      return(SyncImagePixelCache(image,exception));
+      status=SyncImagePixelCache(image,exception);
+      /*
+        Removing one mask must not disable the masks that remain.
+      */
+      if ((image->channels & (WriteMaskChannel | CompositeMaskChannel)) != 0)
+        image->mask_trait=UpdatePixelTrait;
+      return(status);
     }
   switch (type)
   {

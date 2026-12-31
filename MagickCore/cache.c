@@ -3722,19 +3722,6 @@ MagickPrivate const Quantum *GetVirtualPixelsNexus(const Cache cache,
 %
 */
 
-static inline Quantum ApplyPixelCompositeMask(const Quantum p,
-  const MagickRealType alpha,const Quantum q,const MagickRealType beta)
-{
-  double
-    gamma;
-
-  if (fabs((double) (alpha-(double) TransparentAlpha)) < MagickEpsilon)
-    return(q);
-  gamma=QuantumScale*alpha+QuantumScale*beta-QuantumScale*QuantumScale*alpha*beta;
-  gamma=MagickSafeReciprocal(gamma);
-  return(ClampToQuantum(gamma*MagickOver_((double) p,alpha,(double) q,beta)));
-}
-
 static MagickBooleanType MaskPixelCacheNexus(Image *image,NexusInfo *nexus_info,
   ExceptionInfo *exception)
 {
@@ -3774,20 +3761,42 @@ static MagickBooleanType MaskPixelCacheNexus(Image *image,NexusInfo *nexus_info,
     for (x=0; x < (ssize_t) nexus_info->region.width; x++)
     {
       double
-        alpha;
+        mask;
 
       ssize_t
         i;
 
-      alpha=(double) GetPixelCompositeMask(image,p);
-      for (i=0; i < (ssize_t) image->number_channels; i++)
-      {
-        PixelChannel channel = GetPixelChannelChannel(image,i);
-        PixelTrait traits = GetPixelChannelTraits(image,channel);
-        if ((traits & UpdatePixelTrait) == 0)
-          continue;
-        q[i]=ApplyPixelCompositeMask(q[i],alpha,p[i],GetPixelAlpha(image,p));
-      }
+      mask=MagickMin(QuantumScale*(double) GetPixelCompositeMask(image,p),1.0);
+      if ((1.0-mask) >= MagickEpsilon)
+        {
+          double
+            alpha,
+            dst_alpha,
+            src_alpha;
+
+          /*
+            Keep the pixel if the mask is zero, otherwise blend it with the
+            update.
+          */
+          src_alpha=mask*(double) GetPixelAlpha(image,q);
+          dst_alpha=(1.0-mask)*(double) GetPixelAlpha(image,p);
+          alpha=src_alpha+dst_alpha;
+          for (i=0; i < (ssize_t) image->number_channels; i++)
+          {
+            PixelChannel channel = GetPixelChannelChannel(image,i);
+            PixelTrait traits = GetPixelChannelTraits(image,channel);
+            if (channel == AlphaPixelChannel)
+              continue;
+            if ((traits & UpdatePixelTrait) == 0)
+              continue;
+            if ((mask < MagickEpsilon) || (alpha < MagickEpsilon))
+              q[i]=p[i];
+            else
+              q[i]=ClampToQuantum((src_alpha*(double) q[i]+dst_alpha*(double)
+                p[i])/alpha);
+          }
+          SetPixelAlpha(image,ClampToQuantum(alpha),q);
+        }
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }

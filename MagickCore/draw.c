@@ -1762,6 +1762,13 @@ static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,
     exception);
   if (clone_info->clip_mask != (char *) NULL)
     clone_info->clip_mask=DestroyString(clone_info->clip_mask);
+  if (clone_info->composite_mask != (Image *) NULL)
+    {
+      /*
+        The composite mask applies to what is drawn, not to its clip path.
+      */
+      clone_info->composite_mask=DestroyImage(clone_info->composite_mask);
+    }
   status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,
     exception);
   clone_info->stroke_width=0.0;
@@ -1878,9 +1885,12 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
   separate_mask=SeparateImage(composite_mask,AlphaChannel,exception);
   if (separate_mask != (Image *) NULL)
     {
+      /*
+        The mask is the coverage of the mask path: updates are visible inside
+        of the path and hidden outside of it.
+      */
       composite_mask=DestroyImage(composite_mask);
       composite_mask=separate_mask;
-      status=NegateImage(composite_mask,MagickFalse,exception);
     }
   else
     status=MagickFalse;
@@ -3151,6 +3161,18 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     status=MagickFalse;
                     break;
                   }
+                if ((n > 0) &&
+                    (graphic_context[n]->compliance == SVGCompliance) &&
+                    (graphic_context[n-1]->clipping_mask != (Image *) NULL))
+                  {
+                    /*
+                      A nested clip path intersects the clip path of its parent.
+                    */
+                    status&=(MagickStatusType) CompositeImage(
+                      graphic_context[n]->clipping_mask,
+                      graphic_context[n-1]->clipping_mask,LightenCompositeOp,
+                      MagickTrue,0,0,exception);
+                  }
                 if (graphic_context[n]->compliance != SVGCompliance)
                   {
                     clip_path=(const char *) GetValueFromSplayTree(macros,
@@ -3577,6 +3599,18 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     status=MagickFalse;
                     break;
                   }
+                if ((n > 0) &&
+                    (graphic_context[n]->compliance == SVGCompliance) &&
+                    (graphic_context[n-1]->composite_mask != (Image *) NULL))
+                  {
+                    /*
+                      A nested mask is attenuated by the mask of its parent.
+                    */
+                    status&=(MagickStatusType) CompositeImage(
+                      graphic_context[n]->composite_mask,
+                      graphic_context[n-1]->composite_mask,
+                      MultiplyCompositeOp,MagickTrue,0,0,exception);
+                  }
                 if (graphic_context[n]->compliance != SVGCompliance)
                   status=SetImageMask(image,CompositePixelMask,
                     graphic_context[n]->composite_mask,exception);
@@ -3701,6 +3735,17 @@ static MagickBooleanType RenderMVGContent(Image *image,
                       graphic_context[n-1]->clip_mask) != 0)
                     status=SetImageMask(image,WritePixelMask,(Image *) NULL,
                       exception);
+                if ((graphic_context[n]->composite_mask != (Image *) NULL) &&
+                    (graphic_context[n]->compliance != SVGCompliance))
+                  {
+                    /*
+                      The mask ends with its graphic context, restore the mask
+                      of the parent, if any.
+                    */
+                    status&=(MagickStatusType) SetImageMask(image,
+                      CompositePixelMask,graphic_context[n-1]->composite_mask,
+                      exception);
+                  }
                 graphic_context[n]=DestroyDrawInfo(graphic_context[n]);
                 n--;
                 break;
@@ -5905,12 +5950,46 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
   }
 }
 
+static MagickBooleanType SetPrimitiveMask(Image *image,const PixelMask type,
+  const Image *draw_mask,const Image *image_mask,ExceptionInfo *exception)
+{
+  Image
+    *mask;
+
+  MagickBooleanType
+    status;
+
+  /*
+    Associate a mask of the graphic context with the image.  Any mask already
+    associated with the image still applies: a pixel is updated only as much as
+    both masks permit.
+  */
+  if (image_mask == (const Image *) NULL)
+    return(SetImageMask(image,type,draw_mask,exception));
+  mask=CloneImage(draw_mask,0,0,MagickTrue,exception);
+  if (mask == (Image *) NULL)
+    return(MagickFalse);
+  status=CompositeImage(mask,image_mask,type == WritePixelMask ?
+    LightenCompositeOp : DarkenCompositeOp,MagickTrue,0,0,exception);
+  if (status != MagickFalse)
+    status=SetImageMask(image,type,mask,exception);
+  mask=DestroyImage(mask);
+  return(status);
+}
+
 MagickExport MagickBooleanType DrawPrimitive(Image *image,
   const DrawInfo *draw_info,const PrimitiveInfo *primitive_info,
   ExceptionInfo *exception)
 {
   CacheView
     *image_view;
+
+  Image
+    *clipping_mask = (Image *) NULL,
+    *composite_mask = (Image *) NULL;
+
+  MagickBooleanType
+    masked;
 
   MagickStatusType
     status;
@@ -5937,12 +6016,37 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
        (IsPixelInfoGray(&draw_info->stroke) == MagickFalse)))
     status&=(MagickStatusType) SetImageColorspace(image,sRGBColorspace,
       exception);
-  if (draw_info->compliance == SVGCompliance)
+  masked=(draw_info->compliance == SVGCompliance) &&
+    ((draw_info->clipping_mask != (Image *) NULL) ||
+     (draw_info->composite_mask != (Image *) NULL)) ? MagickTrue : MagickFalse;
+  if (masked != MagickFalse)
     {
-      status&=(MagickStatusType) SetImageMask(image,WritePixelMask,
-        draw_info->clipping_mask,exception);
-      status&=(MagickStatusType) SetImageMask(image,CompositePixelMask,
-        draw_info->composite_mask,exception);
+      /*
+        Save the masks of the image, they are restored once the primitive is
+        drawn.
+      */
+      if ((image->channels & WriteMaskChannel) != 0)
+        {
+          clipping_mask=GetImageMask(image,WritePixelMask,exception);
+          if (clipping_mask == (Image *) NULL)
+            return(MagickFalse);
+        }
+      if ((image->channels & CompositeMaskChannel) != 0)
+        {
+          composite_mask=GetImageMask(image,CompositePixelMask,exception);
+          if (composite_mask == (Image *) NULL)
+            {
+              if (clipping_mask != (Image *) NULL)
+                clipping_mask=DestroyImage(clipping_mask);
+              return(MagickFalse);
+            }
+        }
+      if (draw_info->clipping_mask != (Image *) NULL)
+        status&=(MagickStatusType) SetPrimitiveMask(image,WritePixelMask,
+          draw_info->clipping_mask,clipping_mask,exception);
+      if (draw_info->composite_mask != (Image *) NULL)
+        status&=(MagickStatusType) SetPrimitiveMask(image,CompositePixelMask,
+          draw_info->composite_mask,composite_mask,exception);
     }
   x=CastDoubleToSsizeT(ceil(primitive_info->point.x-0.5));
   y=CastDoubleToSsizeT(ceil(primitive_info->point.y-0.5));
@@ -6434,12 +6538,20 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
     }
   }
   image_view=DestroyCacheView(image_view);
-  if (draw_info->compliance == SVGCompliance)
+  if (masked != MagickFalse)
     {
+      /*
+        Removing the write mask removes the composite mask as well, restore it
+        last.
+      */
       status&=(MagickStatusType) SetImageMask(image,WritePixelMask,
-        (Image *) NULL,exception);
+        clipping_mask,exception);
       status&=(MagickStatusType) SetImageMask(image,CompositePixelMask,
-        (Image *) NULL,exception);
+        composite_mask,exception);
+      if (clipping_mask != (Image *) NULL)
+        clipping_mask=DestroyImage(clipping_mask);
+      if (composite_mask != (Image *) NULL)
+        composite_mask=DestroyImage(composite_mask);
     }
   if (draw_info->debug != MagickFalse)
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"  end draw-primitive");

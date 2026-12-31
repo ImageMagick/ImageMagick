@@ -1,0 +1,143 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#
+#  Regression tests for the read, write, and composite masks.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..16"
+
+check() {
+  name="$1"
+  expected="$2"
+  shift 2
+  actual=`${MAGICK} "$@" -depth 8 RGBA:- | od -An -v -tu1 | tr -s ' \n' ' '`
+  [ "X$actual" = "X $expected " ] && echo "ok" || \
+    echo "not ok # $name: $actual"
+}
+
+# Write an MVG drawing that fills the canvas through a clip path or mask that
+# covers the columns 2 to 5: kind, compliance, opacity of the clip path or mask.
+drawing() {
+  cat > mask_out.mvg <<MVG
+compliance "$2"
+push defs
+push $1 "m"
+push graphic-context
+fill-opacity $3
+rectangle 2,0 5,7
+pop graphic-context
+pop $1
+pop defs
+push graphic-context
+$1 "m"
+fill "#c86400"
+rectangle 0,0 7,7
+pop graphic-context
+MVG
+}
+
+${MAGICK} -size 1x1 xc:white xc:black +append mask_write_out.pgm
+${MAGICK} -size 4x8 xc:white xc:black +append mask_left_out.pgm
+
+# Removing the read mask does not disable the write mask.
+check 'remove read mask' '200 100 0 255 55 155 255 255' -size 2x1 'xc:#c86400' \
+  -write-mask mask_write_out.pgm -read-mask mask_write_out.pgm +read-mask \
+  -negate +write-mask
+
+# The MASK coder writes the mask as is.
+${MAGICK} -size 2x1 'xc:#c86400' -write-mask mask_write_out.pgm \
+  mask:mask_out.miff
+check 'mask coder' '255 255 255 255 0 0 0 255' mask_out.miff
+
+# Only the pixels inside of a clip path or mask are drawn.
+for compliance in MVG SVG; do
+  for kind in clip-path mask; do
+    drawing $kind $compliance 1
+    check "$kind $compliance" '0 0 0 255 200 100 0 255 0 0 0 255' \
+      -size 8x8 xc:black -draw @mask_out.mvg \
+      \( -clone 0 -crop 1x1+1+3 \) \( -clone 0 -crop 1x1+3+3 \) \
+      \( -clone 0 -crop 1x1+6+3 \) -delete 0 +repage +append
+  done
+  drawing mask $compliance 0.5
+  check "translucent mask $compliance" '0 0 0 0 200 100 0 128' \
+    -size 8x8 xc:none -draw @mask_out.mvg -crop 2x1+1+3 +repage
+done
+
+# The write mask of the image protects the left half, whatever is drawn.
+for kind in clip-path mask; do
+  drawing $kind SVG 1
+  check "write mask and $kind" '0 0 0 255 200 100 0 255' -size 8x8 xc:black \
+    -write-mask mask_left_out.pgm -draw @mask_out.mvg +write-mask \
+    -crop 2x1+3+3 +repage
+  check "write mask after $kind" '0 0 0 255 255 255 255 255' -size 8x8 \
+    xc:black -write-mask mask_left_out.pgm -draw @mask_out.mvg -fill white \
+    -colorize 100 +write-mask -crop 2x1+3+3 +repage
+done
+printf 'compliance "SVG"\nfill "#c86400"\nrectangle 0,0 7,7\n' > mask_out.mvg
+check 'write mask and SVG drawing' '0 0 0 255 200 100 0 255' -size 8x8 \
+  xc:black -write-mask mask_left_out.pgm -draw @mask_out.mvg +write-mask \
+  -crop 2x1+3+3 +repage
+
+# A mask ends with its graphic context.
+drawing mask MVG 1
+cat >> mask_out.mvg <<MVG
+push graphic-context
+fill "#00c800"
+rectangle 0,0 7,7
+pop graphic-context
+MVG
+check 'mask context' '0 200 0 255 0 200 0 255' -size 8x8 xc:black \
+  -draw @mask_out.mvg -crop 2x1+1+3 +repage
+
+# A nested clip path intersects the clip path of its parent.
+cat > mask_out.mvg <<MVG
+compliance "SVG"
+push defs
+push clip-path "a"
+push graphic-context
+rectangle 0,0 4,7
+pop graphic-context
+pop clip-path
+push clip-path "b"
+push graphic-context
+rectangle 3,0 7,7
+pop graphic-context
+pop clip-path
+pop defs
+push graphic-context
+clip-path "a"
+push graphic-context
+clip-path "b"
+fill "#c86400"
+rectangle 0,0 7,7
+pop graphic-context
+pop graphic-context
+MVG
+check 'nested clip path' '0 0 0 255 200 100 0 255 0 0 0 255' -size 8x8 \
+  xc:black -draw @mask_out.mvg \
+  \( -clone 0 -crop 1x1+1+3 \) \( -clone 0 -crop 1x1+4+3 \) \
+  \( -clone 0 -crop 1x1+6+3 \) -delete 0 +repage +append
+
+# -resize copies the pixels that the write mask protects and filters the others.
+${MAGICK} -size 4x1 xc:white xc:black +append mask_write_out.pgm
+check 'resize' '0 0 0 255 0 0 0 255 128 128 128 255 128 128 128 255' \
+  -size 1x1 xc:white xc:black +append -write mpr:t +delete -size 8x1 tile:mpr:t \
+  -write-mask mask_write_out.pgm -filter box -resize 4x1! +write-mask
+
+rm -f mask_left_out.pgm mask_out.miff mask_out.mvg mask_write_out.pgm
+:

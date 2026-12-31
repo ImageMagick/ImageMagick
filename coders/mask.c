@@ -239,6 +239,16 @@ static Image *MaskImage(const Image *image,const PixelChannel mask_channel,
       mask_image=DestroyImage(mask_image);
       return((Image *) NULL);
     }
+  /*
+    Discard the cloned masks, otherwise they mask the pixels written below.
+  */
+  if ((SetImageMask(mask_image,ReadPixelMask,(const Image *) NULL,exception) == MagickFalse) ||
+      (SetImageMask(mask_image,WritePixelMask,(const Image *) NULL,exception) == MagickFalse) ||
+      (SetImageMask(mask_image,CompositePixelMask,(const Image *) NULL,exception) == MagickFalse))
+    {
+      mask_image=DestroyImage(mask_image);
+      return((Image *) NULL);
+    }
   mask_image->alpha_trait=UndefinedPixelTrait;
   (void) SetImageColorspace(mask_image,GRAYColorspace,exception);
   /*

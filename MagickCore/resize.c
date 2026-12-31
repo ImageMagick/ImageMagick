@@ -3747,7 +3747,8 @@ static inline void SetFilteredPixel(const Image *magick_restrict image,
       return;
     }
   SetPixelWriteMask(resize_image,GetPixelWriteMask(image,nearest),q);
-  masked=GetPixelWriteMask(resize_image,q) <= (QuantumRange/2) ? MagickTrue :
+  masked=((image->channels & WriteMaskChannel) != 0) &&
+    (GetPixelWriteMask(image,nearest) > (QuantumRange/2)) ? MagickTrue :
     MagickFalse;
   for (i=0; i < map->number_channels; i++)
   {
