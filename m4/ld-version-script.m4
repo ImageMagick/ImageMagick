@@ -31,14 +31,20 @@ AC_DEFUN([gl_LD_VERSION_SCRIPT],
           [],
           [cat > conftest.map <<EOF
 VERS_1 {
-        global: sym;
+        global: sym1;
 };
 
 VERS_2 {
-        global: sym;
+        global: sym2;
 } VERS_1;
 EOF
-           AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])],
+           dnl The symbols must exist: LLVM lld 16 and later reject a version
+           dnl script that names an undefined symbol.
+           AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+int sym1 (void);
+int sym2 (void);
+int sym1 (void) { return 0; }
+int sym2 (void) { return 0; }]], [[return sym1 () + sym2 ();]])],
              [gl_cv_sys_ld_version_script=yes])])
         rm -f conftest.map
         LDFLAGS=$save_LDFLAGS])

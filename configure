@@ -9420,7 +9420,7 @@ then :
 else case e in #(
   e)
 	ac_cv_cflags_warn_all=""
-	ac_save_cflags_warn_all_found="yes"
+	ac_cv_cflags_warn_all_found="yes"
 		case "$ax_cv_c_compiler_vendor" in #(
   intel) :
     ac_cv_cflags_warn_all="-w2" ;; #(
@@ -9438,6 +9438,8 @@ else case e in #(
      ;; #(
   sx) :
     ac_cv_cflags_warn_all="-pvctl,fullmsg" ;; #(
+  nvhpc) :
+     ;; #(
   portland) :
      ;; #(
   gnu) :
@@ -9469,21 +9471,26 @@ else case e in #(
   unknown) :
 
 				    ac_cv_cflags_warn_all=""
-				    ac_save_cflags_warn_all_found="no"
+				    ac_cv_cflags_warn_all_found="no"
 				 ;; #(
   *) :
 
 				    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Unknown compiler vendor returned by AX_COMPILER_VENDOR" >&5
 printf '%s\n' "$as_me: WARNING: Unknown compiler vendor returned by AX_COMPILER_VENDOR" >&2;}
 				    ac_cv_cflags_warn_all=""
-				    ac_save_cflags_warn_all_found="no"
+				    ac_cv_cflags_warn_all_found="no"
 
 	 ;;
 esac
+     ;;
+esac
+fi
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $ac_cv_cflags_warn_all" >&5
+printf '%s\n' "$ac_cv_cflags_warn_all" >&6; }
 
-	if test "x$ac_save_cflags_warn_all_found" = "xyes"
+            if test "x$ac_cv_cflags_warn_all_found" != "xno"
 then :
-  	    if test "x$ac_cv_cflags_warn_all" != "x"
+  	if test "x$ac_cv_cflags_warn_all" != "x"
 then :
 
 if test ${CFLAGS+y}
@@ -9522,14 +9529,11 @@ fi
 fi
 
 else case e in #(
-  e) 	    true
-	 ;;
-esac
-fi     ;;
+  e) 	true
+     ;;
 esac
 fi
-{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $ac_cv_cflags_warn_all" >&5
-printf '%s\n' "$ac_cv_cflags_warn_all" >&6; }
+
 
     ac_ext=c
 ac_cpp='$CPP $CPPFLAGS'
@@ -10462,20 +10466,24 @@ then :
 else case e in #(
   e) cat > conftest.map <<EOF
 VERS_1 {
-        global: sym;
+        global: sym1;
 };
 
 VERS_2 {
-        global: sym;
+        global: sym2;
 } VERS_1;
 EOF
-           cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+                                 cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 
+int sym1 (void);
+int sym2 (void);
+int sym1 (void) { return 0; }
+int sym2 (void) { return 0; }
 int
 main (void)
 {
-
+return sym1 () + sym2 ();
   ;
   return 0;
 }
@@ -11991,6 +11999,7 @@ esac
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam \
     conftest$ac_exeext conftest.$ac_ext
+	LIBS=$ac_check_framework_save_LIBS
 	ac_ext=c
 ac_cpp='$CPP $CPPFLAGS'
 ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
@@ -12020,7 +12029,6 @@ printf '%s\n' "no" >&6; }
           CL_VERSION=0
 
       fi
-      LIBS=$ac_check_framework_save_LIBS
           ;;
   esac
 
@@ -12028,7 +12036,7 @@ printf '%s\n' "no" >&6; }
       *)
         save_LIBS=$LIBS
         save_CFLAGS=$CFLAGS
-        CFLAGS=$CL_CPPFLAGS
+        CFLAGS="$CL_CPPFLAGS $save_CFLAGS"
         LIBS="$save_LIBS -L/usr/lib64/nvidia -L/usr/lib/nvidia -lOpenCL"
         cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */

@@ -87,7 +87,7 @@ AC_DEFUN([AX_FLAGS_WARN_ALL], [
 
     AS_VAR_PUSHDEF([FLAGS], [m4_default($1,_AC_LANG_PREFIX[]FLAGS)])dnl
     AS_VAR_PUSHDEF([VAR],   [ac_cv_[]_AC_LANG_ABBREV[]flags_warn_all])dnl
-    AS_VAR_PUSHDEF([FOUND], [ac_save_[]_AC_LANG_ABBREV[]flags_warn_all_found])dnl
+    AS_VAR_PUSHDEF([FOUND], [ac_cv_[]_AC_LANG_ABBREV[]flags_warn_all_found])dnl
 
     AC_CACHE_CHECK([FLAGS for most reasonable warnings], VAR, [
 	VAR=""
@@ -102,6 +102,7 @@ AC_DEFUN([AX_FLAGS_WARN_ALL], [
 	    [fujitsu],		[],
 	    [sdcc],		[],
 	    [sx],		[VAR="-pvctl[,]fullmsg"],
+	    [nvhpc],		[],
 	    [portland],		[],
 	    [gnu],		[VAR="-Wall"],
 	    [sun],		[VAR="-v"],
@@ -126,13 +127,15 @@ AC_DEFUN([AX_FLAGS_WARN_ALL], [
 				    FOUND="no"
 				]
 	)
+    ])
 
-	AS_IF([test "x$FOUND" = "xyes"], [dnl
-	    m4_default($3, [AS_IF([test "x$VAR" != "x"], [AX_PREPEND_FLAG([$VAR], [FLAGS])])])
-	], [dnl
-	    m4_default($4, [m4_ifval($2, [AX_PREPEND_FLAG([$VAR], [FLAGS])], [true])])
-	])dnl
-    ])dnl
+    dnl  Act on the result outside of AC_CACHE_CHECK: its commands are skipped
+    dnl  when the result is read from a cache file.
+    AS_IF([test "x$FOUND" != "xno"], [dnl
+	m4_default($3, [AS_IF([test "x$VAR" != "x"], [AX_PREPEND_FLAG([$VAR], [FLAGS])])])
+    ], [dnl
+	m4_default($4, [m4_ifval($2, [AX_PREPEND_FLAG([$VAR], [FLAGS])], [true])])
+    ])
 
     AS_VAR_POPDEF([FOUND])dnl
     AS_VAR_POPDEF([VAR])dnl

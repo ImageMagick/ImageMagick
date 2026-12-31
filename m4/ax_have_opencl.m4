@@ -109,7 +109,7 @@ AC_DEFUN([AX_HAVE_OPENCL],
       *)
         save_LIBS=$LIBS
         save_CFLAGS=$CFLAGS
-        CFLAGS=$CL_CPPFLAGS
+        CFLAGS="$CL_CPPFLAGS $save_CFLAGS"
         LIBS="$save_LIBS -L/usr/lib64/nvidia -L/usr/lib/nvidia -lOpenCL"
         AC_LINK_IFELSE(
         [AC_LANG_PROGRAM([

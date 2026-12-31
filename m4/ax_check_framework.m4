@@ -22,6 +22,7 @@ AC_DEFUN([AX_CHECK_FRAMEWORK],[
 	ac_check_framework_save_LIBS=$LIBS
 	LIBS="-framework $1 $LIBS"
 	AC_LINK_IFELSE([AC_LANG_PROGRAM([],[])], [ax_Check="yes"], [ax_Check="no"])
+	LIBS=$ac_check_framework_save_LIBS
 	AC_LANG_POP([C])dnl
       ])
       if test x"$ax_Check" = "xyes" ; then
@@ -29,7 +30,6 @@ AC_DEFUN([AX_CHECK_FRAMEWORK],[
       else
 	m4_ifvaln([$3],[$3],[:])dnl
       fi
-      LIBS=$ac_check_framework_save_LIBS
       AS_VAR_POPDEF([ax_Check])dnl
     ;;
   esac
