@@ -2858,10 +2858,13 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           {
             D=(Da > 0.0) ? RoundToUnity(Dca/Da) : 0.0;
             S=(Sa > 0.0) ? RoundToUnity(Sca/Sa) : 0.0;
-            if (fabs(S) < MagickEpsilon)
-              blend=0.0;
+            if (fabs(1.0-D) < MagickEpsilon)
+              blend=1.0;
             else
-              blend=MagickMin(1.0,MagickMax(0.0,1.0-(1.0-D)/S));
+              if (fabs(S) < MagickEpsilon)
+                blend=0.0;
+              else
+                blend=MagickMin(1.0,MagickMax(0.0,1.0-(1.0-D)/S));
             pixel=(double) QuantumRange*gamma*RoundToUnity(Sa*Da*blend+Sa*
               (1.0-Da)*S+Da*(1.0-Sa)*D);
             break;
@@ -3007,7 +3010,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             D=(Da > 0.0) ? (Dca/Da) : 0.0;
             S=(Sa > 0.0) ? (Sca/Sa) : 0.0;
             if (fabs(S) < MagickEpsilon)
-              blend=1.0;
+              blend=fabs(D) < MagickEpsilon ? 0.0 : 1.0;
             else
               blend=RoundToUnity(D/S);
             pixel=(double) QuantumRange*gamma*RoundToUnity(Sca*(1.0-Da)+Dca*(1.0-Sa)+
@@ -3109,7 +3112,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
             if (S <= 0.5)
               {
                 if (S <= MagickEpsilon)
-                  vivid=0.0;
+                  vivid=fabs(1.0-D) < MagickEpsilon ? 1.0 : 0.0;
                 else
                   vivid=1.0-(1.0-D)/(2.0*S);
               }

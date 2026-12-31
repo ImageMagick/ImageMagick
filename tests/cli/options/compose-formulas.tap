@@ -5,7 +5,7 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..13"
+echo "1..16"
 
 # 50% soft-light 50% leaves the backdrop unchanged
 r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
@@ -52,4 +52,18 @@ done
 # hue: the alpha of two translucent images is 0.5+0.5-0.5*0.5
 r=`${MAGICK} -size 1x1 'xc:rgba(60,120,180,0.5)' 'xc:rgba(200,100,50,0.5)' -compose Hue -composite -format '%[fx:abs(u.a-0.75)<0.01]' info:`
 test "X$r" = "X1" && echo "ok" || echo "not ok # hue alpha: $r"
+
+# color-burn and hard-mix: a black source keeps a white backdrop, also with a
+# source alpha of 50%
+for compose in ColorBurn HardMix; do
+  r=`${MAGICK} -size 1x1 xc:white 'xc:rgba(0,0,0,0.5)' xc:black \
+    \( -clone 0 -clone 1 -compose $compose -composite \) \
+    \( -clone 0 -clone 2 -compose $compose -composite \) \
+    -format '%[fx:abs(u[3].r-1)+abs(u[4].r-1)<0.01]\n' info:- | sed -n 1p`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $compose: $r"
+done
+
+# divide: gray divided by black is white, black divided by black stays black
+r=`${MAGICK} -size 1x1 'xc:rgb(50%,0%,100%)' xc:black -compose Divide -composite -format '%[fx:abs(u.r-1)+u.g+abs(u.b-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # divide: $r"
 :
