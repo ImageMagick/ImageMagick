@@ -118,6 +118,7 @@ TESTS_TESTS = \
   tests/cli/coders/xcf.tap \
   tests/cli/coders/yaml.tap \
   tests/cli/options/alpha.tap \
+  tests/cli/options/auto-threshold.tap \
   tests/cli/options/cdl.tap \
   tests/cli/options/charcoal.tap \
   tests/cli/options/chop-splice.tap \
