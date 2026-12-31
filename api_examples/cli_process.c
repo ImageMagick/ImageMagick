@@ -6,15 +6,15 @@
 
    Compile with ImageMagick 7 development files installed...
 
-     gcc cli_process_v2.c -o cli_process_v2 \
+     gcc cli_process.c -o cli_process \
        $(pkg-config --cflags --libs MagickWand)
 
    Compile and run directly from Source Directory...
 
-     IM_PROG=api_examples/cli_process_v2
+     IM_PROG=api_examples/cli_process
      gcc -I`pwd` $IM_PROG.c -o $IM_PROG \
        -LMagickWand/.libs -LMagickCore/.libs \
-       -lMagickWand -lMagickCore
+       `PKG_CONFIG_PATH=MagickWand:MagickCore pkg-config --cflags --libs MagickWand`
 
      sh ./magick.sh    $IM_PROG
 

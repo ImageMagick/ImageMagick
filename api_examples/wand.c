@@ -8,18 +8,17 @@
 
    Compile with ImageMagick-develop installed...
 
-     gcc wand_patched.c -o wand `pkg-config --cflags --libs MagickWand`
+     gcc wand.c -o wand `pkg-config --cflags --libs MagickWand`
 
-   (or, without pkg-config; note libraries must come AFTER the source file
-   for linkers that resolve symbols left to right)
-
-     gcc wand_patched.c -o wand -lMagickWand -lMagickCore
+   (The source file must come BEFORE the libraries on the command line,
+   for linkers that resolve symbols left to right.)
 
    Compile and run directly from Source Directory...
 
-     IM_PROG=api_examples/wand_patched
+     IM_PROG=api_examples/wand
      gcc -I`pwd` $IM_PROG.c -o $IM_PROG \
-       -LMagickWand/.libs -LMagickCore/.libs -lMagickWand -lMagickCore
+       -LMagickWand/.libs -LMagickCore/.libs \
+       `PKG_CONFIG_PATH=MagickWand:MagickCore pkg-config --cflags --libs MagickWand`
 
      sh ./magick.sh    $IM_PROG
 */
@@ -31,20 +30,24 @@
  * technically we should abort the program if
  *      severity >= ErrorException
  * (main() below does so by jumping to its cleanup label on any failure)
+ *
+ * This is a macro, not a function, so that GetMagickModule() reports the
+ * location of the failed call rather than of the handler itself.
  */
-static void ThrowWandException(MagickWand *wand)
-{ char
-  *description;
-
-  ExceptionType
-  severity;
-
-  description=MagickGetException(wand,&severity);
-  (void) fprintf(stderr,"%s %s %lu %s\n",GetMagickModule(),
-    description != (char *) NULL ? description : "unknown error");
-  if (description != (char *) NULL)
-    description=(char *) MagickRelinquishMemory(description);
-}
+#define ThrowWandException(wand) \
+do { \
+  char \
+    *description; \
+ \
+  ExceptionType \
+    severity; \
+ \
+  description=MagickGetException(wand,&severity); \
+  (void) fprintf(stderr,"%s %s %lu %s\n",GetMagickModule(), \
+    description != (char *) NULL ? description : "unknown error"); \
+  if (description != (char *) NULL) \
+    description=(char *) MagickRelinquishMemory(description); \
+} while (0)
 
 /* useful function especially after appending two wands together */
 #define SwapWands(a,b) do { MagickWand *tmp=a; a=b; b=tmp; } while (0)

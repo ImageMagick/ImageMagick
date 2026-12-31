@@ -1,6 +1,6 @@
 /*
    Make direct calls to process the various CLI option handling groups
-   as defined in "MagickWand/operators.c" which uses a special
+   as defined in "MagickWand/operation.c" which uses a special
    MagickCLI type of 'wand'.
 
    This is essentially the calls 'ProcessCommandOptions()' make
@@ -19,7 +19,8 @@
 
      IM_PROG=api_examples/cli_operators
      gcc -I`pwd` $IM_PROG.c -o $IM_PROG \
-       -LMagickWand/.libs -LMagickCore/.libs -lMagickWand -lMagickCore
+       -LMagickWand/.libs -LMagickCore/.libs \
+       `PKG_CONFIG_PATH=MagickWand:MagickCore pkg-config --cflags --libs MagickWand`
 
      sh ./magick.sh    $IM_PROG
 
