@@ -928,6 +928,105 @@ static MagickBooleanType load_hierarchy(Image *image,XCFDocInfo *inDocInfo,
   return(MagickTrue);
 }
 
+static MagickBooleanType ApplyLayerMask(Image *image,XCFDocInfo *inDocInfo,
+  XCFLayerInfo *outLayer,ExceptionInfo *exception)
+{
+  MagickBooleanType
+    status;
+
+  MagickOffsetType
+    offset;
+
+  PropType
+    prop_type;
+
+  ssize_t
+    y;
+
+  XCFDocInfo
+    mask_doc;
+
+  XCFLayerInfo
+    mask;
+
+  /*
+    The mask is a gray channel with the size of the layer.
+  */
+  (void) memset(&mask,0,sizeof(mask));
+  mask.opacity=1.0;
+  mask.width=ReadBlobMSBLong(image);
+  mask.height=ReadBlobMSBLong(image);
+  if ((mask.width != outLayer->image->columns) ||
+      (mask.height != outLayer->image->rows))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
+  (void) ReadBlobStringWithLongSize(image,mask.name,sizeof(mask.name),
+    exception);
+  do
+  {
+    prop_type=(PropType) ReadBlobMSBLong(image);
+    if (DiscardBlobBytes(image,ReadBlobMSBLong(image)) == MagickFalse)
+      ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+        image->filename);
+  } while (prop_type != PROP_END);
+  offset=GetXCFOffset(image,inDocInfo);
+  if ((offset <= 0) || ((MagickSizeType) offset >= inDocInfo->file_size) ||
+      (SeekBlob(image,offset,SEEK_SET) != offset))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
+  mask.image=CloneImage(outLayer->image,mask.width,mask.height,MagickTrue,
+    exception);
+  if (mask.image == (Image *) NULL)
+    return(MagickFalse);
+  mask_doc=(*inDocInfo);
+  mask_doc.image_type=GIMP_GRAY;
+  status=SetImageColorspace(mask.image,GRAYColorspace,exception);
+  if (status != MagickFalse)
+    status=ResetImagePixels(mask.image,exception);
+  if (status != MagickFalse)
+    status=load_hierarchy(image,&mask_doc,&mask,exception);
+  if (status == MagickFalse)
+    {
+      mask.image=DestroyImage(mask.image);
+      return(MagickFalse);
+    }
+  /*
+    Multiply the alpha of the layer by the mask.
+  */
+  for (y=0; y < (ssize_t) outLayer->image->rows; y++)
+  {
+    const Quantum
+      *magick_restrict p;
+
+    Quantum
+      *magick_restrict q;
+
+    ssize_t
+      x;
+
+    p=GetVirtualPixels(mask.image,0,y,mask.image->columns,1,exception);
+    q=GetAuthenticPixels(outLayer->image,0,y,outLayer->image->columns,1,
+      exception);
+    if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
+      {
+        status=MagickFalse;
+        break;
+      }
+    for (x=0; x < (ssize_t) outLayer->image->columns; x++)
+    {
+      SetPixelAlpha(outLayer->image,ClampToQuantum(QuantumScale*(double)
+        GetPixelGray(mask.image,p)*(double) GetPixelAlpha(outLayer->image,q)),q);
+      p+=(ptrdiff_t) GetPixelChannels(mask.image);
+      q+=(ptrdiff_t) GetPixelChannels(outLayer->image);
+    }
+    status=SyncAuthenticPixels(outLayer->image,exception);
+    if (status == MagickFalse)
+      break;
+  }
+  mask.image=DestroyImage(mask.image);
+  return(status);
+}
+
 static void InitXCFImage(const XCFDocInfo *inDocInfo,XCFLayerInfo *outLayer,
   ExceptionInfo *exception)
 {
@@ -959,6 +1058,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   /* clear the block! */
   (void) memset( outLayer, 0, sizeof( XCFLayerInfo ) );
   outLayer->opacity=1.0;
+  outLayer->apply_mask=1;
   /* read in the layer width, height, type and name */
   outLayer->width = ReadBlobMSBLong(image);
   outLayer->height = ReadBlobMSBLong(image);
@@ -1144,10 +1244,15 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   if (load_hierarchy (image, inDocInfo, outLayer, exception) == 0)
     return(MagickFalse);
 
-  /* layer masks are not supported: layer_mask_offset is read and ignored */
-  (void) layer_mask_offset;
-
-  return(MagickTrue);
+  /* read in the layer mask */
+  if ((layer_mask_offset == 0) || (outLayer->apply_mask == 0))
+    return(MagickTrue);
+  if ((layer_mask_offset < 0) ||
+      ((MagickSizeType) layer_mask_offset >= inDocInfo->file_size) ||
+      (SeekBlob(image,layer_mask_offset,SEEK_SET) != layer_mask_offset))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
+  return(ApplyLayerMask(image,inDocInfo,outLayer,exception));
 }
 
 /*
