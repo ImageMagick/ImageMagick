@@ -774,7 +774,10 @@ MagickExport MagickBooleanType ClipImagePath(Image *image,const char *pathname,
           return(MagickFalse);
         }
     }
-  if (inside != MagickFalse)
+  /*
+    The inside of the path is black, which is where the mask permits updates.
+  */
+  if (inside == MagickFalse)
     (void) NegateImage(clip_mask,MagickFalse,exception);
   (void) FormatLocaleString(clip_mask->magick_filename,MagickPathExtent,
     "8BIM:1999,2998:%s\nPS",pathname);
@@ -2406,6 +2409,7 @@ MagickExport MagickBooleanType SetImageAlpha(Image *image,const Quantum alpha,
     status;
 
   PixelTrait
+    alpha_trait,
     original_mask;
 
   ssize_t
@@ -2415,6 +2419,7 @@ MagickExport MagickBooleanType SetImageAlpha(Image *image,const Quantum alpha,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"...");
+  alpha_trait=image->alpha_trait;
   image->alpha_trait=BlendPixelTrait;
   if (image->storage_class == PseudoClass)
     {
@@ -2457,8 +2462,24 @@ MagickExport MagickBooleanType SetImageAlpha(Image *image,const Quantum alpha,
       }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
-      if (GetPixelWriteMask(image,q) > (QuantumRange/2))
+      if ((image->channels & WriteMaskChannel) == 0)
         SetPixelAlpha(image,alpha,q);
+      else
+        {
+          double
+            mask,
+            pixel;
+
+          /*
+            The mask protects the alpha of the pixel, which is opaque if the
+            image had no alpha channel.
+          */
+          mask=QuantumScale*(double) GetPixelWriteMask(image,q);
+          pixel=(double) (alpha_trait == UndefinedPixelTrait ? OpaqueAlpha :
+            GetPixelAlpha(image,q));
+          SetPixelAlpha(image,ClampToQuantum(mask*pixel+(1.0-mask)*(double)
+            alpha),q);
+        }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)

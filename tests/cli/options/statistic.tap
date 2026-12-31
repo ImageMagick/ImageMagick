@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..4"
+echo "1..5"
 
 # A black-and-white neighborhood has full contrast.
 result=`${MAGICK} -size 3x1 xc:black -fill white -draw 'point 1,0' \
@@ -40,4 +40,10 @@ result=`${MAGICK} -size 3x1 'xc:rgb(85,85,85)' -alpha off \
 result=`${MAGICK} -size 3x1 xc:black -alpha off -statistic Contrast 3x1 \
   -format '%[fx:mean==0]' info:-`
 [ "X$result" = "X1" ] && echo "ok" || echo "not ok"
+
+# A region limits the statistic to its pixels.
+result=`${MAGICK} -size 4x1 xc:black -fill white -draw 'point 1,0' \
+  -alpha off -region 2x1+0+0 -statistic Maximum 3x1 +region -depth 8 GRAY:- | \
+  od -An -v -tu1 | tr -s ' \n' ' '`
+[ "X$result" = "X 255 255 0 0 " ] && echo "ok" || echo "not ok"
 :

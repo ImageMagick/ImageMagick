@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..7"
+echo "1..15"
 
 check() {
   [ "$3" = "$2" ] && echo "ok" || echo "not ok # $1: $3"
@@ -51,5 +51,48 @@ for format in TGA PNG; do
   done
 done
 
-rm -f alpha_out.tga alpha_out.img
+# A region limits the change, with and without an alpha channel.
+check_region() {
+  actual="$(${MAGICK} -size 2x1 "$1" -region 1x1+0+0 -alpha $2 +region \
+    -depth 8 RGBA:- | od -An -v -tu1 | awk '{print $4, $8; exit}')"
+  check "region $2 $1" "$3" "$actual"
+}
+check_region xc:red transparent "0 255"
+check_region xc:red opaque "255 255"
+check_region xc:red set "255 255"
+check_region 'xc:#ff000033' transparent "0 51"
+check_region 'xc:#ff000033' opaque "255 51"
+check_region 'xc:#ff000033' set "51 51"
+
+# A clipping path from 25% to 75%, only the pixels inside of it change. The path
+# is drawn as SVG.
+knot() {
+  printf "\\000\\002$1$2$1$2$1$2"
+}
+near='\000\100\000\000'
+far='\000\300\000\000'
+none='\000\000\000\000\000\000\000\000\000\000\000\000'
+{
+  printf '8BIM\007\320\000\000\000\000\000\234'
+  printf "\\000\\006$none$none"
+  printf "\\000\\000\\000\\004$none\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000"
+  knot $near $near
+  knot $near $far
+  knot $far $far
+  knot $far $near
+} > alpha_out.8bim
+if [ -z "$(${MAGICK} -list format | grep '^ *MSVG[* ] *r')" ]; then
+  echo "ok # skip no SVG delegate"
+  echo "ok # skip no SVG delegate"
+else
+  actual="$(${MAGICK} -size 8x8 xc:red -profile alpha_out.8bim -clip -negate \
+    +clip -format '%[pixel:p{0,0}] %[pixel:p{4,4}]' info:)"
+  check "clip negate" "srgb(255,0,0) srgb(0,255,255)" "$actual"
+  actual="$(${MAGICK} -size 8x8 xc:red -profile alpha_out.8bim \
+    -alpha transparent -clip -alpha opaque +clip -channel A -separate \
+    -format '%[fx:p{0,0}] %[fx:p{4,4}]' info:)"
+  check "clip opaque" "0 1" "$actual"
+fi
+
+rm -f alpha_out.8bim alpha_out.tga alpha_out.img
 :
