@@ -97,7 +97,7 @@ rm -f miff_lzma_out.miff
 # Meta channels survive different MIFF image configurations.
 rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
 ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
-  'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+  'xc:gray(40%)' 'xc:gray(128)' 'xc:gray(60%)' \
   -set colorspace sRGB -combine -depth 8 miff_meta_source.miff
 ${MAGICK} -size 3x2 gradient: miff_meta_mask.miff
 

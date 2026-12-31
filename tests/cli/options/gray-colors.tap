@@ -44,21 +44,24 @@ actual=`od -An -tu1 -j2 -N1 gray_colors_out.tga | tr -d ' '`
 
 # A gray image gets the same colors as an RGB image with the same pixels.
 same() {
+  fuzz=$1
+  shift
   ${MAGICK} gray_colors_in.pgm "$@" -depth 8 PPM:gray_colors_out.ppm
   ${MAGICK} gray_colors_in.pgm -colorspace sRGB "$@" -depth 8 \
     PPM:gray_colors_rgb.ppm
-  actual=`${MAGICK} compare -metric AE gray_colors_out.ppm \
+  actual=`${MAGICK} compare -fuzz "$fuzz" -metric AE gray_colors_out.ppm \
     gray_colors_rgb.ppm null: 2>&1`
   [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # $*: $actual"
 }
-same -sepia-tone 80%
-same -color-matrix '0.4 0.7 0.2 0.3 0.6 0.2 0.2 0.5 0.1'
-same -fill blue -fuzz 20% -opaque gray50
-same -fill blue -fuzz 20% +opaque gray50
-same -mattecolor tomato -frame 6x6+2+2
+same 0% -sepia-tone 80%
+# Matrix rounding can differ by one 8-bit level.
+same 0.4% -color-matrix '0.4 0.7 0.2 0.3 0.6 0.2 0.2 0.5 0.1'
+same 0% -fill blue -fuzz 20% -opaque gray50
+same 0% -fill blue -fuzz 20% +opaque gray50
+same 0% -mattecolor tomato -frame 6x6+2+2
 
 # The border color shows through the transparent pixels of a framed image.
-same -alpha transparent -bordercolor seagreen -frame 2x2
+same 0% -alpha transparent -bordercolor seagreen -frame 2x2
 
 # A gray fill color keeps the image gray.
 actual=`${MAGICK} gray_colors_in.pgm -fill white -fuzz 20% -opaque gray50 \

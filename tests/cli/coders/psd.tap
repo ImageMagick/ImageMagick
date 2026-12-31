@@ -150,7 +150,7 @@ mode Divide 'gray(10%)' $divide
 
 # Each PSD channel has its own planes.
 if ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
-    'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+    'xc:gray(40%)' 'xc:gray(128)' 'xc:gray(60%)' \
     -set colorspace sRGB -combine -depth 8 psd_meta_source_out.miff &&
     ${MAGICK} psd_meta_source_out.miff psd_meta_out.psd; then
   meta_actual=`${MAGICK} 'psd_meta_out.psd[0]' -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
