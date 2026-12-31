@@ -17,7 +17,7 @@
 #include "coders/coders-private.h"
 
 #define MagickMPCHeaders \
-  MagickCoderHeader("MPC", 0, "id=MagickCache")
+  MagickCoderHeader("MPC", 0, "id=MagickPixelCache")
 
 #define MagickMPCAliases \
   MagickCoderAlias("MPC", "CACHE")
