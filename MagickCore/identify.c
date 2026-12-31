@@ -794,8 +794,12 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   /*
     Display verbose info about the image.
   */
-  p=GetVirtualPixels(image,0,0,1,1,exception);
-  ping=p == (const Quantum *) NULL ? MagickTrue : MagickFalse;
+  ping=image->ping;
+  if (ping == MagickFalse)
+    {
+      p=GetVirtualPixels(image,0,0,1,1,exception);
+      ping=p == (const Quantum *) NULL ? MagickTrue : MagickFalse;
+    }
   (void) SignatureImage(image,exception);
   channel_statistics=(ChannelStatistics *) NULL;
   channel_moments=(ChannelMoments *) NULL;
