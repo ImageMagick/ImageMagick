@@ -23,6 +23,8 @@
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
+#include "MagickCore/geometry.h"
+#include "MagickCore/list.h"
 #include "MagickCore/pixel-accessor.h"
 #include "MagickCore/quantum-private.h"
 
@@ -44,6 +46,7 @@ extern "C" {
 #define LoadImagesTag  "Load/Images"
 #define LoadImageTag  "Load/Image"
 #define Magick2PI    6.28318530717958647692528676655900576839433879875020
+#define MaxCommonTicksPerSecond  1000000UL  /* microseconds */
 #define MagickAbsoluteValue(x)  ((x) < 0 ? -(x) : (x))
 #define MagickPHI    1.61803398874989484820458683436563811772030917980576
 #define MagickPI2    1.57079632679489661923132169163975144209858469968755
@@ -295,6 +298,118 @@ static inline MagickBooleanType IsValidFormatSpecifier(const char *start,
 static inline double RadiansToDegrees(const double radians)
 {
   return((double) (180.0*radians/MagickPI));
+}
+
+/*
+  An image is displayed for delay/ticks_per_second seconds.  The tick rate
+  varies by image format, never compare or add delays without considering it.
+*/
+static inline size_t GetImageTicksPerSecond(const Image *image)
+{
+  return(image->ticks_per_second > 0 ? (size_t) image->ticks_per_second :
+    (size_t) UndefinedTicksPerSecond);
+}
+
+static inline double GetImageDelaySeconds(const Image *image)
+{
+  return((double) image->delay/(double) GetImageTicksPerSecond(image));
+}
+
+static inline size_t ScaleImageDelay(const Image *image,
+  const size_t ticks_per_second)
+{
+  /*
+    Image delay in units of the given tick rate, rounded to the nearest tick.
+  */
+  if (GetImageTicksPerSecond(image) == ticks_per_second)
+    return(image->delay);
+  return(CastDoubleToSizeT((double) image->delay*(double) ticks_per_second/
+    (double) GetImageTicksPerSecond(image)+0.5));
+}
+
+static inline size_t GetTicksGreatestCommonDivisor(size_t x,size_t y)
+{
+  while (y != 0)
+  {
+    size_t
+      remainder;
+
+    remainder=x % y;
+    x=y;
+    y=remainder;
+  }
+  return(x == 0 ? 1 : x);
+}
+
+static inline size_t GetCommonTicksPerSecond(const Image *image,
+  const size_t ticks_per_second)
+{
+  size_t
+    scale,
+    ticks;
+
+  /*
+    Smallest multiple of ticks_per_second that represents the image delay
+    exactly.  Settle for microseconds, or the finer of the two rates, when that
+    is unreasonably large.
+  */
+  ticks=GetImageTicksPerSecond(image);
+  ticks/=GetTicksGreatestCommonDivisor(image->delay,ticks);
+  scale=ticks/GetTicksGreatestCommonDivisor(ticks_per_second,ticks);
+  if (scale == 1)
+    return(ticks_per_second);
+  if (ticks_per_second <= (MaxCommonTicksPerSecond/scale))
+    return(scale*ticks_per_second);
+  ticks=GetImageTicksPerSecond(image);
+  if (ticks < ticks_per_second)
+    ticks=ticks_per_second;
+  return(ticks < MaxCommonTicksPerSecond ? MaxCommonTicksPerSecond : ticks);
+}
+
+static inline size_t GetImageListTicksPerSecond(const Image *images,
+  const size_t maximum)
+{
+  const Image
+    *next;
+
+  size_t
+    ticks_per_second;
+
+  /*
+    Tick rate for a format that has a single rate for the entire sequence: that
+    of the first image unless a later delay requires a finer one.
+  */
+  ticks_per_second=GetImageTicksPerSecond(images);
+  for (next=images; next != (Image *) NULL; next=GetNextImageInList(next))
+    ticks_per_second=GetCommonTicksPerSecond(next,ticks_per_second);
+  return(ticks_per_second > maximum ? (size_t) MaxCommonTicksPerSecond :
+    ticks_per_second);
+}
+
+static inline void SetImageDelayFromGeometry(Image *image,
+  const MagickStatusType flags,const GeometryInfo *geometry_info,
+  const size_t default_ticks_per_second)
+{
+  double
+    delay,
+    ticks_per_second;
+
+  /*
+    Set the delay from ticks[xticks-per-second][<>].  The delays are compared
+    in seconds, and the delay and its tick rate only change together.
+  */
+  delay=geometry_info->rho > 0.0 ? floor(geometry_info->rho+0.5) : 0.0;
+  ticks_per_second=(double) default_ticks_per_second;
+  if (((flags & SigmaValue) != 0) && (geometry_info->sigma >= 0.5))
+    ticks_per_second=floor(geometry_info->sigma+0.5);
+  if (((flags & GreaterValue) != 0) &&
+      (GetImageDelaySeconds(image) <= (delay/ticks_per_second)))
+    return;
+  if (((flags & GreaterValue) == 0) && ((flags & LessValue) != 0) &&
+      (GetImageDelaySeconds(image) >= (delay/ticks_per_second)))
+    return;
+  image->delay=CastDoubleToSizeT(delay);
+  image->ticks_per_second=CastDoubleToSsizeT(ticks_per_second);
 }
 
 static inline unsigned char ScaleColor5to8(const unsigned int color)

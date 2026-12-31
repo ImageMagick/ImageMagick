@@ -104,14 +104,11 @@ typedef struct _ConstituteInfo
     sync_from_exif,
     sync_from_tiff;
 
-  MagickStatusType
-    delay_flags;
-
-  size_t
+  GeometryInfo
     delay;
 
-  ssize_t
-    ticks_per_second;
+  MagickStatusType
+    delay_flags;
 } ConstituteInfo;
 
 /*
@@ -501,20 +498,7 @@ static void InitializeConstituteInfo(const ImageInfo *image_info,
   constitute_info->label=GetImageOption(image_info,"label");
   option=GetImageOption(image_info,"delay");
   if (option != (const char *) NULL)
-    {
-      GeometryInfo
-        geometry_info;
-
-      constitute_info->delay_flags=ParseGeometry(option,&geometry_info);
-      if (constitute_info->delay_flags != NoValue)
-        {
-          constitute_info->delay=CastDoubleToSizeT(floor(geometry_info.rho+
-            0.5));
-          if ((constitute_info->delay_flags & SigmaValue) != 0)
-            constitute_info->ticks_per_second=CastDoubleToSsizeT(floor(
-              geometry_info.sigma+0.5));
-        }
-    }
+    constitute_info->delay_flags=ParseGeometry(option,&constitute_info->delay);
 }
 
 static void SyncOrientationFromProperties(Image *image,
@@ -1167,23 +1151,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
         (void) SetImageProperty(next,"date:create",timestamp,exception);
       }
     if (constitute_info.delay_flags != NoValue)
-      {
-        if ((constitute_info.delay_flags & GreaterValue) != 0)
-          {
-            if (next->delay > constitute_info.delay)
-              next->delay=constitute_info.delay;
-          }
-        else
-          if ((constitute_info.delay_flags & LessValue) != 0)
-            {
-              if (next->delay < constitute_info.delay)
-                next->delay=constitute_info.delay;
-            }
-          else
-            next->delay=constitute_info.delay;
-        if ((constitute_info.delay_flags & SigmaValue) != 0)
-          next->ticks_per_second=constitute_info.ticks_per_second;
-      }
+      SetImageDelayFromGeometry(next,constitute_info.delay_flags,
+        &constitute_info.delay,UndefinedTicksPerSecond);
     if (constitute_info.dispose != (const char *) NULL)
       {
         ssize_t

@@ -2321,12 +2321,9 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
   if (option != (char *) NULL)
     (void) heif_encoder_set_parameter(heif_encoder,"chroma",option);
   /*
-    Determine track timescale from the first frame.
+    Determine a track timescale that suits all the frames.
   */
-  if (image->ticks_per_second <= 0)
-    timescale=100;
-  else
-    timescale=(uint32_t) image->ticks_per_second;
+  timescale=(uint32_t) GetImageListTicksPerSecond(image,UINT32_MAX);
   heif_context_set_sequence_timescale(heif_context,timescale);
   /*
     Create the visual sequence track.
@@ -2410,9 +2407,6 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
     const StringInfo
       *profile;
 
-    double
-      delay;
-
     uint32_t
       duration;
 
@@ -2486,14 +2480,8 @@ static MagickBooleanType WriteHEICSequenceImage(const ImageInfo *image_info,
     /*
       Set frame duration and encode into the track.
     */
-    delay=(double) image->delay;
-    if ((image->ticks_per_second > 0) &&
-        ((uint32_t) image->ticks_per_second != timescale))
-      delay=delay*timescale/image->ticks_per_second;
-    if (delay >= (double) UINT32_MAX)
-      duration=UINT32_MAX;
-    else
-      duration=(uint32_t) (delay+0.5);
+    duration=(uint32_t) MagickMin(ScaleImageDelay(image,(size_t) timescale),
+      UINT32_MAX);
     if (duration == 0)
       duration=image->delay == 0 ? MagickMax(timescale/10,1) : 1;
     heif_image_set_duration(heif_image,duration);

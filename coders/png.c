@@ -5307,8 +5307,8 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
     image_width,
     length;
 
-  /* These delays are all measured in image ticks_per_second,
-   * not in MNG ticks_per_second
+  /* These delays are all measured in MNG ticks_per_second. The images are
+   * assigned this tick rate when the datastream has been read.
    */
   volatile size_t
     default_frame_delay,
@@ -5483,8 +5483,7 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
               default_frame_delay=0;
 
             else
-              default_frame_delay=(size_t) image->ticks_per_second/
-                (size_t) mng_info->ticks_per_second;
+              default_frame_delay=1;
 
             frame_delay=default_frame_delay;
             simplicity=0;
@@ -5861,13 +5860,9 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                     if (change_delay && ((p-chunk)+4 <= (ssize_t) length))
                       {
-                        frame_delay=(size_t) image->ticks_per_second*
-                          (size_t) mng_get_long(p);
+                        frame_delay=(size_t) mng_get_long(p);
 
-                        if (mng_info->ticks_per_second != 0)
-                          frame_delay/=mng_info->ticks_per_second;
-
-                        else
+                        if (mng_info->ticks_per_second == 0)
                           frame_delay=PNG_UINT_31_MAX;
 
                         if (change_delay == 2)
@@ -5882,13 +5877,9 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
                     if (change_timeout && ((p-chunk)+4 <= (ssize_t) length))
                       {
-                        frame_timeout=(size_t) image->ticks_per_second*
-                          (size_t) mng_get_long(p);
+                        frame_timeout=(size_t) mng_get_long(p);
 
-                        if (mng_info->ticks_per_second != 0)
-                          frame_timeout/=mng_info->ticks_per_second;
-
-                        else
+                        if (mng_info->ticks_per_second == 0)
                           frame_timeout=PNG_UINT_31_MAX;
 
                         if (change_timeout == 2)
@@ -7310,8 +7301,14 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
     }
 
   if (mng_info->ticks_per_second)
-    final_delay=(size_t) MagickMax(image->ticks_per_second,1L)*
-            final_delay/mng_info->ticks_per_second;
+    {
+      Image
+        *next;
+
+      for (next=GetFirstImageInList(image); next != (Image *) NULL;
+           next=GetNextImageInList(next))
+        next->ticks_per_second=(ssize_t) mng_info->ticks_per_second;
+    }
 
   else
     image->start_loop=MagickTrue;
@@ -7326,6 +7323,10 @@ static Image *ReadOneMNGImage(MngReadInfo* mng_info,
 
       image=GetNextImageInList(image);
     }
+
+  /* Unless the last image has its own delay, use that of the previous ones. */
+  if (image->delay != 0)
+    final_image_delay=image->delay;
 
   if (final_delay < final_image_delay)
     final_delay=final_image_delay;
@@ -13131,7 +13132,11 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
   size_t
     final_delay=0,
     number_scenes,
-    initial_delay;
+    initial_delay,
+    ticks_per_second=UndefinedTicksPerSecond;
+
+  unsigned long
+    delay;
 
   /*
     Open image file.
@@ -13268,7 +13273,9 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
       /*
         Check all the scenes.
       */
-      initial_delay=image->delay;
+      ticks_per_second=GetImageListTicksPerSecond(image,PNG_UINT_31_MAX);
+      initial_delay=MagickMin(ScaleImageDelay(image,ticks_per_second),
+        PNG_UINT_31_MAX);
       need_iterations=MagickFalse;
       mng_info->equal_chrms=image->chromaticity.red_primary.x != 0.0 ?
         MagickTrue : MagickFalse;
@@ -13307,10 +13314,10 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
         if (next_image->iterations)
           need_iterations=MagickTrue;
 
-        final_delay=next_image->delay;
+        final_delay=MagickMin(ScaleImageDelay(next_image,ticks_per_second),
+          PNG_UINT_31_MAX);
 
-        if (final_delay != initial_delay || (ssize_t) final_delay > 
-           next_image->ticks_per_second)
+        if (final_delay != initial_delay || final_delay > ticks_per_second)
           mng_info->need_fram=MagickTrue;
 
         /*
@@ -13389,8 +13396,8 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
      if (mng_info->need_fram == MagickFalse)
        {
          /*
-           Only certain framing rates 100/n are exactly representable without
-           the FRAM chunk but we'll allow some slop in VLC files
+           The FRAM chunk is not needed if the ticks can be as long as the
+           delay, that is if there is a whole number of frames per second.
          */
          if (final_delay == 0)
            {
@@ -13402,6 +13409,7 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
                  if (mng_info->adjoin != MagickFalse)
                    {
                      final_delay=10;
+                     ticks_per_second=100;
                      (void) ThrowMagickException(exception,GetMagickModule(),
                        CoderWarning,
                        "input has zero delay between all frames; assuming",
@@ -13412,26 +13420,16 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
                mng_info->ticks_per_second=0;
            }
          if (final_delay != 0)
-           mng_info->ticks_per_second=(png_uint_32)
-              image->ticks_per_second/(png_uint_32) final_delay;
-         if (final_delay > 50)
-           mng_info->ticks_per_second=2;
-
-         if (final_delay > 75)
-           mng_info->ticks_per_second=1;
-
-         if (final_delay > 125)
-           mng_info->need_fram=MagickTrue;
-
-         if (mng_info->need_defi && final_delay > 2 && (final_delay != 4) &&
-            (final_delay != 5) && (final_delay != 10) && (final_delay != 20) &&
-            (final_delay != 25) && (final_delay != 50) &&
-            (final_delay != (size_t) image->ticks_per_second))
-           mng_info->need_fram=MagickTrue;  /* make it exact; cannot be VLC */
+           {
+             mng_info->ticks_per_second=(unsigned long) (ticks_per_second/
+               final_delay);
+             if ((ticks_per_second % final_delay) != 0)
+               mng_info->need_fram=MagickTrue;
+           }
        }
 
      if (mng_info->need_fram != MagickFalse)
-        mng_info->ticks_per_second=(unsigned long) image->ticks_per_second;
+        mng_info->ticks_per_second=(unsigned long) ticks_per_second;
      /*
         If pseudocolor, we should also check to see if all the
         palettes are identical and write a global PLTE if they are.
@@ -13522,7 +13520,7 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
          chunk[4]=3;  /* repeat animation */
          chunk[5]=0;  /* show last frame when done */
          PNGLong(chunk+6,(png_uint_32) (mng_info->ticks_per_second*
-            final_delay/(size_t) MagickMax(image->ticks_per_second,1)));
+            final_delay/ticks_per_second));
 
          if (image->iterations == 0)
            PNGLong(chunk+10,PNG_UINT_31_MAX);
@@ -13534,7 +13532,7 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
            {
              (void) LogMagickEvent(CoderEvent,GetMagickModule(),
                "     TERM delay: %.17g",(double) (mng_info->ticks_per_second*
-              final_delay/(size_t) MagickMax(image->ticks_per_second,1)));
+              final_delay/ticks_per_second));
 
              if (image->iterations == 0)
                (void) LogMagickEvent(CoderEvent,GetMagickModule(),
@@ -13727,7 +13725,7 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
        }
     }
   scene=0;
-  mng_info->delay=0;
+  mng_info->delay=1;  /* the default interframe delay is one tick */
   mng_info->equal_palettes=MagickFalse;
   number_scenes=GetImageListLength(image);
   do
@@ -13821,11 +13819,13 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
    if ((int) image->dispose >= BackgroundDispose)
      mng_info->framing_mode=3;
 
+   delay=(unsigned long) MagickMin(ScaleImageDelay(image,
+     mng_info->ticks_per_second),PNG_UINT_31_MAX);
    if (mng_info->need_fram != MagickFalse && mng_info->adjoin != MagickFalse &&
-       ((image->delay != mng_info->delay) ||
+       ((delay != mng_info->delay) ||
         (mng_info->framing_mode != mng_info->old_framing_mode)))
      {
-       if (image->delay == mng_info->delay)
+       if (delay == mng_info->delay)
          {
            /*
              Write a MNG FRAM chunk with the new framing mode.
@@ -13851,11 +13851,10 @@ static MagickBooleanType WriteMNGImage(const ImageInfo *image_info,Image *image,
            chunk[7]=0;  /* flag for changing frame timeout */
            chunk[8]=0;  /* flag for changing frame clipping */
            chunk[9]=0;  /* flag for changing frame sync_id */
-           PNGLong(chunk+10,(png_uint_32) ((mng_info->ticks_per_second*
-             image->delay)/(size_t) MagickMax(image->ticks_per_second,1)));
+           PNGLong(chunk+10,(png_uint_32) delay);
            (void) WriteBlob(image,14,chunk);
            (void) WriteBlobMSBULong(image,crc32(0,chunk,14));
-           mng_info->delay=(png_uint_32) image->delay;
+           mng_info->delay=delay;
          }
        mng_info->old_framing_mode=mng_info->framing_mode;
      }

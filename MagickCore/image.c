@@ -296,22 +296,9 @@ MagickExport Image *AcquireImage(const ImageInfo *image_info,
         geometry_info;
 
       flags=ParseGeometry(option,&geometry_info);
-      if ((flags & GreaterValue) != 0)
-        {
-          if ((double) image->delay > floor(geometry_info.rho+0.5))
-            image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-        }
-      else
-        if ((flags & LessValue) != 0)
-          {
-            if ((double) image->delay < floor(geometry_info.rho+0.5))
-              image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-          }
-        else
-          image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-      if ((flags & SigmaValue) != 0)
-        image->ticks_per_second=CastDoubleToSsizeT(floor(geometry_info.sigma+
-          0.5));
+      if (flags != NoValue)
+        SetImageDelayFromGeometry(image,flags,&geometry_info,
+          UndefinedTicksPerSecond);
     }
   option=GetImageOption(image_info,"dispose");
   if (option != (const char *) NULL)

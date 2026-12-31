@@ -177,6 +177,190 @@ static const char *GetIntermediateFormat(const ImageInfo *image_info)
 #endif
 }
 
+static unsigned int GetAPNGLong(const unsigned char *p)
+{
+  return(((unsigned int) p[0] << 24) | ((unsigned int) p[1] << 16) | ((unsigned int) p[2] << 8) |
+    (unsigned int) p[3]);
+}
+
+static void ReadAPNGTiming(const char *path,Image *images)
+{
+  FILE
+    *file;
+
+  Image
+    *image;
+
+  size_t
+    iterations;
+
+  unsigned char
+    chunk[26];
+
+  /*
+    The intermediate PAM frames have no delays: get them from the frame control chunks.
+  */
+  file=fopen_utf8(path,"rb");
+  if (file == (FILE *) NULL)
+    return;
+  iterations=images->iterations;
+  image=images;
+  if (fread(chunk,1,8,file) == 8)
+    while ((image != (Image *) NULL) && (fread(chunk,1,8,file) == 8))
+    {
+      size_t
+        length;
+
+      length=(size_t) GetAPNGLong(chunk);
+      if ((length > 0x7fffffffUL) || (memcmp(chunk+4,"IEND",4) == 0))
+        break;
+      if ((memcmp(chunk+4,"acTL",4) == 0) && (length == 8))
+        {
+          if (fread(chunk,1,8,file) != 8)
+            break;
+          iterations=(size_t) GetAPNGLong(chunk+4);
+          length=0;
+        }
+      else
+        if ((memcmp(chunk+4,"fcTL",4) == 0) && (length == 26))
+          {
+            size_t
+              denominator;
+
+            if (fread(chunk,1,26,file) != 26)
+              break;
+            denominator=((size_t) chunk[22] << 8) | (size_t) chunk[23];
+            image->delay=((size_t) chunk[20] << 8) | (size_t) chunk[21];
+            image->ticks_per_second=(ssize_t) (denominator == 0 ? 100 : denominator);
+            image=GetNextImageInList(image);
+            length=0;
+          }
+      if (fseek(file,(long) length+4,SEEK_CUR) != 0)
+        break;
+    }
+  (void) fclose(file);
+  for (image=images; image != (Image *) NULL; image=GetNextImageInList(image))
+    image->iterations=iterations;
+}
+
+static MagickBooleanType IsConstantFrameRate(const char *vsync)
+{
+  /* This is what FFmpeg does by default for the intermediate formats. */
+  return((vsync == (const char *) NULL) || (LocaleCompare(vsync,"auto") == 0) ||
+    (LocaleCompare(vsync,"cfr") == 0) ? MagickTrue : MagickFalse);
+}
+
+static void ReadVIDEOTiming(const ImageInfo *image_info,const DelegateInfo *delegate_info,
+  const char *path,const char *vsync,Image *images)
+{
+  char
+    command[MagickPathExtent],
+    line[MagickPathExtent],
+    message[MagickPathExtent],
+    mode[MagickPathExtent],
+    options[MagickPathExtent],
+    timing[MagickPathExtent];
+
+  double
+    denominator,
+    numerator,
+    previous_timestamp;
+
+  ExceptionInfo
+    *exception;
+
+  FILE
+    *file;
+
+  Image
+    *image;
+
+  int
+    exit_code;
+
+  MagickBooleanType
+    constant_frame_rate;
+
+  size_t
+    number_frames;
+
+  /*
+    The intermediate PAM frames have no delays: have FFmpeg list the frame timestamps.  A single
+    frame suffices for a constant frame rate.  The images are still useful if this fails.
+  */
+  constant_frame_rate=IsConstantFrameRate(vsync);
+  number_frames=constant_frame_rate != MagickFalse ? 1 : GetImageListLength(images)+1;
+  if (constant_frame_rate != MagickFalse)
+    (void) CopyMagickString(mode,"-fps_mode cfr",MagickPathExtent);
+  else
+    FormatSanitizedDelegateOption(mode,MagickPathExtent,"-enc_time_base -1 -fps_mode \"%s\"",
+      "-enc_time_base -1 -fps_mode '%s'",vsync);
+  (void) FormatLocaleString(options,MagickPathExtent,"-vframes %.20g %s -f framecrc",(double)
+    number_frames,mode);
+  if (AcquireUniqueFilename(timing) == MagickFalse)
+    return;
+  exception=AcquireExceptionInfo();
+  (void) FormatLocaleString(command,MagickPathExtent,GetDelegateCommands(delegate_info),path,options,
+    timing);
+  exit_code=ExternalDelegateCommand(MagickFalse,image_info->verbose,command,message,exception);
+  if ((exit_code > 0) && (constant_frame_rate != MagickFalse))
+    {
+      /* FFmpeg 4 has no -fps_mode. */
+      (void) FormatLocaleString(command,MagickPathExtent,GetDelegateCommands(delegate_info),path,
+        "-vframes 1 -vsync cfr -f framecrc",timing);
+      exit_code=ExternalDelegateCommand(MagickFalse,image_info->verbose,command,message,exception);
+    }
+  exception=DestroyExceptionInfo(exception);
+  file=(FILE *) NULL;
+  if (exit_code == 0)
+    file=fopen_utf8(timing,"r");
+  if (file != (FILE *) NULL)
+    {
+      denominator=0.0;
+      numerator=0.0;
+      previous_timestamp=0.0;
+      image=(Image *) NULL;
+      while (fgets(line,MagickPathExtent,file) != (char *) NULL)
+      {
+        double
+          duration,
+          timestamp;
+
+        if (*line == '#')
+          {
+            (void) sscanf(line,"#tb 0: %lf/%lf",&numerator,&denominator);
+            continue;
+          }
+        if ((numerator < 1.0) || (denominator < 1.0) ||
+            (sscanf(line,"%*d, %*[^,], %lf, %lf",&timestamp,&duration) != 2))
+          break;
+        if (constant_frame_rate != MagickFalse)
+          {
+            for (image=images; image != (Image *) NULL; image=GetNextImageInList(image))
+            {
+              image->delay=CastDoubleToSizeT(numerator*MagickMax(duration,1.0));
+              image->ticks_per_second=CastDoubleToSsizeT(denominator);
+            }
+            break;
+          }
+        if (image == (Image *) NULL)
+          image=images;
+        else
+          {
+            image->delay=CastDoubleToSizeT(numerator*(timestamp-previous_timestamp));
+            image=GetNextImageInList(image);
+            if (image == (Image *) NULL)
+              break;
+          }
+        image->delay=CastDoubleToSizeT(numerator*duration);
+        image->ticks_per_second=CastDoubleToSsizeT(denominator);
+        previous_timestamp=timestamp;
+      }
+      (void) fclose(file);
+    }
+  (void) RelinquishUniqueFileResource(timing);
+}
+
 static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exception)
 {
   const DelegateInfo
@@ -247,17 +431,28 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
         command[MagickPathExtent],
         message[MagickPathExtent],
         *options,
-        *rate;
+        *rate,
+        source[MagickPathExtent];
 
       const char
         *intermediate_format,
-        *option;
+        *option,
+        *vsync;
 
       int
         exit_code;
 
+      MagickBooleanType
+        native_timing;
+
       options=AcquireString("");
-      option=GetImageOption(image_info,"video:vsync");
+      vsync=GetImageOption(image_info,"video:vsync");
+      /*
+        Read the frames of an APNG as they are.  A constant frame rate repeats them, possibly
+        thousands of times, to approximate their delays.
+      */
+      native_timing=(vsync == (const char *) NULL) &&
+        (LocaleCompare(image_info->magick,"APNG") == 0) ? MagickTrue : MagickFalse;
       if (image_info->number_scenes > 0)
         {
           /*
@@ -275,16 +470,18 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
               */
               (void) FormatLocaleString(command,MagickPathExtent,
                 " -filter:v \"%sselect=gte(n\\,%.20g),setpts=PTS-STARTPTS\"",
-                (option == (const char *) NULL) || (LocaleCompare(option,"auto") == 0) ||
-                (LocaleCompare(option,"cfr") == 0) ? "fps=source_fps," : "",
+                (native_timing == MagickFalse) && (IsConstantFrameRate(vsync) != MagickFalse) ?
+                "fps=source_fps," : "",
                 (double) image_info->scene);
               (void) ConcatenateMagickString(options,command,MagickPathExtent);
             }
         }
-      if (option != (const char *) NULL)
+      if (native_timing != MagickFalse)
+        (void) ConcatenateMagickString(options," -fps_mode passthrough",MagickPathExtent);
+      if (vsync != (const char *) NULL)
         {
           FormatSanitizedDelegateOption(command,MagickPathExtent," -fps_mode \"%s\"",
-            " -fps_mode '%s'",option);
+            " -fps_mode '%s'",vsync);
           (void) ConcatenateMagickString(options,command,MagickPathExtent);
         }
       option=GetImageOption(image_info,"video:pixel-format");
@@ -302,6 +499,7 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
       (void) ConcatenateMagickString(options,command,MagickPathExtent);
       (void) AcquireUniqueFilename(read_info->unique);
       (void) AcquireUniqueSymbolicLink(image_info->filename,read_info->filename);
+      (void) CopyMagickString(source,read_info->filename,MagickPathExtent);
       (void) FormatLocaleString(command,MagickPathExtent,GetDelegateCommands(delegate_info),
         read_info->filename,options,read_info->unique);
       exit_code=ExternalDelegateCommand(MagickFalse,image_info->verbose,command,message,exception);
@@ -317,8 +515,19 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
           exit_code=ExternalDelegateCommand(MagickFalse,image_info->verbose,command,message,
             exception);
         }
+      rate=strstr(options,"-fps_mode passthrough");
+      if ((exit_code > 0) && (native_timing != MagickFalse) && (rate != (char *) NULL))
+        {
+          /*
+            FFmpeg 4 has no -fps_mode: retry with the option that it replaced.
+          */
+          (void) memcpy(rate,"-vsync   ",9);
+          (void) FormatLocaleString(command,MagickPathExtent,GetDelegateCommands(delegate_info),
+            read_info->filename,options,read_info->unique);
+          exit_code=ExternalDelegateCommand(MagickFalse,image_info->verbose,command,message,
+            exception);
+        }
       options=DestroyString(options);
-      (void) RelinquishUniqueFileResource(read_info->filename);
       if (exit_code == 0)
         {
           (void) CopyMagickString(read_info->magick,intermediate_format,MagickPathExtent);
@@ -347,6 +556,7 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
                   (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
                     "ListLengthExceedsLimit","`%s'",image_info->filename);
                   images=DestroyImageList(images);
+                  (void) RelinquishUniqueFileResource(source);
                   read_info=DestroyImageInfo(read_info);
                   return((Image *) NULL);
                 }
@@ -362,7 +572,14 @@ static Image *ReadVIDEOImage(const ImageInfo *image_info,ExceptionInfo *exceptio
             (void) CopyMagickString(next->filename,image_info->filename,MagickPathExtent);
             (void) CopyMagickString(next->magick,image_info->magick,MagickPathExtent);
           }
+          if (native_timing != MagickFalse)
+            ReadAPNGTiming(image_info->filename,GetFirstImageInList(images));
+          else
+            if (LocaleCompare(intermediate_format,"pam") == 0)
+              ReadVIDEOTiming(image_info,delegate_info,source,vsync,
+                GetFirstImageInList(images));
         }
+      (void) RelinquishUniqueFileResource(source);
     }
   read_info=DestroyImageInfo(read_info);
   return(images);
@@ -670,10 +887,46 @@ static MagickBooleanType CopyDelegateFile(const char *source,const char *destina
 
 static double GetFrameDuration(const Image *image)
 {
-  return((double) image->delay / MagickMax((double) image->ticks_per_second,1.0));
+  return(GetImageDelaySeconds(image));
 }
 
-static ssize_t GetFrameRepeat(const Image *image,double *remainder)
+static size_t GetVideoFrameRate(const ImageInfo *image_info,const Image *images)
+{
+  const Image
+    *image;
+
+  double
+    shortest,
+    tolerance;
+
+  size_t
+    i;
+
+  static const size_t
+    frame_rates[] = { 25, 30, 50, 60 };  /* also supported by MPEG-1 and MPEG-2 */
+
+  /*
+    Every image is shown for at least one video frame, so frames must not be longer than the
+    shortest delay.  Allow for delays that were rounded, e.g. 33ms for 30 frames per second.
+  */
+  shortest=0.0;
+  for (image=images; image != (const Image *) NULL; image=GetNextImageInList(image))
+    if ((image->delay != 0) && ((shortest == 0.0) || (GetFrameDuration(image) < shortest)))
+      shortest=GetFrameDuration(image);
+  tolerance=1.05;
+  for (i=0; i < (sizeof(frame_rates)/sizeof(*frame_rates)); i++)
+    if ((shortest*(double) frame_rates[i]*tolerance) >= 1.0)
+      return(frame_rates[i]);
+  if (shortest == 0.0)
+    return((size_t) VideoFrameRate);
+  if ((LocaleCompare(image_info->magick,"MPG") == 0) ||
+      (LocaleCompare(image_info->magick,"MPEG") == 0) ||
+      (LocaleCompare(image_info->magick,"M2V") == 0))
+    return(60);
+  return((size_t) MagickMin(ceil(1.0/shortest-MagickEpsilon),1000.0));
+}
+
+static ssize_t GetFrameRepeat(const Image *image,const size_t frame_rate,double *remainder)
 {
   double
     extent,
@@ -683,7 +936,7 @@ static ssize_t GetFrameRepeat(const Image *image,double *remainder)
     Number of video frames that show this image for its delay. Carry the rounding error to the next
     image so that it does not accumulate.
   */
-  extent=VideoFrameRate*GetFrameDuration(image)+(*remainder);
+  extent=(double) frame_rate*GetFrameDuration(image)+(*remainder);
   repeat=MagickMax(floor(extent+0.5),1.0);
   *remainder=MagickMax(extent-repeat,-0.5);
   return(CastDoubleToSsizeT(repeat));
@@ -835,6 +1088,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
 
   size_t
     count,
+    frame_rate,
     length,
     scene;
 
@@ -891,6 +1145,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
   (void) FormatLocaleString(clone_images->filename,MagickPathExtent,"%s",basename);
   count=0;
   remainder=0.0;
+  frame_rate=GetVideoFrameRate(image_info,clone_images);
   write_info=CloneImageInfo(image_info);
   write_info->file=(FILE *) NULL;
   *write_info->magick='\0';
@@ -907,7 +1162,7 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
     if (LocaleNCompare(image_info->magick,"APNG",MagickPathExtent) == 0)
       length_of_delay_loop=1;
     else
-      length_of_delay_loop=GetFrameRepeat(p,&remainder);
+      length_of_delay_loop=GetFrameRepeat(p,frame_rate,&remainder);
     for (i=0; i < length_of_delay_loop; i++)
     {
       p->scene=count;
@@ -1066,11 +1321,25 @@ static MagickBooleanType WriteVIDEOImage(const ImageInfo *image_info,Image *imag
             time_per_frame=GetFrameDuration(clone_images);
             if (time_per_frame > 0.0)
               {
+                /*
+                  The default time base, 1/25, is too coarse, and the fps filter ensures that the
+                  frames are not considered to last 1/25 second: they get repeated or lost otherwise.
+                */
                 (void) FormatLocaleString(command,MagickPathExtent,
-                  " -filter:v \"setpts=(25*%.17g)*PTS\" -r 1/%.17g",time_per_frame,time_per_frame);
+                  " -filter:v \"settb=1/1000000,setpts=N*%.17g,fps=1/%.17g\" -r 1/%.17g"
+                  " -vframes %.20g",1.0e6*time_per_frame,time_per_frame,time_per_frame,(double)
+                  count);
                 (void) ConcatenateMagickString(options,command,MagickPathExtent);
               }
           }
+        else
+          if (frame_rate != (size_t) VideoFrameRate)
+            {
+              (void) FormatLocaleString(command,MagickPathExtent,
+                " -filter:v \"settb=1/%.20g,setpts=N,fps=%.20g\" -r %.20g -vframes %.20g",
+                (double) frame_rate,(double) frame_rate,(double) frame_rate,(double) count);
+              (void) ConcatenateMagickString(options,command,MagickPathExtent);
+            }
       (void) AcquireUniqueFilename(write_info->unique);
       length=strlen(options);
       (void) ConcatenateMagickString(options,timing,MagickPathExtent);

@@ -330,8 +330,8 @@ static RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  AddImageDelay() adds the time delay of an image to a running total.  The sum
-%  is exact when the tick rates match, otherwise it is rounded to the nearest
-%  tick of the finer rate.
+%  is exact, in the coarsest tick rate that represents both delays.  It is only
+%  rounded, to the nearest microsecond, if that rate is unreasonably large.
 %
 %  The format of the AddImageDelay method is:
 %
@@ -350,19 +350,23 @@ static RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
 static void AddImageDelay(const Image *image,size_t *delay,
   ssize_t *ticks_per_second)
 {
-  double
-    duration;
+  Image
+    total;
+
+  size_t
+    ticks;
 
   if (image->ticks_per_second == *ticks_per_second)
     {
       *delay+=image->delay;
       return;
     }
-  duration=(double) *delay/(double) MagickMax(*ticks_per_second,1)+
-    (double) image->delay/(double) MagickMax(image->ticks_per_second,1);
-  *ticks_per_second=MagickMax(MagickMax(*ticks_per_second,
-    image->ticks_per_second),1);
-  *delay=CastDoubleToSizeT(duration*(double) *ticks_per_second+0.5);
+  (void) memset(&total,0,sizeof(total));
+  total.delay=(*delay);
+  total.ticks_per_second=(*ticks_per_second);
+  ticks=GetCommonTicksPerSecond(image,GetImageTicksPerSecond(&total));
+  *delay=ScaleImageDelay(&total,ticks)+ScaleImageDelay(image,ticks);
+  *ticks_per_second=(ssize_t) ticks;
 }
 
 /*
