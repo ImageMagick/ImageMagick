@@ -100,6 +100,8 @@ typedef enum
   PROP_UNIT                  = 22,
   PROP_PATHS                 = 23,
   PROP_USER_UNIT             = 24,
+  PROP_GROUP_ITEM            = 29,
+  PROP_ITEM_PATH             = 30,
   PROP_FLOAT_OPACITY         = 33
 } PropType;
 
@@ -148,7 +150,9 @@ typedef struct
     apply_mask,
     show_mask,
     edit_mask,
-    floating_offset;
+    floating_offset,
+    group,
+    depth;
 
   double
     opacity;
@@ -1059,6 +1063,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   (void) memset( outLayer, 0, sizeof( XCFLayerInfo ) );
   outLayer->opacity=1.0;
   outLayer->apply_mask=1;
+  outLayer->depth=1;
   /* read in the layer width, height, type and name */
   outLayer->width = ReadBlobMSBLong(image);
   outLayer->height = ReadBlobMSBLong(image);
@@ -1120,6 +1125,16 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
       break;
     case PROP_TATTOO:
       outLayer->tattoo = ReadBlobMSBLong(image);
+      break;
+    case PROP_GROUP_ITEM:
+      outLayer->group = 1;
+      break;
+    case PROP_ITEM_PATH:
+      /* one index for each group around the layer and one for the layer */
+      outLayer->depth = prop_size/4;
+      if (DiscardBlobBytes(image,prop_size) == MagickFalse)
+        ThrowFileException(exception,CorruptImageError,
+          "UnexpectedEndOfFile",image->filename);
       break;
      case PROP_PARASITES:
      {
@@ -1245,7 +1260,9 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
     return(MagickFalse);
 
   /* read in the layer mask */
-  if ((layer_mask_offset == 0) || (outLayer->apply_mask == 0))
+  if (layer_mask_offset == 0)
+    outLayer->apply_mask=0;
+  if (outLayer->apply_mask == 0)
     return(MagickTrue);
   if ((layer_mask_offset < 0) ||
       ((MagickSizeType) layer_mask_offset >= inDocInfo->file_size) ||
@@ -1253,6 +1270,31 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
     ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
       image->filename);
   return(ApplyLayerMask(image,inDocInfo,outLayer,exception));
+}
+
+/*
+  A layer group has pixels: its layers, already composed by GIMP.  The layers
+  follow the group in the file.  Hide them, so they are not drawn twice and the
+  visibility, opacity, mode and mask of the group hold for all of them.  If the
+  group passes through, hide the group instead: its layers blend with the
+  layers below the group.
+*/
+static void ComposeLayerGroup(XCFLayerInfo *layer,size_t *group_depth)
+{
+  if ((*group_depth != 0) && (layer->depth > *group_depth))
+    {
+      layer->image->compose=NoCompositeOp;
+      return;
+    }
+  *group_depth=0;
+  if (layer->group == 0)
+    return;
+  if ((layer->mode == GIMP_LAYER_MODE_PASS_THROUGH) &&
+      (layer->visible != 0) && (layer->opacity == 1.0) &&
+      (layer->apply_mask == 0))
+    layer->image->compose=NoCompositeOp;
+  else
+    *group_depth=layer->depth;
 }
 
 /*
@@ -1567,6 +1609,7 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
         oldPos = TellBlob(image);
 
       size_t
+        group_depth = 0,
         number_layers = 0;
 
       ssize_t
@@ -1652,6 +1695,9 @@ static Image *ReadXCFImage(const ImageInfo *image_info,ExceptionInfo *exception)
           layer_info=(XCFLayerInfo *) RelinquishMagickMemory(layer_info);
           ThrowReaderException(CorruptImageError,"NotEnoughPixelData");
         }
+      /* layers that are selected by their index stay visible */
+      if (image_info->number_scenes == 0)
+        ComposeLayerGroup(&layer_info[current_layer],&group_depth);
       /* restore the saved position so we'll be ready to
       *  read the next offset.
       */

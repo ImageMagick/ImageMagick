@@ -3382,7 +3382,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,
           }
           case NoCompositeOp:
           {
-            pixel=(double) QuantumRange*Dca;
+            pixel=Dc;
             break;
           }
           case OutCompositeOp:
