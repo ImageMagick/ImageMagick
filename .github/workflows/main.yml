@@ -14,25 +14,11 @@ permissions:
 
 name: Main
 jobs:
-  build_linux:
-    name: Build Linux
+  build_linux_gcc:
+    name: Build Linux (gcc)
     container:
       image: ubuntu:22.04
     runs-on: ubuntu-24.04
-
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [ gcc, clang ]
-        include:
-          - compiler: gcc
-            cxx_compiler: g++
-            compiler_flags: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch
-            packages: gcc g++
-          - compiler: clang
-            cxx_compiler: clang++
-            compiler_flags: -Wall -Wextra -Werror -Wno-unused-function -Wno-incompatible-library-redeclaration
-            packages: clang
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
@@ -44,14 +30,56 @@ jobs:
           set -e
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -y
-          apt-get install -y autoconf git libtool make pkg-config ${{ matrix.packages }}
+          apt-get install -y autoconf git libtool make pkg-config gcc g++
 
       - name: Configure ImageMagick
         env:
-          CC: ${{ matrix.compiler }}
-          CXX: ${{ matrix.cxx_compiler }}
-          CFLAGS: ${{ matrix.compiler_flags }}
-          CXXFLAGS: ${{ matrix.compiler_flags }}
+          CC: gcc
+          CXX: g++
+          CFLAGS: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch
+          CXXFLAGS: -Wall -Wextra -Werror -Wno-builtin-declaration-mismatch
+        run: |
+          autoreconf -fiv
+          ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --prefix=/usr
+
+      - name: Build ImageMagick
+        run: |
+          make
+
+      - name: Test ImageMagick
+        run: |
+          make check || exit_code=$?
+          if [ "$exit_code" != "0" ] ; then cat ./test-suite.log ; fi
+          exit $exit_code
+
+      - name: Install ImageMagick
+        run: |
+          make install
+
+  build_linux_clang:
+    name: Build Linux (clang)
+    container:
+      image: ubuntu:22.04
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -y
+          apt-get install -y autoconf git libtool make pkg-config clang
+
+      - name: Configure ImageMagick
+        env:
+          CC: clang
+          CXX: clang++
+          CFLAGS: -Wall -Wextra -Werror -Wno-unused-function -Wno-incompatible-library-redeclaration
+          CXXFLAGS: -Wall -Wextra -Werror -Wno-unused-function -Wno-incompatible-library-redeclaration
         run: |
           autoreconf -fiv
           ./configure --with-quantum-depth=16 --enable-hdri=no --without-perl --prefix=/usr
