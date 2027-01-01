@@ -156,15 +156,14 @@ static ThresholdMap
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  AdaptiveThresholdImage() selects an individual threshold for each pixel
-%  based on the range of intensity values in its local neighborhood.  This
-%  allows for thresholding of an image whose global intensity histogram
-%  doesn't contain distinctive peaks.
+%  AdaptiveThresholdImage() selects an individual threshold for each pixel based on the range of
+%  intensity values in its local neighborhood.  This allows for thresholding of an image whose
+%  global intensity histogram doesn't contain distinctive peaks.
 %
 %  The format of the AdaptiveThresholdImage method is:
 %
-%      Image *AdaptiveThresholdImage(const Image *image,const size_t width,
-%        const size_t height,const double bias,ExceptionInfo *exception)
+%      Image *AdaptiveThresholdImage(const Image *image,const size_t width,const size_t height,
+%        const double bias,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -179,9 +178,8 @@ static ThresholdMap
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport Image *AdaptiveThresholdImage(const Image *image,
-  const size_t width,const size_t height,const double bias,
-  ExceptionInfo *exception)
+MagickExport Image *AdaptiveThresholdImage(const Image *image,const size_t width,
+  const size_t height,const double bias,ExceptionInfo *exception)
 {
 #define AdaptiveThresholdImageTag  "AdaptiveThreshold/Image"
 
@@ -258,26 +256,22 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
 
     if (status == MagickFalse)
       continue;
-    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) width/2L),y-(ssize_t)
-      (height/2L),image->columns+width,height,exception);
-    q=QueueCacheViewAuthenticPixels(threshold_view,0,y,threshold_image->columns,
-      1,exception);
+    p=GetCacheViewVirtualPixels(image_view,-((ssize_t) width/2L),y-(ssize_t) (height/2L),
+      image->columns+width,height,exception);
+    q=QueueCacheViewAuthenticPixels(threshold_view,0,y,threshold_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
         continue;
       }
-    center=(ssize_t) GetPixelChannels(image)*((ssize_t) image->columns+
-      (ssize_t) width)*((ssize_t) height/2L)+(ssize_t) GetPixelChannels(image)*
-      ((ssize_t) width/2);
+    center=(ssize_t) GetPixelChannels(image)*((ssize_t) image->columns+(ssize_t) width)*
+      ((ssize_t) height/2L)+(ssize_t) GetPixelChannels(image)*((ssize_t) width/2);
     for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
     {
       PixelChannel channel = GetPixelChannelChannel(image,i);
       PixelTrait traits = GetPixelChannelTraits(image,channel);
-      PixelTrait threshold_traits=GetPixelChannelTraits(threshold_image,
-        channel);
-      if ((traits == UndefinedPixelTrait) ||
-          (threshold_traits == UndefinedPixelTrait))
+      PixelTrait threshold_traits=GetPixelChannelTraits(threshold_image,channel);
+      if ((traits == UndefinedPixelTrait) || (threshold_traits == UndefinedPixelTrait))
         continue;
       if ((threshold_traits & CopyPixelTrait) != 0)
         {
@@ -308,10 +302,8 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
 
         PixelChannel channel = GetPixelChannelChannel(image,i);
         PixelTrait traits = GetPixelChannelTraits(image,channel);
-        PixelTrait threshold_traits=GetPixelChannelTraits(threshold_image,
-          channel);
-        if ((traits == UndefinedPixelTrait) ||
-            (threshold_traits == UndefinedPixelTrait))
+        PixelTrait threshold_traits=GetPixelChannelTraits(threshold_image,channel);
+        if ((traits == UndefinedPixelTrait) || (threshold_traits == UndefinedPixelTrait))
           continue;
         if ((threshold_traits & CopyPixelTrait) != 0)
           {
@@ -329,8 +321,8 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
           pixels+=(ptrdiff_t) GetPixelChannels(image)*(image->columns+1);
         }
         mean=(double) (channel_sum[channel]/number_pixels+bias);
-        SetPixelChannel(threshold_image,channel,(Quantum) ((double)
-          p[center+i] <= mean ? 0 : QuantumRange),q);
+        SetPixelChannel(threshold_image,channel,
+          (Quantum) ((double) p[center+i] <= mean ? 0 : QuantumRange),q);
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
       q+=(ptrdiff_t) GetPixelChannels(threshold_image);
@@ -346,8 +338,7 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,AdaptiveThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,AdaptiveThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -371,13 +362,13 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  AutoThresholdImage()  automatically performs image thresholding
-%  dependent on which method you specify.
+%  AutoThresholdImage()  automatically performs image thresholding dependent on which method you
+%  specify.
 %
 %  The format of the AutoThresholdImage method is:
 %
-%      MagickBooleanType AutoThresholdImage(Image *image,
-%        const AutoThresholdMethod method,ExceptionInfo *exception)
+%      MagickBooleanType AutoThresholdImage(Image *image,const AutoThresholdMethod method,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -389,8 +380,7 @@ MagickExport Image *AdaptiveThresholdImage(const Image *image,
 %
 */
 
-static double KapurThreshold(const Image *image,const double *histogram,
-  ExceptionInfo *exception)
+static double KapurThreshold(const Image *image,const double *histogram,ExceptionInfo *exception)
 {
 #define MaxIntensity  255
 
@@ -403,6 +393,7 @@ static double KapurThreshold(const Image *image,const double *histogram,
     *white_entropy;
 
   ssize_t
+    end,
     i,
     j;
 
@@ -414,22 +405,19 @@ static double KapurThreshold(const Image *image,const double *histogram,
   */
   cumulative_histogram=(double *) AcquireQuantumMemory(MaxIntensity+1UL,
     sizeof(*cumulative_histogram));
-  black_entropy=(double *) AcquireQuantumMemory(MaxIntensity+1UL,
-    sizeof(*black_entropy));
-  white_entropy=(double *) AcquireQuantumMemory(MaxIntensity+1UL,
-    sizeof(*white_entropy));
-  if ((cumulative_histogram == (double *) NULL) ||
-      (black_entropy == (double *) NULL) || (white_entropy == (double *) NULL))
+  black_entropy=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*black_entropy));
+  white_entropy=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*white_entropy));
+  if ((cumulative_histogram == (double *) NULL) || (black_entropy == (double *) NULL) ||
+      (white_entropy == (double *) NULL))
     {
       if (white_entropy != (double *) NULL)
         white_entropy=(double *) RelinquishMagickMemory(white_entropy);
       if (black_entropy != (double *) NULL)
         black_entropy=(double *) RelinquishMagickMemory(black_entropy);
       if (cumulative_histogram != (double *) NULL)
-        cumulative_histogram=(double *)
-          RelinquishMagickMemory(cumulative_histogram);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        cumulative_histogram=(double *) RelinquishMagickMemory(cumulative_histogram);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
       return(-1.0);
     }
    /*
@@ -469,12 +457,17 @@ static double KapurThreshold(const Image *image,const double *histogram,
        }
    }
   /*
-    Find histogram bin with maximum entropy.
+    Find histogram bin with maximum entropy.  Only consider bins that leave pixels in both the black
+    and the white class.
   */
-  maximum_entropy=black_entropy[0]+white_entropy[0];
+  for (end=MaxIntensity; end > 0; end--)
+    if (histogram[end] > 0.0)
+      break;
+  maximum_entropy=(-1.0);
   threshold=0;
-  for (j=1; j <= MaxIntensity; j++)
-    if ((black_entropy[j]+white_entropy[j]) > maximum_entropy)
+  for (j=0; j < end; j++)
+    if ((cumulative_histogram[j] > epsilon) &&
+        ((black_entropy[j]+white_entropy[j]) > maximum_entropy))
       {
         maximum_entropy=black_entropy[j]+white_entropy[j];
         threshold=(size_t) j;
@@ -488,8 +481,7 @@ static double KapurThreshold(const Image *image,const double *histogram,
   return(100.0*threshold/MaxIntensity);
 }
 
-static double OTSUThreshold(const Image *image,const double *histogram,
-  ExceptionInfo *exception)
+static double OTSUThreshold(const Image *image,const double *histogram,ExceptionInfo *exception)
 {
   double
     max_sigma,
@@ -507,11 +499,10 @@ static double OTSUThreshold(const Image *image,const double *histogram,
   */
   myu=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*myu));
   omega=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*omega));
-  probability=(double *) AcquireQuantumMemory(MaxIntensity+1UL,
-    sizeof(*probability));
+  probability=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*probability));
   sigma=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*sigma));
-  if ((myu == (double *) NULL) || (omega == (double *) NULL) ||
-      (probability == (double *) NULL) || (sigma == (double *) NULL))
+  if ((myu == (double *) NULL) || (omega == (double *) NULL) || (probability == (double *) NULL) ||
+      (sigma == (double *) NULL))
     {
       if (sigma != (double *) NULL)
         sigma=(double *) RelinquishMagickMemory(sigma);
@@ -521,8 +512,8 @@ static double OTSUThreshold(const Image *image,const double *histogram,
         omega=(double *) RelinquishMagickMemory(omega);
       if (myu != (double *) NULL)
         myu=(double *) RelinquishMagickMemory(myu);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'",image->filename);
       return(-1.0);
     }
   /*
@@ -549,8 +540,7 @@ static double OTSUThreshold(const Image *image,const double *histogram,
   {
     sigma[i]=0.0;
     if ((omega[i] != 0.0) && (omega[i] != 1.0))
-      sigma[i]=pow(myu[MaxIntensity]*omega[i]-myu[i],2.0)/(omega[i]*(1.0-
-        omega[i]));
+      sigma[i]=pow(myu[MaxIntensity]*omega[i]-myu[i],2.0)/(omega[i]*(1.0-omega[i]));
     if (sigma[i] > max_sigma)
       {
         max_sigma=sigma[i];
@@ -657,8 +647,8 @@ static double TriangleThreshold(const double *histogram)
   return(100.0*threshold/MaxIntensity);
 }
 
-MagickExport MagickBooleanType AutoThresholdImage(Image *image,
-  const AutoThresholdMethod method,ExceptionInfo *exception)
+MagickExport MagickBooleanType AutoThresholdImage(Image *image,const AutoThresholdMethod method,
+  ExceptionInfo *exception)
 {
   CacheView
     *image_view;
@@ -688,11 +678,9 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  histogram=(double *) AcquireQuantumMemory(MaxIntensity+1UL,
-    sizeof(*histogram));
+  histogram=(double *) AcquireQuantumMemory(MaxIntensity+1UL,sizeof(*histogram));
   if (histogram == (double *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   status=MagickTrue;
   (void) memset(histogram,0,(MaxIntensity+1UL)*sizeof(*histogram));
   image_view=AcquireVirtualCacheView(image,exception);
@@ -766,7 +754,11 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,
   (void) SetImageProperty(image,"auto-threshold:threshold",property,exception);
   if (IsStringTrue(GetImageArtifact(image,"auto-threshold:verbose")) != MagickFalse)
     (void) FormatLocaleFile(stdout,"%.*g%%\n",GetMagickPrecision(),threshold);
-  return(BilevelImage(image,(double) QuantumRange*threshold/100.0,exception));
+  /*
+    Bias by half a quantum so rounding in the pixel intensity cannot push a pixel at the threshold
+    into the white class.
+  */
+  return(BilevelImage(image,(double) QuantumRange*threshold/100.0+0.5,exception));
 }
 
 /*
@@ -780,23 +772,21 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  BilevelImage() changes the value of individual pixels based on the
-%  intensity of each pixel channel.  The result is a high-contrast image.
+%  BilevelImage() changes the value of individual pixels based on the intensity of each pixel
+%  channel.  The result is a high-contrast image.
 %
-%  More precisely each channel value of the image is 'thresholded' so that if
-%  it is equal to or less than the given value it is set to zero, while any
-%  value greater than that give is set to it maximum or QuantumRange.
+%  More precisely each channel value of the image is 'thresholded' so that if it is equal to or less
+%  than the given value it is set to zero, while any value greater than that give is set to it
+%  maximum or QuantumRange.
 %
-%  This function is what is used to implement the "-threshold" operator for
-%  the command line API.
+%  This function is what is used to implement the "-threshold" operator for the command line API.
 %
-%  If the default channel setting is given the image is thresholded using just
-%  the gray 'intensity' of the image, rather than the individual channels.
+%  If the default channel setting is given the image is thresholded using just the gray 'intensity'
+%  of the image, rather than the individual channels.
 %
 %  The format of the BilevelImage method is:
 %
-%      MagickBooleanType BilevelImage(Image *image,const double threshold,
-%        ExceptionInfo *exception)
+%      MagickBooleanType BilevelImage(Image *image,const double threshold,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -806,8 +796,8 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,
 %
 %    o exception: return any errors or warnings in this structure.
 %
-%  Aside: You can get the same results as operator using LevelImages()
-%  with the 'threshold' value for both the black_point and the white_point.
+%  Aside: You can get the same results as operator using LevelImages() with the 'threshold' value
+%  for both the black_point and the white_point.
 %
 */
 MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
@@ -893,8 +883,7 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -914,14 +903,13 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  BlackThresholdImage() is like ThresholdImage() but forces all pixels below
-%  the threshold into black while leaving all pixels at or above the threshold
-%  unchanged.
+%  BlackThresholdImage() is like ThresholdImage() but forces all pixels below the threshold into
+%  black while leaving all pixels at or above the threshold unchanged.
 %
 %  The format of the BlackThresholdImage method is:
 %
-%      MagickBooleanType BlackThresholdImage(Image *image,
-%        const char *threshold,ExceptionInfo *exception)
+%      MagickBooleanType BlackThresholdImage(Image *image,const char *threshold,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -932,8 +920,8 @@ MagickExport MagickBooleanType BilevelImage(Image *image,const double threshold,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType BlackThresholdImage(Image *image,
-  const char *thresholds,ExceptionInfo *exception)
+MagickExport MagickBooleanType BlackThresholdImage(Image *image,const char *thresholds,
+  ExceptionInfo *exception)
 {
 #define ThresholdImageTag  "Threshold/Image"
 
@@ -1040,8 +1028,8 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
         if (channel >= MetaPixelChannels)
           {
             /*
-              A meta channel is not part of the pixel color: compare its own
-              value to the first threshold.
+              A meta channel is not part of the pixel color: compare its own value to the first
+              threshold.
             */
             if ((double) q[i] < threshold.red)
               q[i]=(Quantum) 0;
@@ -1065,8 +1053,7 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -1086,9 +1073,9 @@ MagickExport MagickBooleanType BlackThresholdImage(Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ClampImage() set each pixel whose value is below zero to zero and any the
-%  pixel whose value is above the quantum range to the quantum range (e.g.
-%  65535) otherwise the pixel value remains unchanged.
+%  ClampImage() set each pixel whose value is below zero to zero and any the pixel whose value is
+%  above the quantum range to the quantum range (e.g. 65535) otherwise the pixel value remains
+%  unchanged.
 %
 %  The format of the ClampImage method is:
 %
@@ -1133,10 +1120,14 @@ MagickExport MagickBooleanType ClampImage(Image *image,ExceptionInfo *exception)
       q=image->colormap;
       for (i=0; i < (ssize_t) image->colors; i++)
       {
-        q->red=(double) ClampPixel(q->red);
-        q->green=(double) ClampPixel(q->green);
-        q->blue=(double) ClampPixel(q->blue);
-        q->alpha=(double) ClampPixel(q->alpha);
+        if ((GetPixelChannelTraits(image,RedPixelChannel) & UpdatePixelTrait) != 0)
+          q->red=(double) ClampPixel(q->red);
+        if ((GetPixelChannelTraits(image,GreenPixelChannel) & UpdatePixelTrait) != 0)
+          q->green=(double) ClampPixel(q->green);
+        if ((GetPixelChannelTraits(image,BluePixelChannel) & UpdatePixelTrait) != 0)
+          q->blue=(double) ClampPixel(q->blue);
+        if ((GetPixelChannelTraits(image,AlphaPixelChannel) & UpdatePixelTrait) != 0)
+          q->alpha=(double) ClampPixel(q->alpha);
         q++;
       }
       return(SyncImage(image,exception));
@@ -1213,28 +1204,25 @@ MagickExport MagickBooleanType ClampImage(Image *image,ExceptionInfo *exception)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ColorThresholdImage() forces all pixels in the color range to white
-%  otherwise black.
+%  ColorThresholdImage() forces all pixels in the color range to white otherwise black.
 %
 %  The format of the ColorThresholdImage method is:
 %
-%      MagickBooleanType ColorThresholdImage(Image *image,
-%        const PixelInfo *start_color,const PixelInfo *stop_color,
-%        ExceptionInfo *exception)
+%      MagickBooleanType ColorThresholdImage(Image *image,const PixelInfo *start_color,
+%        const PixelInfo *stop_color,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
-%    o start_color, stop_color: define the start and stop color range.  Any
-%      pixel within the range returns white otherwise black.
+%    o start_color, stop_color: define the start and stop color range.  Any pixel within the range
+%      returns white otherwise black.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType ColorThresholdImage(Image *image,
-  const PixelInfo *start_color,const PixelInfo *stop_color,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType ColorThresholdImage(Image *image,const PixelInfo *start_color,
+  const PixelInfo *stop_color,ExceptionInfo *exception)
 {
 #define ThresholdImageTag  "Threshold/Image"
 
@@ -1276,8 +1264,7 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
       ssize_t
         illuminant_type;
 
-      illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,
-        artifact);
+      illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,artifact);
       if (illuminant_type < 0)
         illuminant=UndefinedIlluminant;
       else
@@ -1289,50 +1276,50 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
   {
     case HCLColorspace:
     {
-      ConvertRGBToHCL(start_color->red,start_color->green,start_color->blue,
-        &start.red,&start.green,&start.blue);
-      ConvertRGBToHCL(stop_color->red,stop_color->green,stop_color->blue,
-        &stop.red,&stop.green,&stop.blue);
+      ConvertRGBToHCL(start_color->red,start_color->green,start_color->blue,&start.red,&start.green,
+        &start.blue);
+      ConvertRGBToHCL(stop_color->red,stop_color->green,stop_color->blue,&stop.red,&stop.green,
+        &stop.blue);
       break;
     }
     case HSBColorspace:
     {
-      ConvertRGBToHSB(start_color->red,start_color->green,start_color->blue,
-        &start.red,&start.green,&start.blue);
-      ConvertRGBToHSB(stop_color->red,stop_color->green,stop_color->blue,
-        &stop.red,&stop.green,&stop.blue);
+      ConvertRGBToHSB(start_color->red,start_color->green,start_color->blue,&start.red,&start.green,
+        &start.blue);
+      ConvertRGBToHSB(stop_color->red,stop_color->green,stop_color->blue,&stop.red,&stop.green,
+        &stop.blue);
       break;
     }
     case HSLColorspace:
     {
-      ConvertRGBToHSL(start_color->red,start_color->green,start_color->blue,
-        &start.red,&start.green,&start.blue);
-      ConvertRGBToHSL(stop_color->red,stop_color->green,stop_color->blue,
-        &stop.red,&stop.green,&stop.blue);
+      ConvertRGBToHSL(start_color->red,start_color->green,start_color->blue,&start.red,&start.green,
+        &start.blue);
+      ConvertRGBToHSL(stop_color->red,stop_color->green,stop_color->blue,&stop.red,&stop.green,
+        &stop.blue);
       break;
     }
     case HSVColorspace:
     {
-      ConvertRGBToHSV(start_color->red,start_color->green,start_color->blue,
-        &start.red,&start.green,&start.blue);
-      ConvertRGBToHSV(stop_color->red,stop_color->green,stop_color->blue,
-        &stop.red,&stop.green,&stop.blue);
+      ConvertRGBToHSV(start_color->red,start_color->green,start_color->blue,&start.red,&start.green,
+        &start.blue);
+      ConvertRGBToHSV(stop_color->red,stop_color->green,stop_color->blue,&stop.red,&stop.green,
+        &stop.blue);
       break;
     }
     case HWBColorspace:
     {
-      ConvertRGBToHWB(start_color->red,start_color->green,start_color->blue,
-        &start.red,&start.green,&start.blue);
-      ConvertRGBToHWB(stop_color->red,stop_color->green,stop_color->blue,
-        &stop.red,&stop.green,&stop.blue);
+      ConvertRGBToHWB(start_color->red,start_color->green,start_color->blue,&start.red,&start.green,
+        &start.blue);
+      ConvertRGBToHWB(stop_color->red,stop_color->green,stop_color->blue,&stop.red,&stop.green,
+        &stop.blue);
       break;
     }
     case LabColorspace:
     {
-      ConvertRGBToLab(start_color->red,start_color->green,start_color->blue,
-        illuminant,&start.red,&start.green,&start.blue);
-      ConvertRGBToLab(stop_color->red,stop_color->green,stop_color->blue,
-        illuminant,&stop.red,&stop.green,&stop.blue);
+      ConvertRGBToLab(start_color->red,start_color->green,start_color->blue,illuminant,&start.red,
+        &start.green,&start.blue);
+      ConvertRGBToLab(stop_color->red,stop_color->green,stop_color->blue,illuminant,&stop.red,
+        &stop.green,&stop.blue);
       break;
     }
     default:
@@ -1408,8 +1395,7 @@ MagickExport MagickBooleanType ColorThresholdImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -1467,13 +1453,12 @@ MagickExport ThresholdMap *DestroyThresholdMap(ThresholdMap *map)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetThresholdMap() loads and searches one or more threshold map files for the
-%  map matching the given name or alias.
+%  GetThresholdMap() loads and searches one or more threshold map files for the map matching the
+%  given name or alias.
 %
 %  The format of the GetThresholdMap method is:
 %
-%      ThresholdMap *GetThresholdMap(const char *map_id,
-%        ExceptionInfo *exception)
+%      ThresholdMap *GetThresholdMap(const char *map_id,ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -1482,8 +1467,7 @@ MagickExport ThresholdMap *DestroyThresholdMap(ThresholdMap *map)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
-  ExceptionInfo *exception)
+MagickExport ThresholdMap *GetThresholdMap(const char *map_id,ExceptionInfo *exception)
 {
   ThresholdMap
     *map;
@@ -1503,8 +1487,8 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
     option=(const StringInfo *) GetNextValueInLinkedList(options);
     while (option != (const StringInfo *) NULL)
     {
-      map=GetThresholdMapFile((const char *) GetStringInfoDatum(option),
-        GetStringInfoPath(option),map_id,exception);
+      map=GetThresholdMapFile((const char *) GetStringInfoDatum(option),GetStringInfoPath(option),
+        map_id,exception);
       if (map != (ThresholdMap *) NULL)
         break;
       option=(const StringInfo *) GetNextValueInLinkedList(options);
@@ -1526,13 +1510,13 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetThresholdMapFile() look for a given threshold map name or alias in the
-%  given XML file data, and return the allocated the map when found.
+%  GetThresholdMapFile() look for a given threshold map name or alias in the given XML file data,
+%  and return the allocated the map when found.
 %
 %  The format of the ListThresholdMaps method is:
 %
-%      ThresholdMap *GetThresholdMap(const char *xml,const char *filename,
-%         const char *map_id,ExceptionInfo *exception)
+%      ThresholdMap *GetThresholdMap(const char *xml,const char *filename,const char *map_id,
+%         ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -1545,8 +1529,8 @@ MagickExport ThresholdMap *GetThresholdMap(const char *map_id,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
-  const char *map_id,ExceptionInfo *exception)
+static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,const char *map_id,
+  ExceptionInfo *exception)
 {
   char
     *p;
@@ -1570,14 +1554,13 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
     *threshold,
     *thresholds;
 
-  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),
-    "Loading threshold map file \"%s\" ...",filename);
+  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),"Loading threshold map file \"%s\" ...",
+    filename);
   map=(ThresholdMap *) NULL;
   thresholds=NewXMLTree(xml,exception);
   if (thresholds == (XMLTreeInfo *) NULL)
     return(map);
-  for (threshold=GetXMLTreeChild(thresholds,"threshold");
-       threshold != (XMLTreeInfo *) NULL;
+  for (threshold=GetXMLTreeChild(thresholds,"threshold"); threshold != (XMLTreeInfo *) NULL;
        threshold=GetNextXMLTreeTag(threshold))
   {
     attribute=GetXMLTreeAttribute(threshold,"map");
@@ -1595,16 +1578,16 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   description=GetXMLTreeChild(threshold,"description");
   if (description == (XMLTreeInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingElement", "<description>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingElement",
+        "<description>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       return(map);
     }
   levels=GetXMLTreeChild(threshold,"levels");
   if (levels == (XMLTreeInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingElement", "<levels>, map \"%s\"", map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingElement",
+        "<levels>, map \"%s\"", map_id);
       thresholds=DestroyXMLTree(thresholds);
       return(map);
     }
@@ -1621,8 +1604,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   attribute=GetXMLTreeAttribute(levels,"width");
   if (attribute == (char *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingAttribute", "<levels width>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingAttribute",
+        "<levels width>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1630,8 +1613,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   map->width=StringToUnsignedLong(attribute);
   if (map->width == 0)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-       "XmlInvalidAttribute", "<levels width>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidAttribute",
+       "<levels width>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1639,8 +1622,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   attribute=GetXMLTreeAttribute(levels,"height");
   if (attribute == (char *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingAttribute", "<levels height>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingAttribute",
+        "<levels height>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1648,8 +1631,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   map->height=StringToUnsignedLong(attribute);
   if (map->height == 0)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlInvalidAttribute", "<levels height>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidAttribute",
+        "<levels height>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1657,8 +1640,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   attribute=GetXMLTreeAttribute(levels,"divisor");
   if (attribute == (char *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingAttribute", "<levels divisor>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingAttribute",
+        "<levels divisor>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1666,8 +1649,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   map->divisor=(ssize_t) StringToLong(attribute);
   if (map->divisor < 2)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlInvalidAttribute", "<levels divisor>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidAttribute",
+        "<levels divisor>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1675,8 +1658,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   content=GetXMLTreeContent(levels);
   if (content == (char *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlMissingContent", "<levels>, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingContent",
+        "<levels>, map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1684,8 +1667,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   cells=map->width*map->height;
   if ((cells/map->height) != map->width)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1693,8 +1676,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   map->levels=(ssize_t *) AcquireQuantumMemory(cells,sizeof(*map->levels));
   if (map->levels == (ssize_t *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","map \"%s\"",map_id);
       thresholds=DestroyXMLTree(thresholds);
       map=DestroyThresholdMap(map);
       return(map);
@@ -1704,17 +1687,16 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
     map->levels[i]=(ssize_t) strtol(content,&p,10);
     if (p == content)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlInvalidContent", "<level> too few values, map \"%s\"",map_id);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidContent",
+          "<level> too few values, map \"%s\"",map_id);
         thresholds=DestroyXMLTree(thresholds);
         map=DestroyThresholdMap(map);
         return(map);
       }
     if ((map->levels[i] < 0) || (map->levels[i] > map->divisor))
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlInvalidContent", "<level> %.17g out of range, map \"%s\"",
-          (double) map->levels[i],map_id);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidContent",
+          "<level> %.17g out of range, map \"%s\"",(double) map->levels[i],map_id);
         thresholds=DestroyXMLTree(thresholds);
         map=DestroyThresholdMap(map);
         return(map);
@@ -1724,8 +1706,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
   (void) strtol(content,&p,10);
   if (p != content)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "XmlInvalidContent", "<level> too many values, map \"%s\"",map_id);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlInvalidContent",
+        "<level> too many values, map \"%s\"",map_id);
      thresholds=DestroyXMLTree(thresholds);
      map=DestroyThresholdMap(map);
      return(map);
@@ -1745,13 +1727,13 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ListThresholdMapFile() lists the threshold maps and their descriptions
-%  in the given XML file data.
+%  ListThresholdMapFile() lists the threshold maps and their descriptions in the given XML file
+%  data.
 %
 %  The format of the ListThresholdMaps method is:
 %
-%      MagickBooleanType ListThresholdMaps(FILE *file,const char*xml,
-%         const char *filename,ExceptionInfo *exception)
+%      MagickBooleanType ListThresholdMaps(FILE *file,const char*xml,const char *filename,
+%         ExceptionInfo *exception)
 %
 %  A description of each parameter follows.
 %
@@ -1764,8 +1746,8 @@ static ThresholdMap *GetThresholdMapFile(const char *xml,const char *filename,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,
-  const char *filename,ExceptionInfo *exception)
+MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,const char *filename,
+  ExceptionInfo *exception)
 {
   const char
     *alias,
@@ -1779,23 +1761,21 @@ MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,
 
   assert( xml != (char *) NULL );
   assert( file != (FILE *) NULL );
-  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),
-    "Loading threshold map file \"%s\" ...",filename);
+  (void) LogMagickEvent(ConfigureEvent,GetMagickModule(),"Loading threshold map file \"%s\" ...",
+    filename);
   thresholds=NewXMLTree(xml,exception);
   if ( thresholds == (XMLTreeInfo *) NULL )
     return(MagickFalse);
   (void) FormatLocaleFile(file,"%-16s %-12s %s\n","Map","Alias","Description");
-  (void) FormatLocaleFile(file,
-    "----------------------------------------------------\n");
+  (void) FormatLocaleFile(file,"----------------------------------------------------\n");
   threshold=GetXMLTreeChild(thresholds,"threshold");
-  for ( ; threshold != (XMLTreeInfo *) NULL;
-          threshold=GetNextXMLTreeTag(threshold))
+  for ( ; threshold != (XMLTreeInfo *) NULL; threshold=GetNextXMLTreeTag(threshold))
   {
     map=GetXMLTreeAttribute(threshold,"map");
     if (map == (char *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlMissingAttribute", "<map>");
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingAttribute",
+          "<map>");
         thresholds=DestroyXMLTree(thresholds);
         return(MagickFalse);
       }
@@ -1803,21 +1783,20 @@ MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,
     description=GetXMLTreeChild(threshold,"description");
     if (description == (XMLTreeInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlMissingElement", "<description>, map \"%s\"",map);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingElement",
+          "<description>, map \"%s\"",map);
         thresholds=DestroyXMLTree(thresholds);
         return(MagickFalse);
       }
     content=GetXMLTreeContent(description);
     if (content == (char *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-          "XmlMissingContent", "<description>, map \"%s\"", map);
+        (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"XmlMissingContent",
+          "<description>, map \"%s\"", map);
         thresholds=DestroyXMLTree(thresholds);
         return(MagickFalse);
       }
-    (void) FormatLocaleFile(file,"%-16s %-12s %s\n",map,alias ? alias : "",
-      content);
+    (void) FormatLocaleFile(file,"%-16s %-12s %s\n",map,alias ? alias : "",content);
   }
   thresholds=DestroyXMLTree(thresholds);
   return(MagickTrue);
@@ -1834,8 +1813,8 @@ MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ListThresholdMaps() lists the threshold maps and their descriptions
-%  as defined by "threshold.xml" to a file.
+%  ListThresholdMaps() lists the threshold maps and their descriptions as defined by "threshold.xml"
+%  to a file.
 %
 %  The format of the ListThresholdMaps method is:
 %
@@ -1848,8 +1827,7 @@ MagickBooleanType ListThresholdMapFile(FILE *file,const char *xml,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType ListThresholdMaps(FILE *file,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType ListThresholdMaps(FILE *file,ExceptionInfo *exception)
 {
   const StringInfo
     *option;
@@ -1864,14 +1842,13 @@ MagickExport MagickBooleanType ListThresholdMaps(FILE *file,
   if (file == (FILE *) NULL)
     file=stdout;
   options=GetConfigureOptions(ThresholdsFilename,exception);
-  (void) FormatLocaleFile(file,
-    "\n   Threshold Maps for Ordered Dither Operations\n");
+  (void) FormatLocaleFile(file,"\n   Threshold Maps for Ordered Dither Operations\n");
   option=(const StringInfo *) GetNextValueInLinkedList(options);
   while (option != (const StringInfo *) NULL)
   {
     (void) FormatLocaleFile(file,"\nPath: %s\n\n",GetStringInfoPath(option));
-    status&=(MagickStatusType) ListThresholdMapFile(file,(const char *)
-      GetStringInfoDatum(option),GetStringInfoPath(option),exception);
+    status&=(MagickStatusType) ListThresholdMapFile(file,(const char *) GetStringInfoDatum(option),
+      GetStringInfoPath(option),exception);
     option=(const StringInfo *) GetNextValueInLinkedList(options);
   }
   options=DestroyConfigureOptions(options);
@@ -1889,23 +1866,21 @@ MagickExport MagickBooleanType ListThresholdMaps(FILE *file,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  OrderedDitherImage() will perform a ordered dither based on a number
-%  of pre-defined dithering threshold maps, but over multiple intensity
-%  levels, which can be different for different channels, according to the
-%  input argument.
+%  OrderedDitherImage() will perform a ordered dither based on a number of pre-defined dithering
+%  threshold maps, but over multiple intensity levels, which can be different for different
+%  channels, according to the input argument.
 %
 %  The format of the OrderedDitherImage method is:
 %
-%      MagickBooleanType OrderedDitherImage(Image *image,
-%        const char *threshold_map,ExceptionInfo *exception)
+%      MagickBooleanType OrderedDitherImage(Image *image,const char *threshold_map,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
-%    o threshold_map: A string containing the name of the threshold dither
-%      map to use, followed by zero or more numbers representing the number
-%      of color levels to dither between.
+%    o threshold_map: A string containing the name of the threshold dither map to use, followed by
+%      zero or more numbers representing the number of color levels to dither between.
 %
 %      Any level number less than 2 will be equivalent to 2, and means only
 %      binary dithering will be applied to each color channel.
@@ -1925,8 +1900,8 @@ MagickExport MagickBooleanType ListThresholdMaps(FILE *file,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType OrderedDitherImage(Image *image,
-  const char *threshold_map,ExceptionInfo *exception)
+MagickExport MagickBooleanType OrderedDitherImage(Image *image,const char *threshold_map,
+  ExceptionInfo *exception)
 {
 #define DitherImageTag  "Dither/Image"
 
@@ -1964,12 +1939,10 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
   if (threshold_map == (const char *) NULL)
     return(MagickTrue);
   p=(char *) threshold_map;
-  while (((isspace((int) ((unsigned char) *p)) != 0) || (*p == ',')) &&
-         (*p != '\0'))
+  while (((isspace((int) ((unsigned char) *p)) != 0) || (*p == ',')) && (*p != '\0'))
     p++;
   threshold_map=p;
-  while (((isspace((int) ((unsigned char) *p)) == 0) && (*p != ',')) &&
-         (*p != '\0'))
+  while (((isspace((int) ((unsigned char) *p)) == 0) && (*p != ',')) && (*p != '\0'))
   {
     if ((p-threshold_map) >= (MagickPathExtent-1))
       break;
@@ -1980,8 +1953,8 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
   map=GetThresholdMap(token,exception);
   if (map == (ThresholdMap *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "InvalidArgument","%s : '%s'","ordered-dither",threshold_map);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidArgument",
+        "%s : '%s'","ordered-dither",threshold_map);
       return(MagickFalse);
     }
   for (i=0; i < MaxPixelChannels; i++)
@@ -1992,7 +1965,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
       (void) GetNextToken(p,&p,MagickPathExtent,token);
       for (i=0; (i < MaxPixelChannels); i++)
         levels[i]=StringToDouble(token,(char **) NULL);
-      for (i=0; (*p != '\0') && (i < MaxPixelChannels); i++)
+      for (i=1; (*p != '\0') && (i < MaxPixelChannels); i++)
       {
         (void) GetNextToken(p,&p,MagickPathExtent,token);
         if (*token == ',')
@@ -2053,13 +2026,11 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
             n++;
             continue;
           }
-        threshold=CastDoubleToSsizeT(QuantumScale*(double) q[j]*(levels[n]*
-          (map->divisor-1)+1));
+        threshold=CastDoubleToSsizeT(QuantumScale*(double) q[j]*(levels[n]*(map->divisor-1)+1));
         level=threshold/(map->divisor-1);
         threshold-=level*(map->divisor-1);
-        q[j]=ClampToQuantum((double) (level+(threshold >=
-          map->levels[(x % (ssize_t) map->width)+(ssize_t) map->width*
-          (y % (ssize_t) map->height)]))*(double) QuantumRange/levels[n]);
+        q[j]=ClampPixel((double) (level+(threshold >= map->levels[(x % (ssize_t) map->width)+
+          (ssize_t) map->width*(y % (ssize_t) map->height)]))*(double) QuantumRange/levels[n]);
         n++;
       }
       q+=(ptrdiff_t) GetPixelChannels(image);
@@ -2096,9 +2067,8 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  PerceptibleImage() set each pixel whose value is less than |epsilon| to
-%  epsilon or -epsilon (whichever is closer) otherwise the pixel value remains
-%  unchanged.
+%  PerceptibleImage() set each pixel whose value is less than |epsilon| to epsilon or -epsilon
+%  (whichever is closer) otherwise the pixel value remains unchanged.
 %
 %  The format of the PerceptibleImage method is:
 %
@@ -2115,8 +2085,7 @@ MagickExport MagickBooleanType OrderedDitherImage(Image *image,
 %
 */
 
-static inline Quantum PerceptibleThreshold(const Quantum quantum,
-  const double epsilon)
+static inline Quantum PerceptibleThreshold(const Quantum quantum,const double epsilon)
 {
   double
     sign;
@@ -2127,8 +2096,8 @@ static inline Quantum PerceptibleThreshold(const Quantum quantum,
   return((Quantum) (sign*epsilon));
 }
 
-MagickExport MagickBooleanType PerceptibleImage(Image *image,
-  const double epsilon,ExceptionInfo *exception)
+MagickExport MagickBooleanType PerceptibleImage(Image *image,const double epsilon,
+  ExceptionInfo *exception)
 {
 #define PerceptibleImageTag  "Perceptible/Image"
 
@@ -2160,17 +2129,13 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
       for (i=0; i < (ssize_t) image->colors; i++)
       {
         if ((GetPixelChannelTraits(image,RedPixelChannel) & UpdatePixelTrait) != 0)
-          q->red=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->red),
-            epsilon);
+          q->red=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->red),epsilon);
         if ((GetPixelChannelTraits(image,GreenPixelChannel) & UpdatePixelTrait) != 0)
-          q->green=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->green),
-            epsilon);
+          q->green=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->green),epsilon);
         if ((GetPixelChannelTraits(image,BluePixelChannel) & UpdatePixelTrait) != 0)
-          q->blue=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->blue),
-            epsilon);
+          q->blue=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->blue),epsilon);
         if ((GetPixelChannelTraits(image,AlphaPixelChannel) & UpdatePixelTrait) != 0)
-          q->alpha=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->alpha),
-            epsilon);
+          q->alpha=(MagickRealType) PerceptibleThreshold(ClampToQuantum(q->alpha),epsilon);
         q++;
       }
       return(SyncImage(image,exception));
@@ -2226,8 +2191,7 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,PerceptibleImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,PerceptibleImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -2247,28 +2211,26 @@ MagickExport MagickBooleanType PerceptibleImage(Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  RandomThresholdImage() changes the value of individual pixels based on the
-%  intensity of each pixel compared to a random threshold.  The result is a
-%  low-contrast, two color image.
+%  RandomThresholdImage() changes the value of individual pixels based on the intensity of each
+%  pixel compared to a random threshold.  The result is a low-contrast, two color image.
 %
 %  The format of the RandomThresholdImage method is:
 %
-%      MagickBooleanType RandomThresholdImage(Image *image,
-%        const double min_threshold,const double max_threshold,
-%        ExceptionInfo *exception)
+%      MagickBooleanType RandomThresholdImage(Image *image,const double min_threshold,
+%        const double max_threshold,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o image: the image.
 %
-%    o min_threshold,max_threshold: Specify the low and high thresholds.  These
-%      values range from 0 to QuantumRange.
+%    o min_threshold,max_threshold: Specify the low and high thresholds.  These values range from 0
+%      to QuantumRange.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType RandomThresholdImage(Image *image,
-  const double min_threshold, const double max_threshold,ExceptionInfo *exception)
+MagickExport MagickBooleanType RandomThresholdImage(Image *image,const double min_threshold,
+  const double max_threshold,ExceptionInfo *exception)
 {
 #define ThresholdImageTag  "Threshold/Image"
 
@@ -2352,8 +2314,7 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
           if ((double) q[i] > max_threshold)
             threshold=max_threshold;
           else
-            threshold=((double) QuantumRange*
-              GetPseudoRandomValue(random_info[id]));
+            threshold=((double) QuantumRange*GetPseudoRandomValue(random_info[id]));
         q[i]=(double) q[i] <= threshold ? 0 : QuantumRange;
       }
       q+=(ptrdiff_t) GetPixelChannels(image);
@@ -2369,8 +2330,7 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -2395,9 +2355,9 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
 %
 %  The format of the RangeThresholdImage method is:
 %
-%      MagickBooleanType RangeThresholdImage(Image *image,
-%        const double low_black,const double low_white,const double high_white,
-%        const double high_black,ExceptionInfo *exception)
+%      MagickBooleanType RangeThresholdImage(Image *image,const double low_black,
+%        const double low_white,const double high_white,const double high_black,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -2414,9 +2374,8 @@ MagickExport MagickBooleanType RandomThresholdImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType RangeThresholdImage(Image *image,
-  const double low_black,const double low_white,const double high_white,
-  const double high_black,ExceptionInfo *exception)
+MagickExport MagickBooleanType RangeThresholdImage(Image *image,const double low_black,
+  const double low_white,const double high_white,const double high_black,ExceptionInfo *exception)
 {
 #define ThresholdImageTag  "Threshold/Image"
 
@@ -2487,16 +2446,15 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
           q[i]=(Quantum) 0;
         else
           if ((pixel >= low_black) && (pixel < low_white))
-            q[i]=ClampToQuantum((double) QuantumRange*
-              MagickSafeReciprocal(low_white-low_black)*(pixel-low_black));
+            q[i]=ClampToQuantum((double) QuantumRange*MagickSafeReciprocal(low_white-low_black)*
+              (pixel-low_black));
           else
             if ((pixel >= low_white) && (pixel <= high_white))
               q[i]=QuantumRange;
             else
               if ((pixel > high_white) && (pixel <= high_black))
-                q[i]=ClampToQuantum((double) QuantumRange*(double)
-                  MagickSafeReciprocal(high_black-high_white)*
-                  (high_black-pixel));
+                q[i]=ClampToQuantum((double) QuantumRange*
+                  (double) MagickSafeReciprocal(high_black-high_white)*(high_black-pixel));
               else
                 q[i]=(Quantum) 0;
       }
@@ -2513,8 +2471,7 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ThresholdImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ThresholdImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -2534,14 +2491,13 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  WhiteThresholdImage() is like ThresholdImage() but forces all pixels above
-%  the threshold into white while leaving all pixels at or below the threshold
-%  unchanged.
+%  WhiteThresholdImage() is like ThresholdImage() but forces all pixels above the threshold into
+%  white while leaving all pixels at or below the threshold unchanged.
 %
 %  The format of the WhiteThresholdImage method is:
 %
-%      MagickBooleanType WhiteThresholdImage(Image *image,
-%        const char *threshold,ExceptionInfo *exception)
+%      MagickBooleanType WhiteThresholdImage(Image *image,const char *threshold,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -2552,8 +2508,8 @@ MagickExport MagickBooleanType RangeThresholdImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType WhiteThresholdImage(Image *image,
-  const char *thresholds,ExceptionInfo *exception)
+MagickExport MagickBooleanType WhiteThresholdImage(Image *image,const char *thresholds,
+  ExceptionInfo *exception)
 {
 #define ThresholdImageTag  "Threshold/Image"
 
@@ -2660,8 +2616,8 @@ MagickExport MagickBooleanType WhiteThresholdImage(Image *image,
         if (channel >= MetaPixelChannels)
           {
             /*
-              A meta channel is not part of the pixel color: compare its own
-              value to the first threshold.
+              A meta channel is not part of the pixel color: compare its own value to the first
+              threshold.
             */
             if ((double) q[i] > threshold.red)
               q[i]=QuantumRange;
