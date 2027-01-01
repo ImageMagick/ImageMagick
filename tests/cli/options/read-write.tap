@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..8"
 
 ${MAGICK} -read ${SRCDIR}/rose.pnm info: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: -exit && echo "ok" || echo "not ok"
@@ -50,4 +50,14 @@ else
   echo "not ok # verbose identification of a decoded image"
 fi
 rm -f read_write_ping_out.ff read_write_ping_trace.txt
+
+# A broken image must not fail the images that identify reads after it.
+printf 'broken' > read_write_broken_out.png
+for format in '%w ' '%[fx:w] '; do
+  actual=`${IDENTIFY} -format "${format}" read_write_broken_out.png rose: \
+    rose: 2>/dev/null`
+  [ "X$actual" = "X70 70 " ] && echo "ok" || \
+    echo "not ok # ${format} $actual"
+done
+rm -f read_write_broken_out.png
 :

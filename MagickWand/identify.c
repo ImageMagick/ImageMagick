@@ -179,6 +179,12 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
     argv[i]=DestroyString(argv[i]); \
   argv=(char **) RelinquishMagickMemory(argv); \
 }
+#define FinalizeIdentifyFile() \
+{ \
+  InheritException(command_exception,exception); \
+  exception=DestroyExceptionInfo(exception); \
+  exception=command_exception; \
+}
 #define ThrowIdentifyException(asperity,tag,option) \
 { \
   char *message = GetExceptionMessage(errno);     \
@@ -199,6 +205,9 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
   const char
     *format,
     *option;
+
+  ExceptionInfo
+    *command_exception;
 
   Image
     *image;
@@ -304,8 +313,11 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
           *identify_info;
 
         /*
-          Read input image.
+          Read input image.  Each file has its own exceptions so that a failure
+          with one file does not prevent the files that follow from being read.
         */
+        command_exception=exception;
+        exception=AcquireExceptionInfo();
         FireImageStack(MagickFalse,MagickFalse,pend);
         number_files++;
         identify_info=CloneImageInfo(image_info);
@@ -319,9 +331,13 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
           images=ReadImages(identify_info,filename,exception);
         identify_info=DestroyImageInfo(identify_info);
         status&=(MagickStatusType) (images != (Image *) NULL) &&
-          (exception->severity < ErrorException);
+          (exception->severity < ErrorException) &&
+          (command_exception->severity < ErrorException);
         if (images == (Image *) NULL)
-          continue;
+          {
+            FinalizeIdentifyFile();
+            continue;
+          }
         AppendImageStack(images);
         FinalizeImageSettings(image_info,image,MagickFalse);
         count=0;
@@ -340,8 +356,11 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
 
             text=InterpretImageProperties(image_info,image,format,exception);
             if (text == (char *) NULL)
-              ThrowIdentifyException(ResourceLimitError,
-                "MemoryAllocationFailed",(char *) NULL);
+              {
+                FinalizeIdentifyFile();
+                ThrowIdentifyException(ResourceLimitError,
+                  "MemoryAllocationFailed",(char *) NULL);
+              }
             if (metadata != (char **) NULL)
               (void) ConcatenateString(&(*metadata),text);
             else
@@ -350,6 +369,7 @@ WandExport MagickBooleanType IdentifyImageCommand(ImageInfo *image_info,
           }
         }
         RemoveAllImageStack();
+        FinalizeIdentifyFile();
         continue;
       }
     pend=image != (Image *) NULL ? MagickTrue : MagickFalse;
