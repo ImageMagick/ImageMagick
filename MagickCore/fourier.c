@@ -452,6 +452,35 @@ static MagickBooleanType ForwardQuadrantSwap(const size_t width,const size_t hei
   return(MagickTrue);
 }
 
+static inline Quantum GetFourierPixelChannel(const Image *magick_restrict image,
+  const PixelChannel channel,const Quantum *magick_restrict pixel)
+{
+  /*
+    An absent alpha channel is opaque; any other absent channel is zero.
+  */
+  if (channel == AlphaPixelChannel)
+    return(GetPixelAlpha(image,pixel));
+  return(GetPixelChannel(image,channel,pixel));
+}
+
+static inline MagickBooleanType IsFourierPixelChannel(const PixelChannel channel)
+{
+  /*
+    Colormap indexes and masks are not image samples, do not transform them.
+  */
+  switch (channel)
+  {
+    case IndexPixelChannel:
+    case ReadMaskPixelChannel:
+    case WriteMaskPixelChannel:
+    case CompositeMaskPixelChannel:
+      return(MagickFalse);
+    default:
+      break;
+  }
+  return(MagickTrue);
+}
+
 static inline void LockFourierSemaphore(SemaphoreInfo **semaphore_info)
 {
   if (*semaphore_info == (SemaphoreInfo *) NULL)
@@ -580,40 +609,8 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,Image *i
       }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          SetPixelRed(magnitude_image,ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),
-            q);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          SetPixelGreen(magnitude_image,ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),
-            q);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          SetPixelBlue(magnitude_image,ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),
-            q);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          SetPixelBlack(magnitude_image,ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),
-            q);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          SetPixelAlpha(magnitude_image,ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),
-            q);
-          break;
-        }
-      }
+      SetPixelChannel(magnitude_image,fourier_info->channel,
+        ClampToQuantum((double) QuantumRange*magnitude_pixels[i]),q);
       i++;
       q+=(ptrdiff_t) GetPixelChannels(magnitude_image);
     }
@@ -634,35 +631,8 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,Image *i
       }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          SetPixelRed(phase_image,ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          SetPixelGreen(phase_image,ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          SetPixelBlue(phase_image,ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          SetPixelBlack(phase_image,ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          SetPixelAlpha(phase_image,ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
-          break;
-        }
-      }
+      SetPixelChannel(phase_image,fourier_info->channel,
+        ClampToQuantum((double) QuantumRange*phase_pixels[i]),q);
       i++;
       q+=(ptrdiff_t) GetPixelChannels(phase_image);
     }
@@ -740,40 +710,8 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,const
       }
     for (x=0L; x < (ssize_t) image->columns; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
-            GetPixelRed(image,p);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
-            GetPixelGreen(image,p);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
-            GetPixelBlue(image,p);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
-            GetPixelBlack(image,p);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
-            GetPixelAlpha(image,p);
-          break;
-        }
-      }
+      source_pixels[y*(ssize_t) fourier_info->width+x]=QuantumScale*(double)
+        GetFourierPixelChannel(image,fourier_info->channel,p);
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
   }
@@ -946,93 +884,33 @@ MagickExport Image *ForwardFourierTransformImage(const Image *image,
         else
           {
             MagickBooleanType
-              is_gray,
               status;
+
+            ssize_t
+              i;
 
             phase_image->storage_class=DirectClass;
             phase_image->depth=32UL;
             AppendImageToList(&fourier_image,magnitude_image);
             AppendImageToList(&fourier_image,phase_image);
             status=MagickTrue;
-            is_gray=IsImageGray(image);
             AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-            #pragma omp parallel sections \
+            #pragma omp parallel for schedule(dynamic) shared(status) \
               num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
+            for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
             {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-              #pragma omp section
-#endif
-              {
-                MagickBooleanType
-                  thread_status;
+              PixelChannel
+                channel;
 
-                if (is_gray != MagickFalse)
-                  thread_status=ForwardFourierTransformChannel(image,GrayPixelChannel,modulus,
-                    fourier_image,exception);
-                else
-                  thread_status=ForwardFourierTransformChannel(image,RedPixelChannel,modulus,
-                    fourier_image,exception);
-                if (thread_status == MagickFalse)
-                  status=thread_status;
-              }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-              #pragma omp section
-#endif
-              {
-                MagickBooleanType
-                  thread_status;
-
-                thread_status=MagickTrue;
-                if (is_gray == MagickFalse)
-                  thread_status=ForwardFourierTransformChannel(image,GreenPixelChannel,modulus,
-                    fourier_image,exception);
-                if (thread_status == MagickFalse)
-                  status=thread_status;
-              }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-              #pragma omp section
-#endif
-              {
-                MagickBooleanType
-                  thread_status;
-
-                thread_status=MagickTrue;
-                if (is_gray == MagickFalse)
-                  thread_status=ForwardFourierTransformChannel(image,BluePixelChannel,modulus,
-                    fourier_image,exception);
-                if (thread_status == MagickFalse)
-                  status=thread_status;
-              }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-              #pragma omp section
-#endif
-              {
-                MagickBooleanType
-                  thread_status;
-
-                thread_status=MagickTrue;
-                if (image->colorspace == CMYKColorspace)
-                  thread_status=ForwardFourierTransformChannel(image,BlackPixelChannel,modulus,
-                    fourier_image,exception);
-                if (thread_status == MagickFalse)
-                  status=thread_status;
-              }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-              #pragma omp section
-#endif
-              {
-                MagickBooleanType
-                  thread_status;
-
-                thread_status=MagickTrue;
-                if (image->alpha_trait != UndefinedPixelTrait)
-                  thread_status=ForwardFourierTransformChannel(image,AlphaPixelChannel,
-                    modulus,fourier_image,exception);
-                if (thread_status == MagickFalse)
-                  status=thread_status;
-              }
+              if (status == MagickFalse)
+                continue;
+              channel=GetPixelChannelChannel(image,i);
+              if (IsFourierPixelChannel(channel) == MagickFalse)
+                continue;
+              if (ForwardFourierTransformChannel(image,channel,modulus,fourier_image,exception) == MagickFalse)
+                status=MagickFalse;
             }
             if (status == MagickFalse)
               fourier_image=DestroyImageList(fourier_image);
@@ -1147,35 +1025,8 @@ static MagickBooleanType InverseFourier(FourierInfo *fourier_info,const Image *m
       }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          magnitude_pixels[i]=QuantumScale*(double) GetPixelRed(magnitude_image,p);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          magnitude_pixels[i]=QuantumScale*(double) GetPixelGreen(magnitude_image,p);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          magnitude_pixels[i]=QuantumScale*(double) GetPixelBlue(magnitude_image,p);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          magnitude_pixels[i]=QuantumScale*(double) GetPixelBlack(magnitude_image,p);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          magnitude_pixels[i]=QuantumScale*(double) GetPixelAlpha(magnitude_image,p);
-          break;
-        }
-      }
+      magnitude_pixels[i]=QuantumScale*(double)
+        GetFourierPixelChannel(magnitude_image,fourier_info->channel,p);
       i++;
       p+=(ptrdiff_t) GetPixelChannels(magnitude_image);
     }
@@ -1210,35 +1061,8 @@ static MagickBooleanType InverseFourier(FourierInfo *fourier_info,const Image *m
       }
     for (x=0L; x < (ssize_t) fourier_info->width; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          phase_pixels[i]=QuantumScale*(double) GetPixelRed(phase_image,p);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          phase_pixels[i]=QuantumScale*(double) GetPixelGreen(phase_image,p);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          phase_pixels[i]=QuantumScale*(double) GetPixelBlue(phase_image,p);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          phase_pixels[i]=QuantumScale*(double) GetPixelBlack(phase_image,p);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          phase_pixels[i]=QuantumScale*(double) GetPixelAlpha(phase_image,p);
-          break;
-        }
-      }
+      phase_pixels[i]=QuantumScale*(double)
+        GetFourierPixelChannel(phase_image,fourier_info->channel,p);
       i++;
       p+=(ptrdiff_t) GetPixelChannels(phase_image);
     }
@@ -1407,35 +1231,8 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
       }
     for (x=0L; x < columns; x++)
     {
-      switch (fourier_info->channel)
-      {
-        case RedPixelChannel:
-        default:
-        {
-          SetPixelRed(image,ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
-          break;
-        }
-        case GreenPixelChannel:
-        {
-          SetPixelGreen(image,ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
-          break;
-        }
-        case BluePixelChannel:
-        {
-          SetPixelBlue(image,ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
-          break;
-        }
-        case BlackPixelChannel:
-        {
-          SetPixelBlack(image,ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
-          break;
-        }
-        case AlphaPixelChannel:
-        {
-          SetPixelAlpha(image,ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
-          break;
-        }
-      }
+      SetPixelChannel(image,fourier_info->channel,
+        ClampToQuantum((double) QuantumRange*source_pixels[i+x]),q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     i+=(ssize_t) fourier_info->width;
@@ -1536,91 +1333,29 @@ MagickExport Image *InverseFourierTransformImage(const Image *magnitude_image,
     if (fourier_image != (Image *) NULL)
       {
         MagickBooleanType
-          is_gray,
           status;
 
+        ssize_t
+          i;
+
         status=MagickTrue;
-        is_gray=IsImageGray(magnitude_image);
-        if (is_gray != MagickFalse)
-          is_gray=IsImageGray(phase_image);
         AcquireFourierReference();
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-        #pragma omp parallel sections \
+        #pragma omp parallel for schedule(dynamic) shared(status) \
           num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
+        for (i=0; i < (ssize_t) GetPixelChannels(magnitude_image); i++)
         {
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp section
-#endif
-          {
-            MagickBooleanType
-              thread_status;
+          PixelChannel
+            channel;
 
-            if (is_gray != MagickFalse)
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                GrayPixelChannel,modulus,fourier_image,exception);
-            else
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                RedPixelChannel,modulus,fourier_image,exception);
-            if (thread_status == MagickFalse)
-              status=thread_status;
-          }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp section
-#endif
-          {
-            MagickBooleanType
-              thread_status;
-
-            thread_status=MagickTrue;
-            if (is_gray == MagickFalse)
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                GreenPixelChannel,modulus,fourier_image,exception);
-            if (thread_status == MagickFalse)
-              status=thread_status;
-          }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp section
-#endif
-          {
-            MagickBooleanType
-              thread_status;
-
-            thread_status=MagickTrue;
-            if (is_gray == MagickFalse)
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                BluePixelChannel,modulus,fourier_image,exception);
-            if (thread_status == MagickFalse)
-              status=thread_status;
-          }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp section
-#endif
-          {
-            MagickBooleanType
-              thread_status;
-
-            thread_status=MagickTrue;
-            if (magnitude_image->colorspace == CMYKColorspace)
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                BlackPixelChannel,modulus,fourier_image,exception);
-            if (thread_status == MagickFalse)
-              status=thread_status;
-          }
-#if defined(MAGICKCORE_OPENMP_SUPPORT)
-          #pragma omp section
-#endif
-          {
-            MagickBooleanType
-              thread_status;
-
-            thread_status=MagickTrue;
-            if (magnitude_image->alpha_trait != UndefinedPixelTrait)
-              thread_status=InverseFourierTransformChannel(magnitude_image,phase_image,
-                AlphaPixelChannel,modulus,fourier_image,exception);
-            if (thread_status == MagickFalse)
-              status=thread_status;
-          }
+          if (status == MagickFalse)
+            continue;
+          channel=GetPixelChannelChannel(magnitude_image,i);
+          if (IsFourierPixelChannel(channel) == MagickFalse)
+            continue;
+          if (InverseFourierTransformChannel(magnitude_image,phase_image,channel,modulus,fourier_image,exception) == MagickFalse)
+            status=MagickFalse;
         }
         RelinquishFourierReference();
         if (status == MagickFalse)
