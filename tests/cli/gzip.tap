@@ -155,7 +155,7 @@ got=`LC_ALL=C MAGICK_CONFIGURE_PATH=gzip_policy_out ${MAGICK} -limit disk 1MiB \
   -debug resource gzip_big_out.bmp.gz null: 2>&1`
 case "$got" in
   *AcquireUniqueFileResource*) ;;  # a temporary file was created
-  *NotAuthorized*|*"not allowed by the security policy"*) pass=1 ;;
+  *NotAuthorized*|*"not authorized by the security policy"*) pass=1 ;;
 esac
 [ $pass = 1 ] || echo "# got '$got'"
 ok $pass 9 "a coder denied by the policy does not decompress the image"
