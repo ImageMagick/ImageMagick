@@ -110,6 +110,7 @@ TESTS_TESTS = \
   tests/cli/coders/webp.tap \
   tests/cli/coders/wpg.tap \
   tests/cli/coders/xcf.tap \
+  tests/cli/coders/xwd.tap \
   tests/cli/coders/yaml.tap \
   tests/cli/options/alpha.tap \
   tests/cli/options/animation-timing.tap \
