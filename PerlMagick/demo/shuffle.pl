@@ -27,9 +27,11 @@ foreach my $img (@$image) {
   $status = $img->Resize(geometry => '320x320');
   die "Error resizing image: $status" if "$status";
 }
-$image->Write('ashlar:shuffle.pam');
+$status = $image->Write('ashlar:shuffle.pam');
+die "Error writing image: $status" if "$status";
 print "Display...\n";
 my $shuffle = Image::Magick->new();
 $status = $shuffle->Read('shuffle.pam');
+die "Error reading image: $status" if "$status";
 $shuffle->Write(magick=>'SHOW',title=>"Shuffle");
 

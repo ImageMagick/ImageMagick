@@ -2,10 +2,13 @@
 #
 # Example of modifying all the pixels in an image (like -fx).
 #
-# Currently this is slow as each pixel is being looked up one pixel at a time.
-# The better technique of extracting and modifying a whole row of pixels at
-# a time has not been figured out, though perl functions have been provided
-# for this.
+# This is slow as each pixel is being looked up one pixel at a time.  It is
+# faster to extract and modify a whole row of pixels at a time:
+#
+#   my @row = $orig->GetPixels(map=>'RGB', y=>$j, width=>$width, height=>1,
+#     normalize=>'True');
+#   ...
+#   $dest->SetPixels(y=>$j, width=>$width, height=>1, color=>\@row);
 #
 # Also access and controls for Area Re-sampling (EWA), beyond single pixel
 # lookup (interpolated unscaled lookup), is also not available at this time.
@@ -18,9 +21,7 @@ use Image::Magick;
 # read original image
 my $orig = Image::Magick->new();
 my $w = $orig->Read('rose:');
-warn("$w")  if $w;
-exit  if $w =~ /^Exception/;
-
+die "$w"  if "$w";
 
 # make a clone of the image (preserve input, modify output)
 my $dest = $orig->Clone();
@@ -48,5 +49,6 @@ for( my $j = 0; $j < $height; $j++ ) {
 }
 
 # display the result (or you could save it)
-$dest->Write('pixel-fx.pam');
+$w = $dest->Write('pixel-fx.pam');
+warn "$w"  if "$w";
 $dest->Write(magick=>'SHOW',title=>"Pixel FX");

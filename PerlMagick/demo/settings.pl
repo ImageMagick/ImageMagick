@@ -2,31 +2,29 @@
 #
 # An example of applying many settings in preparation for image creation.
 #
-# Extracted from PerlMagick Discussion forums..
-# Gravity center, caption and wrapped text
-#   https://imagemagick.org/discourse-server/viewtopic.php?f=7&t=17282
 #
 use strict;
 use warnings;
 use Image::Magick;
 
-my $im = new Image::Magick;
+my $im = Image::Magick->new;
 my $e = $im->Set(
+        font => 'Generic.ttf',
         background => 'none',
         fill => 'white',
         stroke => 'black',
         strokewidth => 2,
-        Gravity => 'East',
+        gravity => 'East',
         pointsize => 48,
         size => '200x300',
 );
-die $e if $e;
+die "$e" if "$e";
 
 $e = $im->Read("caption:Lorem ipsum etc etc");
-die $e if $e;
+die "$e" if "$e";
 
 $e = $im->Trim();
-die $e if $e;
+die "$e" if "$e";
 
 $e = $im->Write('settings.pam');
-die $e if $e;
+die "$e" if "$e";

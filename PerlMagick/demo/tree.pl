@@ -1,7 +1,6 @@
 #!/usr/bin/perl
 #
-# Example of using a lsys fractal,
-# which in turm used Turtle Graphics
+# Example of using a lsys fractal, which in turn uses Turtle Graphics
 #
 use Cwd;
 use lib cwd;

@@ -19,7 +19,8 @@ sub flower
 sub lsys_init
 {
   my ($imagesize) = @_;
-  
+  my ($x);
+
   %translate =
   (
     'S' => sub{ # Step forward
@@ -43,29 +44,33 @@ sub lsys_init
   );
 
   # Create the main image
-  $im = new Image::Magick;
+  $im = Image::Magick->new;
   $im->Set(size=>$imagesize . 'x' . $imagesize);
-  $im->Read('xc:white');
+  $x=$im->Read('xc:white');
+  warn "$x" if "$x";
   
   # Create the flower images
-  $pink_flower = new Image::Magick;
-  $pink_flower->Read('pink-flower.gif');
+  $pink_flower = Image::Magick->new;
+  $x=$pink_flower->Read('pink-flower.gif');
+  warn "$x" if "$x";
   
-  $red_flower = new Image::Magick;
-  $red_flower->Read('red-flower.gif');
+  $red_flower = Image::Magick->new;
+  $x=$red_flower->Read('red-flower.gif');
+  warn "$x" if "$x";
   
-  $yellow_flower = new Image::Magick;
-  $yellow_flower->Read('yellow-flower.gif');
+  $yellow_flower = Image::Magick->new;
+  $x=$yellow_flower->Read('yellow-flower.gif');
+  warn "$x" if "$x";
   
   # Turtle:  the midpoint of the bottom edge of the image, pointing up.
-  $turtle=new Turtle($imagesize/2, $imagesize, 0, 1);
+  $turtle=Turtle->new($imagesize/2, $imagesize, 0, 1);
 }
 
 sub lsys_execute
 {
   my ($string, $repetitions, $filename, %rule) = @_;
 
-  my ($command);
+  my ($command, $x);
 
   # Apply the %rule to $string, $repetitions times.
   for (1..$repetitions)
@@ -76,7 +81,8 @@ sub lsys_execute
   {
     if ($translate{$command}) { &{$translate{$command}}(); }
   }
-  $im->Write($filename);
+  $x=$im->Write($filename);
+  warn "$x" if "$x";
   $im->Write(magick=>'SHOW',title=>"L-system");
 }
 

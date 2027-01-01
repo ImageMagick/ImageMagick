@@ -8,15 +8,17 @@ use Image::Magick;
 #
 $image=Image::Magick->new;
 $image->Set(size=>'300x300');
-$image->Read('xc:white');
+$x=$image->Read('xc:white');
+warn "$x" if "$x";
 #
 # Draw shapes.
 #
 $tile=Image::Magick->new;
-$tile->Read('tile.gif');
+$x=$tile->Read('tile.gif');
+warn "$x" if "$x";
 $image->Draw(primitive=>'Polygon',tile=>$tile,fill=>'none',
   points=>'30,30 100,10 190,290 30,290');
-$image->Draw(stroke=>'red',primitive=>'Ellipse',stroke=>'black',fill=>'red',
+$image->Draw(primitive=>'Ellipse',stroke=>'black',fill=>'red',
   strokewidth=>5,points=>'100,100 50,75 0,360');
 $image->Draw(primitive=>'Polygon',fill=>'none',stroke=>'black',strokewidth=>5,
   points=>'30,30 100,10 190,290 30,290');
@@ -35,6 +37,7 @@ $image->Annotate(font=>'Generic.ttf',fill=>'black',geometry=>'+280+120',
 # Write image.
 #
 print "Write image...\n";
-$image->Write('shapes.pam');
+$x=$image->Write('shapes.pam');
+warn "$x" if "$x";
 print "Display image...\n";
 $image->Write(magick=>'SHOW',title=>"Shapes");
