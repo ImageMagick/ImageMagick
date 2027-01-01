@@ -31,7 +31,8 @@ check_valid()
 check_invalid()
 {
   ${MAGICK} xc: -profile "$profile" -format '%[xmp:Rating]' info: >/dev/null 2>"$errors"
-  if grep -Fq "ParseError $2" "$errors"; then
+  # The ParseError tag is translated by the locale files; match the detail only.
+  if grep -Fq "$2 @ warning/xml-tree.c/" "$errors"; then
     echo "ok - $1"
   else
     echo "not ok - $1"
