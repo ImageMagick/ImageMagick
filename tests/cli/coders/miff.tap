@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..12"
+echo "1..18"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -144,6 +144,32 @@ else
   echo "not ok # 40 meta channels: write failed"
 fi
 rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
+
+# Tile names in a montage directory come from the image file: serializers list
+# them, but must not open the files or the registry images they name.
+rm -f miff_directory_tile.png miff_directory_out.miff
+${MAGICK} -size 13x7 xc:red -set comment DirectoryTileMarker \
+  miff_directory_tile.png
+for tile in miff_directory_tile.png mpr:tile; do
+  {
+    printf 'id=ImageMagick\nclass=DirectClass colors=0 matte=False\n'
+    printf 'columns=2 rows=2 depth=8\ncolorspace=sRGB\nmontage=64x64+0+0\n'
+    printf '\f\n:\032%s\377missing.png\377\000' "$tile"
+    printf 'xxxxxxxxxxxx'
+  } > miff_directory_out.miff
+  for format in json yaml info; do
+    actual=`${MAGICK} miff_directory_tile.png -write mpr:tile +delete \
+      miff_directory_out.miff -verbose $format:- 2>&1`
+    status=$?
+    case "$status $actual" in
+      *DirectoryTileMarker*|*13x7*)
+        echo "not ok # $format opened $tile" ;;
+      "0 "*"$tile"*missing.png*) echo "ok" ;;
+      *) echo "not ok # $format $tile: status $status" ;;
+    esac
+  done
+done
+rm -f miff_directory_tile.png miff_directory_out.miff
 
 rm -f "$pipe_direct_output" "$pipe_stdout_output" \
   "$pipe_direct_error" "$pipe_stdout_error"
