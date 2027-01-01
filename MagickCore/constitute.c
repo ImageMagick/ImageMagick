@@ -845,6 +845,18 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
   if ((magick_info != (const MagickInfo *) NULL) &&
       (GetMagickDecoderSeekableStream(magick_info) != MagickFalse))
     {
+      if ((GetImageDecoder(magick_info) != (DecodeImageHandler *) NULL) &&
+          (IsCoderAuthorized(magick_info->magick_module,magick_info->name,
+            ReadPolicyRights,exception) == MagickFalse))
+        {
+          /*
+            Do not copy or decompress an image that may not be decoded.
+          */
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
+          read_info=DestroyImageInfo(read_info);
+          return((Image *) NULL);
+        }
       image=AcquireImage(read_info,exception);
       if (image == (Image *) NULL)
         {
@@ -856,6 +868,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
       status=OpenBlob(image_info,image,ReadBinaryBlobMode,exception);
       if (status == MagickFalse)
         {
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
           image=DestroyImage(image);
           return((Image *) NULL);
@@ -882,6 +896,8 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
             (void) RelinquishUniqueFileResource(filename);
           if (status == MagickFalse)
             {
+              if (*read_info->filename != '\0')
+                (void) RelinquishUniqueFileResource(read_info->filename);
               read_info=DestroyImageInfo(read_info);
               image=DestroyImage(image);
               return((Image *) NULL);

@@ -28,7 +28,7 @@ if ! command -v gzip >/dev/null 2>&1; then
   echo "1..0 # SKIP gzip utility unavailable"
   exit 0
 fi
-echo "1..5"
+echo "1..9"
 
 ok()
 {
@@ -115,5 +115,50 @@ got=`cat gzip_out.bmp.gz | describe -`
 [ "X$got" = "X$expected" ] && pass=1 || echo "# got '$got'"
 ok $pass 5 "a gzip-compressed image decodes from standard input"
 
-rm -f gzip_out.*
+# 6. The size of a gzip file says nothing about the disk space it needs either:
+#    the temporary copy counts against the disk limit.
+pass=0
+LC_ALL=C ${MAGICK} -size 1000x700 xc:white bmp3:gzip_big_out.bmp
+LC_ALL=C ${MAGICK} -size 100x70 xc:white bmp3:gzip_small_out.bmp
+gzip -c gzip_big_out.bmp > gzip_big_out.bmp.gz
+gzip -c gzip_small_out.bmp > gzip_small_out.bmp.gz
+got=`LC_ALL=C ${MAGICK} -limit disk 1MiB gzip_big_out.bmp.gz \
+  -format '%wx%h\n' info:- 2>&1`
+case "$got" in
+  *1000x700*) ;;
+  *ResourceLimitError*|*"resource limit exceeded"*) pass=1 ;;
+esac
+[ $pass = 1 ] || echo "# got '$got'"
+ok $pass 6 "the disk limit applies to the temporary copy"
+
+# 7. The disk space is available again once the temporary copy is deleted.
+pass=0
+got=`LC_ALL=C ${MAGICK} -limit disk 3MiB gzip_big_out.bmp.gz \
+  gzip_big_out.bmp.gz gzip_big_out.bmp.gz -format '%wx%h ' info:- 2>&1`
+[ "X$got" = "X1000x700 1000x700 1000x700 " ] && pass=1 || echo "# got '$got'"
+ok $pass 7 "the disk space is returned after each image"
+
+# 8. Also if the image was refused; mogrify goes on with the next image.
+pass=0
+LC_ALL=C ${MAGICK} mogrify -limit disk 1060000 -format pgm \
+  gzip_big_out.bmp.gz gzip_small_out.bmp.gz 2>/dev/null
+[ ! -f gzip_big_out.pgm ] && [ -f gzip_small_out.pgm ] && pass=1 || \
+  echo "# got '`ls gzip_*_out.pgm 2>&1`'"
+ok $pass 8 "the disk space is returned after a refused image"
+
+# 9. An image that the policy does not allow to be read is not decompressed.
+pass=0
+mkdir -p gzip_policy_out
+echo '<policymap><policy domain="coder" rights="none" pattern="BMP"/></policymap>' \
+  > gzip_policy_out/policy.xml
+got=`LC_ALL=C MAGICK_CONFIGURE_PATH=gzip_policy_out ${MAGICK} -limit disk 1MiB \
+  -debug resource gzip_big_out.bmp.gz null: 2>&1`
+case "$got" in
+  *AcquireUniqueFileResource*) ;;  # a temporary file was created
+  *NotAuthorized*|*"not allowed by the security policy"*) pass=1 ;;
+esac
+[ $pass = 1 ] || echo "# got '$got'"
+ok $pass 9 "a coder denied by the policy does not decompress the image"
+
+rm -rf gzip_out.* gzip_big_out.* gzip_small_out.* gzip_policy_out
 :

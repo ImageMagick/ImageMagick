@@ -30,6 +30,7 @@ extern MagickExport MagickBooleanType
   IsFileResourceIdentityValid(const char *);
 
 extern MagickPrivate MagickBooleanType
+  AcquireUniqueFileDiskResource(const char *,const MagickSizeType),
   ResourceComponentGenesis(void);
 
 extern MagickPrivate void

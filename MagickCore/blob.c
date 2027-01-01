@@ -66,6 +66,7 @@
 #include "MagickCore/policy.h"
 #include "MagickCore/policy-private.h"
 #include "MagickCore/resource_.h"
+#include "MagickCore/resource-private.h"
 #include "MagickCore/semaphore.h"
 #include "MagickCore/string_.h"
 #include "MagickCore/string-private.h"
@@ -2564,6 +2565,13 @@ MagickExport void ImageToCustomStream(const ImageInfo *image_info,Image *image,
 %  ImageToFile() writes an image to a file.  It returns MagickFalse if an error
 %  occurs otherwise MagickTrue.
 %
+%  The image may be compressed, so the number of bytes written is not bounded by
+%  the size of the input.  The time resource limit is enforced and, if the image
+%  is written to a unique temporary file, the disk resource limit too.  The disk
+%  resource remains charged until the caller deletes the temporary file with
+%  RelinquishUniqueFileResource(), which is also required on failure whenever
+%  filename is not empty.
+%
 %  The format of the ImageToFile method is:
 %
 %       MagickBooleanType ImageToFile(Image *image,char *filename,
@@ -2573,7 +2581,8 @@ MagickExport void ImageToCustomStream(const ImageInfo *image_info,Image *image,
 %
 %    o image: the image.
 %
-%    o filename: Write the image to this file.
+%    o filename: Write the image to this file.  If empty, the image is written
+%      to a unique temporary file whose name is returned here.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -2586,6 +2595,10 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
 
   const unsigned char
     *p;
+
+  MagickBooleanType
+    status,
+    temporary;
 
   size_t
     i;
@@ -2613,7 +2626,8 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
   if ((*filename != '\0') &&
       (IsPathAuthorized(WritePolicyRights,filename) == MagickFalse))
     ThrowPolicyException(filename,MagickFalse);
-  if (*filename == '\0')
+  temporary=(*filename == '\0') ? MagickTrue : MagickFalse;
+  if (temporary != MagickFalse)
     file=AcquireUniqueFileResource(filename);
   else
     if (LocaleCompare(filename,"-") == 0)
@@ -2637,11 +2651,27 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
         ResourceLimitError,"MemoryAllocationFailed","`%s'",filename);
       return(MagickFalse);
     }
+  status=MagickTrue;
   length=0;
   p=(const unsigned char *) ReadBlobStream(image,quantum,buffer,&count);
   for (i=0; count > 0; )
   {
     length=(size_t) count;
+    if (IsImageTTLExpired(image) != MagickFalse)
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"TimeLimitExceeded","`%s'",image->filename);
+        status=MagickFalse;
+        break;
+      }
+    if ((temporary != MagickFalse) &&
+        (AcquireUniqueFileDiskResource(filename,length) == MagickFalse))
+      {
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"ResourceLimitError","`%s'",image->filename);
+        status=MagickFalse;
+        break;
+      }
     for (i=0; i < length; i+=(size_t) count)
     {
       count=MagickWrite(file,p+i,(size_t) (length-i));
@@ -2655,6 +2685,8 @@ MagickExport MagickBooleanType ImageToFile(Image *image,char *filename,
   if (LocaleCompare(filename,"-") != 0)
     file=close_utf8(file);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
+  if (status == MagickFalse)
+    return(MagickFalse);
   if ((file == -1) || (i < length))
     {
       /*
