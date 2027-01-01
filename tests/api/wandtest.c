@@ -56,8 +56,36 @@
 #include <locale.h>
 #include <time.h>
 #include <MagickWand/MagickWand.h>
+#include <MagickCore/blob-private.h>
 
 #define WandDelay   3
+
+static MagickBooleanType IsBlobOpened(const char *filename,const BlobMode mode)
+{
+  ExceptionInfo
+    *exception;
+
+  Image
+    *image;
+
+  ImageInfo
+    *image_info;
+
+  MagickBooleanType
+    status;
+
+  exception=AcquireExceptionInfo();
+  image_info=AcquireImageInfo();
+  image=AcquireImage(image_info,exception);
+  (void) CopyMagickString(image->filename,filename,MagickPathExtent);
+  status=OpenBlob(image_info,image,mode,exception);
+  if (status != MagickFalse)
+    (void) CloseBlob(image);
+  image=DestroyImage(image);
+  image_info=DestroyImageInfo(image_info);
+  exception=DestroyExceptionInfo(exception);
+  return(status);
+}
 
 static MagickBooleanType ProfileMatches(MagickWand *wand,const char *name,
   const unsigned char *expected,const size_t expected_length)
@@ -5875,6 +5903,65 @@ do \
     montage_pixel=DestroyPixelWand(montage_pixel);
     montage_draw=DestroyDrawingWand(montage_draw);
     montage_input=DestroyMagickWand(montage_input);
+  }
+  {
+    const BlobMode
+      modes[] = { WriteBlobMode, WriteBinaryBlobMode, AppendBlobMode,
+        AppendBinaryBlobMode };
+
+    const char
+      *filename = "wandtest_policy_out.raw";
+
+    ExceptionInfo
+      *exception;
+
+    ssize_t
+      j;
+
+    /*
+      The runtime policy only names this file, and is set last since it cannot
+      be revoked.
+    */
+    (void) FormatLocaleFile(stdout,"Write and append path policy...\n");
+    for (j=0; j < (ssize_t) (sizeof(modes)/sizeof(*modes)); j++)
+    {
+      (void) remove(filename);
+      if (IsBlobOpened(filename,modes[j]) == MagickFalse)
+        {
+          (void) FormatLocaleFile(stderr,"Unable to open blob, mode %d\n",
+            (int) modes[j]);
+          exit(EXIT_FAILURE);
+        }
+    }
+    exception=AcquireExceptionInfo();
+    status=SetMagickSecurityPolicy("<policymap><policy domain=\"path\" "
+      "rights=\"read\" pattern=\"wandtest_policy_out.raw\"/></policymap>",
+      exception);
+    exception=DestroyExceptionInfo(exception);
+    if ((status == MagickFalse) ||
+        (IsBlobOpened(filename,ReadBinaryBlobMode) == MagickFalse))
+      {
+        (void) FormatLocaleFile(stderr,"Unable to read with read rights\n");
+        exit(EXIT_FAILURE);
+      }
+    (void) remove(filename);
+    for (j=0; j < (ssize_t) (sizeof(modes)/sizeof(*modes)); j++)
+    {
+      FILE
+        *file;
+
+      status=IsBlobOpened(filename,modes[j]);
+      file=fopen(filename,"rb");
+      if (file != (FILE *) NULL)
+        (void) fclose(file);
+      if ((status != MagickFalse) || (file != (FILE *) NULL))
+        {
+          (void) remove(filename);
+          (void) FormatLocaleFile(stderr,
+            "Blob opened without write rights, mode %d\n",(int) modes[j]);
+          exit(EXIT_FAILURE);
+        }
+    }
   }
   (void) FormatLocaleFile(stdout,"Wand tests pass.\n");
   MagickWandTerminus();

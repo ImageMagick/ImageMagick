@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..36"
+echo "1..42"
 
 policy_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-cli-policy.XXXXXX"` || exit 1
 trap 'rm -rf "$policy_dir"' EXIT
@@ -281,4 +281,21 @@ rm -f "$system_dir/policy.xml"
 printf '<policymap><policy domain="coder" rights="none" pattern="MVG"' \
   > "$system_dir/policy.xml"
 expect denied 36 "truncated policy file fails closed" -size 4x4 xc:red null:
+
+# A partition interlaced sequence creates its plane files with the first scene
+# and appends the others, and appending takes write rights rather than read.
+plane_dir="$policy_dir/planes"
+mkdir -p "$plane_dir" || exit 1
+set_policy "$system_dir" \
+  "<policy domain=\"path\" rights=\"write\" pattern=\"$plane_dir/*\"/>"
+number=37
+for format in bgr cmyk gray rgb ycbcr; do
+  expect allowed $number "$format planes are appended with write rights" \
+    -size 4x4 xc:red xc:blue -interlace partition "$plane_dir/out.$format"
+  number=`expr $number + 1`
+done
+set_policy "$system_dir" \
+  "<policy domain=\"path\" rights=\"read\" pattern=\"$plane_dir/*\"/>"
+expect denied 42 "planes are not written with read rights" \
+  -size 4x4 xc:red xc:blue -interlace partition "$plane_dir/out.rgb"
 :

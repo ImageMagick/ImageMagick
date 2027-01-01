@@ -3695,8 +3695,8 @@ MagickExport MagickBooleanType OpenBlob(const ImageInfo *image_info,
   *filename='\0';
   (void) CopyMagickString(filename,image->filename,MagickPathExtent);
   rights=ReadPolicyRights;
-  if (*type == 'w')
-    rights=WritePolicyRights;
+  if (*type != 'r')
+    rights=WritePolicyRights;  /* write and append modes modify the path */
   if (IsPathAuthorized(rights,filename) == MagickFalse)
     ThrowPolicyException(filename,MagickFalse);
   if ((LocaleCompare(filename,"-") == 0) ||
