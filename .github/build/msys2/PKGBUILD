@@ -140,6 +140,7 @@ build() {
     --build=${MINGW_CHOST} \
     --host=${MINGW_CHOST} \
     --disable-deprecated \
+    "${IMAGEMAGICK_CONFIGURE_STATIC:---enable-static}" \
     --enable-legacy-support \
     --enable-hdri \
     --with-djvu \

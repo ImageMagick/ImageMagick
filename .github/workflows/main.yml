@@ -276,6 +276,7 @@ jobs:
       - name: Build ImageMagick
         run: cd .github/build/msys2 && makepkg-mingw --noconfirm --syncdeps
         env:
+          IMAGEMAGICK_CONFIGURE_STATIC: --disable-static
           MINGW_ARCH: ucrt64
           PKGEXT: ".pkg.tar.xz"
         shell: msys2 {0}
