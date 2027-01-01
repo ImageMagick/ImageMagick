@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..6"
+echo "1..7"
 
 # The headers store whole pixels per meter: the density is rounded to the
 # nearest one, not truncated.
@@ -80,4 +80,19 @@ actual=$(${MAGICK} bmp:bmp_alpha16_out.bmp \
     echo "# 16-bit BI_ALPHABITFIELDS: expected 'srgba(255,0,0,1) srgba(0,255,0,1)', got '$actual'"
   }
 rm -f bmp_alpha16_out.bmp
+
+# The palette of an OS/2 2.x image (64-byte header) has 4 bytes per color, as
+# with Windows; only OS/2 1.x images (12-byte header) have 3: red, then green.
+{ printf '\102\115\132\000\000\000\000\000\000\000\126\000\000\000\100\000\000\000'
+  printf '\002\000\000\000\001\000\000\000\001\000\010\000\000\000\000\000\004\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\002\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\000\377\000\000\377\000\000\000\001\000\000'; } > bmp_os2v2_out.bmp
+actual=$(${MAGICK} bmp:bmp_os2v2_out.bmp \
+  -format '%[pixel:p{0,0}] %[pixel:p{1,0}]' info:) &&
+  [ "$actual" = "srgb(255,0,0) srgb(0,255,0)" ] && echo "ok" || {
+    echo "not ok"
+    echo "# OS/2 2.x palette: expected 'srgb(255,0,0) srgb(0,255,0)', got '$actual'"
+  }
+rm -f bmp_os2v2_out.bmp
 :
