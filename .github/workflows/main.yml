@@ -138,20 +138,6 @@ jobs:
           cd PerlMagick
           make test TEST_VERBOSE=1
 
-  build_linux_gcc_pr_result:
-    name: Build Linux PR matrix (gcc)
-    if: always() && github.event_name == 'pull_request'
-    needs: build_linux_gcc_pr
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Check matrix result
-        env:
-          RESULT: ${{ needs.build_linux_gcc_pr.result }}
-        run: |
-          echo "build_linux_gcc_pr: $RESULT"
-          test "$RESULT" = "success"
-
   build_linux_clang:
     name: Build Linux (clang)
     container:
