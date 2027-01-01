@@ -200,6 +200,12 @@ typedef struct _SVGInfo
   size_t
     text_glyphs,
     max_text_glyphs;
+
+  size_t
+    comment_capacity,
+    comment_length,
+    text_capacity,
+    text_length;
 } SVGInfo;
 
 /*
@@ -3573,6 +3579,53 @@ static void SVGEndElement(void *context,const xmlChar *name)
   svg_info->n--;
 }
 
+/*
+  Append to a string whose length and capacity are tracked by the caller.
+  ConcatenateString() rescans the destination with strlen() on every call,
+  so accumulating many small pieces (one XML comment or character-data chunk
+  at a time) costs quadratic time in the accumulated length.  Tracking the
+  length and growing geometrically keeps accumulation linear.  Empty values
+  are a no-op, matching ConcatenateString().
+*/
+static void SVGAppendString(char **string,size_t *length,size_t *capacity,
+  const char *value)
+{
+  size_t
+    extent,
+    value_length;
+
+  if ((value == (const char *) NULL) || (*value == '\0'))
+    return;
+  value_length=strlen(value);
+  if (~(*length) < (value_length+1))
+    ThrowFatalException(ResourceLimitFatalError,"UnableToConcatenateString");
+  extent=*length+value_length+1;
+  if (extent > *capacity)
+    {
+      size_t
+        new_capacity;
+
+      new_capacity=(*capacity < 256) ? 256 : *capacity;
+      while (new_capacity < extent)
+        {
+          if (new_capacity > (MAGICK_SIZE_MAX/2))
+            {
+              new_capacity=extent;
+              break;
+            }
+          new_capacity*=2;
+        }
+      *string=(char *) ResizeQuantumMemory(*string,new_capacity,
+        sizeof(**string));
+      if (*string == (char *) NULL)
+        ThrowFatalException(ResourceLimitFatalError,
+          "UnableToConcatenateString");
+      *capacity=new_capacity;
+    }
+  (void) memcpy(*string+*length,value,value_length+1);
+  *length+=value_length;
+}
+
 static void SVGCharacters(void *context,const xmlChar *c,int length)
 {
   char
@@ -3598,10 +3651,22 @@ static void SVGCharacters(void *context,const xmlChar *c,int length)
   text[length] = '\0';
   SVGStripString(MagickFalse,text);
   if (svg_info->text == (char *) NULL)
-    svg_info->text=text;
+    {
+      svg_info->text=text;
+      svg_info->text_length=strlen(text);
+      svg_info->text_capacity=svg_info->text_length+1;
+    }
   else
     {
-      (void) ConcatenateString(&svg_info->text,text);
+      /*
+        The accumulated text is reset by storing '\0' in its first byte
+        (end of element, after writing a text primitive, ...); resync the
+        tracked length whenever that has happened.
+      */
+      if (svg_info->text[0] == '\0')
+        svg_info->text_length=0;
+      SVGAppendString(&svg_info->text,&svg_info->text_length,
+        &svg_info->text_capacity,text);
       text=DestroyString(text);
     }
 }
@@ -3622,8 +3687,10 @@ static void SVGComment(void *context,const xmlChar *value)
   parser=(xmlParserCtxtPtr) context;
   svg_info=(SVGInfo *) parser->_private;
   if (svg_info->comment != (char *) NULL)
-    (void) ConcatenateString(&svg_info->comment,"\n");
-  (void) ConcatenateString(&svg_info->comment,(const char *) value);
+    SVGAppendString(&svg_info->comment,&svg_info->comment_length,
+      &svg_info->comment_capacity,"\n");
+  SVGAppendString(&svg_info->comment,&svg_info->comment_length,
+    &svg_info->comment_capacity,(const char *) value);
 }
 
 static void SVGWarning(void *,const char *,...)
