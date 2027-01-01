@@ -4732,6 +4732,7 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
       traits;
 
     ssize_t
+      image_offset,
       offset;
 
     channel=GetPixelChannelChannel(sample_image,i);
@@ -4743,16 +4744,18 @@ MagickExport Image *SampleImage(const Image *image,const size_t columns,
         copy_all_channels=MagickFalse;
         continue;
       }
+    image_offset=GetPixelChannelOffset(image,channel);
     offset=GetPixelChannelOffset(sample_image,channel);
-    if ((offset < 0) || (offset >= (ssize_t) sample_channels) ||
+    if ((image_offset < 0) || (image_offset >= (ssize_t) image_channels) ||
+        (offset < 0) || (offset >= (ssize_t) sample_channels) ||
         (offset >= MaxPixelChannels))
       {
         copy_all_channels=MagickFalse;
         continue;
       }
-    if (offset != i)
+    if ((offset != i) || (image_offset != i))
       copy_all_channels=MagickFalse;
-    source_channels[number_copy_channels]=(unsigned char) i;
+    source_channels[number_copy_channels]=(unsigned char) image_offset;
     target_channels[number_copy_channels]=(unsigned char) offset;
     number_copy_channels++;
   }

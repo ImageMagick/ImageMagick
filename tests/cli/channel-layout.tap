@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for operators that change the channels of an image and are
+#  followed by one that copies pixels.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..11"
+
+${MAGICK} ${SRCDIR}/rose.pnm -crop 40x30+5+5 +repage -depth 8 layout_rgb.miff
+${MAGICK} layout_rgb.miff -alpha set -channel A -evaluate set 60% +channel \
+  -depth 8 layout_rgba.miff
+
+# A chain of operators must match the same operators with the intermediate
+# image written to a file.
+check()
+{
+  source=$1
+  first=$2
+  second=$3
+  ${MAGICK} ${source} ${first} layout_step.mpc
+  expect=`${MAGICK} layout_step.mpc ${second} -format '%wx%h %#' info:-`
+  actual=`${MAGICK} ${source} ${first} ${second} -format '%wx%h %#' info:-`
+  [ "X${actual}" != "X" ] && [ "X${actual}" = "X${expect}" ] && echo "ok" || {
+    echo "not ok"
+    echo "# ${first} ${second}: expected '${expect}', got '${actual}'"
+  }
+}
+
+for second in -flip -flop '-roll +3+2' -transpose '-chop 5x5+2+2'; do
+  check layout_rgb.miff '-shear 10x5' "${second}"
+  check layout_rgba.miff -monochrome "${second}"
+done
+
+# The colormap indexes of a sampled image must be valid.
+if ${MAGICK} layout_rgba.miff -monochrome -sample 50% layout_sample.miff && \
+   ${MAGICK} layout_sample.miff null:; then
+  echo "ok"
+else
+  echo "not ok"
+fi

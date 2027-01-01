@@ -343,6 +343,9 @@ static inline double GetKTX2Sample(const KTX2FormatInfo *format_info,const unsig
 
 static void GetKTX2Swizzle(ktxTexture2 *texture,const KTX2FormatInfo *format_info,char *swizzle)
 {
+  char
+    components[KTX2_MAX_CHANNELS+1];
+
   unsigned int
     length;
 
@@ -355,12 +358,16 @@ static void GetKTX2Swizzle(ktxTexture2 *texture,const KTX2FormatInfo *format_inf
   (void) CopyMagickString(swizzle,format_info->bits[1] == 0 ? "rrr1" : "rgba",KTX2_MAX_CHANNELS+1);
   if (ktxHashList_FindValue(&texture->kvDataHead,KTX_SWIZZLE_KEY,&length,&value) != KTX_SUCCESS)
     return;
-  if ((length < KTX2_MAX_CHANNELS) || (value == (void *) NULL) ||
-      (memchr(value,'\0',KTX2_MAX_CHANNELS) != (void *) NULL))
+  if ((length < KTX2_MAX_CHANNELS) || (value == (void *) NULL))
     return;
-  if (strspn((const char *) value,"rgba01") < KTX2_MAX_CHANNELS)
+  /*
+    The value comes from the file and is not necessarily NUL-terminated.
+  */
+  (void) memcpy(components,value,KTX2_MAX_CHANNELS);
+  components[KTX2_MAX_CHANNELS]='\0';
+  if (strspn(components,"rgba01") < KTX2_MAX_CHANNELS)
     return;
-  (void) memcpy(swizzle,value,KTX2_MAX_CHANNELS);
+  (void) memcpy(swizzle,components,KTX2_MAX_CHANNELS);
 }
 
 static MagickBooleanType IsKTX2Alpha(ktxTexture2 *texture,const KTX2FormatInfo *format_info,
@@ -841,6 +848,13 @@ static Image *ReadKTX2Image(const ImageInfo *image_info,ExceptionInfo *exception
   if ((number_images > GetBlobSize(image)) &&
       (texture->supercompressionScheme == KTX_SS_NONE))
     ThrowKTX2ReaderException(CorruptImageError,"InsufficientImageDataInFile");
+  /*
+    A small supercompressed file can claim any number of images and each one
+    needs an image structure, even if we only ping the texture.
+  */
+  if ((AcquireMagickResource(ListLengthResource,number_images) == MagickFalse) ||
+      (number_images > (GetMagickResourceLimit(MemoryResource)/sizeof(*image))))
+    ThrowKTX2ReaderException(ResourceLimitError,"ListLengthExceedsLimit");
   if (AcquireMagickResource(ListLengthResource,number_images) == MagickFalse)
     ThrowKTX2ReaderException(ResourceLimitError,"ListLengthExceedsLimit");
   /*

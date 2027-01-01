@@ -54,6 +54,7 @@ TESTS_TESTS = \
   tests/api/guided-filter.tap \
   tests/api/resize-filter-pixels.tap \
   tests/api/wandtest.tap \
+  tests/cli/channel-layout.tap \
   tests/cli/encoder-stream.tap \
   tests/cli/fx.tap \
   tests/cli/gzip.tap \

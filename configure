@@ -34290,8 +34290,8 @@ printf '%s\n' "$as_me: WARNING: libktx does not support KTX2 on big endian hosts
 elif test "$with_ktx" != 'no'; then
   { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: -------------------------------------------------------------" >&5
 printf '%s\n' "-------------------------------------------------------------" >&6; }
-  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libktx >= 4.4.0" >&5
-printf %s "checking for libktx >= 4.4.0... " >&6; }
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libktx >= 4.4.0 and < 5.0.0" >&5
+printf %s "checking for libktx >= 4.4.0 and < 5.0.0... " >&6; }
   saved_CPPFLAGS="$CPPFLAGS"
   saved_LIBS="$LIBS"
   CPPFLAGS="$KTX_CFLAGS $saved_CPPFLAGS"
@@ -34305,6 +34305,8 @@ main (void)
 {
 ktxTexture2 *texture=(ktxTexture2 *) 0;
           ktxBasisParams params={0};
+          params.uastc=KTX_TRUE;  /* not available in libktx 5 */
+          params.compressionLevel=KTX_ETC1S_DEFAULT_COMPRESSION_LEVEL;
           (void) ktxTexture2_CompressBasisEx(texture,&params);
           (void) ktxTexture2_DecodeAstc(texture);
           (void) ktxTexture2_GetTransferFunction_e(texture);

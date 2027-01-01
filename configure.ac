@@ -2563,7 +2563,7 @@ if test "$with_ktx" != 'no' && test "$ac_cv_c_bigendian" = 'yes'; then
   AC_MSG_WARN([libktx does not support KTX2 on big endian hosts, disabling KTX])
 elif test "$with_ktx" != 'no'; then
   AC_MSG_RESULT([-------------------------------------------------------------])
-  AC_MSG_CHECKING([for libktx >= 4.4.0])
+  AC_MSG_CHECKING([for libktx >= 4.4.0 and < 5.0.0])
   saved_CPPFLAGS="$CPPFLAGS"
   saved_LIBS="$LIBS"
   CPPFLAGS="$KTX_CFLAGS $saved_CPPFLAGS"
@@ -2573,6 +2573,8 @@ elif test "$with_ktx" != 'no'; then
       [AC_LANG_PROGRAM([[#include <ktx.h>]],
         [[ktxTexture2 *texture=(ktxTexture2 *) 0;
           ktxBasisParams params={0};
+          params.uastc=KTX_TRUE;  /* not available in libktx 5 */
+          params.compressionLevel=KTX_ETC1S_DEFAULT_COMPRESSION_LEVEL;
           (void) ktxTexture2_CompressBasisEx(texture,&params);
           (void) ktxTexture2_DecodeAstc(texture);
           (void) ktxTexture2_GetTransferFunction_e(texture);]])],
