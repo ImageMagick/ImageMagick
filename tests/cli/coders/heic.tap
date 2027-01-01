@@ -167,9 +167,11 @@ fi
 
 # The colors of a file with premultiplied alpha are divided by the alpha. This
 # file has an image with 8 bits and one with 10 bits. The right half of both is
-# transparent and has some noise, it becomes black.
+# transparent and has some noise, it becomes black. The PPM rounds the samples to
+# 8 bits, the depth option alone does not with Q8-HDRI.
 expected='srgb(200,100,50) srgb(0,0,0) '
-actual=`${MAGICK} "$SRCDIR/premultiplied_alpha.avif" -alpha off -depth 8 \
+actual=`${MAGICK} "$SRCDIR/premultiplied_alpha.avif" -alpha off -depth 8 ppm:- \
+  2>/dev/null | ${MAGICK} ppm:- \
   -format '%[pixel:p{0,0}] %[pixel:p{7,7}] ' info: 2>/dev/null`
 [ "X$actual" = "X$expected$expected" ] && echo "ok" || \
   echo "not ok # premultiplied alpha: $actual"

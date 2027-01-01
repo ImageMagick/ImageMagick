@@ -73,10 +73,14 @@ check_lossless "RGBA round trip is lossless"
 ${MAGICK} ${SRCDIR}/rose.pnm -colorspace gray -depth 8 "$source"
 check_lossless "grayscale round trip is lossless"
 
-# Round to 16-bit samples, the source is otherwise floating-point with HDRI.
-${MAGICK} -size 16x16 -depth 16 gradient:'rgb(1.5%,20.01%,3%)'-white ppm:- | \
-  ${MAGICK} ppm:- "$source"
+# Use a PPM source to get 16-bit integer samples: with HDRI, MIFF stores 16-bit
+# samples as half precision floating-point.
+miff_source=$source
+source=cli-ktx2-source.ppm
+${MAGICK} -size 16x16 -depth 16 gradient:'rgb(1.5%,20.01%,3%)'-white "$source"
 check_lossless "16-bit round trip is lossless"
+rm -f "$source"
+source=$miff_source
 
 ${MAGICK} -size 9x5 xc:red xc:lime xc:blue "$output"
 scenes=`${MAGICK} "$output" -format '%wx%h:%[pixel:p{4,2}] ' info:`

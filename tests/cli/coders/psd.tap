@@ -20,8 +20,9 @@
 . ${srcdir}/tests/common.shi
 echo "1..53"
 
-# Q8 rounds 16-bit gray and the inputs to the Divide test.
+# Q8 rounds 16-bit gray and, without HDRI, the inputs to the Divide test.
 case `${MAGICK} -version | head -n 1` in
+  *" Q8-HDRI "*) fuzz=0.2%; divide=50 ;;
   *" Q8"*) fuzz=0.2%; divide=51 ;;
   *) fuzz=0; divide=50 ;;
 esac

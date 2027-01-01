@@ -52,7 +52,9 @@ check()
 }
 
 ${MAGICK} -size 23x17 gradient:red-blue -depth 16 mpc_rgb.miff
-${MAGICK} -size 23x17 gradient: mpc_gradient.miff
+# The same depth as the red channel, which -channel-fx blends with a mask that
+# it extracts while the write mask is active.
+${MAGICK} -size 23x17 gradient: -depth 16 mpc_gradient.miff
 ${MAGICK} mpc_rgb.miff mpc_gradient.miff -compose CopyAlpha -composite \
   mpc_alpha.miff
 ${MAGICK} mpc_rgb.miff -colorspace CMYK mpc_cmyk.miff
