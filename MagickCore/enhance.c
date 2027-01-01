@@ -86,18 +86,18 @@
 #include "MagickCore/xml-tree-private.h"
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     A u t o G a m m a I m a g e                                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     A u t o G a m m a I m a g e                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  AutoGammaImage() extract the 'mean' from the image and adjust the image
-%  to try make set its gamma appropriately.
+%  AutoGammaImage() extract the 'mean' from the image and adjust the image to try make set its gamma
+%  appropriately.
 %
 %  The format of the AutoGammaImage method is:
 %
@@ -110,29 +110,38 @@
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *exception)
+static MagickBooleanType AutoGammaChannels(Image *image,ExceptionInfo *exception)
 {
   double
     gamma,
-    log_mean,
     mean,
     sans;
 
+  if (GetImageMean(image,&mean,&sans,exception) == MagickFalse)
+    return(MagickFalse);
+  /*
+    No gamma maps a mean of black or white to the midpoint.
+  */
+  if ((mean <= 0.0) || (mean >= (double) QuantumRange))
+    return(MagickTrue);
+  gamma=log(mean*QuantumScale)/log(0.5);
+  return(LevelImage(image,0.0,(double) QuantumRange,gamma,exception));
+}
+
+MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *exception)
+{
   MagickStatusType
     status;
 
   ssize_t
     i;
 
-  log_mean=log(0.5);
   if (image->channel_mask == AllChannels)
     {
       /*
         Apply gamma correction equally across all given channels.
       */
-      (void) GetImageMean(image,&mean,&sans,exception);
-      gamma=log(mean*QuantumScale)/log_mean;
-      return(LevelImage(image,0.0,(double) QuantumRange,gamma,exception));
+      return(AutoGammaChannels(image,exception));
     }
   /*
     Auto-gamma each channel separately.
@@ -147,11 +156,12 @@ MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *except
     PixelTrait traits = GetPixelChannelTraits(image,channel);
     if ((traits & UpdatePixelTrait) == 0)
       continue;
-    channel_mask=SetImageChannelMask(image,(ChannelType) (1UL << i));
-    status=GetImageMean(image,&mean,&sans,exception);
-    gamma=log(mean*QuantumScale)/log_mean;
-    status&=(MagickStatusType) LevelImage(image,0.0,(double) QuantumRange,gamma,
-      exception);
+    /*
+      The mask is by channel, not by offset.
+    */
+    channel_mask=SetImageChannelMask(image,(ChannelType) ((MagickSizeType) 1 <<
+      (MagickSizeType) channel));
+    status=(MagickStatusType) AutoGammaChannels(image,exception);
     (void) SetImageChannelMask(image,channel_mask);
     if (status == MagickFalse)
       break;
@@ -160,18 +170,18 @@ MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *except
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     A u t o L e v e l I m a g e                                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     A u t o L e v e l I m a g e                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  AutoLevelImage() adjusts the levels of a particular image channel by
-%  scaling the minimum and maximum values to the full quantum range.
+%  AutoLevelImage() adjusts the levels of a particular image channel by scaling the minimum and
+%  maximum values to the full quantum range.
 %
 %  The format of the LevelImage method is:
 %
@@ -184,31 +194,30 @@ MagickExport MagickBooleanType AutoGammaImage(Image *image,ExceptionInfo *except
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType AutoLevelImage(Image *image,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType AutoLevelImage(Image *image,ExceptionInfo *exception)
 {
   return(MinMaxStretchImage(image,0.0,0.0,1.0,exception));
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     B r i g h t n e s s C o n t r a s t I m a g e                           %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     B r i g h t n e s s C o n t r a s t I m a g e                                               %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  BrightnessContrastImage() changes the brightness and/or contrast of an
-%  image.  It converts the brightness and contrast parameters into slope and
-%  intercept and calls a polynomial function to apply to the image.
+%  BrightnessContrastImage() changes the brightness and/or contrast of an image.  It converts the
+%  brightness and contrast parameters into slope and intercept and calls a polynomial function to
+%  apply to the image.
 %
 %  The format of the BrightnessContrastImage method is:
 %
-%      MagickBooleanType BrightnessContrastImage(Image *image,
-%        const double brightness,const double contrast,ExceptionInfo *exception)
+%      MagickBooleanType BrightnessContrastImage(Image *image,const double brightness,
+%        const double contrast,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -252,28 +261,26 @@ MagickExport MagickBooleanType BrightnessContrastImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     C L A H E I m a g e                                                     %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     C L A H E I m a g e                                                                         %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  CLAHEImage() is a variant of adaptive histogram equalization in which the
-%  contrast amplification is limited, so as to reduce this problem of noise
-%  amplification.
+%  CLAHEImage() is a variant of adaptive histogram equalization in which the contrast amplification
+%  is limited, so as to reduce this problem of noise amplification.
 %
-%  Adapted from implementation by Karel Zuiderveld, karel@cv.ruu.nl in
-%  "Graphics Gems IV", Academic Press, 1994.
+%  Adapted from implementation by Karel Zuiderveld, karel@cv.ruu.nl in "Graphics Gems IV", Academic
+%  Press, 1994.
 %
 %  The format of the CLAHEImage method is:
 %
-%      MagickBooleanType CLAHEImage(Image *image,const size_t width,
-%        const size_t height,const size_t number_bins,const double clip_limit,
-%        ExceptionInfo *exception)
+%      MagickBooleanType CLAHEImage(Image *image,const size_t width,const size_t height,
+%        const size_t number_bins,const double clip_limit,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -285,8 +292,8 @@ MagickExport MagickBooleanType BrightnessContrastImage(Image *image,
 %
 %    o number_bins: number of bins for histogram ("dynamic range").
 %
-%    o clip_limit: contrast limit for localised changes in contrast. A limit
-%      less than 1 results in standard non-contrast limited AHE.
+%    o clip_limit: contrast limit for localised changes in contrast. A limit less than 1 results in
+%      standard non-contrast limited AHE.
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -299,8 +306,7 @@ typedef struct _RangeInfo
     max;
 } RangeInfo;
 
-static void ClipCLAHEHistogram(const double clip_limit,const size_t number_bins,
-  size_t *histogram)
+static void ClipCLAHEHistogram(const double clip_limit,const size_t number_bins,size_t *histogram)
 {
 #define NumberCLAHEGrays  (65536)
 
@@ -371,9 +377,8 @@ static void ClipCLAHEHistogram(const double clip_limit,const size_t number_bins,
   } while ((cumulative_excess != 0) && (cumulative_excess < previous_excess));
 }
 
-static void GenerateCLAHEHistogram(const RectangleInfo *clahe_info,
-  const RectangleInfo *tile_info,const size_t number_bins,
-  const unsigned short *lut,const unsigned short *pixels,size_t *histogram)
+static void GenerateCLAHEHistogram(const RectangleInfo *clahe_info,const RectangleInfo *tile_info,
+  const size_t number_bins,const unsigned short *lut,const unsigned short *pixels,size_t *histogram)
 {
   const unsigned short
     *p;
@@ -421,10 +426,10 @@ static void InterpolateCLAHE(const RectangleInfo *clahe_info,const size_t *Q12,
     for (x=(ssize_t) tile->width; x > 0; x--)
     {
       intensity=lut[*pixels];
-      *pixels++=(unsigned short) (MagickSafeReciprocal((double) tile->width*
-        tile->height)*(y*((double) x*Q12[intensity]+((double) tile->width-x)*
-        Q22[intensity])+((double) tile->height-y)*((double) x*Q11[intensity]+
-        ((double) tile->width-x)*Q21[intensity])));
+      *pixels++=(unsigned short) (MagickSafeReciprocal((double) tile->width*tile->height)*
+        (y*((double) x*Q12[intensity]+((double) tile->width-x)*Q22[intensity])+
+        ((double) tile->height-y)*((double) x*Q11[intensity]+((double) tile->width-x)*
+        Q21[intensity])));
     }
     pixels+=(clahe_info->width-tile->width);
   }
@@ -433,18 +438,18 @@ static void InterpolateCLAHE(const RectangleInfo *clahe_info,const size_t *Q12,
 static void GenerateCLAHELut(const RangeInfo *range_info,
   const size_t number_bins,unsigned short *lut)
 {
+  size_t
+    delta;
+
   ssize_t
     i;
-
-  unsigned short
-    delta;
 
   /*
     Scale input image [intensity min,max] to [0,number_bins-1].
   */
-  delta=(unsigned short) ((range_info->max-range_info->min)/number_bins+1);
+  delta=(size_t) (range_info->max-range_info->min)/number_bins+1;
   for (i=(ssize_t) range_info->min; i <= (ssize_t) range_info->max; i++)
-    lut[i]=(unsigned short) ((i-range_info->min)/delta);
+    lut[i]=(unsigned short) ((size_t) (i-range_info->min)/delta);
 }
 
 static void MapCLAHEHistogram(const RangeInfo *range_info,
@@ -478,8 +483,11 @@ static MagickBooleanType CLAHE(const RectangleInfo *clahe_info,
   MemoryInfo
     *tile_cache;
 
-  size_t
+  double
     limit,
+    number_pixels;
+
+  size_t
     *tiles;
 
   ssize_t
@@ -505,10 +513,15 @@ static MagickBooleanType CLAHE(const RectangleInfo *clahe_info,
       return(MagickFalse);
     }
   tiles=(size_t *) GetVirtualMemoryBlob(tile_cache);
-  limit=(size_t) (clip_limit*((double) tile_info->width*tile_info->height)/
-    number_bins);
-  if (limit < 1UL)
-    limit=1UL;
+  /*
+    Limit is at least 1; nothing is clipped beyond the pixels in a tile.
+  */
+  number_pixels=(double) tile_info->width*tile_info->height;
+  limit=floor(clip_limit*number_pixels/number_bins);
+  if (!(limit >= 1.0))  /* also rejects a NaN limit */
+    limit=1.0;
+  if (limit > number_pixels)
+    limit=number_pixels;
   /*
     Generate greylevel mappings for each tile.
   */
@@ -526,9 +539,8 @@ static MagickBooleanType CLAHE(const RectangleInfo *clahe_info,
 
       histogram=tiles+((ssize_t) number_bins*(y*clahe_info->x+x));
       GenerateCLAHEHistogram(clahe_info,tile_info,number_bins,lut,p,histogram);
-      ClipCLAHEHistogram((double) limit,number_bins,histogram);
-      MapCLAHEHistogram(range_info,number_bins,tile_info->width*
-        tile_info->height,histogram);
+      ClipCLAHEHistogram(limit,number_bins,histogram);
+      MapCLAHEHistogram(range_info,number_bins,tile_info->width*tile_info->height,histogram);
       p+=(ptrdiff_t) tile_info->width;
     }
     p+=CastDoubleToPtrdiffT((double) clahe_info->width*(tile_info->height-1));
@@ -604,9 +616,8 @@ static MagickBooleanType CLAHE(const RectangleInfo *clahe_info,
       Q22=(double) number_bins*(tile.y*clahe_info->x+offset.x);
       Q11=(double) number_bins*(offset.y*clahe_info->x+tile.x);
       Q21=(double) number_bins*(offset.y*clahe_info->x+offset.x);
-      InterpolateCLAHE(clahe_info,tiles+CastDoubleToPtrdiffT(Q12),
-        tiles+CastDoubleToPtrdiffT(Q22),tiles+CastDoubleToPtrdiffT(Q11),
-        tiles+CastDoubleToPtrdiffT(Q21),&tile,lut,p);
+      InterpolateCLAHE(clahe_info,tiles+CastDoubleToPtrdiffT(Q12),tiles+CastDoubleToPtrdiffT(Q22),
+        tiles+CastDoubleToPtrdiffT(Q11),tiles+CastDoubleToPtrdiffT(Q21),&tile,lut,p);
       p+=(ptrdiff_t) tile.width;
     }
     p+=CastDoubleToPtrdiffT((double) clahe_info->width*(tile.height-1));
@@ -616,9 +627,8 @@ static MagickBooleanType CLAHE(const RectangleInfo *clahe_info,
   return(MagickTrue);
 }
 
-MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
-  const size_t height,const size_t number_bins,const double clip_limit,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,const size_t height,
+  const size_t number_bins,const double clip_limit,ExceptionInfo *exception)
 {
 #define CLAHEImageTag  "CLAHE/Image"
 
@@ -682,11 +692,9 @@ MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
   clahe_info.height=(size_t) ((ssize_t) image->rows+tile_info.y);
   clahe_info.x=(ssize_t) (clahe_info.width/tile_info.width);
   clahe_info.y=(ssize_t) (clahe_info.height/tile_info.height);
-  pixel_cache=AcquireVirtualMemory(clahe_info.width,clahe_info.height*
-    sizeof(*pixels));
+  pixel_cache=AcquireVirtualMemory(clahe_info.width,clahe_info.height*sizeof(*pixels));
   if (pixel_cache == (MemoryInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   pixels=(unsigned short *) GetVirtualMemoryBlob(pixel_cache);
   colorspace=image->colorspace;
   if (TransformImageColorspace(image,LabColorspace,exception) == MagickFalse)
@@ -729,18 +737,20 @@ MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
           proceed;
 
         progress++;
-        proceed=SetImageProgress(image,CLAHEImageTag,progress,2*
-          GetPixelChannels(image));
+        proceed=SetImageProgress(image,CLAHEImageTag,progress,clahe_info.height+image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
   }
   image_view=DestroyCacheView(image_view);
-  status=CLAHE(&clahe_info,&tile_info,&range_info,number_bins == 0 ?
-    (size_t) 128 : MagickMin(number_bins,256),clip_limit,pixels);
-  if (status == MagickFalse)
-    (void) ThrowMagickException(exception,GetMagickModule(),
-      ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+  if (status != MagickFalse)
+    {
+      status=CLAHE(&clahe_info,&tile_info,&range_info,number_bins == 0 ?
+        (size_t) 128 : MagickMin(number_bins,256),clip_limit,pixels);
+      if (status == MagickFalse)
+        (void) ThrowMagickException(exception,GetMagickModule(),
+          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+    }
   /*
     Push CLAHE pixels to CLAHE image.
   */
@@ -768,8 +778,7 @@ MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
       q[0]=ScaleShortToQuantum(pixels[n++]);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
-    n+=(size_t) ((ssize_t) clahe_info.width-(ssize_t) image->columns-
-      (tile_info.x/2));
+    n+=(size_t) ((ssize_t) clahe_info.width-(ssize_t) image->columns-(tile_info.x/2));
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
@@ -778,8 +787,7 @@ MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
           proceed;
 
         progress++;
-        proceed=SetImageProgress(image,CLAHEImageTag,progress,2*
-          GetPixelChannels(image));
+        proceed=SetImageProgress(image,CLAHEImageTag,progress,clahe_info.height+image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -792,33 +800,30 @@ MagickExport MagickBooleanType CLAHEImage(Image *image,const size_t width,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     C l u t I m a g e                                                       %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     C l u t I m a g e                                                                           %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ClutImage() replaces each color value in the given image, by using it as an
-%  index to lookup a replacement color value in a Color Look UP Table in the
-%  form of an image.  The values are extracted along a diagonal of the CLUT
-%  image so either a horizontal or vertical gradient image can be used.
+%  ClutImage() replaces each color value in the given image, by using it as an index to lookup a
+%  replacement color value in a Color Look UP Table in the form of an image.  The values are
+%  extracted along a diagonal of the CLUT image so either a horizontal or vertical gradient image
+%  can be used.
 %
-%  Typically this is used to either re-color a gray-scale image according to a
-%  color gradient in the CLUT image, or to perform a freeform histogram
-%  (level) adjustment according to the (typically gray-scale) gradient in the
-%  CLUT image.
+%  Typically this is used to either re-color a gray-scale image according to a color gradient in the
+%  CLUT image, or to perform a freeform histogram (level) adjustment according to the (typically
+%  gray-scale) gradient in the CLUT image.
 %
-%  When the 'channel' mask includes the matte/alpha transparency channel but
-%  one image has no such channel it is assumed that image is a simple
-%  gray-scale image that will effect the alpha channel values, either for
-%  gray-scale coloring (with transparent or semi-transparent colors), or
-%  a histogram adjustment of existing alpha channel values.   If both images
-%  have matte channels, direct and normal indexing is applied, which is rarely
-%  used.
+%  When the 'channel' mask includes the matte/alpha transparency channel but one image has no such
+%  channel it is assumed that image is a simple gray-scale image that will effect the alpha channel
+%  values, either for gray-scale coloring (with transparent or semi-transparent colors), or a
+%  histogram adjustment of existing alpha channel values.   If both images have matte channels,
+%  direct and normal indexing is applied, which is rarely used.
 %
 %  The format of the ClutImage method is:
 %
@@ -872,8 +877,7 @@ MagickExport MagickBooleanType ClutImage(Image *image,const Image *clut_image,
     (void) SetImageColorspace(image,sRGBColorspace,exception);
   clut_map=(PixelInfo *) AcquireQuantumMemory(MaxMap+1UL,sizeof(*clut_map));
   if (clut_map == (PixelInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   /*
     Clut image.
   */
@@ -924,24 +928,19 @@ MagickExport MagickBooleanType ClutImage(Image *image,const Image *clut_image,
       GetPixelInfoPixel(image,q,&pixel);
       traits=GetPixelChannelTraits(image,RedPixelChannel);
       if ((traits & UpdatePixelTrait) != 0)
-        pixel.red=clut_map[ScaleQuantumToMap(ClampToQuantum(
-          pixel.red))].red;
+        pixel.red=clut_map[ScaleQuantumToMap(ClampToQuantum(pixel.red))].red;
       traits=GetPixelChannelTraits(image,GreenPixelChannel);
       if ((traits & UpdatePixelTrait) != 0)
-        pixel.green=clut_map[ScaleQuantumToMap(ClampToQuantum(
-          pixel.green))].green;
+        pixel.green=clut_map[ScaleQuantumToMap(ClampToQuantum(pixel.green))].green;
       traits=GetPixelChannelTraits(image,BluePixelChannel);
       if ((traits & UpdatePixelTrait) != 0)
-        pixel.blue=clut_map[ScaleQuantumToMap(ClampToQuantum(
-          pixel.blue))].blue;
+        pixel.blue=clut_map[ScaleQuantumToMap(ClampToQuantum(pixel.blue))].blue;
       traits=GetPixelChannelTraits(image,BlackPixelChannel);
       if ((traits & UpdatePixelTrait) != 0)
-        pixel.black=clut_map[ScaleQuantumToMap(ClampToQuantum(
-          pixel.black))].black;
+        pixel.black=clut_map[ScaleQuantumToMap(ClampToQuantum(pixel.black))].black;
       traits=GetPixelChannelTraits(image,AlphaPixelChannel);
       if ((traits & UpdatePixelTrait) != 0)
-        pixel.alpha=clut_map[ScaleQuantumToMap(ClampToQuantum(
-          pixel.alpha))].alpha;
+        pixel.alpha=clut_map[ScaleQuantumToMap(ClampToQuantum(pixel.alpha))].alpha;
       SetPixelViaPixelInfo(image,&pixel,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -970,19 +969,19 @@ MagickExport MagickBooleanType ClutImage(Image *image,const Image *clut_image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     C o l o r D e c i s i o n L i s t I m a g e                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     C o l o r D e c i s i o n L i s t I m a g e                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ColorDecisionListImage() accepts a lightweight Color Correction Collection
-%  (CCC) file which solely contains one or more color corrections and applies
-%  the correction to the image.  Here is a sample CCC file:
+%  ColorDecisionListImage() accepts a lightweight Color Correction Collection (CCC) file which
+%  solely contains one or more color corrections and applies the correction to the image.  Here is a
+%  sample CCC file:
 %
 %    <ColorCorrectionCollection xmlns="urn:ASC:CDL:v1.2">
 %          <ColorCorrection id="cc03345">
@@ -997,8 +996,8 @@ MagickExport MagickBooleanType ClutImage(Image *image,const Image *clut_image,
 %          </ColorCorrection>
 %    </ColorCorrectionCollection>
 %
-%  which includes the slop, offset, and power for each of the RGB channels
-%  as well as the saturation.
+%  which includes the slop, offset, and power for each of the RGB channels as well as the
+%  saturation.
 %
 %  The format of the ColorDecisionListImage method is:
 %
@@ -1031,6 +1030,14 @@ static inline void ApplyColorDecisionList(const PixelInfo *cdl_map,
   *red=(double) ClampToQuantum(luma+saturation*(*red-luma));
   *green=(double) ClampToQuantum(luma+saturation*(*green-luma));
   *blue=(double) ClampToQuantum(luma+saturation*(*blue-luma));
+}
+
+static inline double ColorDecisionListPower(const double value,const double power)
+{
+  /*
+    The ASC CDL clamps negative values to zero before the power is applied.
+  */
+  return(pow(value < 0.0 ? 0.0 : value,power));
 }
 
 MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
@@ -1146,14 +1153,12 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
               }
               case 1:
               {
-                color_correction.green.slope=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.green.slope=StringToDouble(token,(char **) NULL);
                 break;
               }
               case 2:
               {
-                color_correction.blue.slope=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.blue.slope=StringToDouble(token,(char **) NULL);
                 break;
               }
             }
@@ -1173,20 +1178,17 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
             {
               case 0:
               {
-                color_correction.red.offset=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.red.offset=StringToDouble(token,(char **) NULL);
                 break;
               }
               case 1:
               {
-                color_correction.green.offset=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.green.offset=StringToDouble(token,(char **) NULL);
                 break;
               }
               case 2:
               {
-                color_correction.blue.offset=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.blue.offset=StringToDouble(token,(char **) NULL);
                 break;
               }
             }
@@ -1211,14 +1213,12 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
               }
               case 1:
               {
-                color_correction.green.power=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.green.power=StringToDouble(token,(char **) NULL);
                 break;
               }
               case 2:
               {
-                color_correction.blue.power=StringToDouble(token,
-                  (char **) NULL);
+                color_correction.blue.power=StringToDouble(token,(char **) NULL);
                 break;
               }
             }
@@ -1245,8 +1245,7 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
   ccc=DestroyXMLTree(ccc);
   if (image->debug != MagickFalse)
     {
-      (void) LogMagickEvent(TransformEvent,GetMagickModule(),
-        "  Color Correction Collection:");
+      (void) LogMagickEvent(TransformEvent,GetMagickModule(),"  Color Correction Collection:");
       (void) LogMagickEvent(TransformEvent,GetMagickModule(),
         "  color_correction.red.slope: %g",color_correction.red.slope);
       (void) LogMagickEvent(TransformEvent,GetMagickModule(),
@@ -1270,18 +1269,17 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
     }
   cdl_map=(PixelInfo *) AcquireQuantumMemory(MaxMap+1UL,sizeof(*cdl_map));
   if (cdl_map == (PixelInfo *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   for (i=0; i <= (ssize_t) MaxMap; i++)
   {
     cdl_map[i].red=(double) ScaleMapToQuantum((double)
-      (MaxMap*(pow(color_correction.red.slope*i/MaxMap+
+      (MaxMap*(ColorDecisionListPower(color_correction.red.slope*i/MaxMap+
       color_correction.red.offset,color_correction.red.power))));
     cdl_map[i].green=(double) ScaleMapToQuantum((double)
-      (MaxMap*(pow(color_correction.green.slope*i/MaxMap+
+      (MaxMap*(ColorDecisionListPower(color_correction.green.slope*i/MaxMap+
       color_correction.green.offset,color_correction.green.power))));
     cdl_map[i].blue=(double) ScaleMapToQuantum((double)
-      (MaxMap*(pow(color_correction.blue.slope*i/MaxMap+
+      (MaxMap*(ColorDecisionListPower(color_correction.blue.slope*i/MaxMap+
       color_correction.blue.offset,color_correction.blue.power))));
   }
   if (IsGrayColorspace(image->colorspace) != MagickFalse)
@@ -1292,9 +1290,8 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
         Apply transfer function to colormap.
       */
       for (i=0; i < (ssize_t) image->colors; i++)
-        ApplyColorDecisionList(cdl_map,color_correction.saturation,
-          &image->colormap[i].red,&image->colormap[i].green,
-          &image->colormap[i].blue);
+        ApplyColorDecisionList(cdl_map,color_correction.saturation,&image->colormap[i].red,
+          &image->colormap[i].green,&image->colormap[i].blue);
       cdl_map=(PixelInfo *) RelinquishMagickMemory(cdl_map);
       (void) SyncImage(image, exception);
       return(MagickTrue);
@@ -1335,8 +1332,7 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
       red=(double) GetPixelRed(image,q);
       green=(double) GetPixelGreen(image,q);
       blue=(double) GetPixelBlue(image,q);
-      ApplyColorDecisionList(cdl_map,color_correction.saturation,&red,&green,
-        &blue);
+      ApplyColorDecisionList(cdl_map,color_correction.saturation,&red,&green,&blue);
       SetPixelRed(image,(Quantum) red,q);
       SetPixelGreen(image,(Quantum) green,q);
       SetPixelBlue(image,(Quantum) blue,q);
@@ -1353,8 +1349,7 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ColorDecisionListCorrectImageTag,
-          progress,image->rows);
+        proceed=SetImageProgress(image,ColorDecisionListCorrectImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -1365,24 +1360,24 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     C o n t r a s t I m a g e                                               %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     C o n t r a s t I m a g e                                                                   %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ContrastImage() enhances the intensity differences between the lighter and
-%  darker elements of the image.  Set sharpen to a MagickTrue to increase the
-%  image contrast otherwise the contrast is reduced.
+%  ContrastImage() enhances the intensity differences between the lighter and darker elements of the
+%  image.  Set sharpen to a MagickTrue to increase the image contrast otherwise the contrast is
+%  reduced.
 %
 %  The format of the ContrastImage method is:
 %
-%      MagickBooleanType ContrastImage(Image *image,
-%        const MagickBooleanType sharpen,ExceptionInfo *exception)
+%      MagickBooleanType ContrastImage(Image *image,const MagickBooleanType sharpen,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -1394,8 +1389,7 @@ MagickExport MagickBooleanType ColorDecisionListImage(Image *image,
 %
 */
 
-static inline void Contrast(const int sign,double *red,double *green,
-  double *blue)
+static inline void Contrast(const int sign,double *red,double *green,double *blue)
 {
   double
     brightness = 0.0,
@@ -1406,8 +1400,7 @@ static inline void Contrast(const int sign,double *red,double *green,
     Enhance contrast: dark color become darker, light color become lighter.
   */
   ConvertRGBToHSB(*red,*green,*blue,&hue,&saturation,&brightness);
-  brightness+=0.5*sign*(0.5*(sin((double) (MagickPI*(brightness-0.5)))+1.0)-
-    brightness);
+  brightness+=0.5*sign*(0.5*(sin((double) (MagickPI*(brightness-0.5)))+1.0)-brightness);
   if (brightness > 1.0)
     brightness=1.0;
   else
@@ -1532,27 +1525,26 @@ MagickExport MagickBooleanType ContrastImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     C o n t r a s t S t r e t c h I m a g e                                 %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     C o n t r a s t S t r e t c h I m a g e                                                     %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ContrastStretchImage() is a simple image enhancement technique that attempts
-%  to improve the contrast in an image by 'stretching' the range of intensity
-%  values it contains to span a desired range of values. It differs from the
-%  more sophisticated histogram equalization in that it can only apply a
-%  linear scaling function to the image pixel values.  As a result the
-%  'enhancement' is less harsh.
+%  ContrastStretchImage() is a simple image enhancement technique that attempts to improve the
+%  contrast in an image by 'stretching' the range of intensity values it contains to span a desired
+%  range of values. It differs from the more sophisticated histogram equalization in that it can
+%  only apply a linear scaling function to the image pixel values.  As a result the 'enhancement' is
+%  less harsh.
 %
 %  The format of the ContrastStretchImage method is:
 %
-%      MagickBooleanType ContrastStretchImage(Image *image,
-%        const char *levels,ExceptionInfo *exception)
+%      MagickBooleanType ContrastStretchImage(Image *image,const char *levels,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -1562,8 +1554,8 @@ MagickExport MagickBooleanType ContrastImage(Image *image,
 %
 %    o white_point: the white point.
 %
-%    o levels: Specify the levels where the black and white points have the
-%      range of 0 to number-of-pixels (e.g. 1%, 10x90%, etc.).
+%    o levels: Specify the levels where the black and white points have the range of 0 to
+%      number-of-pixels (e.g. 1%, 10x90%, etc.).
 %
 %    o exception: return any errors or warnings in this structure.
 %
@@ -1614,10 +1606,8 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
     (void) SetImageColorspace(image,GRAYColorspace,exception);
   black=(Quantum *) AcquireQuantumMemory(MaxPixelChannels,sizeof(*black));
   white=(Quantum *) AcquireQuantumMemory(MaxPixelChannels,sizeof(*white));
-  stretch_map=(Quantum *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*
-    sizeof(*stretch_map));
-  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*
-    sizeof(*histogram));
+  stretch_map=(Quantum *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*sizeof(*stretch_map));
+  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*sizeof(*histogram));
   if ((black == (Quantum *) NULL) || (white == (Quantum *) NULL) ||
       (stretch_map == (Quantum *) NULL) || (histogram == (double *) NULL))
     {
@@ -1629,15 +1619,13 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
         white=(Quantum *) RelinquishMagickMemory(white);
       if (black != (Quantum *) NULL)
         black=(Quantum *) RelinquishMagickMemory(black);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
   /*
     Form histogram.
   */
   status=MagickTrue;
-  (void) memset(histogram,0,(MaxMap+1)*GetPixelChannels(image)*
-    sizeof(*histogram));
+  (void) memset(histogram,0,(MaxMap+1)*GetPixelChannels(image)*sizeof(*histogram));
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -1665,8 +1653,7 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
       {
         if (image->channel_mask != AllChannels)
           pixel=(double) p[i];
-        histogram[GetPixelChannels(image)*ScaleQuantumToMap(
-          ClampToQuantum(pixel))+(size_t) i]++;
+        histogram[GetPixelChannels(image)*ScaleQuantumToMap(ClampToQuantum(pixel))+(size_t) i]++;
       }
       p+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -1706,8 +1693,7 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
   /*
     Stretch the histogram to create the stretched image mapping.
   */
-  (void) memset(stretch_map,0,(MaxMap+1)*GetPixelChannels(image)*
-    sizeof(*stretch_map));
+  (void) memset(stretch_map,0,(MaxMap+1)*GetPixelChannels(image)*sizeof(*stretch_map));
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
     ssize_t
@@ -1743,37 +1729,36 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
         if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
           {
             i=GetPixelChannelOffset(image,RedPixelChannel);
-            image->colormap[j].red=(MagickRealType) stretch_map[
-              GetPixelChannels(image)*ScaleQuantumToMap(ClampToQuantum(
-              image->colormap[j].red))+(size_t) i];
+            if (black[i] != white[i])
+              image->colormap[j].red=(MagickRealType) stretch_map[GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].red))+(size_t) i];
           }
         if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
           {
             i=GetPixelChannelOffset(image,GreenPixelChannel);
-            image->colormap[j].green=(MagickRealType) stretch_map[
-              GetPixelChannels(image)*ScaleQuantumToMap(ClampToQuantum(
-              image->colormap[j].green))+(size_t) i];
+            if (black[i] != white[i])
+              image->colormap[j].green=(MagickRealType) stretch_map[GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].green))+(size_t) i];
           }
         if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
           {
             i=GetPixelChannelOffset(image,BluePixelChannel);
-            image->colormap[j].blue=(MagickRealType) stretch_map[
-              GetPixelChannels(image)*ScaleQuantumToMap(ClampToQuantum(
-              image->colormap[j].blue))+(size_t) i];
+            if (black[i] != white[i])
+              image->colormap[j].blue=(MagickRealType) stretch_map[GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].blue))+(size_t) i];
           }
         if ((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0)
           {
             i=GetPixelChannelOffset(image,AlphaPixelChannel);
-            image->colormap[j].alpha=(MagickRealType) stretch_map[
-              GetPixelChannels(image)*ScaleQuantumToMap(ClampToQuantum(
-              image->colormap[j].alpha))+(size_t) i];
+            if (black[i] != white[i])
+              image->colormap[j].alpha=(MagickRealType) stretch_map[GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].alpha))+(size_t) i];
           }
       }
     }
   /*
     Stretch-contrast image.
   */
-  status=MagickTrue;
   progress=0;
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -1825,18 +1810,15 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,ContrastStretchImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,ContrastStretchImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
   }
   image_view=DestroyCacheView(image_view);
-  (void) FormatLocaleString(property,MagickPathExtent,"%gx%g%%",100.0*
-    QuantumScale*GetPixelIntensity(image,black),100.0*QuantumScale*
-    GetPixelIntensity(image,white));
-  (void) SetImageProperty(image,"histogram:contrast-stretch",property,
-    exception);
+  (void) FormatLocaleString(property,MagickPathExtent,"%gx%g%%",100.0*QuantumScale*
+    GetPixelIntensity(image,black),100.0*QuantumScale*GetPixelIntensity(image,white));
+  (void) SetImageProperty(image,"histogram:contrast-stretch",property,exception);
   white=(Quantum *) RelinquishMagickMemory(white);
   black=(Quantum *) RelinquishMagickMemory(black);
   stretch_map=(Quantum *) RelinquishMagickMemory(stretch_map);
@@ -1844,18 +1826,17 @@ MagickExport MagickBooleanType ContrastStretchImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     E n h a n c e I m a g e                                                 %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     E n h a n c e I m a g e                                                                     %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  EnhanceImage() applies a digital filter that improves the quality of a
-%  noisy image.
+%  EnhanceImage() applies a digital filter that improves the quality of a noisy image.
 %
 %  The format of the EnhanceImage method is:
 %
@@ -1923,8 +1904,7 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   assert(exception != (ExceptionInfo *) NULL);
   assert(exception->signature == MagickCoreSignature);
-  enhance_image=CloneImage(image,0,0,MagickTrue,
-    exception);
+  enhance_image=CloneImage(image,0,0,MagickTrue,exception);
   if (enhance_image == (Image *) NULL)
     return((Image *) NULL);
   if (SetImageStorageClass(enhance_image,DirectClass,exception) == MagickFalse)
@@ -1963,8 +1943,7 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
     if (status == MagickFalse)
       continue;
     p=GetCacheViewVirtualPixels(image_view,-2,y-2,image->columns+4,5,exception);
-    q=QueueCacheViewAuthenticPixels(enhance_view,0,y,enhance_image->columns,1,
-      exception);
+    q=QueueCacheViewAuthenticPixels(enhance_view,0,y,enhance_image->columns,1,exception);
     if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
       {
         status=MagickFalse;
@@ -1987,6 +1966,7 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
         *magick_restrict r;
 
       GetPixelInfo(image,&aggregate);
+      aggregate.alpha=0.0;  /* GetPixelInfo() defaults to opaque */
       total_weight=0.0;
       GetPixelInfoPixel(image,p+center,&pixel);
       r=p;
@@ -2006,11 +1986,11 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
         EnhancePixel(8.0); EnhancePixel(5.0);
       if (total_weight > MagickEpsilon)
         {
-          pixel.red=((aggregate.red+total_weight/2.0)/total_weight);
-          pixel.green=((aggregate.green+total_weight/2.0)/total_weight);
-          pixel.blue=((aggregate.blue+total_weight/2.0)/total_weight);
-          pixel.black=((aggregate.black+total_weight/2.0)/total_weight);
-          pixel.alpha=((aggregate.alpha+total_weight/2.0)/total_weight);
+          pixel.red=aggregate.red/total_weight;
+          pixel.green=aggregate.green/total_weight;
+          pixel.blue=aggregate.blue/total_weight;
+          pixel.black=aggregate.black/total_weight;
+          pixel.alpha=aggregate.alpha/total_weight;
         }
       SetPixelViaPixelInfo(enhance_image,&pixel,q);
       p+=(ptrdiff_t) GetPixelChannels(image);
@@ -2040,15 +2020,15 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     E q u a l i z e I m a g e                                               %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     E q u a l i z e I m a g e                                                                   %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  EqualizeImage() applies a histogram equalization to the image.
 %
@@ -2063,8 +2043,7 @@ MagickExport Image *EnhanceImage(const Image *image,ExceptionInfo *exception)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType EqualizeImage(Image *image,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType EqualizeImage(Image *image,ExceptionInfo *exception)
 {
 #define EqualizeImageTag  "Equalize/Image"
 
@@ -2101,10 +2080,8 @@ MagickExport MagickBooleanType EqualizeImage(Image *image,
 #endif
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  equalize_map=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*
-    sizeof(*equalize_map));
-  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*
-    sizeof(*histogram));
+  equalize_map=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*sizeof(*equalize_map));
+  histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*sizeof(*histogram));
   map=(double *) AcquireQuantumMemory(MaxMap+1UL,MaxPixelChannels*sizeof(*map));
   if ((equalize_map == (double *) NULL) || (histogram == (double *) NULL) ||
       (map == (double *) NULL))
@@ -2115,15 +2092,13 @@ MagickExport MagickBooleanType EqualizeImage(Image *image,
         histogram=(double *) RelinquishMagickMemory(histogram);
       if (equalize_map != (double *) NULL)
         equalize_map=(double *) RelinquishMagickMemory(equalize_map);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
   /*
     Form histogram.
   */
   status=MagickTrue;
-  (void) memset(histogram,0,(MaxMap+1)*GetPixelChannels(image)*
-    sizeof(*histogram));
+  (void) memset(histogram,0,(MaxMap+1)*GetPixelChannels(image)*sizeof(*histogram));
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
   {
@@ -2176,10 +2151,9 @@ MagickExport MagickBooleanType EqualizeImage(Image *image,
       map[(ssize_t) GetPixelChannels(image)*j+i]=intensity;
     }
   }
-  (void) memset(equalize_map,0,(MaxMap+1)*GetPixelChannels(image)*
-    sizeof(*equalize_map));
-  (void) memset(black,0,sizeof(*black));
-  (void) memset(white,0,sizeof(*white));
+  (void) memset(equalize_map,0,(MaxMap+1)*GetPixelChannels(image)*sizeof(*equalize_map));
+  (void) memset(black,0,sizeof(black));
+  (void) memset(white,0,sizeof(white));
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
   {
     ssize_t
@@ -2207,39 +2181,31 @@ MagickExport MagickBooleanType EqualizeImage(Image *image,
       {
         if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
           {
-            PixelChannel channel = GetPixelChannelChannel(image,
-              RedPixelChannel);
-            if (black[channel] != white[channel])
-              image->colormap[j].red=equalize_map[(ssize_t)
-                GetPixelChannels(image)*ScaleQuantumToMap(
-                ClampToQuantum(image->colormap[j].red))+channel];
+            i=GetPixelChannelOffset(image,RedPixelChannel);
+            if (black[i] != white[i])
+              image->colormap[j].red=equalize_map[(ssize_t) GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].red))+i];
           }
         if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
           {
-            PixelChannel channel = GetPixelChannelChannel(image,
-              GreenPixelChannel);
-            if (black[channel] != white[channel])
-              image->colormap[j].green=equalize_map[(ssize_t)
-                GetPixelChannels(image)*ScaleQuantumToMap(
-                ClampToQuantum(image->colormap[j].green))+channel];
+            i=GetPixelChannelOffset(image,GreenPixelChannel);
+            if (black[i] != white[i])
+              image->colormap[j].green=equalize_map[(ssize_t) GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].green))+i];
           }
         if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
           {
-            PixelChannel channel = GetPixelChannelChannel(image,
-              BluePixelChannel);
-            if (black[channel] != white[channel])
-              image->colormap[j].blue=equalize_map[(ssize_t)
-                GetPixelChannels(image)*ScaleQuantumToMap(
-                ClampToQuantum(image->colormap[j].blue))+channel];
+            i=GetPixelChannelOffset(image,BluePixelChannel);
+            if (black[i] != white[i])
+              image->colormap[j].blue=equalize_map[(ssize_t) GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].blue))+i];
           }
         if ((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0)
           {
-            PixelChannel channel = GetPixelChannelChannel(image,
-              AlphaPixelChannel);
-            if (black[channel] != white[channel])
-              image->colormap[j].alpha=equalize_map[(ssize_t)
-                GetPixelChannels(image)*ScaleQuantumToMap(
-                ClampToQuantum(image->colormap[j].alpha))+channel];
+            i=GetPixelChannelOffset(image,AlphaPixelChannel);
+            if (black[i] != white[i])
+              image->colormap[j].alpha=equalize_map[(ssize_t) GetPixelChannels(image)*
+                ScaleQuantumToMap(ClampToQuantum(image->colormap[j].alpha))+i];
           }
       }
     }
@@ -2306,29 +2272,26 @@ MagickExport MagickBooleanType EqualizeImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     G a m m a I m a g e                                                     %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     G a m m a I m a g e                                                                         %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GammaImage() gamma-corrects a particular image channel.  The same
-%  image viewed on different devices will have perceptual differences in the
-%  way the image's intensities are represented on the screen.  Specify
-%  individual gamma levels for the red, green, and blue channels, or adjust
-%  all three with the gamma parameter.  Values typically range from 0.8 to 2.3.
+%  GammaImage() gamma-corrects a particular image channel.  The same image viewed on different
+%  devices will have perceptual differences in the way the image's intensities are represented on
+%  the screen.  Specify individual gamma levels for the red, green, and blue channels, or adjust all
+%  three with the gamma parameter.  Values typically range from 0.8 to 2.3.
 %
-%  You can also reduce the influence of a particular channel with a gamma
-%  value of 0.
+%  You can also reduce the influence of a particular channel with a gamma value of 0.
 %
 %  The format of the GammaImage method is:
 %
-%      MagickBooleanType GammaImage(Image *image,const double gamma,
-%        ExceptionInfo *exception)
+%      MagickBooleanType GammaImage(Image *image,const double gamma,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -2345,8 +2308,7 @@ static inline double gamma_pow(const double value,const double gamma)
   return(value < 0.0 ? value : pow(value,gamma));
 }
 
-MagickExport MagickBooleanType GammaImage(Image *image,const double gamma,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType GammaImage(Image *image,const double gamma,ExceptionInfo *exception)
 {
 #define GammaImageTag  "Gamma/Image"
 
@@ -2379,8 +2341,7 @@ MagickExport MagickBooleanType GammaImage(Image *image,const double gamma,
     return(MagickTrue);
   gamma_map=(Quantum *) AcquireQuantumMemory(MaxMap+1UL,sizeof(*gamma_map));
   if (gamma_map == (Quantum *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   (void) memset(gamma_map,0,(MaxMap+1)*sizeof(*gamma_map));
   if (gamma != 0.0)
     for (i=0; i <= (ssize_t) MaxMap; i++)
@@ -2442,8 +2403,7 @@ MagickExport MagickBooleanType GammaImage(Image *image,const double gamma,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        q[j]=gamma_map[ScaleQuantumToMap(ClampToQuantum((MagickRealType)
-          q[j]))];
+        q[j]=gamma_map[ScaleQuantumToMap(ClampToQuantum((MagickRealType) q[j]))];
       }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -2471,22 +2431,22 @@ MagickExport MagickBooleanType GammaImage(Image *image,const double gamma,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     G r a y s c a l e I m a g e                                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     G r a y s c a l e I m a g e                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  GrayscaleImage() converts the image to grayscale.
 %
 %  The format of the GrayscaleImage method is:
 %
-%      MagickBooleanType GrayscaleImage(Image *image,
-%        const PixelIntensityMethod method ,ExceptionInfo *exception)
+%      MagickBooleanType GrayscaleImage(Image *image,const PixelIntensityMethod method ,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -2588,8 +2548,7 @@ MagickExport MagickBooleanType GrayscaleImage(Image *image,
         }
         case LightnessPixelIntensityMethod:
         {
-          intensity=(MagickMin(MagickMin(red,green),blue)+
-            MagickMax(MagickMax(red,green),blue))/2.0;
+          intensity=(MagickMin(MagickMin(red,green),blue)+MagickMax(MagickMax(red,green),blue))/2.0;
           break;
         }
         case MSPixelIntensityMethod:
@@ -2657,8 +2616,7 @@ MagickExport MagickBooleanType GrayscaleImage(Image *image,
         }
         case RMSPixelIntensityMethod:
         {
-          intensity=(MagickRealType) (sqrt((double) red*red+green*green+
-            blue*blue)/sqrt(3.0));
+          intensity=(MagickRealType) (sqrt((double) red*red+green*green+blue*blue)/sqrt(3.0));
           break;
         }
       }
@@ -2684,33 +2642,32 @@ MagickExport MagickBooleanType GrayscaleImage(Image *image,
   image_view=DestroyCacheView(image_view);
   image->intensity=method;
   image->type=GrayscaleType;
-  if ((method == Rec601LuminancePixelIntensityMethod) ||
-      (method == Rec709LuminancePixelIntensityMethod))
-    return(SetImageColorspace(image,LinearGRAYColorspace,exception));
-  return(SetImageColorspace(image,GRAYColorspace,exception));
+  if (SetImageColorspace(image,(method == Rec601LuminancePixelIntensityMethod) ||
+        (method == Rec709LuminancePixelIntensityMethod) ? LinearGRAYColorspace : GRAYColorspace,
+        exception) == MagickFalse)
+    status=MagickFalse;
+  return(status);
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     H a l d C l u t I m a g e                                               %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     H a l d C l u t I m a g e                                                                   %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  HaldClutImage() applies a Hald color lookup table to the image.  A Hald
-%  color lookup table is a 3-dimensional color cube mapped to 2 dimensions.
-%  Create it with the HALD coder.  You can apply any color transformation to
-%  the Hald image and then use this method to apply the transform to the
+%  HaldClutImage() applies a Hald color lookup table to the image.  A Hald color lookup table is a
+%  3-dimensional color cube mapped to 2 dimensions.  Create it with the HALD coder.  You can apply
+%  any color transformation to the Hald image and then use this method to apply the transform to the
 %  image.
 %
 %  The format of the HaldClutImage method is:
 %
-%      MagickBooleanType HaldClutImage(Image *image,Image *hald_image,
-%        ExceptionInfo *exception)
+%      MagickBooleanType HaldClutImage(Image *image,Image *hald_image,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -2775,8 +2732,7 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
   */
   status=MagickTrue;
   progress=0;
-  length=(size_t) MagickMin((MagickRealType) hald_image->columns,
-    (MagickRealType) hald_image->rows);
+  length=(size_t) MagickMin((MagickRealType) hald_image->columns,(MagickRealType) hald_image->rows);
   for (level=2; (level*level*level) < length; level++) ;
   level*=level;
   cube_size=level*level;
@@ -2790,6 +2746,9 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
 #endif
   for (y=0; y < (ssize_t) image->rows; y++)
   {
+    MagickBooleanType
+      sync;
+
     Quantum
       *magick_restrict q;
 
@@ -2804,6 +2763,7 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
         status=MagickFalse;
         continue;
       }
+    sync=MagickTrue;
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       double
@@ -2827,35 +2787,32 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
       point.x-=floor(point.x);
       point.y-=floor(point.y);
       point.z-=floor(point.z);
-      status=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
+      sync=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
         fmod(offset,width),floor(offset/width),&pixel1,exception);
-      if (status == MagickFalse)
+      if (sync == MagickFalse)
         break;
-      status=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
+      sync=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
         fmod(offset+level,width),floor((offset+level)/width),&pixel2,exception);
-      if (status == MagickFalse)
+      if (sync == MagickFalse)
         break;
       area=point.y;
       if (hald_image->interpolate == NearestInterpolatePixel)
         area=(point.y < 0.5) ? 0.0 : 1.0;
-      CompositePixelInfoAreaBlend(&pixel1,pixel1.alpha,&pixel2,pixel2.alpha,
-        area,&pixel3);
+      CompositePixelInfoAreaBlend(&pixel1,pixel1.alpha,&pixel2,pixel2.alpha,area,&pixel3);
       offset+=cube_size;
-      status=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
+      sync=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
         fmod(offset,width),floor(offset/width),&pixel1,exception);
-      if (status == MagickFalse)
+      if (sync == MagickFalse)
         break;
-      status=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
+      sync=InterpolatePixelInfo(hald_image,hald_view,hald_image->interpolate,
         fmod(offset+level,width),floor((offset+level)/width),&pixel2,exception);
-      if (status == MagickFalse)
+      if (sync == MagickFalse)
         break;
-      CompositePixelInfoAreaBlend(&pixel1,pixel1.alpha,&pixel2,pixel2.alpha,
-        area,&pixel4);
+      CompositePixelInfoAreaBlend(&pixel1,pixel1.alpha,&pixel2,pixel2.alpha,area,&pixel4);
       area=point.z;
       if (hald_image->interpolate == NearestInterpolatePixel)
         area=(point.z < 0.5)? 0.0 : 1.0;
-      CompositePixelInfoAreaBlend(&pixel3,pixel3.alpha,&pixel4,pixel4.alpha,
-        area,&pixel);
+      CompositePixelInfoAreaBlend(&pixel3,pixel3.alpha,&pixel4,pixel4.alpha,area,&pixel);
       if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
         SetPixelRed(image,ClampToQuantum(pixel.red),q);
       if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
@@ -2871,6 +2828,8 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
+      sync=MagickFalse;
+    if (sync == MagickFalse)
       status=MagickFalse;
     if (image->progress_monitor != (MagickProgressMonitor) NULL)
       {
@@ -2892,36 +2851,33 @@ MagickExport MagickBooleanType HaldClutImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     L e v e l I m a g e                                                     %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     L e v e l I m a g e                                                                         %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LevelImage() adjusts the levels of a particular image channel by
-%  scaling the colors falling between specified white and black points to
-%  the full available quantum range.
+%  LevelImage() adjusts the levels of a particular image channel by scaling the colors falling
+%  between specified white and black points to the full available quantum range.
 %
-%  The parameters provided represent the black, and white points.  The black
-%  point specifies the darkest color in the image. Colors darker than the
-%  black point are set to zero.  White point specifies the lightest color in
-%  the image.  Colors brighter than the white point are set to the maximum
-%  quantum value.
+%  The parameters provided represent the black, and white points.  The black point specifies the
+%  darkest color in the image. Colors darker than the black point are set to zero.  White point
+%  specifies the lightest color in the image.  Colors brighter than the white point are set to the
+%  maximum quantum value.
 %
-%  If a '!' flag is given, map black and white colors to the given levels
-%  rather than mapping those levels to black and white.  See
-%  LevelizeImage() below.
+%  If a '!' flag is given, map black and white colors to the given levels rather than mapping those
+%  levels to black and white.  See LevelizeImage() below.
 %
 %  Gamma specifies a gamma correction to apply to the image.
 %
 %  The format of the LevelImage method is:
 %
-%      MagickBooleanType LevelImage(Image *image,const double black_point,
-%        const double white_point,const double gamma,ExceptionInfo *exception)
+%      MagickBooleanType LevelImage(Image *image,const double black_point,const double white_point,
+%        const double gamma,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -3029,8 +2985,7 @@ MagickExport MagickBooleanType LevelImage(Image *image,const double black_point,
         PixelTrait traits = GetPixelChannelTraits(image,channel);
         if ((traits & UpdatePixelTrait) == 0)
           continue;
-        q[j]=ClampToQuantum(LevelPixel(black_point,white_point,gamma,
-          (double) q[j]));
+        q[j]=ClampToQuantum(LevelPixel(black_point,white_point,gamma,(double) q[j]));
       }
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -3056,28 +3011,26 @@ MagickExport MagickBooleanType LevelImage(Image *image,const double black_point,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     L e v e l i z e I m a g e                                               %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     L e v e l i z e I m a g e                                                                   %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LevelizeImage() applies the reversed LevelImage() operation to just
-%  the specific channels specified.  It compresses the full range of color
-%  values, so that they lie between the given black and white points. Gamma is
-%  applied before the values are mapped.
+%  LevelizeImage() applies the reversed LevelImage() operation to just the specific channels
+%  specified.  It compresses the full range of color values, so that they lie between the given
+%  black and white points. Gamma is applied before the values are mapped.
 %
-%  LevelizeImage() can be called with by using a +level command line
-%  API option, or using a '!' on a -level or LevelImage() geometry string.
+%  LevelizeImage() can be called with by using a +level command line API option, or using a '!' on a
+%  -level or LevelImage() geometry string.
 %
-%  It can be used to de-contrast a greyscale image to the exact levels
-%  specified.  Or by using specific levels for each channel of an image you
-%  can convert a gray-scale image to any linear color gradient, according to
-%  those levels.
+%  It can be used to de-contrast a greyscale image to the exact levels specified.  Or by using
+%  specific levels for each channel of an image you can convert a gray-scale image to any linear
+%  color gradient, according to those levels.
 %
 %  The format of the LevelizeImage method is:
 %
@@ -3097,9 +3050,8 @@ MagickExport MagickBooleanType LevelImage(Image *image,const double black_point,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType LevelizeImage(Image *image,
-  const double black_point,const double white_point,const double gamma,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType LevelizeImage(Image *image,const double black_point,
+  const double white_point,const double gamma,ExceptionInfo *exception)
 {
 #define LevelizeImageTag  "Levelize/Image"
 #define LevelizeValue(x) ClampToQuantum(((MagickRealType) gamma_pow((double) \
@@ -3136,13 +3088,11 @@ MagickExport MagickBooleanType LevelizeImage(Image *image,
       if ((GetPixelRedTraits(image) & UpdatePixelTrait) != 0)
         image->colormap[i].red=(double) LevelizeValue(image->colormap[i].red);
       if ((GetPixelGreenTraits(image) & UpdatePixelTrait) != 0)
-        image->colormap[i].green=(double) LevelizeValue(
-          image->colormap[i].green);
+        image->colormap[i].green=(double) LevelizeValue(image->colormap[i].green);
       if ((GetPixelBlueTraits(image) & UpdatePixelTrait) != 0)
         image->colormap[i].blue=(double) LevelizeValue(image->colormap[i].blue);
       if ((GetPixelAlphaTraits(image) & UpdatePixelTrait) != 0)
-        image->colormap[i].alpha=(double) LevelizeValue(
-          image->colormap[i].alpha);
+        image->colormap[i].alpha=(double) LevelizeValue(image->colormap[i].alpha);
     }
   /*
     Level image.
@@ -3206,32 +3156,29 @@ MagickExport MagickBooleanType LevelizeImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     L e v e l I m a g e C o l o r s                                         %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     L e v e l I m a g e C o l o r s                                                             %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LevelImageColors() maps the given color to "black" and "white" values,
-%  linearly spreading out the colors, and level values on a channel by channel
-%  bases, as per LevelImage().  The given colors allows you to specify
-%  different level ranges for each of the color channels separately.
+%  LevelImageColors() maps the given color to "black" and "white" values, linearly spreading out the
+%  colors, and level values on a channel by channel bases, as per LevelImage().  The given colors
+%  allows you to specify different level ranges for each of the color channels separately.
 %
-%  If the boolean 'invert' is set true the image values will modified in the
-%  reverse direction. That is any existing "black" and "white" colors in the
-%  image will become the color values given, with all other values compressed
-%  appropriately.  This effectively maps a greyscale gradient into the given
-%  color gradient.
+%  If the boolean 'invert' is set true the image values will modified in the reverse direction. That
+%  is any existing "black" and "white" colors in the image will become the color values given, with
+%  all other values compressed appropriately.  This effectively maps a greyscale gradient into the
+%  given color gradient.
 %
 %  The format of the LevelImageColors method is:
 %
-%    MagickBooleanType LevelImageColors(Image *image,
-%      const PixelInfo *black_color,const PixelInfo *white_color,
-%      const MagickBooleanType invert,ExceptionInfo *exception)
+%    MagickBooleanType LevelImageColors(Image *image,const PixelInfo *black_color,
+%      const PixelInfo *white_color,const MagickBooleanType invert,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -3246,9 +3193,8 @@ MagickExport MagickBooleanType LevelizeImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType LevelImageColors(Image *image,
-  const PixelInfo *black_color,const PixelInfo *white_color,
-  const MagickBooleanType invert,ExceptionInfo *exception)
+MagickExport MagickBooleanType LevelImageColors(Image *image,const PixelInfo *black_color,
+  const PixelInfo *white_color,const MagickBooleanType invert,ExceptionInfo *exception)
 {
   ChannelType
     channel_mask;
@@ -3362,24 +3308,23 @@ MagickExport MagickBooleanType LevelImageColors(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     L i n e a r S t r e t c h I m a g e                                     %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     L i n e a r S t r e t c h I m a g e                                                         %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LinearStretchImage() discards any pixels below the black point and above
-%  the white point and levels the remaining pixels.
+%  LinearStretchImage() discards any pixels below the black point and above the white point and
+%  levels the remaining pixels.
 %
 %  The format of the LinearStretchImage method is:
 %
-%      MagickBooleanType LinearStretchImage(Image *image,
-%        const double black_point,const double white_point,
-%        ExceptionInfo *exception)
+%      MagickBooleanType LinearStretchImage(Image *image,const double black_point,
+%        const double white_point,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -3422,11 +3367,11 @@ MagickExport MagickBooleanType LinearStretchImage(Image *image,
   assert(image->signature == MagickCoreSignature);
   histogram=(double *) AcquireQuantumMemory(MaxMap+1UL,sizeof(*histogram));
   if (histogram == (double *) NULL)
-    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-      image->filename);
+    ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   /*
     Form histogram.
   */
+  status=MagickTrue;
   (void) memset(histogram,0,(MaxMap+1)*sizeof(*histogram));
   image_view=AcquireVirtualCacheView(image,exception);
   for (y=0; y < (ssize_t) image->rows; y++)
@@ -3439,7 +3384,10 @@ MagickExport MagickBooleanType LinearStretchImage(Image *image,
 
     p=GetCacheViewVirtualPixels(image_view,0,y,image->columns,1,exception);
     if (p == (const Quantum *) NULL)
-      break;
+      {
+        status=MagickFalse;
+        break;
+      }
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       intensity=GetPixelIntensity(image,p);
@@ -3448,6 +3396,11 @@ MagickExport MagickBooleanType LinearStretchImage(Image *image,
     }
   }
   image_view=DestroyCacheView(image_view);
+  if (status == MagickFalse)
+    {
+      histogram=(double *) RelinquishMagickMemory(histogram);
+      return(MagickFalse);
+    }
   /*
     Find the histogram boundaries by locating the black and white point levels.
   */
@@ -3475,26 +3428,24 @@ MagickExport MagickBooleanType LinearStretchImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     M o d u l a t e I m a g e                                               %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     M o d u l a t e I m a g e                                                                   %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ModulateImage() lets you control the brightness, saturation, and hue
-%  of an image.  Modulate represents the brightness, saturation, and hue
-%  as one parameter (e.g. 90,150,100).  If the image colorspace is HSL, the
-%  modulation is lightness, saturation, and hue.  For HWB, use blackness,
+%  ModulateImage() lets you control the brightness, saturation, and hue of an image.  Modulate
+%  represents the brightness, saturation, and hue as one parameter (e.g. 90,150,100).  If the image
+%  colorspace is HSL, the modulation is lightness, saturation, and hue.  For HWB, use blackness,
 %  whiteness, and hue. And for HCL, use chrome, luma, and hue.
 %
 %  The format of the ModulateImage method is:
 %
-%      MagickBooleanType ModulateImage(Image *image,const char *modulate,
-%        ExceptionInfo *exception)
+%      MagickBooleanType ModulateImage(Image *image,const char *modulate,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -3506,9 +3457,8 @@ MagickExport MagickBooleanType LinearStretchImage(Image *image,
 %
 */
 
-static inline void ModulateHCL(const double percent_hue,
-  const double percent_chroma,const double percent_luma,double *red,
-  double *green,double *blue)
+static inline void ModulateHCL(const double percent_hue,const double percent_chroma,
+  const double percent_luma,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3525,9 +3475,8 @@ static inline void ModulateHCL(const double percent_hue,
   ConvertHCLToRGB(hue,chroma,luma,red,green,blue);
 }
 
-static inline void ModulateHCLp(const double percent_hue,
-  const double percent_chroma,const double percent_luma,double *red,
-  double *green,double *blue)
+static inline void ModulateHCLp(const double percent_hue,const double percent_chroma,
+  const double percent_luma,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3544,9 +3493,8 @@ static inline void ModulateHCLp(const double percent_hue,
   ConvertHCLpToRGB(hue,chroma,luma,red,green,blue);
 }
 
-static inline void ModulateHSB(const double percent_hue,
-  const double percent_saturation,const double percent_brightness,double *red,
-  double *green,double *blue)
+static inline void ModulateHSB(const double percent_hue,const double percent_saturation,
+  const double percent_brightness,double *red,double *green,double *blue)
 {
   double
     brightness,
@@ -3563,9 +3511,8 @@ static inline void ModulateHSB(const double percent_hue,
   ConvertHSBToRGB(hue,saturation,brightness,red,green,blue);
 }
 
-static inline void ModulateHSI(const double percent_hue,
-  const double percent_saturation,const double percent_intensity,double *red,
-  double *green,double *blue)
+static inline void ModulateHSI(const double percent_hue,const double percent_saturation,
+  const double percent_intensity,double *red,double *green,double *blue)
 {
   double
     intensity,
@@ -3582,9 +3529,8 @@ static inline void ModulateHSI(const double percent_hue,
   ConvertHSIToRGB(hue,saturation,intensity,red,green,blue);
 }
 
-static inline void ModulateHSL(const double percent_hue,
-  const double percent_saturation,const double percent_lightness,double *red,
-  double *green,double *blue)
+static inline void ModulateHSL(const double percent_hue,const double percent_saturation,
+  const double percent_lightness,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3601,9 +3547,8 @@ static inline void ModulateHSL(const double percent_hue,
   ConvertHSLToRGB(hue,saturation,lightness,red,green,blue);
 }
 
-static inline void ModulateHSV(const double percent_hue,
-  const double percent_saturation,const double percent_value,double *red,
-  double *green,double *blue)
+static inline void ModulateHSV(const double percent_hue,const double percent_saturation,
+  const double percent_value,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3620,9 +3565,8 @@ static inline void ModulateHSV(const double percent_hue,
   ConvertHSVToRGB(hue,saturation,value,red,green,blue);
 }
 
-static inline void ModulateHWB(const double percent_hue,
-  const double percent_whiteness,const double percent_blackness,double *red,
-  double *green,double *blue)
+static inline void ModulateHWB(const double percent_hue,const double percent_whiteness,
+  const double percent_blackness,double *red,double *green,double *blue)
 {
   double
     blackness,
@@ -3639,9 +3583,8 @@ static inline void ModulateHWB(const double percent_hue,
   ConvertHWBToRGB(hue,whiteness,blackness,red,green,blue);
 }
 
-static inline void ModulateLCHab(const double percent_luma,
-  const double percent_chroma,const double percent_hue,
-  const IlluminantType illuminant,double *red,double *green,double *blue)
+static inline void ModulateLCHab(const double percent_luma,const double percent_chroma,
+  const double percent_hue,const IlluminantType illuminant,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3658,9 +3601,8 @@ static inline void ModulateLCHab(const double percent_luma,
   ConvertLCHabToRGB(luma,chroma,hue,illuminant,red,green,blue);
 }
 
-static inline void ModulateLCHuv(const double percent_luma,
-  const double percent_chroma,const double percent_hue,
-  const IlluminantType illuminant,double *red,double *green,double *blue)
+static inline void ModulateLCHuv(const double percent_luma,const double percent_chroma,
+  const double percent_hue,const IlluminantType illuminant,double *red,double *green,double *blue)
 {
   double
     hue,
@@ -3737,16 +3679,14 @@ MagickExport MagickBooleanType ModulateImage(Image *image,const char *modulate,
     percent_hue=geometry_info.xi;
   artifact=GetImageArtifact(image,"modulate:colorspace");
   if (artifact != (const char *) NULL)
-    colorspace=(ColorspaceType) ParseCommandOption(MagickColorspaceOptions,
-      MagickFalse,artifact);
+    colorspace=(ColorspaceType) ParseCommandOption(MagickColorspaceOptions,MagickFalse,artifact);
   artifact=GetImageArtifact(image,"color:illuminant");
   if (artifact != (const char *) NULL)
     {
       ssize_t
         illuminant_type;
 
-      illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,
-        artifact);
+      illuminant_type=ParseCommandOption(MagickIlluminantOptions,MagickFalse,artifact);
       if (illuminant_type < 0)
         {
           illuminant=UndefinedIlluminant;
@@ -3773,45 +3713,38 @@ MagickExport MagickBooleanType ModulateImage(Image *image,const char *modulate,
       {
         case HCLColorspace:
         {
-          ModulateHCL(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHCL(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HCLpColorspace:
         {
-          ModulateHCLp(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHCLp(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSBColorspace:
         {
-          ModulateHSB(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSB(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSIColorspace:
         {
-          ModulateHSI(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSI(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSLColorspace:
         default:
         {
-          ModulateHSL(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSL(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSVColorspace:
         {
-          ModulateHSV(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSV(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HWBColorspace:
         {
-          ModulateHWB(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHWB(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case LCHColorspace:
@@ -3877,45 +3810,38 @@ MagickExport MagickBooleanType ModulateImage(Image *image,const char *modulate,
       {
         case HCLColorspace:
         {
-          ModulateHCL(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHCL(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HCLpColorspace:
         {
-          ModulateHCLp(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHCLp(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSBColorspace:
         {
-          ModulateHSB(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSB(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSIColorspace:
         {
-          ModulateHSI(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSI(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSLColorspace:
         default:
         {
-          ModulateHSL(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSL(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HSVColorspace:
         {
-          ModulateHSV(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHSV(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case HWBColorspace:
         {
-          ModulateHWB(percent_hue,percent_saturation,percent_brightness,
-            &red,&green,&blue);
+          ModulateHWB(percent_hue,percent_saturation,percent_brightness,&red,&green,&blue);
           break;
         }
         case LCHColorspace:
@@ -3958,23 +3884,23 @@ MagickExport MagickBooleanType ModulateImage(Image *image,const char *modulate,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     N e g a t e I m a g e                                                   %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     N e g a t e I m a g e                                                                       %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  NegateImage() negates the colors in the reference image.  The grayscale
-%  option means that only grayscale values within the image are negated.
+%  NegateImage() negates the colors in the reference image.  The grayscale option means that only
+%  grayscale values within the image are negated.
 %
 %  The format of the NegateImage method is:
 %
-%      MagickBooleanType NegateImage(Image *image,
-%        const MagickBooleanType grayscale,ExceptionInfo *exception)
+%      MagickBooleanType NegateImage(Image *image,const MagickBooleanType grayscale,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -4049,8 +3975,7 @@ MagickExport MagickBooleanType NegateImage(Image *image,
 
         if (status == MagickFalse)
           continue;
-        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-          exception);
+        q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
         if (q == (Quantum *) NULL)
           {
             status=MagickFalse;
@@ -4091,7 +4016,7 @@ MagickExport MagickBooleanType NegateImage(Image *image,
           }
       }
       image_view=DestroyCacheView(image_view);
-      return(MagickTrue);
+      return(status);
     }
   /*
     Negate image.
@@ -4152,19 +4077,18 @@ MagickExport MagickBooleanType NegateImage(Image *image,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     N o r m a l i z e I m a g e                                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     N o r m a l i z e I m a g e                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  The NormalizeImage() method enhances the contrast of a color image by
-%  mapping the darkest 2 percent of all pixel to black and the brightest
-%  1 percent to white.
+%  The NormalizeImage() method enhances the contrast of a color image by mapping the darkest 2
+%  percent of all pixel to black and the brightest 1 percent to white.
 %
 %  The format of the NormalizeImage method is:
 %
@@ -4177,8 +4101,7 @@ MagickExport MagickBooleanType NegateImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType NormalizeImage(Image *image,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType NormalizeImage(Image *image,ExceptionInfo *exception)
 {
   double
     black_point,
@@ -4243,9 +4166,9 @@ MagickExport MagickBooleanType NormalizeImage(Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 %  Set the retinex:level-spread image artifact to choose the distribution of the blurs: balanced (5,
-%  20, and 240 for a max_blur of 240 and 3 blurs), low favors small blurs, which lightens shadows and
-%  emphasizes local detail, and high favors large blurs, which preserves more of the overall tone.
-%  It has no effect with fewer than 3 blurs.  The default is balanced.
+%  20, and 240 for a max_blur of 240 and 3 blurs), low favors small blurs, which lightens shadows
+%  and emphasizes local detail, and high favors large blurs, which preserves more of the overall
+%  tone.  It has no effect with fewer than 3 blurs.  The default is balanced.
 %
 */
 
@@ -4527,7 +4450,8 @@ static MagickBooleanType RetinexSurround(const Image *image,const double sigma,c
   {
     if (status == MagickFalse)
       continue;
-    if (RetinexSurroundLines(&filter,surround+x,surround+x,image->rows,image->columns,MagickMin((size_t) MaxRetinexLines,image->columns-(size_t) x)) == MagickFalse)
+    if (RetinexSurroundLines(&filter,surround+x,surround+x,image->rows,image->columns,
+          MagickMin((size_t) MaxRetinexLines,image->columns-(size_t) x)) == MagickFalse)
       status=MagickFalse;
   }
   return(status);
@@ -4947,7 +4871,8 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
       black=midpoint-0.5/gamma;
     }
   /*
-    Stretch the retinex pixels, then adjust the brightness; a featureless image has nothing to stretch.
+    Stretch the retinex pixels, then adjust the brightness; a featureless image has nothing to
+    stretch.
   */
   if ((status != MagickFalse) && (gamma > 0.0))
     {
@@ -5023,24 +4948,22 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     S i g m o i d a l C o n t r a s t I m a g e                             %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     S i g m o i d a l C o n t r a s t I m a g e                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  SigmoidalContrastImage() adjusts the contrast of an image with a non-linear
-%  sigmoidal contrast algorithm.  Increase the contrast of the image using a
-%  sigmoidal transfer function without saturating highlights or shadows.
-%  Contrast indicates how much to increase the contrast (0 is none; 3 is
-%  typical; 20 is pushing it); mid-point indicates where midtones fall in the
-%  resultant image (0 is white; 50% is middle-gray; 100% is black).  Set
-%  sharpen to MagickTrue to increase the image contrast otherwise the contrast
-%  is reduced.
+%  SigmoidalContrastImage() adjusts the contrast of an image with a non-linear sigmoidal contrast
+%  algorithm.  Increase the contrast of the image using a sigmoidal transfer function without
+%  saturating highlights or shadows.  Contrast indicates how much to increase the contrast (0 is
+%  none; 3 is typical; 20 is pushing it); mid-point indicates where midtones fall in the resultant
+%  image (0 is white; 50% is middle-gray; 100% is black).  Set sharpen to MagickTrue to increase the
+%  image contrast otherwise the contrast is reduced.
 %
 %  The format of the SigmoidalContrastImage method is:
 %
@@ -5053,8 +4976,8 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
 %
 %    o sharpen: Increase or decrease image contrast.
 %
-%    o contrast: strength of the contrast, the larger the number the more
-%      'threshold-like' it becomes.
+%    o contrast: strength of the contrast, the larger the number the more 'threshold-like' it
+%      becomes.
 %
 %    o midpoint: midpoint of the function as a color value 0 to QuantumRange.
 %
@@ -5070,20 +4993,18 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   Sigmoidal function Sigmoidal with inflexion point moved to b and "slope
   constant" set to a.
 
-  The first version, based on the hyperbolic tangent tanh, when combined with
-  the scaling step, is an exact arithmetic clone of the sigmoid function
-  based on the logistic curve. The equivalence is based on the identity
+  The first version, based on the hyperbolic tangent tanh, when combined with the scaling step, is
+  an exact arithmetic clone of the sigmoid function based on the logistic curve. The equivalence is
+  based on the identity
 
     1/(1+exp(-t)) = (1+tanh(t/2))/2
 
-  (http://de.wikipedia.org/wiki/Sigmoidfunktion) and the fact that the
-  scaled sigmoidal derivation is invariant under affine transformations of
-  the ordinate.
+  (http://de.wikipedia.org/wiki/Sigmoidfunktion) and the fact that the scaled sigmoidal derivation
+  is invariant under affine transformations of the ordinate.
 
-  The tanh version is almost certainly more accurate and cheaper.  The 0.5
-  factor in the argument is to clone the legacy ImageMagick behavior. The
-  reason for making the define depend on atanh even though it only uses tanh
-  has to do with the construction of the inverse of the scaled sigmoidal.
+  The tanh version is almost certainly more accurate and cheaper.  The 0.5 factor in the argument is
+  to clone the legacy ImageMagick behavior. The reason for making the define depend on atanh even
+  though it only uses tanh has to do with the construction of the inverse of the scaled sigmoidal.
 */
 #if defined(MAGICKCORE_HAVE_ATANH)
 #define Sigmoidal(a,b,x) ( tanh((0.5*(a))*((x)-(b))) )
@@ -5097,11 +5018,10 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
     ( Sigmoidal(a,b,1) - Sigmoidal(a,b,0) )
 
   See http://osdir.com/ml/video.image-magick.devel/2005-04/msg00006.html and
-  http://www.cs.dartmouth.edu/farid/downloads/tutorials/fip.pdf.  The limit
-  of ScaledSigmoidal as a->0 is the identity, but a=0 gives a division by
-  zero. This is fixed below by exiting immediately when contrast is small,
-  leaving the image (or colormap) unmodified. This appears to be safe because
-  the series expansion of the logistic sigmoidal function around x=b is
+  http://www.cs.dartmouth.edu/farid/downloads/tutorials/fip.pdf.  The limit of ScaledSigmoidal as
+  a->0 is the identity, but a=0 gives a division by zero. This is fixed below by exiting immediately
+  when contrast is small, leaving the image (or colormap) unmodified. This appears to be safe
+  because the series expansion of the logistic sigmoidal function around x=b is
 
   1/2-a*(b-x)/4+...
 
@@ -5111,16 +5031,13 @@ MagickExport MagickBooleanType RetinexImage(Image *image,const double contrast,
   (Sigmoidal((a),(b),(x))-Sigmoidal((a),(b),0.0)) * \
   MagickSafeReciprocal(Sigmoidal((a),(b),1.0)-Sigmoidal((a),(b),0.0)) )
 /*
-  Inverse of ScaledSigmoidal, used for +sigmoidal-contrast.  Because b
-  may be 0 or 1, the argument of the hyperbolic tangent (resp. logistic
-  sigmoidal) may be outside of the interval (-1,1) (resp. (0,1)), even
-  when creating a LUT from in gamut values, hence the branching.  In
-  addition, HDRI may have out of gamut values.
-  InverseScaledSigmoidal is not a two-sided inverse of ScaledSigmoidal:
+  Inverse of ScaledSigmoidal, used for +sigmoidal-contrast.  Because b may be 0 or 1, the argument
+  of the hyperbolic tangent (resp. logistic sigmoidal) may be outside of the interval (-1,1) (resp.
+  (0,1)), even when creating a LUT from in gamut values, hence the branching.  In addition, HDRI may
+  have out of gamut values.  InverseScaledSigmoidal is not a two-sided inverse of ScaledSigmoidal:
   It is only a right inverse. This is unavoidable.
 */
-static inline double InverseScaledSigmoidal(const double a,const double b,
-  const double x)
+static inline double InverseScaledSigmoidal(const double a,const double b,const double x)
 {
   const double sig0=Sigmoidal(a,b,0.0);
   const double sig1=Sigmoidal(a,b,1.0);
@@ -5153,8 +5070,7 @@ MagickExport MagickBooleanType SigmoidalContrastImage(Image *image,const MagickB
 #define ScaledSig(x) (ClampToQuantum((double) QuantumRange* \
   ScaledSigmoidal(contrast,QuantumScale*midpoint,QuantumScale*((double) x))) )
 #define InverseScaledSig(x) (ClampToQuantum((double) QuantumRange* \
-  InverseScaledSigmoidal(contrast,QuantumScale*midpoint,QuantumScale* \
-  ((double) x))) )
+  InverseScaledSigmoidal(contrast,QuantumScale*midpoint,QuantumScale*((double) x))) )
 
   CacheView
     *image_view;
@@ -5176,8 +5092,7 @@ MagickExport MagickBooleanType SigmoidalContrastImage(Image *image,const MagickB
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   /*
-    Side effect: may clamp values unless contrast<MagickEpsilon, in which
-    case nothing is done.
+    Side effect: may clamp values unless contrast<MagickEpsilon, in which case nothing is done.
   */
   if (!(contrast >= MagickEpsilon))  /* also rejects a NaN contrast */
     return(MagickTrue);
@@ -5279,23 +5194,22 @@ MagickExport MagickBooleanType SigmoidalContrastImage(Image *image,const MagickB
 }
 
 /*
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%     W h i t e B a l a n c e I m a g e                                       %
-%                                                                             %
-%                                                                             %
-%                                                                             %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%     W h i t e B a l a n c e I m a g e                                                           %
+%                                                                                                 %
+%                                                                                                 %
+%                                                                                                 %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  WhiteBalanceImage() applies white balancing to an image according to a
-%  grayworld assumption in the LAB colorspace.
+%  WhiteBalanceImage() applies white balancing to an image according to a grayworld assumption in
+%  the LAB colorspace.
 %
 %  The format of the WhiteBalanceImage method is:
 %
-%      MagickBooleanType WhiteBalanceImage(Image *image,
-%        ExceptionInfo *exception)
+%      MagickBooleanType WhiteBalanceImage(Image *image,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -5304,8 +5218,7 @@ MagickExport MagickBooleanType SigmoidalContrastImage(Image *image,const MagickB
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType WhiteBalanceImage(Image *image,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType WhiteBalanceImage(Image *image,ExceptionInfo *exception)
 {
 #define WhiteBalanceImageTag  "WhiteBalance/Image"
 
@@ -5413,8 +5326,7 @@ MagickExport MagickBooleanType WhiteBalanceImage(Image *image,
         #pragma omp atomic
 #endif
         progress++;
-        proceed=SetImageProgress(image,WhiteBalanceImageTag,progress,
-          image->rows);
+        proceed=SetImageProgress(image,WhiteBalanceImageTag,progress,image->rows);
         if (proceed == MagickFalse)
           status=MagickFalse;
       }
@@ -5443,13 +5355,11 @@ MagickExport MagickBooleanType WhiteBalanceImage(Image *image,
         black_point=geometry_info.rho;
       if ((flags & PercentValue) != 0)
         black_point*=((double) QuantumRange/100.0);
-      channel_mask=SetImageChannelMask(image,(ChannelType) (aChannel |
-        bChannel));
+      channel_mask=SetImageChannelMask(image,(ChannelType) (aChannel | bChannel));
       status&=(MagickStatusType) LevelImage(image,black_point,(double)
         QuantumRange-black_point,1.0,exception);
       (void) SetImageChannelMask(image,channel_mask);
     }
-  status&=(MagickStatusType) TransformImageColorspace(image,sRGBColorspace,
-    exception);
+  status&=(MagickStatusType) TransformImageColorspace(image,sRGBColorspace,exception);
   return(status != 0 ? MagickTrue : MagickFalse);
 }
