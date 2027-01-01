@@ -1005,7 +1005,12 @@ static Image *ReadPATTERNImage(const ImageInfo *image_info,
           blob_info=DestroyImageInfo(blob_info);
           return((Image *) NULL);
         }
-      (void) SetImageAlpha(pattern_image,OpaqueAlpha,exception);
+      /*
+        Make an existing alpha channel opaque, but don't add one: that would
+        make TextureImage() composite each tile instead of copying rows.
+      */
+      if (pattern_image->alpha_trait != UndefinedPixelTrait)
+        (void) SetImageAlpha(pattern_image,OpaqueAlpha,exception);
       (void) TextureImage(image,pattern_image,exception);
       pattern_image=DestroyImageList(pattern_image);
     }
