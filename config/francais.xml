@@ -388,6 +388,9 @@
         <message name="UnterminatedDOCTYPE">
           DOCTYPE non terminé
         </message>
+        <message name="UnterminatedPolicyElement">
+          élément policy non terminé
+        </message>
       </error>
       <warning>
         <message name="DelegateMissingCommand">

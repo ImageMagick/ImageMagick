@@ -385,6 +385,9 @@
         <message name="UnterminatedDOCTYPE">
           unterminated DOCTYPE
         </message>
+        <message name="UnterminatedPolicyElement">
+          unterminated policy element
+        </message>
       </error>
       <warning>
         <message name="DelegateMissingCommand">

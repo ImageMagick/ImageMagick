@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..29"
+echo "1..36"
 
 policy_dir=`mktemp -d "${TMPDIR:-/tmp}/magick-cli-policy.XXXXXX"` || exit 1
 trap 'rm -rf "$policy_dir"' EXIT
@@ -254,4 +254,31 @@ if test -f "$policy_dir/cwd-delegate-ran"; then
 else
   echo "not ok 29 - delegates are loaded from an explicit configure path"
 fi
+
+# A rule must not be lost to the way the policy file happens to be written.
+deny='<policy domain="coder" rights="none" pattern="MVG"/>'
+rm -f "$system_dir/policy.xml"
+echo "<policymap note=\"\">$deny</policymap>" > "$system_dir/policy.xml"
+expect denied 30 "empty attribute value does not end the policies" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+echo '<policymap></policymap>' > "$system_dir/policy.d/empty.xml"
+set_policy "$system_dir" \
+  "<include file=\"policy.d/empty.xml\"></include>$deny"
+expect denied 31 "policy after an include end tag is enforced" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+expect allowed 32 "include with an end tag is otherwise usable" \
+  -size 4x4 xc:red null:
+set_policy "$system_dir" \
+  '<policy domain="coder" rights="none" pattern="MVG"></policy >'
+expect denied 33 "policy end tag may contain whitespace" \
+  -size 9x9 "mvg:$policy_dir/in.mvg" null:
+expect allowed 34 "policy with an end tag denies only what it names" \
+  -size 4x4 xc:red null:
+set_policy "$system_dir" \
+  '<policy domain="coder" rights="none" pattern="MVG"> <policy domain="coder" rights="none" pattern="PS"/>'
+expect denied 35 "unclosed policy fails closed" -size 4x4 xc:red null:
+rm -f "$system_dir/policy.xml"
+printf '<policymap><policy domain="coder" rights="none" pattern="MVG"' \
+  > "$system_dir/policy.xml"
+expect denied 36 "truncated policy file fails closed" -size 4x4 xc:red null:
 :
