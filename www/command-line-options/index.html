@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "Explore the complete ImageMagick command-line option reference, with detailed explanations and practical examples for image conversion, editing, automation, scripting, and advanced processing.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Command-line Options</h1>
@@ -1880,7 +1880,7 @@ href="#clut">-clut</a> operator is a good example of this. </p>
 
 <p class="lead">Simulate a charcoal drawing.</p>
 
-<p>The image is converted to grayscale and redrawn as an artist's charcoal sketch: contours become dark, soft strokes, shadows are filled in with light shading, and the grain of the paper shows through wherever coverage is partial. The grain is repeatable, so the same image always gives the same result, and any transparency is preserved. The <var>radius</var> sets the width of the strokes and <var>sigma</var> how much they are softened; <var>sigma</var> defaults to 1. Larger values give heavier, broader strokes. Small values such as <code>1</code> to <code>5</code> are a good starting point.</p>
+<p>The image is converted to grayscale and redrawn as an artist's charcoal sketch: contours become dark, soft strokes, shadows are filled in with light shading, and the grain of the paper shows through wherever coverage is partial. The grain is repeatable, so the same image always gives the same result, and any transparency is preserved. The <var>radius</var> sets the width of the strokes and <var>sigma</var> how much they are softened; <var>sigma</var> defaults to 1. Larger values give heavier, broader strokes. Small values such as <code>1</code> to <code>5</code> are a good starting point.</p>        
 
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick portrait.jpg -charcoal 2 charcoal.jpg</samp></pre>
 
@@ -2222,101 +2222,101 @@ for CMYKA (or RGBA with offsets).  The matrix is similar to
 <div style="max-height:75svh; overflow-y:auto; overflow-x:hidden;">
 <table class="table table-sm table-hover table-striped">
         <caption>Conversion of RGB to Other Color Spaces</caption>
-        <tr><th valign="middle">CMY</th></tr>
-        <tr><td valign="middle">C=<var>QuantumRange</var>−R</td></tr>
-        <tr><td valign="middle">M=<var>QuantumRange</var>−G</td></tr>
-        <tr><td valign="middle">Y=<var>QuantumRange</var>−B</td></tr>
-        <tr><th valign="middle">CMYK — starts with CMY from above</th></tr>
-        <tr><td valign="middle">K=min(C,Y,M)</td></tr>
-        <tr><td valign="middle">C=<var>QuantumRange</var>*(C−K)/(<var>QuantumRange</var>−K)</td></tr>
-        <tr><td valign="middle">M=<var>QuantumRange</var>*(M−K)/(<var>QuantumRange</var>−K)</td></tr>
-        <tr><td valign="middle">Y=<var>QuantumRange</var>*(Y−K)/(<var>QuantumRange</var>−K)</td></tr>
+        <tr><th style="vertical-align:middle">CMY</th></tr>
+        <tr><td style="vertical-align:middle">C=<var>QuantumRange</var>−R</td></tr>
+        <tr><td style="vertical-align:middle">M=<var>QuantumRange</var>−G</td></tr>
+        <tr><td style="vertical-align:middle">Y=<var>QuantumRange</var>−B</td></tr>
+        <tr><th style="vertical-align:middle">CMYK — starts with CMY from above</th></tr>
+        <tr><td style="vertical-align:middle">K=min(C,Y,M)</td></tr>
+        <tr><td style="vertical-align:middle">C=<var>QuantumRange</var>*(C−K)/(<var>QuantumRange</var>−K)</td></tr>
+        <tr><td style="vertical-align:middle">M=<var>QuantumRange</var>*(M−K)/(<var>QuantumRange</var>−K)</td></tr>
+        <tr><td style="vertical-align:middle">Y=<var>QuantumRange</var>*(Y−K)/(<var>QuantumRange</var>−K)</td></tr>
 
-        <tr><th valign="middle">Gray</th></tr>
-        <tr><td valign="middle">Gray = 0.212656*R+0.715158*G+0.072186*B</td></tr>
+        <tr><th style="vertical-align:middle">Gray</th></tr>
+        <tr><td style="vertical-align:middle">Gray = 0.212656*R+0.715158*G+0.072186*B</td></tr>
 
-        <tr><th valign="middle">HSB — Hue, Saturation, Brightness; like a cone peak downward</th></tr>
-        <tr><td valign="middle">H=angle around perimeter (0 to 360 deg); H=0 is red; increasing angles toward green</td></tr>
-        <tr><td valign="middle">S=distance from axis outward</td></tr>
-        <tr><td valign="middle">B=distance along axis from bottom upward; B=max(R,G,B); <var>intensity-like</var></td></tr>
+        <tr><th style="vertical-align:middle">HSB — Hue, Saturation, Brightness; like a cone peak downward</th></tr>
+        <tr><td style="vertical-align:middle">H=angle around perimeter (0 to 360 deg); H=0 is red; increasing angles toward green</td></tr>
+        <tr><td style="vertical-align:middle">S=distance from axis outward</td></tr>
+        <tr><td style="vertical-align:middle">B=distance along axis from bottom upward; B=max(R,G,B); <var>intensity-like</var></td></tr>
 
-        <tr><th valign="middle">HSL — Hue, Saturation, Lightness; like a double cone end-to-end with peaks at very top and bottom</th></tr>
-        <tr><td valign="middle">H=angle around perimeter (0 to 360 deg); H=0 is red; increasing angles toward green</td></tr>
-        <tr><td valign="middle">S=distance from axis outward</td></tr>
-        <tr><td valign="middle">L=distance along axis from bottom upward; L=0.5*max(R,G,B) + 0.5*min(R,G,B); <var>intensity-like</var></td></tr>
+        <tr><th style="vertical-align:middle">HSL — Hue, Saturation, Lightness; like a double cone end-to-end with peaks at very top and bottom</th></tr>
+        <tr><td style="vertical-align:middle">H=angle around perimeter (0 to 360 deg); H=0 is red; increasing angles toward green</td></tr>
+        <tr><td style="vertical-align:middle">S=distance from axis outward</td></tr>
+        <tr><td style="vertical-align:middle">L=distance along axis from bottom upward; L=0.5*max(R,G,B) + 0.5*min(R,G,B); <var>intensity-like</var></td></tr>
 
-        <tr><th valign="middle">HWB — Hue, Whiteness, Blackness</th></tr>
-        <tr><td valign="middle">Hue (complicated equation)</td></tr>
-        <tr><td valign="middle">Whiteness (complicated equation)</td></tr>
-        <tr><td valign="middle">Blackness (complicated equation)</td></tr>
+        <tr><th style="vertical-align:middle">HWB — Hue, Whiteness, Blackness</th></tr>
+        <tr><td style="vertical-align:middle">Hue (complicated equation)</td></tr>
+        <tr><td style="vertical-align:middle">Whiteness (complicated equation)</td></tr>
+        <tr><td style="vertical-align:middle">Blackness (complicated equation)</td></tr>
 
-        <tr><th valign="middle">LAB</th></tr>
-        <tr><td valign="middle">L (complicated equation relating X,Y,Z)</td></tr>
-        <tr><td valign="middle">A (complicated equation relating X,Y,Z)</td></tr>
-        <tr><td valign="middle">B (complicated equation relating X,Y,Z)</td></tr>
-        <tr><th valign="middle">LinearGray</th></tr>
-        <tr><td valign="middle">LinearGray = 0.298839*R+0.586811*G+0.114350*B</td></tr>
+        <tr><th style="vertical-align:middle">LAB</th></tr>
+        <tr><td style="vertical-align:middle">L (complicated equation relating X,Y,Z)</td></tr>
+        <tr><td style="vertical-align:middle">A (complicated equation relating X,Y,Z)</td></tr>
+        <tr><td style="vertical-align:middle">B (complicated equation relating X,Y,Z)</td></tr>
+        <tr><th style="vertical-align:middle">LinearGray</th></tr>
+        <tr><td style="vertical-align:middle">LinearGray = 0.298839*R+0.586811*G+0.114350*B</td></tr>
 
-        <tr><th valign="middle">LOG</th></tr>
-        <tr><td valign="middle">I1 (complicated equation involving logarithm of R)</td></tr>
-        <tr><td valign="middle">I2 (complicated equation involving logarithm of G)</td></tr>
-        <tr><td valign="middle">I3 (complicated equation involving logarithm of B)</td></tr>
+        <tr><th style="vertical-align:middle">LOG</th></tr>
+        <tr><td style="vertical-align:middle">I1 (complicated equation involving logarithm of R)</td></tr>
+        <tr><td style="vertical-align:middle">I2 (complicated equation involving logarithm of G)</td></tr>
+        <tr><td style="vertical-align:middle">I3 (complicated equation involving logarithm of B)</td></tr>
 
-        <tr><th valign="middle">OHTA — approximates principal components transformation</th></tr>
-        <tr><td valign="middle">I1=0.33333*R+0.33334*G+0.33333*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">I2=(0.50000*R+0.00000*G−0.50000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">I3=(−0.25000*R+0.50000*G−0.25000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">OHTA — approximates principal components transformation</th></tr>
+        <tr><td style="vertical-align:middle">I1=0.33333*R+0.33334*G+0.33333*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">I2=(0.50000*R+0.00000*G−0.50000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">I3=(−0.25000*R+0.50000*G−0.25000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 
-        <tr><th valign="middle">Rec601Luma</th></tr>
-        <tr><td valign="middle">Gray = 0.298839*R+0.586811*G+0.114350*B</td></tr>
+        <tr><th style="vertical-align:middle">Rec601Luma</th></tr>
+        <tr><td style="vertical-align:middle">Gray = 0.298839*R+0.586811*G+0.114350*B</td></tr>
 
-        <tr><th valign="middle">Rec601YCbCr</th></tr>
-        <tr><td valign="middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">Cb=(−0.168736*R-0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">Cr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">Rec601YCbCr</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">Cb=(−0.168736*R-0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">Cr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 
-        <tr><th valign="middle">Rec709Luma</th></tr>
-        <tr><td valign="middle">Gray=0.212656*R+0.715158*G+0.072186*B</td></tr>
+        <tr><th style="vertical-align:middle">Rec709Luma</th></tr>
+        <tr><td style="vertical-align:middle">Gray=0.212656*R+0.715158*G+0.072186*B</td></tr>
 
-        <tr><th valign="middle">Rec709YCbCr</th></tr>
-        <tr><td valign="middle">Y=0.212656*R+0.715158*G+0.072186*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">Cb=(−0.114572*R−0.385428*G+0.500000*B)+(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">Cr=(0.500000*R−0.454153*G−0.045847*B)+(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">Rec709YCbCr</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.212656*R+0.715158*G+0.072186*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">Cb=(−0.114572*R−0.385428*G+0.500000*B)+(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">Cr=(0.500000*R−0.454153*G−0.045847*B)+(<var>QuantumRange</var>+1)/2</td></tr>
         
-        <tr><th valign="middle">sRGB</th></tr>
-        <tr><td valign="middle">if R ≤ 0.0031307 then Rs=12.92*R else Rs=1.055 R ^ (1.0 / 2.4) - 0.055</td></tr>
-        <tr><td valign="middle">if G ≤ 0.0031307 then Gs=12.92*G else Gs=1.055 G ^ (1.0 / 2.4) - 0.055</td></tr>
-        <tr><td valign="middle">if B ≤ 0.0031307 then Bs=12.92*B else Bs=1.055 B ^ (1.0 / 2.4) - 0.055</td></tr>
+        <tr><th style="vertical-align:middle">sRGB</th></tr>
+        <tr><td style="vertical-align:middle">if R ≤ 0.0031307 then Rs=12.92*R else Rs=1.055 R ^ (1.0 / 2.4) - 0.055</td></tr>
+        <tr><td style="vertical-align:middle">if G ≤ 0.0031307 then Gs=12.92*G else Gs=1.055 G ^ (1.0 / 2.4) - 0.055</td></tr>
+        <tr><td style="vertical-align:middle">if B ≤ 0.0031307 then Bs=12.92*B else Bs=1.055 B ^ (1.0 / 2.4) - 0.055</td></tr>
 
-        <tr><th valign="middle">XYZ</th></tr>
-        <tr><td valign="middle">X=0.4124564*R+0.3575761*G+0.1804375*B</td></tr>
-        <tr><td valign="middle">Y=0.2126729*R+0.7151522*G+0.0721750*B</td></tr>
-        <tr><td valign="middle">Z=0.0193339*R+0.1191920*G+0.9503041*B</td></tr>
+        <tr><th style="vertical-align:middle">XYZ</th></tr>
+        <tr><td style="vertical-align:middle">X=0.4124564*R+0.3575761*G+0.1804375*B</td></tr>
+        <tr><td style="vertical-align:middle">Y=0.2126729*R+0.7151522*G+0.0721750*B</td></tr>
+        <tr><td style="vertical-align:middle">Z=0.0193339*R+0.1191920*G+0.9503041*B</td></tr>
 
-        <tr><th valign="middle">YCC</th></tr>
-        <tr><td valign="middle">Y=(0.298839*R+0.586811*G+0.114350*B) (with complicated scaling); <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">C1=(−0.298839*R−0.586811*G+0.88600*B) (with complicated scaling)</td></tr>
-        <tr><td valign="middle">C2=(0.70100*R−0.586811*G−0.114350*B) (with complicated scaling)</td></tr>
+        <tr><th style="vertical-align:middle">YCC</th></tr>
+        <tr><td style="vertical-align:middle">Y=(0.298839*R+0.586811*G+0.114350*B) (with complicated scaling); <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">C1=(−0.298839*R−0.586811*G+0.88600*B) (with complicated scaling)</td></tr>
+        <tr><td style="vertical-align:middle">C2=(0.70100*R−0.586811*G−0.114350*B) (with complicated scaling)</td></tr>
 
-        <tr><th valign="middle">YCbCr</th></tr>
-        <tr><td valign="middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">Cb=(−0.168736*R−0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">Cr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">YCbCr</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">Cb=(−0.168736*R−0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">Cr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 
-        <tr><th valign="middle">YIQ</th></tr>
-        <tr><td valign="middle">Y=0.298839*R+0.586811*G+0.114350*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">I=(0.59600*R−0.27400*G−0.32200*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">Q=(0.21100*R−0.52300*G+0.31200*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">YIQ</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.298839*R+0.586811*G+0.114350*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">I=(0.59600*R−0.27400*G−0.32200*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">Q=(0.21100*R−0.52300*G+0.31200*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 
-        <tr><th valign="middle">YPbPr</th></tr>
-        <tr><td valign="middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">Pb=(−0.168736*R−0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">Pr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">YPbPr</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.2988390*R+0.5868110*G+0.1143500*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">Pb=(−0.168736*R−0.331264*G+0.500000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">Pr=(0.500000*R−0.418688*G−0.081312*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 
-        <tr><th valign="middle">YUV</th></tr>
-        <tr><td valign="middle">Y=0.298839*R+0.586811*G+0.114350*B; <var>intensity-like</var></td></tr>
-        <tr><td valign="middle">U=(−0.14740*R−0.28950*G+0.43690*B)*(<var>QuantumRange</var>+1)/2</td></tr>
-        <tr><td valign="middle">V=(0.61500*R−0.51500*G−0.10000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><th style="vertical-align:middle">YUV</th></tr>
+        <tr><td style="vertical-align:middle">Y=0.298839*R+0.586811*G+0.114350*B; <var>intensity-like</var></td></tr>
+        <tr><td style="vertical-align:middle">U=(−0.14740*R−0.28950*G+0.43690*B)*(<var>QuantumRange</var>+1)/2</td></tr>
+        <tr><td style="vertical-align:middle">V=(0.61500*R−0.51500*G−0.10000*B)*(<var>QuantumRange</var>+1)/2</td></tr>
 </table>
 </div>
 
@@ -2950,11 +2950,13 @@ $ magick noisy-scan.png -despeckle -despeckle -despeckle cleaner.png</samp></pre
 
 <p class="lead">Render text right-to-left or left-to-right.</p>
 
-<p>Choose from <code>right-to-left</code> or <code>left-to-right</code>. This sets the base direction used when laying out text for <a href="#annotate">-annotate</a>, <a href="#draw">-draw</a> <code>text</code>, <code>label:</code>, and <code>caption:</code>. It matters for scripts that are written right to left, such as Arabic and Hebrew, especially when they are mixed with left-to-right text or numbers.</p>
+<p>Choose from <code>right-to-left</code> or <code>left-to-right</code>. This sets the base direction used when laying out text for <a href="#annotate">-annotate</a>, <a href="#draw">-draw</a> <code>text</code>, <code>label:</code>, and <code>caption:</code>. It matters for scripts that are written right to left, such as Arabic and Hebrew, especially when they are mixed with left-to-right text or numbers. Without this option, the first letter of the text sets the base direction, so Arabic text is laid out correctly unless it starts with a left-to-right word.</p>
 
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick -font NotoSansArabic-Regular.ttf -direction right-to-left -pointsize 48 label:"مرحبا" arabic.png</samp></pre>
 
-<p>Requires the <a href="https://github.com/HOST-Oman/libraqm">RAQM</a> delegate library and <a href="https://en.wikipedia.org/wiki/Complex_text_layout">complex text layout</a>. Use <code>magick -version</code> and look for <code>raqm</code> in the delegates list to check whether your build includes it.</p>
+<p>Requires the <a href="https://github.com/HOST-Oman/libraqm">RAQM</a> delegate library and <a href="https://en.wikipedia.org/wiki/Complex_text_layout">complex text layout</a>. Use <code>magick -version</code> and look for <code>raqm</code> in the delegates list to check whether your build includes it. The packages of Debian, Ubuntu, and Homebrew do not: Arabic letters are drawn separately and in reverse order there. If the delegates list includes <code>pangocairo</code>, as it does on Debian and Ubuntu, use <code>pango:</code> instead, with the name of the font rather than its file:</p>
+
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick -font "Noto Sans Arabic" -pointsize 36 pango:"مرحبا" arabic.png</samp></pre>
 
 <div class="option-heading">
   <h2><a class="anchor" id="displace"></a>-displace <var>horizontal-scale</var>{<var>%</var>}{!}<br />-displace <var>horizontal-scale</var>x<var>vertical-scale</var>{<var>%</var>}{!}</h2>
@@ -7582,15 +7584,15 @@ correction, apply the transform, then restore it like this:</p>
 
 <p class="lead">Enhance the color, contrast, and shadow detail of an RGB or grayscale image, especially a dark, hazy, or low contrast image.</p>
 
-<p>This option is a multiscale retinex with a color boost, and follows Fred Weinhaus' <a href="https://www.fmwconcepts.com/imagemagick/retinex/index.php">retinex</a> script. Each color channel, or the single channel of a grayscale image, is compared to its surroundings, blurred by several amounts, the color is boosted, and the result is stretched to the full range of brightness.</p>
+<p>This option is a multiscale retinex with a color boost. Each color channel, or the single channel of a grayscale image, is compared to its surroundings through a process that includes: blurring by several amounts, the color is boosted, and the result is stretched to the full range of brightness.</p>
 
 <dl class="row">
     <dt class="col-md-4">contrast</dt>
-    <dd class="col-md-8">the contrast gain, up to 10. Larger values increase the contrast and, for color images, the saturation, and smaller values decrease them. The default is 1, no additional gain. 0 is special: it turns off the final clipping, and stretches the entire range of values.</dd>
+    <dd class="col-md-8">the contrast gain, 0 up to 10. Larger values increase the contrast and, for color images, the saturation, and smaller values decrease them. The default is 1. 0 is special: it turns off the final clipping, and stretches the entire range of values.</dd>
     <dt class="col-md-4">brightness</dt>
-    <dd class="col-md-8">the brightness, greater than 0 and up to 10. Larger values increase the brightness and smaller values decrease it. The default is 1, no change.</dd>
+    <dd class="col-md-8">the brightness gain, greater than 0 and up to 10. Larger values increase the brightness and smaller values decrease it. The default is 1, no additional gain.</dd>
     <dt class="col-md-4">max-blur</dt>
-    <dd class="col-md-8">the largest blur, in pixels, of the surroundings the image is compared to, from 16 to 250. With at least two blurs and the default level spread, this is the sigma of the largest Gaussian blur. Smaller values bring out local detail and larger values preserve the overall light and dark areas. The default is 240.</dd>
+    <dd class="col-md-8">the largest blur, in pixels, of the surroundings with which the image is compared, from 16 to 250. With at least two blurs and the default level spread, this is the sigma of the largest Gaussian blur. Smaller values bring out local detail and larger values preserve the overall light and dark areas. The default is 240.</dd>
     <dt class="col-md-4">number-blurs</dt>
     <dd class="col-md-8">the number of blurs, from 1 to 8. The default is 3.</dd>
 </dl>
@@ -7607,12 +7609,12 @@ correction, apply the transform, then restore it like this:</p>
 
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -define retinex:level-spread=low -retinex 1x1+240+3 butterfly-retinex.jpg</samp></pre>
 
-<p>Internally, the log ratios of the image to its surroundings are averaged and normalized, multiplied by the log ratio of each channel to the pixel intensity, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. The <var>contrast</var> multiplies the result about the midpoint of that range, and a <var>contrast</var> of 0 stretches the darkest value to black and the brightest to white instead. Finally, the <var>brightness</var> is applied as a gamma, as with <a href="#gamma">-gamma</a>, so it changes the midtones the most, and black and white not at all.</p>
+<p>Internally, for each channel, the log ratios of the image to its blurred image for each blur amount are averaged and normalized, then stretched so that the darkest 3% of the pixels are black and the brightest 1% are white. The <var>contrast</var> multiplies the result about the midpoint of that range, and a <var>contrast</var> of 0 stretches the darkest value to black and the brightest to white instead. Finally, the <var>brightness</var> is applied as a gamma, see <a href="#gamma">-gamma</a>, so it changes the midtones the most, and black and white not at all.</p>
 
 <p>The sigmas of the Gaussian blurs are computed from <var>max-blur</var>, <var>number-blurs</var>, and the level spread. For three blurs and a <var>max-blur</var> of 240, they are:</p>
 
 <ul>
-  <li><code>balanced</code>: 5, 20, and 240. In general, <var>max-blur</var>/48, <var>max-blur</var>/12, and <var>max-blur</var>.</li>
+  <li><code>balanced</code>: 5, 20, and 240. Specifically, <var>max-blur</var>/48, <var>max-blur</var>/12, and <var>max-blur</var>.</li>
   <li><code>low</code>: 3, 8.2, and 40.4.</li>
   <li><code>high</code>: 201.6, 233.8, and 239.</li>
 </ul>
@@ -7623,7 +7625,9 @@ correction, apply the transform, then restore it like this:</p>
 
 <pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick butterfly.jpg -retinex 0x1+240+3 -contrast-stretch 5x2% butterfly-retinex.jpg</samp></pre>
 
-<p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray, or toward black if there is little else in the image, so this option is best suited to photos. An image of a single color is unchanged, and so is the alpha channel. Otherwise, no values leave the image unchanged.</p>
+<p>Because the surroundings are measured in pixels, the same photo at a different size can give a slightly different result. Large flat areas, such as the white background of a drawing, tend toward gray, or toward black if there is little else in the image, so this option is best suited to photos. An image of a single color is unchanged, and so is the alpha channel.</p>
+
+<p>No combination of argument values leave the image unchanged.</p>
 
 <p>An image in another colorspace, such as CMYK, is converted to sRGB for processing and then back to its original colorspace, so you do not need to convert it first. A grayscale image remains grayscale.</p>
 
@@ -8750,11 +8754,11 @@ titled <code>bird.miff</code> and whose width is 512 and height is 480.</p>
 
 <p>This option applies the transformation matrix from a previous <a href="#affine">-affine</a> option.</p>
 
-<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick -affine 2,2,-2,2,0,0 -transform bird.ppm bird.jpg</samp></pre>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick bird.ppm -affine 2,2,-2,2,0,0 -transform bird.jpg</samp></pre>
 
-<p>This operator has been superseded by the <a href="#distort">-distort</a> <code>AffineProjection</code> method, which gives better quality and more control (see also <a href="#virtual-pixel">-virtual-pixel</a> and <a href="#interpolate">-interpolate</a>). The example above becomes:</p>
+<p>This operator has been superseded by the <a href="#distort">-distort</a> <code>AffineProjection</code> method, which gives better quality and more control (see also <a href="#virtual-pixel">-virtual-pixel</a> and <a href="#interpolate">-interpolate</a>). Use <code>+distort</code> to fit the canvas to the transformed image as <code>-transform</code> does.</p>
 
-<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick bird.ppm -distort AffineProjection 2,2,-2,2,0,0 bird.jpg</samp></pre>
+<pre class="p-3 mb-2 text-body-secondary bg-body-tertiary cli"><samp>$ magick bird.ppm +distort AffineProjection 2,2,-2,2,0,0 bird.jpg</samp></pre>
 
 <div class="option-heading">
   <h2><a class="anchor" id="transparent"></a>-transparent <var>color</var></h2>
@@ -9419,6 +9423,7 @@ $ magick photo.jpg \( +clone -thumbnail 150x150 -write thumb.jpg +delete \) -str
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -9446,12 +9451,21 @@ $ magick photo.jpg \( +clone -thumbnail 150x150 -write thumb.jpg +delete \) -str
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -9473,7 +9487,7 @@ $ magick photo.jpg \( +clone -thumbnail 150x150 -write thumb.jpg +delete \) -str
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

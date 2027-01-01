@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "Explore Magick Vector Graphics (MVG) in ImageMagick — a modular language for creating 2D vector and mixed raster graphics. Learn syntax, drawing primitives, and how to render shapes, paths, and text from MVG, SVG, or program interfaces.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Magick Vector Graphics</h1>
@@ -426,7 +426,7 @@
   <!-- Introductory Lead Card -->
   <div class="card im-card p-4 mb-4 shadow-sm bg-body-tertiary border-0">
     <p class="lead text-body mb-3">
-      This specification defines the features and syntax for Magick Vector Graphics (MVG), a modularized language for describing two-dimensional vector and mixed vector/raster graphics in ImageMagick. You can use the language to draw from the command line, from an MVG file, from an <a href="http://www.w3.org/TR/SVG/" class="text-decoration-none" rel="noopener noreferrer" target="_blank">SVG — Scalable Vector Graphics</a> file, or from one of the ImageMagick <a href="https://imagemagick.org/magick-vector-graphics/develop.php" class="text-decoration-none">program interfaces</a>. Use this command, for example, to render an arc:
+      This specification defines the features and syntax for Magick Vector Graphics (MVG), a modularized language for describing two-dimensional vector and mixed vector/raster graphics in ImageMagick. You can use the language to draw from the command line, from an MVG file, from an <a href="http://www.w3.org/TR/SVG/" class="text-decoration-none" rel="noopener noreferrer" target="_blank">SVG — Scalable Vector Graphics</a> file, or from one of the ImageMagick <a href="../develop/index.html" class="text-decoration-none">program interfaces</a>. Use this command, for example, to render an arc:
     </p>
     <pre class="p-3 mb-3 rounded bg-body border font-mono small"><code>$ magick -size 100x60 canvas:skyblue -fill white -stroke black \
   -draw "path 'M 30,40  A 30,20  20  0,0 70,20 A 30,20  20  1,0 30,40 Z '" \
@@ -607,7 +607,7 @@ pop graphic-context</code></pre>
     <pre class="p-3 mb-3 rounded bg-body border font-mono small"><code>$ magick mvg:piechart.svg piechart.jpg</code></pre>
     <p>to produce the same pie chart we created with the MVG language.</p>
     <p class="mt-4">
-      Drawing is available from many of the ImageMagick <a href="https://imagemagick.org/magick-vector-graphics/develop.php" class="text-decoration-none">program interfaces</a> as well. ImageMagick converts the drawing API calls to MVG and renders it. Here is example code written in the <a href="https://imagemagick.org/magick-wand" class="text-decoration-none">MagickWand</a> language:
+      Drawing is available from many of the ImageMagick <a href="../develop/index.html" class="text-decoration-none">program interfaces</a> as well. ImageMagick converts the drawing API calls to MVG and renders it. Here is example code written in the <a href="https://imagemagick.org/magick-wand" class="text-decoration-none">MagickWand</a> language:
     </p>
     <pre class="overflow-auto p-3 mb-3 rounded bg-body border font-mono small" style="max-height:75svh;"><code>(void) PushDrawingWand(draw_wand);
 {
@@ -1256,6 +1256,7 @@ round</code></pre>
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -1283,12 +1284,21 @@ round</code></pre>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -1310,7 +1320,7 @@ round</code></pre>
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

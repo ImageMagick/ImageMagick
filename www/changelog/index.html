@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Changelog</h1>
@@ -421,15 +421,191 @@
 <p>The format is based on <a href="https://keepachangelog.com/en/1.0.0/">Keep a Changelog</a>
 and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 
-<h2 id="712-38---2026-12-13"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-37...7.1.2-38">7.1.2-38</a> - 2026-12-13</h2>
+<h2 id="712-39---2026-12-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-38...7.1.2-39">7.1.2-39</a> - 2026-12-25</h2>
 
 <h3 id="merged">Merged</h3>
+
+<ul>
+  <li>Round the GIF frame delay to the nearest 1/100 second <a href="https://github.com/ImageMagick/ImageMagick/pull/9259"><code class="language-plaintext highlighter-rouge">#9259</code></a></li>
+  <li>Round the JPEG density to the nearest integer <a href="https://github.com/ImageMagick/ImageMagick/pull/9257"><code class="language-plaintext highlighter-rouge">#9257</code></a></li>
+  <li>Write optimized GIF animations correctly to WebP <a href="https://github.com/ImageMagick/ImageMagick/pull/9256"><code class="language-plaintext highlighter-rouge">#9256</code></a></li>
+  <li>Fix the SoftLight, Atop and DstAtop compose formulas <a href="https://github.com/ImageMagick/ImageMagick/pull/9254"><code class="language-plaintext highlighter-rouge">#9254</code></a></li>
+  <li>Reject PIX/TIM2 dimensions that cannot fit in the file <a href="https://github.com/ImageMagick/ImageMagick/pull/9252"><code class="language-plaintext highlighter-rouge">#9252</code></a></li>
+  <li>Fix the source download link in the installation guides <a href="https://github.com/ImageMagick/ImageMagick/pull/9251"><code class="language-plaintext highlighter-rouge">#9251</code></a></li>
+  <li>txt: guard dimension product against overflow in size check <a href="https://github.com/ImageMagick/ImageMagick/pull/9248"><code class="language-plaintext highlighter-rouge">#9248</code></a></li>
+  <li>Speed up erode and dilate morphology with large kernels <a href="https://github.com/ImageMagick/ImageMagick/pull/9246"><code class="language-plaintext highlighter-rouge">#9246</code></a></li>
+  <li>JPEG: drop a truncated profile segment to prevent a heap over-read <a href="https://github.com/ImageMagick/ImageMagick/pull/9247"><code class="language-plaintext highlighter-rouge">#9247</code></a></li>
+  <li>MAT: export every frame at depth 8 to prevent a heap buffer overflow <a href="https://github.com/ImageMagick/ImageMagick/pull/9245"><code class="language-plaintext highlighter-rouge">#9245</code></a></li>
+  <li>ftxt: reject empty ftxt:chsep channel separator <a href="https://github.com/ImageMagick/ImageMagick/pull/9244"><code class="language-plaintext highlighter-rouge">#9244</code></a></li>
+  <li>bmp: accept BI_ALPHABITFIELDS in 16/32-bit bitfield readers <a href="https://github.com/ImageMagick/ImageMagick/pull/9242"><code class="language-plaintext highlighter-rouge">#9242</code></a></li>
+  <li>Reuse the font face between text measurements and measure whole words in captions <a href="https://github.com/ImageMagick/ImageMagick/pull/9243"><code class="language-plaintext highlighter-rouge">#9243</code></a></li>
+  <li>coders/rgb.c: do not keep LineInterlace quantum_types static <a href="https://github.com/ImageMagick/ImageMagick/pull/9241"><code class="language-plaintext highlighter-rouge">#9241</code></a></li>
+  <li>Bump msys2/setup-msys2 from 2.34.0 to 2.35.0 <a href="https://github.com/ImageMagick/ImageMagick/pull/9239"><code class="language-plaintext highlighter-rouge">#9239</code></a></li>
+  <li>meta: return full IPTC record length in GetIPTCStream <a href="https://github.com/ImageMagick/ImageMagick/pull/9240"><code class="language-plaintext highlighter-rouge">#9240</code></a></li>
+  <li>MTV/CIN: guard dimension product against overflow in size checks <a href="https://github.com/ImageMagick/ImageMagick/pull/9238"><code class="language-plaintext highlighter-rouge">#9238</code></a></li>
+  <li>Bounds-check GPS URATIONAL reads in GetEXIFProperty <a href="https://github.com/ImageMagick/ImageMagick/pull/8695"><code class="language-plaintext highlighter-rouge">#8695</code></a></li>
+  <li>import every pixel of 10-bit cbycry rows in ImportCbYCrYQuantum <a href="https://github.com/ImageMagick/ImageMagick/pull/9118"><code class="language-plaintext highlighter-rouge">#9118</code></a></li>
+  <li>PNM: guard PAM dimension product against overflow in size check <a href="https://github.com/ImageMagick/ImageMagick/pull/9237"><code class="language-plaintext highlighter-rouge">#9237</code></a></li>
+  <li>Return a non-negative result from fx gcd() for negative arguments <a href="https://github.com/ImageMagick/ImageMagick/pull/9235"><code class="language-plaintext highlighter-rouge">#9235</code></a></li>
+  <li>Bump the codeql-action group with 3 updates <a href="https://github.com/ImageMagick/ImageMagick/pull/9228"><code class="language-plaintext highlighter-rouge">#9228</code></a></li>
+  <li>Don’t replace the original with an empty file in mogrify <a href="https://github.com/ImageMagick/ImageMagick/pull/9232"><code class="language-plaintext highlighter-rouge">#9232</code></a></li>
+  <li>Preserve variable frame delays when writing APNG <a href="https://github.com/ImageMagick/ImageMagick/pull/9227"><code class="language-plaintext highlighter-rouge">#9227</code></a></li>
+  <li>cast to unsigned char before ctype calls in fx and delegate <a href="https://github.com/ImageMagick/ImageMagick/pull/9229"><code class="language-plaintext highlighter-rouge">#9229</code></a></li>
+  <li>Render text from Cairo-exported SVG in the internal SVG renderer <a href="https://github.com/ImageMagick/ImageMagick/pull/9126"><code class="language-plaintext highlighter-rouge">#9126</code></a></li>
+  <li>Use a lossless intermediate format when writing APNG <a href="https://github.com/ImageMagick/ImageMagick/pull/9150"><code class="language-plaintext highlighter-rouge">#9150</code></a></li>
+  <li>check placeable wmf size in ReadEnhMetaFile <a href="https://github.com/ImageMagick/ImageMagick/pull/9141"><code class="language-plaintext highlighter-rouge">#9141</code></a></li>
+  <li>docs: link to the Color Thresholding guide <a href="https://github.com/ImageMagick/ImageMagick/pull/9223"><code class="language-plaintext highlighter-rouge">#9223</code></a></li>
+  <li>docs: fix the README animation guide link <a href="https://github.com/ImageMagick/ImageMagick/pull/9220"><code class="language-plaintext highlighter-rouge">#9220</code></a></li>
+  <li>Build libxml2 in the oss-fuzz build to enable the XML delegate. <a href="https://github.com/ImageMagick/ImageMagick/pull/9157"><code class="language-plaintext highlighter-rouge">#9157</code></a></li>
+  <li>write the parsed font style for the svg font shorthand <a href="https://github.com/ImageMagick/ImageMagick/pull/9151"><code class="language-plaintext highlighter-rouge">#9151</code></a></li>
+  <li>fix int overflow sizing the XImage pixel buffer in ReadXWDImage <a href="https://github.com/ImageMagick/ImageMagick/pull/9214"><code class="language-plaintext highlighter-rouge">#9214</code></a></li>
+  <li>Honor the UTC offset of the date-time in fx epoch() <a href="https://github.com/ImageMagick/ImageMagick/pull/9213"><code class="language-plaintext highlighter-rouge">#9213</code></a></li>
+  <li>Bump the codeql-action group across 1 directory with 3 updates <a href="https://github.com/ImageMagick/ImageMagick/pull/9206"><code class="language-plaintext highlighter-rouge">#9206</code></a></li>
+  <li>Sync EXIF Gamma, WhitePoint and PrimaryChromaticities with the image <a href="https://github.com/ImageMagick/ImageMagick/pull/9160"><code class="language-plaintext highlighter-rouge">#9160</code></a></li>
+  <li>Round the PNG pHYs resolution to the nearest pixel per meter <a href="https://github.com/ImageMagick/ImageMagick/pull/9208"><code class="language-plaintext highlighter-rouge">#9208</code></a></li>
+  <li>Round the BMP and DIB resolution to the nearest pixel per meter <a href="https://github.com/ImageMagick/ImageMagick/pull/9209"><code class="language-plaintext highlighter-rouge">#9209</code></a></li>
+  <li>Register -perceptible in the command option table <a href="https://github.com/ImageMagick/ImageMagick/pull/9210"><code class="language-plaintext highlighter-rouge">#9210</code></a></li>
+  <li>Avoid undefined double-to-integer conversions in time limit and filter arguments <a href="https://github.com/ImageMagick/ImageMagick/pull/9207"><code class="language-plaintext highlighter-rouge">#9207</code></a></li>
+  <li>Preserve ICC profiles in lossy JPEG XL exports of linear images <a href="https://github.com/ImageMagick/ImageMagick/pull/9205"><code class="language-plaintext highlighter-rouge">#9205</code></a></li>
+  <li>reject zero-length processing instructions in NewXMLTree <a href="https://github.com/ImageMagick/ImageMagick/pull/9201"><code class="language-plaintext highlighter-rouge">#9201</code></a></li>
+  <li>Keep 8-bit sample depth for palette PNGs <a href="https://github.com/ImageMagick/ImageMagick/pull/9149"><code class="language-plaintext highlighter-rouge">#9149</code></a></li>
+  <li>Match rsvg_handle_get_dimensions() in the RSVG coder <a href="https://github.com/ImageMagick/ImageMagick/pull/9152"><code class="language-plaintext highlighter-rouge">#9152</code></a></li>
+  <li>Reject mean-shift and statistic window sizes that overflow index arithmetic <a href="https://github.com/ImageMagick/ImageMagick/pull/9171"><code class="language-plaintext highlighter-rouge">#9171</code></a></li>
+  <li>Reject drawing primitives whose point-count estimate is not representable <a href="https://github.com/ImageMagick/ImageMagick/pull/9177"><code class="language-plaintext highlighter-rouge">#9177</code></a></li>
+  <li>cap omp threads to GetRandomInfoTLSCount() in four filters <a href="https://github.com/ImageMagick/ImageMagick/pull/9195"><code class="language-plaintext highlighter-rouge">#9195</code></a></li>
+  <li>Combine pixel alpha with layer opacity in XCF reader (#8599) <a href="https://github.com/ImageMagick/ImageMagick/pull/9187"><code class="language-plaintext highlighter-rouge">#9187</code></a></li>
+  <li>Fix BilinearForward invalid pixels on quarter-turned trapezoids <a href="https://github.com/ImageMagick/ImageMagick/pull/9188"><code class="language-plaintext highlighter-rouge">#9188</code></a></li>
+</ul>
+
+<h3 id="fixed">Fixed</h3>
+
+<ul>
+  <li>Fix BilinearForward invalid pixels on quarter-turned trapezoids (#9188) <a href="https://github.com/ImageMagick/ImageMagick/issues/8641"><code class="language-plaintext highlighter-rouge">#8641</code></a></li>
+</ul>
+
+<h3 id="commits">Commits</h3>
+
+<ul>
+  <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9fb5e54882366a8f61a8317f883d45d0a5742631"><code class="language-plaintext highlighter-rouge">9fb5e54</code></a></li>
+  <li>zero-pad the reconstruction to the target extent so both spectra share the same dimensions <a href="https://github.com/ImageMagick/ImageMagick/commit/cdaf7d611ef9093e633243628b588057473c47be"><code class="language-plaintext highlighter-rouge">cdaf7d6</code></a></li>
+  <li>add per channel threshold to SIMDivideImage() as the std-dev for NCC can be zero <a href="https://github.com/ImageMagick/ImageMagick/commit/5d6cd051e71f982718600d2e22607f8e3edd4bed"><code class="language-plaintext highlighter-rouge">5d6cd05</code></a></li>
+  <li>latest autoconf updates <a href="https://github.com/ImageMagick/ImageMagick/commit/1acbae629688a3ab72d29cdc7fbf185f4a08c790"><code class="language-plaintext highlighter-rouge">1acbae6</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/f1e612188ec87d4ec49b9ecd4b47f2d7d18efff8"><code class="language-plaintext highlighter-rouge">f1e6121</code></a></li>
+  <li>Added arm64 build for linux in the daily build. <a href="https://github.com/ImageMagick/ImageMagick/commit/543964a637fd2bd50a81af59cacd8aca4751186a"><code class="language-plaintext highlighter-rouge">543964a</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-273w-jqg4-9fxw <a href="https://github.com/ImageMagick/ImageMagick/commit/d194390242a240c30f7af4b12490199ecf898038"><code class="language-plaintext highlighter-rouge">d194390</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-p7vg-49hg-mfrv <a href="https://github.com/ImageMagick/ImageMagick/commit/8daa3e501057af52329802b48ea1cf58c80ec6e3"><code class="language-plaintext highlighter-rouge">8daa3e5</code></a></li>
+  <li>Fix guided filter channel tests on FMA-enabled builds (#9194). <a href="https://github.com/ImageMagick/ImageMagick/commit/d1150d4cc38190ff70463ae1b176d68d6f7a03c4"><code class="language-plaintext highlighter-rouge">d1150d4</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9200 <a href="https://github.com/ImageMagick/ImageMagick/commit/67b3716921c6f3c841e64bf843feb96959cdffce"><code class="language-plaintext highlighter-rouge">67b3716</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9202 <a href="https://github.com/ImageMagick/ImageMagick/commit/e6daf8cf7bbc5d33d5479c55e4e9247be8c92210"><code class="language-plaintext highlighter-rouge">e6daf8c</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9197 <a href="https://github.com/ImageMagick/ImageMagick/commit/e427a66e373c890d838d705a957a0bfe9d43a925"><code class="language-plaintext highlighter-rouge">e427a66</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9198 <a href="https://github.com/ImageMagick/ImageMagick/commit/2f3e6f9a2895a1fe41a8c542e6e5c76ce8b0b6fc"><code class="language-plaintext highlighter-rouge">2f3e6f9</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-jj2c-4xq9-5r39 <a href="https://github.com/ImageMagick/ImageMagick/commit/9dcf8f2e0afe02b6595f7d387d1eaac0179ebc1c"><code class="language-plaintext highlighter-rouge">9dcf8f2</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9204 <a href="https://github.com/ImageMagick/ImageMagick/commit/5c684d7852ae1d0b8b1bd3d210d284d492438b0a"><code class="language-plaintext highlighter-rouge">5c684d7</code></a></li>
+  <li>Statically link OpenMP in the portable macOS build (#9185). <a href="https://github.com/ImageMagick/ImageMagick/commit/a861017fba7094ca88c2c25101db7e45cc6fe420"><code class="language-plaintext highlighter-rouge">a861017</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-3332-q5c8-65cv <a href="https://github.com/ImageMagick/ImageMagick/commit/ba0c0dd594d43d544e001f7253699ff95dd02775"><code class="language-plaintext highlighter-rouge">ba0c0dd</code></a></li>
+  <li>cosmetic, leverage a macro <a href="https://github.com/ImageMagick/ImageMagick/commit/49f232761341525390672d23765f0ccdbe69bef0"><code class="language-plaintext highlighter-rouge">49f2327</code></a></li>
+  <li>support dotLottie animations <a href="https://github.com/ImageMagick/ImageMagick/commit/c2a497ac3de9dbf57002bd20d9445d252146ee80"><code class="language-plaintext highlighter-rouge">c2a497a</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9212 <a href="https://github.com/ImageMagick/ImageMagick/commit/cfef27d7f0bdbed59c406cbffb013b79f0839dc7"><code class="language-plaintext highlighter-rouge">cfef27d</code></a></li>
+  <li>latest autoconf/automake updates <a href="https://github.com/ImageMagick/ImageMagick/commit/4abbee58dd90a46dcbd4fdb405733163a485ae48"><code class="language-plaintext highlighter-rouge">4abbee5</code></a></li>
+  <li>prevent stdin/stdout/stderr access through their device nodes <a href="https://github.com/ImageMagick/ImageMagick/commit/721a30228d2f07b4df752b8fcc6c242fc5ad9feb"><code class="language-plaintext highlighter-rouge">721a302</code></a></li>
+  <li>color constants set the wrong alpha and black values <a href="https://github.com/ImageMagick/ImageMagick/commit/3fd5b28027fb6fc9cabbfcf1b4b743118a3d80ee"><code class="language-plaintext highlighter-rouge">3fd5b28</code></a></li>
+  <li>OpenBlob leaked the file descriptor when fdopen failed <a href="https://github.com/ImageMagick/ImageMagick/commit/65c5efb0dbe1d2ad8f48025d0da855ac6e5bf4c5"><code class="language-plaintext highlighter-rouge">65c5efb</code></a></li>
+  <li>ClonePixelCacheOnDisk() seeks to the offset rather than assunming 0 <a href="https://github.com/ImageMagick/ImageMagick/commit/8ae6f30466fbf48258352ed4288afc0187f01b4a"><code class="language-plaintext highlighter-rouge">8ae6f30</code></a></li>
+  <li>GetPixelOpacity() reported every pixel as fully opaque <a href="https://github.com/ImageMagick/ImageMagick/commit/7644dc2eeeb6293de9b3ea77307aa8a40aae7834"><code class="language-plaintext highlighter-rouge">7644dc2</code></a></li>
+  <li>a value that policy defines win over a user policy for anything that is not a numeric limit <a href="https://github.com/ImageMagick/ImageMagick/commit/a6b4c15460514ced8bbce53485eb7c3f99934ce1"><code class="language-plaintext highlighter-rouge">a6b4c15</code></a></li>
+  <li>release temporary link and unique file when InvokeDelegate() bails out <a href="https://github.com/ImageMagick/ImageMagick/commit/fff1c36a3279b0372cf072a512f06c83a119e080"><code class="language-plaintext highlighter-rouge">fff1c36</code></a></li>
+  <li>Swtich to the gpg-signing-action. <a href="https://github.com/ImageMagick/ImageMagick/commit/4dfe2a44d604ed38f74f3d24218b5feaa40b0893"><code class="language-plaintext highlighter-rouge">4dfe2a4</code></a></li>
+  <li>Removed macOS intel build. <a href="https://github.com/ImageMagick/ImageMagick/commit/db1117aea4cf68af2b328f4d0a84c705f0de9e19"><code class="language-plaintext highlighter-rouge">db1117a</code></a></li>
+  <li>Migrate MSYS2 builds away from deprecated MINGW6 <a href="https://github.com/ImageMagick/ImageMagick/commit/60a695df83774191e7ed223185c640d3d0a6f7a0"><code class="language-plaintext highlighter-rouge">60a695d</code></a></li>
+  <li>Moved code to silence warnings. <a href="https://github.com/ImageMagick/ImageMagick/commit/7d7be0c86e5337a3259a946eb7b9341f9b1b399b"><code class="language-plaintext highlighter-rouge">7d7be0c</code></a></li>
+  <li>Improved commit messages for the release. <a href="https://github.com/ImageMagick/ImageMagick/commit/7162a7d74614c024ff8bd7ef6ce142b035bc9f66"><code class="language-plaintext highlighter-rouge">7162a7d</code></a></li>
+  <li>Updated the PKGBUILD to derive its version from version.m4 <a href="https://github.com/ImageMagick/ImageMagick/commit/2c70503067569f5ce4e87f7e0e94fa57a6ba4539"><code class="language-plaintext highlighter-rouge">2c70503</code></a></li>
+  <li>Removed part about ImageMagick 6 from our CONTRIBUTING.md file. <a href="https://github.com/ImageMagick/ImageMagick/commit/51fb842dcd2cbb94ea3bce93d2fafaf4414294f1"><code class="language-plaintext highlighter-rouge">51fb842</code></a></li>
+  <li>Create signed release commits with GitHub App <a href="https://github.com/ImageMagick/ImageMagick/commit/04c4ef8d46ddb2dda29f8aa5281707b3a16c049c"><code class="language-plaintext highlighter-rouge">04c4ef8</code></a></li>
+  <li>XGetPixel() indexes each scanline in bitmap_unit-sized steps <a href="https://github.com/ImageMagick/ImageMagick/commit/a9dd0fb11401e2175a43393d7671e32e02a406f7"><code class="language-plaintext highlighter-rouge">a9dd0fb</code></a></li>
+  <li>both sides now send a random nonce <a href="https://github.com/ImageMagick/ImageMagick/commit/cbc4b7e1eb836020151f97b3e2a15011d94b40ac"><code class="language-plaintext highlighter-rouge">cbc4b7e</code></a></li>
+  <li>eliminate compiler warning <a href="https://github.com/ImageMagick/ImageMagick/commit/cd954063eacfd3120c08e9b752149bd0643b07a6"><code class="language-plaintext highlighter-rouge">cd95406</code></a></li>
+  <li>tweaks to the representative policies; mod per requirements of your environment <a href="https://github.com/ImageMagick/ImageMagick/commit/0ef44ab482857069f1da9fea11df8e0d7356d529"><code class="language-plaintext highlighter-rouge">0ef44ab</code></a></li>
+  <li>path write policy was bypassed by encode delegates <a href="https://github.com/ImageMagick/ImageMagick/commit/3886654c21068da2efbc20dbb15acc6963d4ea6b"><code class="language-plaintext highlighter-rouge">3886654</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9215 <a href="https://github.com/ImageMagick/ImageMagick/commit/115889eeee0da39bf0fc780e5501b0546e41c0a0"><code class="language-plaintext highlighter-rouge">115889e</code></a></li>
+  <li>eliminate compiler warning <a href="https://github.com/ImageMagick/ImageMagick/commit/4c10c2ff5968146fdb935208d992808e5721cb25"><code class="language-plaintext highlighter-rouge">4c10c2f</code></a></li>
+  <li>latest autoconf/automake update <a href="https://github.com/ImageMagick/ImageMagick/commit/4887bef605532e9f20574075879516c0face8cb1"><code class="language-plaintext highlighter-rouge">4887bef</code></a></li>
+  <li>Add OSS-Fuzz build check for pull requests <a href="https://github.com/ImageMagick/ImageMagick/commit/326262cc1b42fd7899060555a29a3ecb286c39c1"><code class="language-plaintext highlighter-rouge">326262c</code></a></li>
+  <li>Correct oss-fuzz build. <a href="https://github.com/ImageMagick/ImageMagick/commit/f7f7a4c750dd39117465ec8580e43ac1a9a434ee"><code class="language-plaintext highlighter-rouge">f7f7a4c</code></a></li>
+  <li>Silence warning about unused functions when distributed cache is disabled. <a href="https://github.com/ImageMagick/ImageMagick/commit/d5768a683bd48da84f5e9ec8d3ad716bfe0a506c"><code class="language-plaintext highlighter-rouge">d5768a6</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-f7w4-pr57-fq5v <a href="https://github.com/ImageMagick/ImageMagick/commit/f63c936c992c06903218428188665500d204b939"><code class="language-plaintext highlighter-rouge">f63c936</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-r9xf-ghwc-vj8f <a href="https://github.com/ImageMagick/ImageMagick/commit/dfd0eda85a5b7b1e543af6ac80d5f0f97adb385e"><code class="language-plaintext highlighter-rouge">dfd0eda</code></a></li>
+  <li>Retry DNG decoding when TIFF reading fails (#9001) <a href="https://github.com/ImageMagick/ImageMagick/commit/66fafa56989050d7e1b8c281ed3a6cea8b543c31"><code class="language-plaintext highlighter-rouge">66fafa5</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9202 <a href="https://github.com/ImageMagick/ImageMagick/commit/743f5931becbc5d5c201af9a05109d467a3973b9"><code class="language-plaintext highlighter-rouge">743f593</code></a></li>
+  <li>Correct shading. <a href="https://github.com/ImageMagick/ImageMagick/commit/6491ffd61700df0b19402bd1d731424da5d4f049"><code class="language-plaintext highlighter-rouge">6491ffd</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-r9xf-ghwc-vj8f <a href="https://github.com/ImageMagick/ImageMagick/commit/8e43de0ea92a9dd9d347bbc4e4748cc7e51d5d5d"><code class="language-plaintext highlighter-rouge">8e43de0</code></a></li>
+  <li>Use miff instead of png. <a href="https://github.com/ImageMagick/ImageMagick/commit/515b3dbc1af3ffb931f3135275b7a633c5426cf3"><code class="language-plaintext highlighter-rouge">515b3db</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9219 <a href="https://github.com/ImageMagick/ImageMagick/commit/d88f0f48ac739fbd0de731203bd2fca3ae4938da"><code class="language-plaintext highlighter-rouge">d88f0f4</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-fx9c-q9jv-vm3f <a href="https://github.com/ImageMagick/ImageMagick/commit/c2c38341b3a45a6ecd8e0081bc3344e99fbe63a5"><code class="language-plaintext highlighter-rouge">c2c3834</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9224 <a href="https://github.com/ImageMagick/ImageMagick/commit/e720cca48395752ac0aa799b39ce3e5cb12bf946"><code class="language-plaintext highlighter-rouge">e720cca</code></a></li>
+  <li>Cap bezier quantum before converting coordinate deltas. <a href="https://github.com/ImageMagick/ImageMagick/commit/980589bcd1b76b48681f76a93a2c03333dfa35d0"><code class="language-plaintext highlighter-rouge">980589b</code></a></li>
+  <li>selecting frames, such as clip.mkv[5], returned the wrong ones <a href="https://github.com/ImageMagick/ImageMagick/commit/6bfc59c642162cf6a6c0e13e4679de140ade1ab9"><code class="language-plaintext highlighter-rouge">6bfc59c</code></a></li>
+  <li>set consistent mode <a href="https://github.com/ImageMagick/ImageMagick/commit/4ec5ecad42578574cea3fb2668d6fd9247e01f82"><code class="language-plaintext highlighter-rouge">4ec5eca</code></a></li>
+  <li>if an image carried a standard sRGB ICC profile, its XMP was dropped <a href="https://github.com/ImageMagick/ImageMagick/commit/713203e50ede93d31a1094ba61572e8cbd04cd2f"><code class="language-plaintext highlighter-rouge">713203e</code></a></li>
+  <li>fixed mode <a href="https://github.com/ImageMagick/ImageMagick/commit/66dfe083a5df21ed99103c9035d1106dbd3d507f"><code class="language-plaintext highlighter-rouge">66dfe08</code></a></li>
+  <li>The area around a small, opaque first frame turned black instead of transparent <a href="https://github.com/ImageMagick/ImageMagick/commit/ce8d63bfbd1de591a98c5f54342fecf1e6ea7634"><code class="language-plaintext highlighter-rouge">ce8d63b</code></a></li>
+  <li>a gray first frame turned every later color frame gray <a href="https://github.com/ImageMagick/ImageMagick/commit/dd62a3245a59f5b627cbdba678a9cb4bd053f227"><code class="language-plaintext highlighter-rouge">dd62a32</code></a></li>
+  <li>in multi-image files, every EXIF and XMP was attached to the first image <a href="https://github.com/ImageMagick/ImageMagick/commit/94bd4697a4d5974e53d6cc60c6dff82fbc764bcb"><code class="language-plaintext highlighter-rouge">94bd469</code></a></li>
+  <li>ICC profiles over about 16.7 MB are skipped <a href="https://github.com/ImageMagick/ImageMagick/commit/bcfc404ed71e5e6e2744a1d6b181766e274bc46e"><code class="language-plaintext highlighter-rouge">bcfc404</code></a></li>
+  <li>when an operator empties the list, it dereferenced a null pointer <a href="https://github.com/ImageMagick/ImageMagick/commit/5e1bbb0401a36e2dd299976102d010b2125e6f20"><code class="language-plaintext highlighter-rouge">5e1bbb0</code></a></li>
+  <li>rounded the image size too early for -roll <a href="https://github.com/ImageMagick/ImageMagick/commit/93a93bcf533c4eff53ba497688bf2d1fe40e6caa"><code class="language-plaintext highlighter-rouge">93a93bc</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-v7gf-gjh4-vmhj <a href="https://github.com/ImageMagick/ImageMagick/commit/06963d63bca035985f1a1676f87715f53459d797"><code class="language-plaintext highlighter-rouge">06963d6</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/ebea2ea21521164f955205ac512c53e604a206e8"><code class="language-plaintext highlighter-rouge">ebea2ea</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/e4eca16f6f7845027a9e062150ad03f2056f3496"><code class="language-plaintext highlighter-rouge">e4eca16</code></a></li>
+  <li>cloning a disk cache could close the file while another thread was reading it <a href="https://github.com/ImageMagick/ImageMagick/commit/9bd6d87905de8e0d1ee9bf9bb551e98ac60cd75a"><code class="language-plaintext highlighter-rouge">9bd6d87</code></a></li>
+  <li>wno more rong colors in image lists that mix alpha and no alpha <a href="https://github.com/ImageMagick/ImageMagick/commit/91466a7d7e74768b1d3e24cef791ea8b54df1085"><code class="language-plaintext highlighter-rouge">91466a7</code></a></li>
+  <li>patterns like *[0-9], the bracket part was mistaken for a subimage <a href="https://github.com/ImageMagick/ImageMagick/commit/0d03c08af1939571713bdef949803c8b2182a500"><code class="language-plaintext highlighter-rouge">0d03c08</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-6pmr-m365-xqfx <a href="https://github.com/ImageMagick/ImageMagick/commit/82eebb352b0537f4a4d4b2d8a445d6695f8aa704"><code class="language-plaintext highlighter-rouge">82eebb3</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9233 <a href="https://github.com/ImageMagick/ImageMagick/commit/b068c06f130a693cae3f15cc388bd86bc8d195a2"><code class="language-plaintext highlighter-rouge">b068c06</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9236 <a href="https://github.com/ImageMagick/ImageMagick/commit/4bf136c65fb5c80c0c9aaf431c6acfc48268af21"><code class="language-plaintext highlighter-rouge">4bf136c</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9234 <a href="https://github.com/ImageMagick/ImageMagick/commit/514ff9bf08547e8b794e57ecd3e9b2d6d527185b"><code class="language-plaintext highlighter-rouge">514ff9b</code></a></li>
+  <li>latest ImageMagick documentation update <a href="https://github.com/ImageMagick/ImageMagick/commit/a8b039aea635c39e38e39fd0fddea974733770f2"><code class="language-plaintext highlighter-rouge">a8b039a</code></a></li>
+  <li>conditional compile advanced OpenMP features <a href="https://github.com/ImageMagick/ImageMagick/commit/9cbdb64f053dbdb54c18df6ea09e8e7e698b23af"><code class="language-plaintext highlighter-rouge">9cbdb64</code></a></li>
+  <li>dependencies now match configure.ac <a href="https://github.com/ImageMagick/ImageMagick/commit/da12255b96519f3d254d91f0fbaa5dee64be51fd"><code class="language-plaintext highlighter-rouge">da12255</code></a></li>
+  <li>images read from the repository no longer carry its internal file path <a href="https://github.com/ImageMagick/ImageMagick/commit/7b34054915fea21a88112c1ded9f23d0ecca3104"><code class="language-plaintext highlighter-rouge">7b34054</code></a></li>
+  <li>a missing, unreadable or directory include now raises an error and fails <a href="https://github.com/ImageMagick/ImageMagick/commit/86cb71ae31e35ddb67cf96f733c0ce32bfff98fb"><code class="language-plaintext highlighter-rouge">86cb71a</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/pull/9237 <a href="https://github.com/ImageMagick/ImageMagick/commit/e3ef024cf29716a26e35644ae47927dd57dea0fa"><code class="language-plaintext highlighter-rouge">e3ef024</code></a></li>
+  <li>performance improvement for threaded loops <a href="https://github.com/ImageMagick/ImageMagick/commit/3c0c6dccd448b89195720bffba9a0791d0e37c32"><code class="language-plaintext highlighter-rouge">3c0c6dc</code></a></li>
+  <li>fix file mode <a href="https://github.com/ImageMagick/ImageMagick/commit/b40c458d227a8c1f82717d4b299a0d7a3bdf3be5"><code class="language-plaintext highlighter-rouge">b40c458</code></a></li>
+  <li>fix file mode <a href="https://github.com/ImageMagick/ImageMagick/commit/282a2b96b705baad6490fc635d5d0720b703452f"><code class="language-plaintext highlighter-rouge">282a2b9</code></a></li>
+  <li>white wasn’t fully white, and opaque wasn’t fully opaque for 10-bit with alpha <a href="https://github.com/ImageMagick/ImageMagick/commit/a061eb7e6c9f64160784e833d5df617c445c0ea7"><code class="language-plaintext highlighter-rouge">a061eb7</code></a></li>
+  <li>eliminate compiler warning <a href="https://github.com/ImageMagick/ImageMagick/commit/a07e0406e3aeedf3a36346d9f015e9a8b834fdd1"><code class="language-plaintext highlighter-rouge">a07e040</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-m456-xfwq-59h8 <a href="https://github.com/ImageMagick/ImageMagick/commit/a17dd831b210fd9ff31fec3dd534dafbf891caff"><code class="language-plaintext highlighter-rouge">a17dd83</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/a6236b9a3efc5b6205b2d53c43e67649b5f538cb"><code class="language-plaintext highlighter-rouge">a6236b9</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/f131e45337460757486e34f4760dd6e799836434"><code class="language-plaintext highlighter-rouge">f131e45</code></a></li>
+  <li>reader now stops at the closing ) <a href="https://github.com/ImageMagick/ImageMagick/commit/25f090b7a4738e94bf422822b3a683c689bc3108"><code class="language-plaintext highlighter-rouge">25f090b</code></a></li>
+  <li>wrong width on later NorthWest lines <a href="https://github.com/ImageMagick/ImageMagick/commit/a9931669695fe2e3a2aedfae40084dea423c8983"><code class="language-plaintext highlighter-rouge">a993166</code></a></li>
+  <li>stdin, pipes and .bz2 files now work <a href="https://github.com/ImageMagick/ImageMagick/commit/eb9753e98958d69fa676512382fd4f873de2759c"><code class="language-plaintext highlighter-rouge">eb9753e</code></a></li>
+  <li>-compress LosslessJPEG requires -quality 100 to get true lossless <a href="https://github.com/ImageMagick/ImageMagick/commit/9e129f2718993a3514d03ee67fbe61dffd48dd22"><code class="language-plaintext highlighter-rouge">9e129f2</code></a></li>
+  <li>Updated the dependencies. <a href="https://github.com/ImageMagick/ImageMagick/commit/e85b0af77b102d1774bed79a4ced636afa7213ac"><code class="language-plaintext highlighter-rouge">e85b0af</code></a></li>
+  <li>fix possible double free when a multi-kernel operation fails partway <a href="https://github.com/ImageMagick/ImageMagick/commit/5806581a0a94d974e3e6f03e34b9657e92f457e4"><code class="language-plaintext highlighter-rouge">5806581</code></a></li>
+  <li>large shepards:power values turn pixels black in sparse color <a href="https://github.com/ImageMagick/ImageMagick/commit/dc7fd25c9dc51e724c85fd5e7d431e43e6f0005a"><code class="language-plaintext highlighter-rouge">dc7fd25</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9249 <a href="https://github.com/ImageMagick/ImageMagick/commit/f72cf44e48b7bd2bae8d09521f2597a2bb9be463"><code class="language-plaintext highlighter-rouge">f72cf44</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9250 <a href="https://github.com/ImageMagick/ImageMagick/commit/ccc831976730fb4891aa0c33cc9dbdb6609935c4"><code class="language-plaintext highlighter-rouge">ccc8319</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9249 <a href="https://github.com/ImageMagick/ImageMagick/commit/6853de4300a8f63a763d6cf23dbc2084302ff450"><code class="language-plaintext highlighter-rouge">6853de4</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-56mx-r2hr-m3rm <a href="https://github.com/ImageMagick/ImageMagick/commit/3ae1c0f6b8822799a1d7bf2fe8f5fc93402c8e2b"><code class="language-plaintext highlighter-rouge">3ae1c0f</code></a></li>
+  <li>cosmetic <a href="https://github.com/ImageMagick/ImageMagick/commit/973141bbf960a41f873f5ac3037589f320eb2800"><code class="language-plaintext highlighter-rouge">973141b</code></a></li>
+  <li>https://github.com/ImageMagick/ImageMagick/issues/9253 <a href="https://github.com/ImageMagick/ImageMagick/commit/7470edc0094e8e3dfe553a6dd64f804be1f24c2b"><code class="language-plaintext highlighter-rouge">7470edc</code></a></li>
+  <li>silences “defined but not used” warning when building with –enable-zero-configuration <a href="https://github.com/ImageMagick/ImageMagick/commit/fd72f1bc5b8bee885999da53f07c75d48300058c"><code class="language-plaintext highlighter-rouge">fd72f1b</code></a></li>
+  <li>drawing patterns are referenced under a new prefixed name <a href="https://github.com/ImageMagick/ImageMagick/commit/fdc0dd980a719a347d401546044a43560a86cd15"><code class="language-plaintext highlighter-rouge">fdc0dd9</code></a></li>
+  <li>Disable publication of MSIX installers until code signing is fixed. <a href="https://github.com/ImageMagick/ImageMagick/commit/c3c40115203f2f0efb1b8e979cab739253c42d80"><code class="language-plaintext highlighter-rouge">c3c4011</code></a></li>
+  <li>Release 7.1.2-39 <a href="https://github.com/ImageMagick/ImageMagick/commit/78c281cbc555634425fc09879061b6529f5201c7"><code class="language-plaintext highlighter-rouge">78c281c</code></a></li>
+</ul>
+
+<h2 id="712-38---2026-12-13"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-37...7.1.2-38">7.1.2-38</a> - 2026-12-13</h2>
+
+<h3 id="merged-1">Merged</h3>
 
 <ul>
   <li>Bump ubuntu from <code class="language-plaintext highlighter-rouge">d66b366</code> to <code class="language-plaintext highlighter-rouge">a8417de</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/9186"><code class="language-plaintext highlighter-rouge">#9186</code></a></li>
 </ul>
 
-<h3 id="commits">Commits</h3>
+<h3 id="commits-1">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/4b3dc8fb4a2ebf7a32be243bd40bb0fc99b55cac"><code class="language-plaintext highlighter-rouge">4b3dc8f</code></a></li>
@@ -489,7 +665,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-37---2026-12-06"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-36...7.1.2-37">7.1.2-37</a> - 2026-12-06</h2>
 
-<h3 id="merged-1">Merged</h3>
+<h3 id="merged-2">Merged</h3>
 
 <ul>
   <li>add openSUSE instructions for the JPEG delegate example <a href="https://github.com/ImageMagick/ImageMagick/pull/9172"><code class="language-plaintext highlighter-rouge">#9172</code></a></li>
@@ -508,7 +684,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>build(deps): bump ubuntu from <code class="language-plaintext highlighter-rouge">c098726</code> to <code class="language-plaintext highlighter-rouge">6a06111</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/9100"><code class="language-plaintext highlighter-rouge">#9100</code></a></li>
 </ul>
 
-<h3 id="commits-1">Commits</h3>
+<h3 id="commits-2">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/2021f4a99b7cf3c36671b1b850ed1485e41c7776"><code class="language-plaintext highlighter-rouge">2021f4a</code></a></li>
@@ -952,7 +1128,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-36---2026-11-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-35...7.1.2-36">7.1.2-36</a> - 2026-11-16</h2>
 
-<h3 id="merged-2">Merged</h3>
+<h3 id="merged-3">Merged</h3>
 
 <ul>
   <li>MagickCore: tile the vertical resize filter <a href="https://github.com/ImageMagick/ImageMagick/pull/9094"><code class="language-plaintext highlighter-rouge">#9094</code></a></li>
@@ -972,13 +1148,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>MagickCore: do not clip new resize rows against uninitialized memory <a href="https://github.com/ImageMagick/ImageMagick/pull/9083"><code class="language-plaintext highlighter-rouge">#9083</code></a></li>
 </ul>
 
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 
 <ul>
   <li>Parse SVG path arc flags as single digits (#9096) <a href="https://github.com/ImageMagick/ImageMagick/issues/9092"><code class="language-plaintext highlighter-rouge">#9092</code></a></li>
 </ul>
 
-<h3 id="commits-2">Commits</h3>
+<h3 id="commits-3">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0c03d1ce92e3f8a0e11e3b6a1d771d3f12ce00bb"><code class="language-plaintext highlighter-rouge">0c03d1c</code></a></li>
@@ -1119,7 +1295,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-35---2026-10-31"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-34...7.1.2-35">7.1.2-35</a> - 2026-10-31</h2>
 
-<h3 id="merged-3">Merged</h3>
+<h3 id="merged-4">Merged</h3>
 
 <ul>
   <li>Divide by alpha in LinearBurn, Screen, Exclusion and Difference compose <a href="https://github.com/ImageMagick/ImageMagick/pull/9074"><code class="language-plaintext highlighter-rouge">#9074</code></a></li>
@@ -1137,13 +1313,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Draw SVG strokes in the internal SVG renderer again <a href="https://github.com/ImageMagick/ImageMagick/pull/9031"><code class="language-plaintext highlighter-rouge">#9031</code></a></li>
 </ul>
 
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 
 <ul>
   <li>Draw SVG strokes in the internal SVG renderer again (#9031) <a href="https://github.com/ImageMagick/ImageMagick/issues/9030"><code class="language-plaintext highlighter-rouge">#9030</code></a></li>
 </ul>
 
-<h3 id="commits-3">Commits</h3>
+<h3 id="commits-4">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9ef5329e2c4d4a7037fbc0e9200e95832230bfdf"><code class="language-plaintext highlighter-rouge">9ef5329</code></a></li>
@@ -1247,14 +1423,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-34---2026-10-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-33...7.1.2-34">7.1.2-34</a> - 2026-10-14</h2>
 
-<h3 id="merged-4">Merged</h3>
+<h3 id="merged-5">Merged</h3>
 
 <ul>
   <li>fix broken ImageMagick Usage link <a href="https://github.com/ImageMagick/ImageMagick/pull/9026"><code class="language-plaintext highlighter-rouge">#9026</code></a></li>
   <li>build(deps): bump ubuntu from <code class="language-plaintext highlighter-rouge">da6fc2b</code> to <code class="language-plaintext highlighter-rouge">f144425</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/9018"><code class="language-plaintext highlighter-rouge">#9018</code></a></li>
 </ul>
 
-<h3 id="commits-4">Commits</h3>
+<h3 id="commits-5">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/ef5df48a1ec6187acf44f698288664bdecf6e5cf"><code class="language-plaintext highlighter-rouge">ef5df48</code></a></li>
@@ -1296,7 +1472,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-33---2026-10-10"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-32...7.1.2-33">7.1.2-33</a> - 2026-10-10</h2>
 
-<h3 id="merged-5">Merged</h3>
+<h3 id="merged-6">Merged</h3>
 
 <ul>
   <li>coders/xps: add missing list-length resource guard in ReadXPSImage <a href="https://github.com/ImageMagick/ImageMagick/pull/9006"><code class="language-plaintext highlighter-rouge">#9006</code></a></li>
@@ -1315,13 +1491,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>track adjacent objects when merging connected components <a href="https://github.com/ImageMagick/ImageMagick/pull/8978"><code class="language-plaintext highlighter-rouge">#8978</code></a></li>
 </ul>
 
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 
 <ul>
   <li>Fix LCH hue parsing and conversion of non-RGB fill colors (#9003) <a href="https://github.com/ImageMagick/ImageMagick/issues/8093"><code class="language-plaintext highlighter-rouge">#8093</code></a></li>
 </ul>
 
-<h3 id="commits-5">Commits</h3>
+<h3 id="commits-6">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/48c7005704ee0ba99f47366b8b1098641bc66ffa"><code class="language-plaintext highlighter-rouge">48c7005</code></a></li>
@@ -1402,7 +1578,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-32---2026-09-27"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-31...7.1.2-32">7.1.2-32</a> - 2026-09-27</h2>
 
-<h3 id="merged-6">Merged</h3>
+<h3 id="merged-7">Merged</h3>
 
 <ul>
   <li>Allocate the dither color cache lazily in small blocks <a href="https://github.com/ImageMagick/ImageMagick/pull/8976"><code class="language-plaintext highlighter-rouge">#8976</code></a></li>
@@ -1430,7 +1606,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Preserve Ultra HDR metadata precision <a href="https://github.com/ImageMagick/ImageMagick/pull/8938"><code class="language-plaintext highlighter-rouge">#8938</code></a></li>
 </ul>
 
-<h3 id="commits-6">Commits</h3>
+<h3 id="commits-7">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/56d965e31bb5fea8668a98a4a5fd080a20e5f445"><code class="language-plaintext highlighter-rouge">56d965e</code></a></li>
@@ -1572,7 +1748,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-31---2026-09-03"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-30...7.1.2-31">7.1.2-31</a> - 2026-09-03</h2>
 
-<h3 id="merged-7">Merged</h3>
+<h3 id="merged-8">Merged</h3>
 
 <ul>
   <li>build: require libultrahdr 1.4.0 for UHDR <a href="https://github.com/ImageMagick/ImageMagick/pull/8936"><code class="language-plaintext highlighter-rouge">#8936</code></a></li>
@@ -1583,7 +1759,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>build(deps): bump ubuntu from <code class="language-plaintext highlighter-rouge">678c655</code> to <code class="language-plaintext highlighter-rouge">2260313</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/8923"><code class="language-plaintext highlighter-rouge">#8923</code></a></li>
 </ul>
 
-<h3 id="commits-7">Commits</h3>
+<h3 id="commits-8">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/a1f2ef2aeda232d066d5c1325b810d7593e17de4"><code class="language-plaintext highlighter-rouge">a1f2ef2</code></a></li>
@@ -1644,7 +1820,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-30---2026-08-23"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-29...7.1.2-30">7.1.2-30</a> - 2026-08-23</h2>
 
-<h3 id="merged-8">Merged</h3>
+<h3 id="merged-9">Merged</h3>
 
 <ul>
   <li>Fix inline SVG style precedence <a href="https://github.com/ImageMagick/ImageMagick/pull/8920"><code class="language-plaintext highlighter-rouge">#8920</code></a></li>
@@ -1663,7 +1839,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>build(deps): bump the codeql-action group with 3 updates <a href="https://github.com/ImageMagick/ImageMagick/pull/8891"><code class="language-plaintext highlighter-rouge">#8891</code></a></li>
 </ul>
 
-<h3 id="commits-8">Commits</h3>
+<h3 id="commits-9">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/62a8a0e30332dc759f37e4cafbd523c07ec02fce"><code class="language-plaintext highlighter-rouge">62a8a0e</code></a></li>
@@ -1731,7 +1907,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-29---2026-07-27"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-28...7.1.2-29">7.1.2-29</a> - 2026-07-27</h2>
 
-<h3 id="commits-9">Commits</h3>
+<h3 id="commits-10">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b8ae505adbccbf4fa7352afbfbd68b297ad5d511"><code class="language-plaintext highlighter-rouge">b8ae505</code></a></li>
@@ -1747,7 +1923,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-28---2026-07-26"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-27...7.1.2-28">7.1.2-28</a> - 2026-07-26</h2>
 
-<h3 id="merged-9">Merged</h3>
+<h3 id="merged-10">Merged</h3>
 
 <ul>
   <li>build(deps): bump ubuntu from <code class="language-plaintext highlighter-rouge">b7f4819</code> to <code class="language-plaintext highlighter-rouge">3131b4c</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/8876"><code class="language-plaintext highlighter-rouge">#8876</code></a></li>
@@ -1767,13 +1943,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>re-add support for libheif 1.7.0 <a href="https://github.com/ImageMagick/ImageMagick/pull/8841"><code class="language-plaintext highlighter-rouge">#8841</code></a></li>
 </ul>
 
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 
 <ul>
   <li>Fix writing video output to stdout in Windows (#8860) <a href="https://github.com/ImageMagick/ImageMagick/issues/7900"><code class="language-plaintext highlighter-rouge">#7900</code></a></li>
 </ul>
 
-<h3 id="commits-10">Commits</h3>
+<h3 id="commits-11">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3dd32151c717bb24118524f0a36e699a9aff025e"><code class="language-plaintext highlighter-rouge">3dd3215</code></a></li>
@@ -1875,7 +2051,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-27---2026-07-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-26...7.1.2-27">7.1.2-27</a> - 2026-07-05</h2>
 
-<h3 id="merged-10">Merged</h3>
+<h3 id="merged-11">Merged</h3>
 
 <ul>
   <li>Fix HEIC identity CICP with chroma subsampling <a href="https://github.com/ImageMagick/ImageMagick/pull/8828"><code class="language-plaintext highlighter-rouge">#8828</code></a></li>
@@ -1892,13 +2068,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>build(deps): bump ubuntu from <code class="language-plaintext highlighter-rouge">f3d2860</code> to <code class="language-plaintext highlighter-rouge">53958ec</code> in /.devcontainer <a href="https://github.com/ImageMagick/ImageMagick/pull/8814"><code class="language-plaintext highlighter-rouge">#8814</code></a></li>
 </ul>
 
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 
 <ul>
   <li>Fix #8819 revert soname change (#8820) <a href="https://github.com/ImageMagick/ImageMagick/issues/8819"><code class="language-plaintext highlighter-rouge">#8819</code></a></li>
 </ul>
 
-<h3 id="commits-11">Commits</h3>
+<h3 id="commits-12">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/2c6ba183aa0121a894e8f50649f52600b4bda80e"><code class="language-plaintext highlighter-rouge">2c6ba18</code></a></li>
@@ -1967,7 +2143,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-26---2026-06-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-25...7.1.2-26">7.1.2-26</a> - 2026-06-21</h2>
 
-<h3 id="merged-11">Merged</h3>
+<h3 id="merged-12">Merged</h3>
 
 <ul>
   <li>check rows*columns overflow in sct ReadSCTImage <a href="https://github.com/ImageMagick/ImageMagick/pull/8812"><code class="language-plaintext highlighter-rouge">#8812</code></a></li>
@@ -1983,7 +2159,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>reject cineon files with an invalid bits per pixel <a href="https://github.com/ImageMagick/ImageMagick/pull/8781"><code class="language-plaintext highlighter-rouge">#8781</code></a></li>
 </ul>
 
-<h3 id="commits-12">Commits</h3>
+<h3 id="commits-13">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/8ee9390a8178934a0ac8b709ff115f5e7aa0d7ac"><code class="language-plaintext highlighter-rouge">8ee9390</code></a></li>
@@ -2087,7 +2263,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-25---2026-06-04"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-24...7.1.2-25">7.1.2-25</a> - 2026-06-04</h2>
 
-<h3 id="merged-12">Merged</h3>
+<h3 id="merged-13">Merged</h3>
 
 <ul>
   <li>validate argument count for polynomial distortion <a href="https://github.com/ImageMagick/ImageMagick/pull/8780"><code class="language-plaintext highlighter-rouge">#8780</code></a></li>
@@ -2101,7 +2277,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>reject dds files with zero columns or rows <a href="https://github.com/ImageMagick/ImageMagick/pull/8762"><code class="language-plaintext highlighter-rouge">#8762</code></a></li>
 </ul>
 
-<h3 id="commits-13">Commits</h3>
+<h3 id="commits-14">Commits</h3>
 
 <ul>
   <li>trigger a build <a href="https://github.com/ImageMagick/ImageMagick/commit/d73fb3cfcd82b2083c40829b3e42f911093aaf91"><code class="language-plaintext highlighter-rouge">d73fb3c</code></a></li>
@@ -2152,7 +2328,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-24---2026-05-26"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-23...7.1.2-24">7.1.2-24</a> - 2026-05-26</h2>
 
-<h3 id="merged-13">Merged</h3>
+<h3 id="merged-14">Merged</h3>
 
 <ul>
   <li>reject mtv files with zero columns or rows <a href="https://github.com/ImageMagick/ImageMagick/pull/8758"><code class="language-plaintext highlighter-rouge">#8758</code></a></li>
@@ -2165,7 +2341,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Add profile_fuzzer for raw EXIF/XMP/IPTC/ICC parsing <a href="https://github.com/ImageMagick/ImageMagick/pull/8736"><code class="language-plaintext highlighter-rouge">#8736</code></a></li>
 </ul>
 
-<h3 id="commits-14">Commits</h3>
+<h3 id="commits-15">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/48756ca9bf31c885905b0768b2bb27bcbc11e286"><code class="language-plaintext highlighter-rouge">48756ca</code></a></li>
@@ -2225,14 +2401,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-23---2026-05-17"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-22...7.1.2-23">7.1.2-23</a> - 2026-05-17</h2>
 
-<h3 id="merged-14">Merged</h3>
+<h3 id="merged-15">Merged</h3>
 
 <ul>
   <li>build(deps): bump github/codeql-action from 4.35.3 to 4.35.4 <a href="https://github.com/ImageMagick/ImageMagick/pull/8733"><code class="language-plaintext highlighter-rouge">#8733</code></a></li>
   <li>ignore_sequence_editlist only in libheif 1.21 <a href="https://github.com/ImageMagick/ImageMagick/pull/8729"><code class="language-plaintext highlighter-rouge">#8729</code></a></li>
 </ul>
 
-<h3 id="commits-15">Commits</h3>
+<h3 id="commits-16">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b8244a9c44ed6dbc06c3d0e6303ca29450d238b3"><code class="language-plaintext highlighter-rouge">b8244a9</code></a></li>
@@ -2281,7 +2457,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-22---2026-05-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-21...7.1.2-22">7.1.2-22</a> - 2026-05-12</h2>
 
-<h3 id="merged-15">Merged</h3>
+<h3 id="merged-16">Merged</h3>
 
 <ul>
   <li>Fix unsound free of uninitialized pointers in GetImageFeatures error path <a href="https://github.com/ImageMagick/ImageMagick/pull/8724"><code class="language-plaintext highlighter-rouge">#8724</code></a></li>
@@ -2291,7 +2467,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>build(deps): bump lxml from 6.0.2 to 6.1.0 in /.github/build/python <a href="https://github.com/ImageMagick/ImageMagick/pull/8683"><code class="language-plaintext highlighter-rouge">#8683</code></a></li>
 </ul>
 
-<h3 id="commits-16">Commits</h3>
+<h3 id="commits-17">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/7887eaeb29a18deeb35f0f4fd98fe23881c947ec"><code class="language-plaintext highlighter-rouge">7887eae</code></a></li>
@@ -2364,7 +2540,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-21---2026-04-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-20...7.1.2-21">7.1.2-21</a> - 2026-04-21</h2>
 
-<h3 id="commits-17">Commits</h3>
+<h3 id="commits-18">Commits</h3>
 
 <ul>
   <li>release <a href="https://github.com/ImageMagick/ImageMagick/commit/c86de049cefb8dd739e16f0e2fdc1ef8d2006d59"><code class="language-plaintext highlighter-rouge">c86de04</code></a></li>
@@ -2372,14 +2548,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-20---2026-04-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-19...7.1.2-20">7.1.2-20</a> - 2026-04-21</h2>
 
-<h3 id="merged-16">Merged</h3>
+<h3 id="merged-17">Merged</h3>
 
 <ul>
   <li>Fix JXL orientation when writing. <a href="https://github.com/ImageMagick/ImageMagick/pull/8673"><code class="language-plaintext highlighter-rouge">#8673</code></a></li>
   <li>build(deps): bump actions/upload-artifact from 7.0.0 to 7.0.1 <a href="https://github.com/ImageMagick/ImageMagick/pull/8677"><code class="language-plaintext highlighter-rouge">#8677</code></a></li>
 </ul>
 
-<h3 id="commits-18">Commits</h3>
+<h3 id="commits-19">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/f601163bdd3c52187c6b8430490a86c200f7c6de"><code class="language-plaintext highlighter-rouge">f601163</code></a></li>
@@ -2426,7 +2602,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-19---2026-04-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-18...7.1.2-19">7.1.2-19</a> - 2026-04-12</h2>
 
-<h3 id="merged-17">Merged</h3>
+<h3 id="merged-18">Merged</h3>
 
 <ul>
   <li>Support for 4-bit (indexed 16-color) PCX <a href="https://github.com/ImageMagick/ImageMagick/pull/8655"><code class="language-plaintext highlighter-rouge">#8655</code></a></li>
@@ -2445,7 +2621,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Skip frame duplication for APNG in video coder <a href="https://github.com/ImageMagick/ImageMagick/pull/8636"><code class="language-plaintext highlighter-rouge">#8636</code></a></li>
 </ul>
 
-<h3 id="commits-19">Commits</h3>
+<h3 id="commits-20">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/78f1c2fa741a96d20eb14645022b4bd8bb8daeab"><code class="language-plaintext highlighter-rouge">78f1c2f</code></a></li>
@@ -2513,7 +2689,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-18---2026-03-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-17...7.1.2-18">7.1.2-18</a> - 2026-03-22</h2>
 
-<h3 id="merged-18">Merged</h3>
+<h3 id="merged-19">Merged</h3>
 
 <ul>
   <li>Fix animated JXL frame delay handling <a href="https://github.com/ImageMagick/ImageMagick/pull/8622"><code class="language-plaintext highlighter-rouge">#8622</code></a></li>
@@ -2523,7 +2699,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Bump actions/download-artifact from 8.0.0 to 8.0.1 <a href="https://github.com/ImageMagick/ImageMagick/pull/8629"><code class="language-plaintext highlighter-rouge">#8629</code></a></li>
 </ul>
 
-<h3 id="commits-20">Commits</h3>
+<h3 id="commits-21">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/ba457178852252cf7ef3900dce4041508dd9d905"><code class="language-plaintext highlighter-rouge">ba45717</code></a></li>
@@ -2553,13 +2729,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-17---2026-03-15"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-16...7.1.2-17">7.1.2-17</a> - 2026-03-15</h2>
 
-<h3 id="merged-19">Merged</h3>
+<h3 id="merged-20">Merged</h3>
 
 <ul>
   <li>Bump github/codeql-action from 4.32.2 to 4.32.6 <a href="https://github.com/ImageMagick/ImageMagick/pull/8613"><code class="language-plaintext highlighter-rouge">#8613</code></a></li>
 </ul>
 
-<h3 id="commits-21">Commits</h3>
+<h3 id="commits-22">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/f76661e45fda26581300f3b69438727fab38e62c"><code class="language-plaintext highlighter-rouge">f76661e</code></a></li>
@@ -2598,7 +2774,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-16---2026-03-08"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-15...7.1.2-16">7.1.2-16</a> - 2026-03-08</h2>
 
-<h3 id="merged-20">Merged</h3>
+<h3 id="merged-21">Merged</h3>
 
 <ul>
   <li>Bump actions/download-artifact from 7.0.0 to 8.0.0 <a href="https://github.com/ImageMagick/ImageMagick/pull/8604"><code class="language-plaintext highlighter-rouge">#8604</code></a></li>
@@ -2614,7 +2790,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Typo fix in coders/dng.c <a href="https://github.com/ImageMagick/ImageMagick/pull/8580"><code class="language-plaintext highlighter-rouge">#8580</code></a></li>
 </ul>
 
-<h3 id="commits-22">Commits</h3>
+<h3 id="commits-23">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/6f84eb06e950d70c66cea980db876d0925758b69"><code class="language-plaintext highlighter-rouge">6f84eb0</code></a></li>
@@ -2685,7 +2861,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-15---2026-02-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-14...7.1.2-15">7.1.2-15</a> - 2026-02-22</h2>
 
-<h3 id="commits-23">Commits</h3>
+<h3 id="commits-24">Commits</h3>
 
 <ul>
   <li>Reverted changes that were committed by accident. <a href="https://github.com/ImageMagick/ImageMagick/commit/818ee636323b007617cf5459acc5342f3962e5c8"><code class="language-plaintext highlighter-rouge">818ee63</code></a></li>
@@ -2694,20 +2870,20 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-14---2026-02-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-13...7.1.2-14">7.1.2-14</a> - 2026-02-22</h2>
 
-<h3 id="merged-21">Merged</h3>
+<h3 id="merged-22">Merged</h3>
 
 <ul>
   <li>ICON: allow writing 256x256 icon rasters <a href="https://github.com/ImageMagick/ImageMagick/pull/8569"><code class="language-plaintext highlighter-rouge">#8569</code></a></li>
   <li>replace MAGICK_FILTER_MODULE_PATH for MAGICK_CODER_FILTER_PATH <a href="https://github.com/ImageMagick/ImageMagick/pull/8561"><code class="language-plaintext highlighter-rouge">#8561</code></a></li>
 </ul>
 
-<h3 id="fixed-5">Fixed</h3>
+<h3 id="fixed-6">Fixed</h3>
 
 <ul>
   <li>ICON: allow writing 256x256 icon rasters (#8569) <a href="https://github.com/ImageMagick/ImageMagick/issues/1577"><code class="language-plaintext highlighter-rouge">#1577</code></a></li>
 </ul>
 
-<h3 id="commits-24">Commits</h3>
+<h3 id="commits-25">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/915109f87e1fb9e2dd12bf96bcb1fcec2fdba072"><code class="language-plaintext highlighter-rouge">915109f</code></a></li>
@@ -2874,7 +3050,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-13---2026-01-19"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-12...7.1.2-13">7.1.2-13</a> - 2026-01-19</h2>
 
-<h3 id="commits-25">Commits</h3>
+<h3 id="commits-26">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0db229e520dc4827f8f70304c1c89f40279a9cb3"><code class="language-plaintext highlighter-rouge">0db229e</code></a></li>
@@ -2913,7 +3089,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-12---2025-12-28"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-11...7.1.2-12">7.1.2-12</a> - 2025-12-28</h2>
 
-<h3 id="merged-22">Merged</h3>
+<h3 id="merged-23">Merged</h3>
 
 <ul>
   <li>Bump actions/download-artifact from 6 to 7 <a href="https://github.com/ImageMagick/ImageMagick/pull/8497"><code class="language-plaintext highlighter-rouge">#8497</code></a></li>
@@ -2923,7 +3099,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Fix autoconf syntax errors (configure.ac) <a href="https://github.com/ImageMagick/ImageMagick/pull/8488"><code class="language-plaintext highlighter-rouge">#8488</code></a></li>
 </ul>
 
-<h3 id="commits-26">Commits</h3>
+<h3 id="commits-27">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/22ed20ab80777e3aa754b5a0b7d44a0da5fb94fb"><code class="language-plaintext highlighter-rouge">22ed20a</code></a></li>
@@ -2945,7 +3121,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-11---2025-12-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-10...7.1.2-11">7.1.2-11</a> - 2025-12-14</h2>
 
-<h3 id="commits-27">Commits</h3>
+<h3 id="commits-28">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/e97f8c1cb069071022467354997098b9eb155d1e"><code class="language-plaintext highlighter-rouge">e97f8c1</code></a></li>
@@ -2958,7 +3134,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-10---2025-12-07"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-9...7.1.2-10">7.1.2-10</a> - 2025-12-07</h2>
 
-<h3 id="commits-28">Commits</h3>
+<h3 id="commits-29">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/cfbeef49f293108f469f82d6f50e17ab84be1083"><code class="language-plaintext highlighter-rouge">cfbeef4</code></a></li>
@@ -2978,7 +3154,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-9---2025-11-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-8...7.1.2-9">7.1.2-9</a> - 2025-11-30</h2>
 
-<h3 id="merged-23">Merged</h3>
+<h3 id="merged-24">Merged</h3>
 
 <ul>
   <li>JPEG: Support 2-to-16-bit lossless JPEG images with libjpeg-turbo 3.1+; Support additional IDCT scaling factors with libjpeg-turbo and libjpeg v7+ <a href="https://github.com/ImageMagick/ImageMagick/pull/8445"><code class="language-plaintext highlighter-rouge">#8445</code></a></li>
@@ -2986,7 +3162,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Update Doc <a href="https://github.com/ImageMagick/ImageMagick/pull/8442"><code class="language-plaintext highlighter-rouge">#8442</code></a></li>
 </ul>
 
-<h3 id="commits-29">Commits</h3>
+<h3 id="commits-30">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/a5ad8fb4ca03acd1db7ec7e96bbe482e3e6265ba"><code class="language-plaintext highlighter-rouge">a5ad8fb</code></a></li>
@@ -3029,7 +3205,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-8---2025-10-26"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-7...7.1.2-8">7.1.2-8</a> - 2025-10-26</h2>
 
-<h3 id="commits-30">Commits</h3>
+<h3 id="commits-31">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/d56b6afca237907a351681bf8cd7929e24ec91aa"><code class="language-plaintext highlighter-rouge">d56b6af</code></a></li>
@@ -3043,13 +3219,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-7---2025-10-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-6...7.1.2-7">7.1.2-7</a> - 2025-10-14</h2>
 
-<h3 id="merged-24">Merged</h3>
+<h3 id="merged-25">Merged</h3>
 
 <ul>
   <li>Bump github/codeql-action from 3 to 4 <a href="https://github.com/ImageMagick/ImageMagick/pull/8397"><code class="language-plaintext highlighter-rouge">#8397</code></a></li>
 </ul>
 
-<h3 id="commits-31">Commits</h3>
+<h3 id="commits-32">Commits</h3>
 
 <ul>
   <li>release <a href="https://github.com/ImageMagick/ImageMagick/commit/47ef758200e7d898cdce6fb25a0bdc1ed7b0cc65"><code class="language-plaintext highlighter-rouge">47ef758</code></a></li>
@@ -3057,7 +3233,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-6---2025-10-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-5...7.1.2-6">7.1.2-6</a> - 2025-10-12</h2>
 
-<h3 id="commits-32">Commits</h3>
+<h3 id="commits-33">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/ea5af7e25b4cab9ddd38f6e8e9075feaf7d09f26"><code class="language-plaintext highlighter-rouge">ea5af7e</code></a></li>
@@ -3075,13 +3251,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-5---2025-10-06"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-3...7.1.2-5">7.1.2-5</a> - 2025-10-06</h2>
 
-<h3 id="merged-25">Merged</h3>
+<h3 id="merged-26">Merged</h3>
 
 <ul>
   <li>Bump actions/setup-python from 5 to 6 <a href="https://github.com/ImageMagick/ImageMagick/pull/8349"><code class="language-plaintext highlighter-rouge">#8349</code></a></li>
 </ul>
 
-<h3 id="commits-33">Commits</h3>
+<h3 id="commits-34">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/6ed830980bceeed5766c699d70a00c89b14f75fb"><code class="language-plaintext highlighter-rouge">6ed8309</code></a></li>
@@ -3139,7 +3315,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-3---2025-08-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-2...7.1.2-3">7.1.2-3</a> - 2025-08-30</h2>
 
-<h3 id="commits-34">Commits</h3>
+<h3 id="commits-35">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/610fc366341ea580a2ac26ed11621a2f2e864c2e"><code class="language-plaintext highlighter-rouge">610fc36</code></a></li>
@@ -3154,7 +3330,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-2---2025-08-24"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-1...7.1.2-2">7.1.2-2</a> - 2025-08-24</h2>
 
-<h3 id="merged-26">Merged</h3>
+<h3 id="merged-27">Merged</h3>
 
 <ul>
   <li>cache.c: Fix unused function warning <a href="https://github.com/ImageMagick/ImageMagick/pull/8309"><code class="language-plaintext highlighter-rouge">#8309</code></a></li>
@@ -3162,7 +3338,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Fix infinite loop when decoding JXL with <code class="language-plaintext highlighter-rouge">-limit height/width</code> <a href="https://github.com/ImageMagick/ImageMagick/pull/8303"><code class="language-plaintext highlighter-rouge">#8303</code></a></li>
 </ul>
 
-<h3 id="commits-35">Commits</h3>
+<h3 id="commits-36">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0ba1b587be17543b664f7ad538e9e51e0da59d17"><code class="language-plaintext highlighter-rouge">0ba1b58</code></a></li>
@@ -3190,7 +3366,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-1---2025-08-11"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.2-0...7.1.2-1">7.1.2-1</a> - 2025-08-11</h2>
 
-<h3 id="merged-27">Merged</h3>
+<h3 id="merged-28">Merged</h3>
 
 <ul>
   <li>Bump actions/download-artifact from 4 to 5 <a href="https://github.com/ImageMagick/ImageMagick/pull/8296"><code class="language-plaintext highlighter-rouge">#8296</code></a></li>
@@ -3200,7 +3376,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Add support for Simple File Format Family (SF3) images <a href="https://github.com/ImageMagick/ImageMagick/pull/8243"><code class="language-plaintext highlighter-rouge">#8243</code></a></li>
 </ul>
 
-<h3 id="commits-36">Commits</h3>
+<h3 id="commits-37">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/69f5e593c93345e2f0a54096270ce87aa100e861"><code class="language-plaintext highlighter-rouge">69f5e59</code></a></li>
@@ -3276,7 +3452,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="712-0---2025-07-13"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-47...7.1.2-0">7.1.2-0</a> - 2025-07-13</h2>
 
-<h3 id="merged-28">Merged</h3>
+<h3 id="merged-29">Merged</h3>
 
 <ul>
   <li>Fix NULL pointer dereference in XWarning <a href="https://github.com/ImageMagick/ImageMagick/pull/8230"><code class="language-plaintext highlighter-rouge">#8230</code></a></li>
@@ -3288,13 +3464,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>magick-config.h: Remove redundant block <a href="https://github.com/ImageMagick/ImageMagick/pull/8076"><code class="language-plaintext highlighter-rouge">#8076</code></a></li>
 </ul>
 
-<h3 id="fixed-6">Fixed</h3>
+<h3 id="fixed-7">Fixed</h3>
 
 <ul>
   <li>JXL: Preserve ICC profile for lossless encoding (#8074) <a href="https://github.com/ImageMagick/ImageMagick/issues/8022"><code class="language-plaintext highlighter-rouge">#8022</code></a></li>
 </ul>
 
-<h3 id="commits-37">Commits</h3>
+<h3 id="commits-38">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/de54c14882fe37762f5ee21d01b6d9cd7b8abd56"><code class="language-plaintext highlighter-rouge">de54c14</code></a></li>
@@ -3765,7 +3941,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-47---2025-03-29"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-46...7.1.1-47">7.1.1-47</a> - 2025-03-29</h2>
 
-<h3 id="commits-38">Commits</h3>
+<h3 id="commits-39">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/674861ae68bf9aacdf279a6842bb0cb65c0f3322"><code class="language-plaintext highlighter-rouge">674861a</code></a></li>
@@ -3788,13 +3964,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-46---2025-03-18"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-45...7.1.1-46">7.1.1-46</a> - 2025-03-18</h2>
 
-<h3 id="merged-29">Merged</h3>
+<h3 id="merged-30">Merged</h3>
 
 <ul>
   <li>try pngalpha if png16malpha not available <a href="https://github.com/ImageMagick/ImageMagick/pull/8034"><code class="language-plaintext highlighter-rouge">#8034</code></a></li>
 </ul>
 
-<h3 id="commits-39">Commits</h3>
+<h3 id="commits-40">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/fe966f585fb5d68b61357a4a300ad486ff39c257"><code class="language-plaintext highlighter-rouge">fe966f5</code></a></li>
@@ -3825,19 +4001,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-45---2025-03-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-44...7.1.1-45">7.1.1-45</a> - 2025-03-09</h2>
 
-<h3 id="merged-30">Merged</h3>
+<h3 id="merged-31">Merged</h3>
 
 <ul>
   <li>Fix statistic.c GetImageRange initializer <a href="https://github.com/ImageMagick/ImageMagick/pull/8010"><code class="language-plaintext highlighter-rouge">#8010</code></a></li>
 </ul>
 
-<h3 id="fixed-7">Fixed</h3>
+<h3 id="fixed-8">Fixed</h3>
 
 <ul>
   <li>Fix statistic.c GetImageRange initializer (#8010) <a href="https://github.com/rmagick/rmagick/issues/1679"><code class="language-plaintext highlighter-rouge">#1679</code></a></li>
 </ul>
 
-<h3 id="commits-40">Commits</h3>
+<h3 id="commits-41">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/6c98cd071298daf5af4c5fac0ed687ca278b7533"><code class="language-plaintext highlighter-rouge">6c98cd0</code></a></li>
@@ -3877,7 +4053,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-44---2025-02-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-43...7.1.1-44">7.1.1-44</a> - 2025-02-22</h2>
 
-<h3 id="merged-31">Merged</h3>
+<h3 id="merged-32">Merged</h3>
 
 <ul>
   <li>fix type casting in statistic.c <a href="https://github.com/ImageMagick/ImageMagick/pull/7982"><code class="language-plaintext highlighter-rouge">#7982</code></a></li>
@@ -3886,7 +4062,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Bump azure/trusted-signing-action from 0.5.0 to 0.5.1 <a href="https://github.com/ImageMagick/ImageMagick/pull/7895"><code class="language-plaintext highlighter-rouge">#7895</code></a></li>
 </ul>
 
-<h3 id="commits-41">Commits</h3>
+<h3 id="commits-42">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/62be4c187a751e0e9a1b469989e6ed74de140d7e"><code class="language-plaintext highlighter-rouge">62be4c1</code></a></li>
@@ -4027,7 +4203,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-43---2024-12-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-41...7.1.1-43">7.1.1-43</a> - 2024-12-22</h2>
 
-<h3 id="merged-32">Merged</h3>
+<h3 id="merged-33">Merged</h3>
 
 <ul>
   <li>Fix reading/writing PICTs with PixMap rowBytes=[201..250] <a href="https://github.com/ImageMagick/ImageMagick/pull/7840"><code class="language-plaintext highlighter-rouge">#7840</code></a></li>
@@ -4035,7 +4211,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>update plugin with latest library changes <a href="https://github.com/ImageMagick/ImageMagick/pull/7780"><code class="language-plaintext highlighter-rouge">#7780</code></a></li>
 </ul>
 
-<h3 id="commits-42">Commits</h3>
+<h3 id="commits-43">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b4507e8d0fdeb98a7d97515e58eff4b046c5ac62"><code class="language-plaintext highlighter-rouge">b4507e8</code></a></li>
@@ -4085,14 +4261,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-41---2024-11-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-40...7.1.1-41">7.1.1-41</a> - 2024-11-16</h2>
 
-<h3 id="merged-33">Merged</h3>
+<h3 id="merged-34">Merged</h3>
 
 <ul>
   <li>revert map changes breaking ABI <a href="https://github.com/ImageMagick/ImageMagick/pull/7768"><code class="language-plaintext highlighter-rouge">#7768</code></a></li>
   <li>Fix compiler identification with Clang on Darwin <a href="https://github.com/ImageMagick/ImageMagick/pull/7773"><code class="language-plaintext highlighter-rouge">#7773</code></a></li>
 </ul>
 
-<h3 id="commits-43">Commits</h3>
+<h3 id="commits-44">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b8c3266045142303ab4196d4f643a2141cbdb6bc"><code class="language-plaintext highlighter-rouge">b8c3266</code></a></li>
@@ -4125,7 +4301,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-40---2024-11-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-39...7.1.1-40">7.1.1-40</a> - 2024-11-09</h2>
 
-<h3 id="merged-34">Merged</h3>
+<h3 id="merged-35">Merged</h3>
 
 <ul>
   <li>.cut (Dr Halo) reading when run count in header <a href="https://github.com/ImageMagick/ImageMagick/pull/7734"><code class="language-plaintext highlighter-rouge">#7734</code></a></li>
@@ -4133,7 +4309,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Implement Magic Kernel Sharp 2013 and 2021 <a href="https://github.com/ImageMagick/ImageMagick/pull/7701"><code class="language-plaintext highlighter-rouge">#7701</code></a></li>
 </ul>
 
-<h3 id="commits-44">Commits</h3>
+<h3 id="commits-45">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/ddbed3d88a2575ef8ca3d032ce6ce026d57d1f90"><code class="language-plaintext highlighter-rouge">ddbed3d</code></a></li>
@@ -4185,7 +4361,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-39---2024-10-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-38...7.1.1-39">7.1.1-39</a> - 2024-10-05</h2>
 
-<h3 id="merged-35">Merged</h3>
+<h3 id="merged-36">Merged</h3>
 
 <ul>
   <li>uhdr: fix language choice in autoconf <a href="https://github.com/ImageMagick/ImageMagick/pull/7663"><code class="language-plaintext highlighter-rouge">#7663</code></a></li>
@@ -4193,7 +4369,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Add missing Threshold command to command array of Region of Interest mode <a href="https://github.com/ImageMagick/ImageMagick/pull/7606"><code class="language-plaintext highlighter-rouge">#7606</code></a></li>
 </ul>
 
-<h3 id="commits-45">Commits</h3>
+<h3 id="commits-46">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/1cb5d3e74caaf00b68c4dc3b718723050696507e"><code class="language-plaintext highlighter-rouge">1cb5d3e</code></a></li>
@@ -4227,7 +4403,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-38---2024-09-01"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-37...7.1.1-38">7.1.1-38</a> - 2024-09-01</h2>
 
-<h3 id="commits-46">Commits</h3>
+<h3 id="commits-47">Commits</h3>
 
 <ul>
   <li>properly set image byte order <a href="https://github.com/ImageMagick/ImageMagick/commit/40f659984d8c54d892d7ad605340ca8ccb22963c"><code class="language-plaintext highlighter-rouge">40f6599</code></a></li>
@@ -4253,14 +4429,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-37---2024-08-24"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-36...7.1.1-37">7.1.1-37</a> - 2024-08-24</h2>
 
-<h3 id="merged-36">Merged</h3>
+<h3 id="merged-37">Merged</h3>
 
 <ul>
   <li>Bump azure/trusted-signing-action from 0.3.20 to 0.4.0 <a href="https://github.com/ImageMagick/ImageMagick/pull/7518"><code class="language-plaintext highlighter-rouge">#7518</code></a></li>
   <li>Silence warning and fix HEIC_COMPUTE_NUMERIC_VERSION definition when heic delegate is disabled. <a href="https://github.com/ImageMagick/ImageMagick/pull/7516"><code class="language-plaintext highlighter-rouge">#7516</code></a></li>
 </ul>
 
-<h3 id="commits-47">Commits</h3>
+<h3 id="commits-48">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b1a6038e2eae42e2967aeafd21fd8acc9ac98517"><code class="language-plaintext highlighter-rouge">b1a6038</code></a></li>
@@ -4292,7 +4468,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-36---2024-07-27"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-35...7.1.1-36">7.1.1-36</a> - 2024-07-27</h2>
 
-<h3 id="merged-37">Merged</h3>
+<h3 id="merged-38">Merged</h3>
 
 <ul>
   <li>Silence warning when freetype delegate is disabled. <a href="https://github.com/ImageMagick/ImageMagick/pull/7515"><code class="language-plaintext highlighter-rouge">#7515</code></a></li>
@@ -4300,7 +4476,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>uhdr.c: default initialize range field for hdr/sdr intent inputs to enc <a href="https://github.com/ImageMagick/ImageMagick/pull/7482"><code class="language-plaintext highlighter-rouge">#7482</code></a></li>
 </ul>
 
-<h3 id="commits-48">Commits</h3>
+<h3 id="commits-49">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/8c7c516574691aec1500ffac0fdfbac87e292aea"><code class="language-plaintext highlighter-rouge">8c7c516</code></a></li>
@@ -4336,7 +4512,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-35---2024-07-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-34...7.1.1-35">7.1.1-35</a> - 2024-07-14</h2>
 
-<h3 id="commits-49">Commits</h3>
+<h3 id="commits-50">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b6647e5ffc664a65b4dca826ed3f5cc49677933b"><code class="language-plaintext highlighter-rouge">b6647e5</code></a></li>
@@ -4362,7 +4538,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-34---2024-06-23"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-33...7.1.1-34">7.1.1-34</a> - 2024-06-23</h2>
 
-<h3 id="merged-38">Merged</h3>
+<h3 id="merged-39">Merged</h3>
 
 <ul>
   <li>Updated FontConfig query to include font index, fixing (#7374) <a href="https://github.com/ImageMagick/ImageMagick/pull/7409"><code class="language-plaintext highlighter-rouge">#7409</code></a></li>
@@ -4371,7 +4547,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Bump azure/trusted-signing-action from 0.3.18 to 0.3.19 <a href="https://github.com/ImageMagick/ImageMagick/pull/7348"><code class="language-plaintext highlighter-rouge">#7348</code></a></li>
 </ul>
 
-<h3 id="commits-50">Commits</h3>
+<h3 id="commits-51">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0ae65ef83b6452495a05f9452bcf7f0ad7822a51"><code class="language-plaintext highlighter-rouge">0ae65ef</code></a></li>
@@ -4412,7 +4588,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-33---2024-05-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-32...7.1.1-33">7.1.1-33</a> - 2024-05-25</h2>
 
-<h3 id="merged-39">Merged</h3>
+<h3 id="merged-40">Merged</h3>
 
 <ul>
   <li>Bump caphyon/advinst-github-action from 1.1 to 2.0 <a href="https://github.com/ImageMagick/ImageMagick/pull/7326"><code class="language-plaintext highlighter-rouge">#7326</code></a></li>
@@ -4420,13 +4596,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Fix typo <a href="https://github.com/ImageMagick/ImageMagick/pull/7294"><code class="language-plaintext highlighter-rouge">#7294</code></a></li>
 </ul>
 
-<h3 id="fixed-8">Fixed</h3>
+<h3 id="fixed-9">Fixed</h3>
 
 <ul>
   <li>Combine the logic of stroke-opacity and fill-opacity in opacity to resolve #7301. <a href="https://github.com/ImageMagick/ImageMagick/issues/7301"><code class="language-plaintext highlighter-rouge">#7301</code></a></li>
 </ul>
 
-<h3 id="commits-51">Commits</h3>
+<h3 id="commits-52">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/2b42fc1ef20606f8208463b5d97ded1ed2e9cc36"><code class="language-plaintext highlighter-rouge">2b42fc1</code></a></li>
@@ -4485,14 +4661,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-32---2024-05-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-31...7.1.1-32">7.1.1-32</a> - 2024-05-05</h2>
 
-<h3 id="merged-40">Merged</h3>
+<h3 id="merged-41">Merged</h3>
 
 <ul>
   <li>uhdr.c: add support for rgb inputs <a href="https://github.com/ImageMagick/ImageMagick/pull/7273"><code class="language-plaintext highlighter-rouge">#7273</code></a></li>
   <li>Fix GIF ICC profile reading. (https://github.com/ImageMagick/ImageMagick/issues/7281) <a href="https://github.com/ImageMagick/ImageMagick/pull/7282"><code class="language-plaintext highlighter-rouge">#7282</code></a></li>
 </ul>
 
-<h3 id="commits-52">Commits</h3>
+<h3 id="commits-53">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b71d98e188896982c47ea294d0a52a7fbb2c5873"><code class="language-plaintext highlighter-rouge">b71d98e</code></a></li>
@@ -4556,7 +4732,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-31---2024-04-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-30...7.1.1-31">7.1.1-31</a> - 2024-04-21</h2>
 
-<h3 id="merged-41">Merged</h3>
+<h3 id="merged-42">Merged</h3>
 
 <ul>
   <li>Convert big PDF documents is slow <a href="https://github.com/ImageMagick/ImageMagick/pull/7263"><code class="language-plaintext highlighter-rouge">#7263</code></a></li>
@@ -4567,7 +4743,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Bump caphyon/advinst-github-action from 1.0 to 1.1 <a href="https://github.com/ImageMagick/ImageMagick/pull/7227"><code class="language-plaintext highlighter-rouge">#7227</code></a></li>
 </ul>
 
-<h3 id="commits-53">Commits</h3>
+<h3 id="commits-54">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/72f0e8cad9277855e0cafdc7c3db7158952bb6fb"><code class="language-plaintext highlighter-rouge">72f0e8c</code></a></li>
@@ -4630,7 +4806,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-30---2024-04-07"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-29...7.1.1-30">7.1.1-30</a> - 2024-04-07</h2>
 
-<h3 id="merged-42">Merged</h3>
+<h3 id="merged-43">Merged</h3>
 
 <ul>
   <li>Updates to uhdr.c <a href="https://github.com/ImageMagick/ImageMagick/pull/7217"><code class="language-plaintext highlighter-rouge">#7217</code></a></li>
@@ -4641,7 +4817,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Bump softprops/action-gh-release from 1 to 2 <a href="https://github.com/ImageMagick/ImageMagick/pull/7160"><code class="language-plaintext highlighter-rouge">#7160</code></a></li>
 </ul>
 
-<h3 id="commits-54">Commits</h3>
+<h3 id="commits-55">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/960fe0e30ffc7c2dea56a6f58733f630ca02530a"><code class="language-plaintext highlighter-rouge">960fe0e</code></a></li>
@@ -4737,13 +4913,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-29---2024-02-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-28...7.1.1-29">7.1.1-29</a> - 2024-02-25</h2>
 
-<h3 id="merged-43">Merged</h3>
+<h3 id="merged-44">Merged</h3>
 
 <ul>
   <li>Enable new libheif chroma subsampling options. <a href="https://github.com/ImageMagick/ImageMagick/pull/7095"><code class="language-plaintext highlighter-rouge">#7095</code></a></li>
 </ul>
 
-<h3 id="commits-55">Commits</h3>
+<h3 id="commits-56">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/35bf3bcfc69a0ce6b1561f7d7c17ceac932ce522"><code class="language-plaintext highlighter-rouge">35bf3bc</code></a></li>
@@ -4773,13 +4949,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-28---2024-02-11"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-27...7.1.1-28">7.1.1-28</a> - 2024-02-11</h2>
 
-<h3 id="merged-44">Merged</h3>
+<h3 id="merged-45">Merged</h3>
 
 <ul>
   <li>fix misleading comment in dds.c <a href="https://github.com/ImageMagick/ImageMagick/pull/7075"><code class="language-plaintext highlighter-rouge">#7075</code></a></li>
 </ul>
 
-<h3 id="commits-56">Commits</h3>
+<h3 id="commits-57">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/868642e2b0e69a974e4ad6022c1d2050660c1aa5"><code class="language-plaintext highlighter-rouge">868642e</code></a></li>
@@ -4821,13 +4997,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-27---2024-01-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-26...7.1.1-27">7.1.1-27</a> - 2024-01-21</h2>
 
-<h3 id="merged-45">Merged</h3>
+<h3 id="merged-46">Merged</h3>
 
 <ul>
   <li>fix PKG_CONFIG_LIBDIR <a href="https://github.com/ImageMagick/ImageMagick/pull/7013"><code class="language-plaintext highlighter-rouge">#7013</code></a></li>
 </ul>
 
-<h3 id="commits-57">Commits</h3>
+<h3 id="commits-58">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3042ca2cbe31db8f9b4ac26949aa9dedc7984e3b"><code class="language-plaintext highlighter-rouge">3042ca2</code></a></li>
@@ -4850,19 +5026,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-26---2024-01-07"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-25...7.1.1-26">7.1.1-26</a> - 2024-01-07</h2>
 
-<h3 id="merged-46">Merged</h3>
+<h3 id="merged-47">Merged</h3>
 
 <ul>
   <li>Make Magick++-config work from non-standard places <a href="https://github.com/ImageMagick/ImageMagick/pull/7008"><code class="language-plaintext highlighter-rouge">#7008</code></a></li>
 </ul>
 
-<h3 id="fixed-9">Fixed</h3>
+<h3 id="fixed-10">Fixed</h3>
 
 <ul>
   <li>Make Magick++-config work from non-standard places (#7008) <a href="https://github.com/ImageMagick/ImageMagick/issues/7007"><code class="language-plaintext highlighter-rouge">#7007</code></a></li>
 </ul>
 
-<h3 id="commits-58">Commits</h3>
+<h3 id="commits-59">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/15b1a5d99d742c4a8254ccbe6b2e6d42b73be675"><code class="language-plaintext highlighter-rouge">15b1a5d</code></a></li>
@@ -4898,14 +5074,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-25---2023-12-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-24...7.1.1-25">7.1.1-25</a> - 2023-12-30</h2>
 
-<h3 id="merged-47">Merged</h3>
+<h3 id="merged-48">Merged</h3>
 
 <ul>
   <li>When writing BMP to v3 or lower, ignore the ICC profile. <a href="https://github.com/ImageMagick/ImageMagick/pull/6979"><code class="language-plaintext highlighter-rouge">#6979</code></a></li>
   <li>configure.ac: fixup LFS check for autoconf-2.72 <a href="https://github.com/ImageMagick/ImageMagick/pull/6978"><code class="language-plaintext highlighter-rouge">#6978</code></a></li>
 </ul>
 
-<h3 id="commits-59">Commits</h3>
+<h3 id="commits-60">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3e8b0fa1cf084ac5073d5249bd7c702b1b7ae5f8"><code class="language-plaintext highlighter-rouge">3e8b0fa</code></a></li>
@@ -4938,7 +5114,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-24---2023-12-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-23...7.1.1-24">7.1.1-24</a> - 2023-12-25</h2>
 
-<h3 id="merged-48">Merged</h3>
+<h3 id="merged-49">Merged</h3>
 
 <ul>
   <li>configure: drop backported ac_func_fseeko.m4 for autoconf-2.72 compat… <a href="https://github.com/ImageMagick/ImageMagick/pull/6970"><code class="language-plaintext highlighter-rouge">#6970</code></a></li>
@@ -4946,7 +5122,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Add Canon Raw v2 (CR2) as mime type <a href="https://github.com/ImageMagick/ImageMagick/pull/6968"><code class="language-plaintext highlighter-rouge">#6968</code></a></li>
 </ul>
 
-<h3 id="commits-60">Commits</h3>
+<h3 id="commits-61">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9e5eb3a099cab17e895a55a53df2fb01610e299a"><code class="language-plaintext highlighter-rouge">9e5eb3a</code></a></li>
@@ -5003,14 +5179,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-23---2023-12-10"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-22...7.1.1-23">7.1.1-23</a> - 2023-12-10</h2>
 
-<h3 id="merged-49">Merged</h3>
+<h3 id="merged-50">Merged</h3>
 
 <ul>
   <li>Fix zstd not being listed under GetMagickDelegates() <a href="https://github.com/ImageMagick/ImageMagick/pull/6934"><code class="language-plaintext highlighter-rouge">#6934</code></a></li>
   <li>configure.ac: Fix bashism <a href="https://github.com/ImageMagick/ImageMagick/pull/6931"><code class="language-plaintext highlighter-rouge">#6931</code></a></li>
 </ul>
 
-<h3 id="commits-61">Commits</h3>
+<h3 id="commits-62">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/e1ff62030d783d4efc24919effaa8b7bf5a84dc3"><code class="language-plaintext highlighter-rouge">e1ff620</code></a></li>
@@ -5039,7 +5215,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-22---2023-12-03"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-21...7.1.1-22">7.1.1-22</a> - 2023-12-03</h2>
 
-<h3 id="commits-62">Commits</h3>
+<h3 id="commits-63">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/a042cc470d3e4d3918a6cea95aa49f3c36872be1"><code class="language-plaintext highlighter-rouge">a042cc4</code></a></li>
@@ -5158,7 +5334,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-21---2023-10-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-20...7.1.1-21">7.1.1-21</a> - 2023-10-21</h2>
 
-<h3 id="merged-50">Merged</h3>
+<h3 id="merged-51">Merged</h3>
 
 <ul>
   <li>honor pkg-config when searching for bzip2 <a href="https://github.com/ImageMagick/ImageMagick/pull/6785"><code class="language-plaintext highlighter-rouge">#6785</code></a></li>
@@ -5167,7 +5343,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Define quantum depth for PerlMagick on windows <a href="https://github.com/ImageMagick/ImageMagick/pull/6770"><code class="language-plaintext highlighter-rouge">#6770</code></a></li>
 </ul>
 
-<h3 id="commits-63">Commits</h3>
+<h3 id="commits-64">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/dc87568a6ef9ed3c182d6f69b5f508bb3abdfd9e"><code class="language-plaintext highlighter-rouge">dc87568</code></a></li>
@@ -5216,7 +5392,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-20---2023-10-08"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-19...7.1.1-20">7.1.1-20</a> - 2023-10-08</h2>
 
-<h3 id="commits-64">Commits</h3>
+<h3 id="commits-65">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/59f8951c62e6ad32fb71d8fa9027c0fe98f33193"><code class="language-plaintext highlighter-rouge">59f8951</code></a></li>
@@ -5243,13 +5419,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-19---2023-09-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-18...7.1.1-19">7.1.1-19</a> - 2023-09-30</h2>
 
-<h3 id="merged-51">Merged</h3>
+<h3 id="merged-52">Merged</h3>
 
 <ul>
   <li>Fix building with OpenCL <a href="https://github.com/ImageMagick/ImageMagick/pull/6743"><code class="language-plaintext highlighter-rouge">#6743</code></a></li>
 </ul>
 
-<h3 id="commits-65">Commits</h3>
+<h3 id="commits-66">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/6f91d59440627c50563a24c0c34372239608e949"><code class="language-plaintext highlighter-rouge">6f91d59</code></a></li>
@@ -5274,7 +5450,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-18---2023-09-23"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-17...7.1.1-18">7.1.1-18</a> - 2023-09-23</h2>
 
-<h3 id="commits-66">Commits</h3>
+<h3 id="commits-67">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/1d60af938761e2a6e85c3c13f6201571d752da76"><code class="language-plaintext highlighter-rouge">1d60af9</code></a></li>
@@ -5294,7 +5470,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-17---2023-09-19"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-16...7.1.1-17">7.1.1-17</a> - 2023-09-19</h2>
 
-<h3 id="commits-67">Commits</h3>
+<h3 id="commits-68">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/4b5d2668d6a6d18d1d8f71cb6012b2adb0cff0d4"><code class="language-plaintext highlighter-rouge">4b5d266</code></a></li>
@@ -5310,13 +5486,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-16---2023-09-17"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-15...7.1.1-16">7.1.1-16</a> - 2023-09-17</h2>
 
-<h3 id="merged-52">Merged</h3>
+<h3 id="merged-53">Merged</h3>
 
 <ul>
   <li>Add JPEG-2000 support to AppImage release (Partially solve #4666) <a href="https://github.com/ImageMagick/ImageMagick/pull/6630"><code class="language-plaintext highlighter-rouge">#6630</code></a></li>
 </ul>
 
-<h3 id="commits-68">Commits</h3>
+<h3 id="commits-69">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/922dd8dd3f9c562c2081acaaf9610f9889649b50"><code class="language-plaintext highlighter-rouge">922dd8d</code></a></li>
@@ -5584,7 +5760,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-15---2023-07-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-14...7.1.1-15">7.1.1-15</a> - 2023-07-30</h2>
 
-<h3 id="commits-69">Commits</h3>
+<h3 id="commits-70">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/edf7a2a8c7f5aa698f07ee93dfe09463bdeb27a5"><code class="language-plaintext highlighter-rouge">edf7a2a</code></a></li>
@@ -5603,7 +5779,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-14---2023-07-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-13...7.1.1-14">7.1.1-14</a> - 2023-07-22</h2>
 
-<h3 id="commits-70">Commits</h3>
+<h3 id="commits-71">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/e799547419e63780039bae9be9931b2c64612870"><code class="language-plaintext highlighter-rouge">e799547</code></a></li>
@@ -5620,13 +5796,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-13---2023-07-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-12...7.1.1-13">7.1.1-13</a> - 2023-07-16</h2>
 
-<h3 id="merged-53">Merged</h3>
+<h3 id="merged-54">Merged</h3>
 
 <ul>
   <li>Add Canon Raw v3 (CR3) as mime type <a href="https://github.com/ImageMagick/ImageMagick/pull/6450"><code class="language-plaintext highlighter-rouge">#6450</code></a></li>
 </ul>
 
-<h3 id="commits-71">Commits</h3>
+<h3 id="commits-72">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/56f4789405ac2d3abe23cb5dad3d9ccd383ab626"><code class="language-plaintext highlighter-rouge">56f4789</code></a></li>
@@ -5669,13 +5845,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-12---2023-06-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-11...7.1.1-12">7.1.1-12</a> - 2023-06-25</h2>
 
-<h3 id="merged-54">Merged</h3>
+<h3 id="merged-55">Merged</h3>
 
 <ul>
   <li>Add support for DXGI_FORMAT_R10G10B10A2_UNORM <a href="https://github.com/ImageMagick/ImageMagick/pull/6423"><code class="language-plaintext highlighter-rouge">#6423</code></a></li>
 </ul>
 
-<h3 id="commits-72">Commits</h3>
+<h3 id="commits-73">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3c43475bb5dc7eec9af3babc789bf8bf65677e90"><code class="language-plaintext highlighter-rouge">3c43475</code></a></li>
@@ -5714,19 +5890,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-11---2023-05-29"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-10...7.1.1-11">7.1.1-11</a> - 2023-05-29</h2>
 
-<h3 id="merged-55">Merged</h3>
+<h3 id="merged-56">Merged</h3>
 
 <ul>
   <li>Optimize image and vector files to minimize filesizes and page loads <a href="https://github.com/ImageMagick/ImageMagick/pull/6352"><code class="language-plaintext highlighter-rouge">#6352</code></a></li>
 </ul>
 
-<h3 id="fixed-10">Fixed</h3>
+<h3 id="fixed-11">Fixed</h3>
 
 <ul>
   <li>Swap order to fix #6347. <a href="https://github.com/ImageMagick/ImageMagick/issues/6347"><code class="language-plaintext highlighter-rouge">#6347</code></a></li>
 </ul>
 
-<h3 id="commits-73">Commits</h3>
+<h3 id="commits-74">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/375e71b67686549c4f5866d0b50db9ab20b324f8"><code class="language-plaintext highlighter-rouge">375e71b</code></a></li>
@@ -5759,7 +5935,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-10---2023-05-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-9...7.1.1-10">7.1.1-10</a> - 2023-05-21</h2>
 
-<h3 id="commits-74">Commits</h3>
+<h3 id="commits-75">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/e31343f0153b3871985aa1deaab446d8d58197f2"><code class="language-plaintext highlighter-rouge">e31343f</code></a></li>
@@ -5786,13 +5962,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-9---2023-05-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-8...7.1.1-9">7.1.1-9</a> - 2023-05-14</h2>
 
-<h3 id="merged-56">Merged</h3>
+<h3 id="merged-57">Merged</h3>
 
 <ul>
   <li>Add support for Oklab <a href="https://github.com/ImageMagick/ImageMagick/pull/6309"><code class="language-plaintext highlighter-rouge">#6309</code></a></li>
 </ul>
 
-<h3 id="commits-75">Commits</h3>
+<h3 id="commits-76">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0bb745472aaa2f3f658cd4e327d59acc4d1bd990"><code class="language-plaintext highlighter-rouge">0bb7454</code></a></li>
@@ -5827,13 +6003,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-8---2023-04-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-7...7.1.1-8">7.1.1-8</a> - 2023-04-22</h2>
 
-<h3 id="fixed-11">Fixed</h3>
+<h3 id="fixed-12">Fixed</h3>
 
 <ul>
   <li>Added checks to make sure all bytes were read to resolve #6267. <a href="https://github.com/ImageMagick/ImageMagick/issues/6267"><code class="language-plaintext highlighter-rouge">#6267</code></a></li>
 </ul>
 
-<h3 id="commits-76">Commits</h3>
+<h3 id="commits-77">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/35ec38f38915f5635ea2f8dcaa20c2960e711db5"><code class="language-plaintext highlighter-rouge">35ec38f</code></a></li>
@@ -5851,13 +6027,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-7---2023-04-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-6...7.1.1-7">7.1.1-7</a> - 2023-04-16</h2>
 
-<h3 id="merged-57">Merged</h3>
+<h3 id="merged-58">Merged</h3>
 
 <ul>
   <li>PixelChannel: Add invalid channel field <a href="https://github.com/ImageMagick/ImageMagick/pull/6230"><code class="language-plaintext highlighter-rouge">#6230</code></a></li>
 </ul>
 
-<h3 id="commits-77">Commits</h3>
+<h3 id="commits-78">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3bd5ce112de3b075ab4a779d0b6db1047ef81be2"><code class="language-plaintext highlighter-rouge">3bd5ce1</code></a></li>
@@ -5960,7 +6136,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-6---2023-04-02"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-5...7.1.1-6">7.1.1-6</a> - 2023-04-02</h2>
 
-<h3 id="commits-78">Commits</h3>
+<h3 id="commits-79">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/a680ab229d0115c62096828851242a6a4f30cea3"><code class="language-plaintext highlighter-rouge">a680ab2</code></a></li>
@@ -5994,7 +6170,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-5---2023-03-26"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-4...7.1.1-5">7.1.1-5</a> - 2023-03-26</h2>
 
-<h3 id="commits-79">Commits</h3>
+<h3 id="commits-80">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9b9fc9dfeee411817250b605daad082f82e08a3e"><code class="language-plaintext highlighter-rouge">9b9fc9d</code></a></li>
@@ -6018,7 +6194,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-4---2023-03-18"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-3...7.1.1-4">7.1.1-4</a> - 2023-03-18</h2>
 
-<h3 id="commits-80">Commits</h3>
+<h3 id="commits-81">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/65712a975f545c43484ab33a90b449a2052b70ec"><code class="language-plaintext highlighter-rouge">65712a9</code></a></li>
@@ -6042,13 +6218,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-3---2023-03-11"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-2...7.1.1-3">7.1.1-3</a> - 2023-03-11</h2>
 
-<h3 id="merged-58">Merged</h3>
+<h3 id="merged-59">Merged</h3>
 
 <ul>
   <li>Add HEIC support to AppImage (Partially solve #4666) <a href="https://github.com/ImageMagick/ImageMagick/pull/6098"><code class="language-plaintext highlighter-rouge">#6098</code></a></li>
 </ul>
 
-<h3 id="commits-81">Commits</h3>
+<h3 id="commits-82">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/0e525cc97ad7b0a31d817ab723905b035854e697"><code class="language-plaintext highlighter-rouge">0e525cc</code></a></li>
@@ -6061,7 +6237,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-2---2023-03-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-1...7.1.1-2">7.1.1-2</a> - 2023-03-09</h2>
 
-<h3 id="commits-82">Commits</h3>
+<h3 id="commits-83">Commits</h3>
 
 <ul>
   <li>release <a href="https://github.com/ImageMagick/ImageMagick/commit/f41f852be7e5eb75ecd5d0b3e262ffed42795a1a"><code class="language-plaintext highlighter-rouge">f41f852</code></a></li>
@@ -6070,13 +6246,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-1---2023-03-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.1-0...7.1.1-1">7.1.1-1</a> - 2023-03-09</h2>
 
-<h3 id="merged-59">Merged</h3>
+<h3 id="merged-60">Merged</h3>
 
 <ul>
   <li>restore library symbol versioning to fix ABI break <a href="https://github.com/ImageMagick/ImageMagick/pull/6145"><code class="language-plaintext highlighter-rouge">#6145</code></a></li>
 </ul>
 
-<h3 id="commits-83">Commits</h3>
+<h3 id="commits-84">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/3ac92ec21130747d4eeba925886919ec5e8bc5ef"><code class="language-plaintext highlighter-rouge">3ac92ec</code></a></li>
@@ -6088,13 +6264,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="711-0---2023-03-08"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-62...7.1.1-0">7.1.1-0</a> - 2023-03-08</h2>
 
-<h3 id="merged-60">Merged</h3>
+<h3 id="merged-61">Merged</h3>
 
 <ul>
   <li>improve Install-unix.txt <a href="https://github.com/ImageMagick/ImageMagick/pull/6105"><code class="language-plaintext highlighter-rouge">#6105</code></a></li>
 </ul>
 
-<h3 id="commits-84">Commits</h3>
+<h3 id="commits-85">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/fd12019f3650c63623f2b8888f0b6326f8156c4f"><code class="language-plaintext highlighter-rouge">fd12019</code></a></li>
@@ -6159,13 +6335,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-62---2023-02-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-61...7.1.0-62">7.1.0-62</a> - 2023-02-12</h2>
 
-<h3 id="merged-61">Merged</h3>
+<h3 id="merged-62">Merged</h3>
 
 <ul>
   <li>add <code class="language-plaintext highlighter-rouge">BC5_UNORM</code> compression support <a href="https://github.com/ImageMagick/ImageMagick/pull/6039"><code class="language-plaintext highlighter-rouge">#6039</code></a></li>
 </ul>
 
-<h3 id="commits-85">Commits</h3>
+<h3 id="commits-86">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/a8dc29d0d2d8f9c4fb5441a388fa36f10d49827f"><code class="language-plaintext highlighter-rouge">a8dc29d</code></a></li>
@@ -6190,14 +6366,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-61---2023-02-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-60...7.1.0-61">7.1.0-61</a> - 2023-02-05</h2>
 
-<h3 id="merged-62">Merged</h3>
+<h3 id="merged-63">Merged</h3>
 
 <ul>
   <li>Fix wonky wording in SECURITY.md <a href="https://github.com/ImageMagick/ImageMagick/pull/6033"><code class="language-plaintext highlighter-rouge">#6033</code></a></li>
   <li>Link MagickCore to urlmon when targeting Windows <a href="https://github.com/ImageMagick/ImageMagick/pull/6032"><code class="language-plaintext highlighter-rouge">#6032</code></a></li>
 </ul>
 
-<h3 id="commits-86">Commits</h3>
+<h3 id="commits-87">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b236524b27cfee49e58b938687024099b917de35"><code class="language-plaintext highlighter-rouge">b236524</code></a></li>
@@ -6237,7 +6413,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-60---2023-01-29"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-59...7.1.0-60">7.1.0-60</a> - 2023-01-29</h2>
 
-<h3 id="commits-87">Commits</h3>
+<h3 id="commits-88">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/6f5f21e50306546071cc730977eb45b5353c4443"><code class="language-plaintext highlighter-rouge">6f5f21e</code></a></li>
@@ -6247,14 +6423,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-59---2023-01-28"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-58...7.1.0-59">7.1.0-59</a> - 2023-01-28</h2>
 
-<h3 id="merged-63">Merged</h3>
+<h3 id="merged-64">Merged</h3>
 
 <ul>
   <li>Strip EOI marker from HEIC/JXL Exif payload <a href="https://github.com/ImageMagick/ImageMagick/pull/6005"><code class="language-plaintext highlighter-rouge">#6005</code></a></li>
   <li>Fix for space handling in appimage path <a href="https://github.com/ImageMagick/ImageMagick/pull/5993"><code class="language-plaintext highlighter-rouge">#5993</code></a></li>
 </ul>
 
-<h3 id="commits-88">Commits</h3>
+<h3 id="commits-89">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/44f779728fd0a6e2d4dccff51bc8e7f9c0dd54d2"><code class="language-plaintext highlighter-rouge">44f7797</code></a></li>
@@ -6285,14 +6461,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-58---2023-01-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-57...7.1.0-58">7.1.0-58</a> - 2023-01-22</h2>
 
-<h3 id="merged-64">Merged</h3>
+<h3 id="merged-65">Merged</h3>
 
 <ul>
   <li>Fix Exif reading for JPEG XL <a href="https://github.com/ImageMagick/ImageMagick/pull/5932"><code class="language-plaintext highlighter-rouge">#5932</code></a></li>
   <li>Fix Exif writing for HEIF/JPEG XL <a href="https://github.com/ImageMagick/ImageMagick/pull/5929"><code class="language-plaintext highlighter-rouge">#5929</code></a></li>
 </ul>
 
-<h3 id="commits-89">Commits</h3>
+<h3 id="commits-90">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/1590c22ecc63c09043f221d4291b86ed93cb2bbd"><code class="language-plaintext highlighter-rouge">1590c22</code></a></li>
@@ -6397,7 +6573,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-57---2022-12-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-56...7.1.0-57">7.1.0-57</a> - 2022-12-30</h2>
 
-<h3 id="commits-90">Commits</h3>
+<h3 id="commits-91">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/56814b9707389efd9b9b072ca319a8bd662c5fd0"><code class="language-plaintext highlighter-rouge">56814b9</code></a></li>
@@ -6411,7 +6587,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-56---2022-12-28"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-55...7.1.0-56">7.1.0-56</a> - 2022-12-28</h2>
 
-<h3 id="commits-91">Commits</h3>
+<h3 id="commits-92">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/12096ae0c0b331c4f43d421222e009da496c6100"><code class="language-plaintext highlighter-rouge">12096ae</code></a></li>
@@ -6452,13 +6628,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-55---2022-12-17"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-54...7.1.0-55">7.1.0-55</a> - 2022-12-17</h2>
 
-<h3 id="merged-65">Merged</h3>
+<h3 id="merged-66">Merged</h3>
 
 <ul>
   <li>fix: small error in docs <a href="https://github.com/ImageMagick/ImageMagick/pull/5882"><code class="language-plaintext highlighter-rouge">#5882</code></a></li>
 </ul>
 
-<h3 id="commits-92">Commits</h3>
+<h3 id="commits-93">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/39fc3f2ef164b208811dc17d02126d9f89172e06"><code class="language-plaintext highlighter-rouge">39fc3f2</code></a></li>
@@ -6474,13 +6650,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-54---2022-12-10"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-53...7.1.0-54">7.1.0-54</a> - 2022-12-10</h2>
 
-<h3 id="merged-66">Merged</h3>
+<h3 id="merged-67">Merged</h3>
 
 <ul>
   <li>remove todo, cause cHRM+gAMA is never sRGB <a href="https://github.com/ImageMagick/ImageMagick/pull/5851"><code class="language-plaintext highlighter-rouge">#5851</code></a></li>
 </ul>
 
-<h3 id="commits-93">Commits</h3>
+<h3 id="commits-94">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/b21075c9177d911f5aa36b20a86dab965987bd2e"><code class="language-plaintext highlighter-rouge">b21075c</code></a></li>
@@ -6499,7 +6675,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-53---2022-12-04"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-52...7.1.0-53">7.1.0-53</a> - 2022-12-04</h2>
 
-<h3 id="merged-67">Merged</h3>
+<h3 id="merged-68">Merged</h3>
 
 <ul>
   <li>another approach to fix #5836 <a href="https://github.com/ImageMagick/ImageMagick/pull/5841"><code class="language-plaintext highlighter-rouge">#5841</code></a></li>
@@ -6513,14 +6689,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Fix *arch-dir helpstring in configure.ac <a href="https://github.com/ImageMagick/ImageMagick/pull/5780"><code class="language-plaintext highlighter-rouge">#5780</code></a></li>
 </ul>
 
-<h3 id="fixed-12">Fixed</h3>
+<h3 id="fixed-13">Fixed</h3>
 
 <ul>
   <li>another approach to fix #5836 (#5841) <a href="https://github.com/ImageMagick/ImageMagick/issues/5836"><code class="language-plaintext highlighter-rouge">#5836</code></a></li>
   <li>Chrome, Mozilla, GIMP do not assume sRGB (#5824) <a href="https://github.com/ImageMagick/ImageMagick/issues/4375"><code class="language-plaintext highlighter-rouge">#4375</code></a></li>
 </ul>
 
-<h3 id="commits-94">Commits</h3>
+<h3 id="commits-95">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/d6154516de2d88ce6a175bfc34cc7688b81f5cf7"><code class="language-plaintext highlighter-rouge">d615451</code></a></li>
@@ -6616,14 +6792,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-52---2022-11-06"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-51...7.1.0-52">7.1.0-52</a> - 2022-11-06</h2>
 
-<h3 id="merged-68">Merged</h3>
+<h3 id="merged-69">Merged</h3>
 
 <ul>
   <li>coders: Enable opening https files in mingw <a href="https://github.com/ImageMagick/ImageMagick/pull/5727"><code class="language-plaintext highlighter-rouge">#5727</code></a></li>
   <li>utilities: Enable support for unicode paths in mingw <a href="https://github.com/ImageMagick/ImageMagick/pull/5713"><code class="language-plaintext highlighter-rouge">#5713</code></a></li>
 </ul>
 
-<h3 id="commits-95">Commits</h3>
+<h3 id="commits-96">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/bf925a7f1dd56b4306fed0a3802477eb83df13f8"><code class="language-plaintext highlighter-rouge">bf925a7</code></a></li>
@@ -6678,7 +6854,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-51---2022-10-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-50...7.1.0-51">7.1.0-51</a> - 2022-10-16</h2>
 
-<h3 id="commits-96">Commits</h3>
+<h3 id="commits-97">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/fea7eed9c4067e6b9ded49da23790eb54c7d8d2b"><code class="language-plaintext highlighter-rouge">fea7eed</code></a></li>
@@ -6694,13 +6870,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-50---2022-10-08"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-49...7.1.0-50">7.1.0-50</a> - 2022-10-08</h2>
 
-<h3 id="merged-69">Merged</h3>
+<h3 id="merged-70">Merged</h3>
 
 <ul>
   <li>Fix DDS file DDPF_LUMINANCE type of data <a href="https://github.com/ImageMagick/ImageMagick/pull/5452"><code class="language-plaintext highlighter-rouge">#5452</code></a></li>
 </ul>
 
-<h3 id="commits-97">Commits</h3>
+<h3 id="commits-98">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9f4d7d51e1cc2c8be8672703da3e860ff57bc86d"><code class="language-plaintext highlighter-rouge">9f4d7d5</code></a></li>
@@ -6725,14 +6901,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-49---2022-09-24"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-48...7.1.0-49">7.1.0-49</a> - 2022-09-24</h2>
 
-<h3 id="merged-70">Merged</h3>
+<h3 id="merged-71">Merged</h3>
 
 <ul>
   <li>Fixed magnify confusing colorspaces other than linear-RGB. <a href="https://github.com/ImageMagick/ImageMagick/pull/5569"><code class="language-plaintext highlighter-rouge">#5569</code></a></li>
   <li>Fix timespec assignment on AIX <a href="https://github.com/ImageMagick/ImageMagick/pull/5565"><code class="language-plaintext highlighter-rouge">#5565</code></a></li>
 </ul>
 
-<h3 id="commits-98">Commits</h3>
+<h3 id="commits-99">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/01d9f843dab9e3116bc34598f736ff0d832ec862"><code class="language-plaintext highlighter-rouge">01d9f84</code></a></li>
@@ -6759,13 +6935,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-48---2022-09-11"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-47...7.1.0-48">7.1.0-48</a> - 2022-09-11</h2>
 
-<h3 id="merged-71">Merged</h3>
+<h3 id="merged-72">Merged</h3>
 
 <ul>
   <li>png.c: Remove the extra space character in “%8lu “ <a href="https://github.com/ImageMagick/ImageMagick/pull/5513"><code class="language-plaintext highlighter-rouge">#5513</code></a></li>
 </ul>
 
-<h3 id="commits-99">Commits</h3>
+<h3 id="commits-100">Commits</h3>
 
 <ul>
   <li>Corrected setting the flags. <a href="https://github.com/ImageMagick/ImageMagick/commit/15861e07b34c3195991f4aca7f05f8e861691e9c"><code class="language-plaintext highlighter-rouge">15861e0</code></a></li>
@@ -6827,13 +7003,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-47---2022-08-27"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-46...7.1.0-47">7.1.0-47</a> - 2022-08-27</h2>
 
-<h3 id="merged-72">Merged</h3>
+<h3 id="merged-73">Merged</h3>
 
 <ul>
   <li>The effect of modulate:colorspace LCH is different for palette and true color images. <a href="https://github.com/ImageMagick/ImageMagick/pull/5470"><code class="language-plaintext highlighter-rouge">#5470</code></a></li>
 </ul>
 
-<h3 id="commits-100">Commits</h3>
+<h3 id="commits-101">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/d1be0fd485f786041401d25a0f554cbd680e653e"><code class="language-plaintext highlighter-rouge">d1be0fd</code></a></li>
@@ -6862,7 +7038,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-46---2022-08-17"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-45...7.1.0-46">7.1.0-46</a> - 2022-08-17</h2>
 
-<h3 id="commits-101">Commits</h3>
+<h3 id="commits-102">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/5ab412cf47dea2f09f08d2e7e84d1892b711bac8"><code class="language-plaintext highlighter-rouge">5ab412c</code></a></li>
@@ -6920,13 +7096,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-45---2022-07-31"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-44...7.1.0-45">7.1.0-45</a> - 2022-07-31</h2>
 
-<h3 id="merged-73">Merged</h3>
+<h3 id="merged-74">Merged</h3>
 
 <ul>
   <li>Update Readme.md <a href="https://github.com/ImageMagick/ImageMagick/pull/5320"><code class="language-plaintext highlighter-rouge">#5320</code></a></li>
 </ul>
 
-<h3 id="commits-102">Commits</h3>
+<h3 id="commits-103">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/9e3fa1679410d511c691d5f6eb09f7d0a2ae0e3f"><code class="language-plaintext highlighter-rouge">9e3fa16</code></a></li>
@@ -6956,13 +7132,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-44---2022-07-24"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-43...7.1.0-44">7.1.0-44</a> - 2022-07-24</h2>
 
-<h3 id="merged-74">Merged</h3>
+<h3 id="merged-75">Merged</h3>
 
 <ul>
   <li>build: fix quoting for autoconf sendfile check <a href="https://github.com/ImageMagick/ImageMagick/pull/5333"><code class="language-plaintext highlighter-rouge">#5333</code></a></li>
 </ul>
 
-<h3 id="commits-103">Commits</h3>
+<h3 id="commits-104">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/54080fc7ee70731bc07a204b77efaf6b28c3ff08"><code class="language-plaintext highlighter-rouge">54080fc</code></a></li>
@@ -7035,7 +7211,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-43---2022-07-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-42...7.1.0-43">7.1.0-43</a> - 2022-07-09</h2>
 
-<h3 id="commits-104">Commits</h3>
+<h3 id="commits-105">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/c9ea9fd96d950849d381ce41250609d4c329303c"><code class="language-plaintext highlighter-rouge">c9ea9fd</code></a></li>
@@ -7046,7 +7222,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-42---2022-07-09"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-41...7.1.0-42">7.1.0-42</a> - 2022-07-09</h2>
 
-<h3 id="commits-105">Commits</h3>
+<h3 id="commits-106">Commits</h3>
 
 <ul>
   <li>incorrect pointer update when computing median @ https://github.com/ImageMagick/ImageMagick/issues/5298 <a href="https://github.com/ImageMagick/ImageMagick/commit/e29f487ccdbe9f971fa69f16785767b2484a8f0e"><code class="language-plaintext highlighter-rouge">e29f487</code></a></li>
@@ -7060,7 +7236,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-41---2022-07-06"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-40...7.1.0-41">7.1.0-41</a> - 2022-07-06</h2>
 
-<h3 id="commits-106">Commits</h3>
+<h3 id="commits-107">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/19f1a50371acc1f4eaead23d097523319e64894a"><code class="language-plaintext highlighter-rouge">19f1a50</code></a></li>
@@ -7081,7 +7257,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-40---2022-07-03"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-39...7.1.0-40">7.1.0-40</a> - 2022-07-03</h2>
 
-<h3 id="commits-107">Commits</h3>
+<h3 id="commits-108">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/15fbf4da67cd51f903c13adbebd40eda1bfff047"><code class="language-plaintext highlighter-rouge">15fbf4d</code></a></li>
@@ -7125,7 +7301,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-39---2022-06-20"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-38...7.1.0-39">7.1.0-39</a> - 2022-06-20</h2>
 
-<h3 id="commits-108">Commits</h3>
+<h3 id="commits-109">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/77932cb9424f81fca686942bd8cb97b2eafc6065"><code class="language-plaintext highlighter-rouge">77932cb</code></a></li>
@@ -7140,7 +7316,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-38---2022-06-19"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-37...7.1.0-38">7.1.0-38</a> - 2022-06-19</h2>
 
-<h3 id="commits-109">Commits</h3>
+<h3 id="commits-110">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/874da17fa8719420e864358ace1b40947f866e37"><code class="language-plaintext highlighter-rouge">874da17</code></a></li>
@@ -7210,13 +7386,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-37---2022-06-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-36...7.1.0-37">7.1.0-37</a> - 2022-06-05</h2>
 
-<h3 id="fixed-13">Fixed</h3>
+<h3 id="fixed-14">Fixed</h3>
 
 <ul>
   <li>Set pass when webp:target-size or webp:target-psnr are set to fix #4931. <a href="https://github.com/ImageMagick/ImageMagick/issues/4931"><code class="language-plaintext highlighter-rouge">#4931</code></a></li>
 </ul>
 
-<h3 id="commits-110">Commits</h3>
+<h3 id="commits-111">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/be0bdc32c03f48923ca811e139d0a13f3724c4f5"><code class="language-plaintext highlighter-rouge">be0bdc3</code></a></li>
@@ -7251,7 +7427,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-36---2022-05-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-35...7.1.0-36">7.1.0-36</a> - 2022-05-30</h2>
 
-<h3 id="commits-111">Commits</h3>
+<h3 id="commits-112">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/cfdb4897c6a2212c83be207f4dd5344b0d373d3e"><code class="language-plaintext highlighter-rouge">cfdb489</code></a></li>
@@ -7271,7 +7447,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-35---2022-05-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-34...7.1.0-35">7.1.0-35</a> - 2022-05-16</h2>
 
-<h3 id="commits-112">Commits</h3>
+<h3 id="commits-113">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/e37bfbdac1842265bbe1e3da7b61dd8580d947b5"><code class="language-plaintext highlighter-rouge">e37bfbd</code></a></li>
@@ -7282,7 +7458,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-34---2022-05-15"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-33...7.1.0-34">7.1.0-34</a> - 2022-05-15</h2>
 
-<h3 id="commits-113">Commits</h3>
+<h3 id="commits-114">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/68a041269ddfc43dc334022176395592d179dba2"><code class="language-plaintext highlighter-rouge">68a0412</code></a></li>
@@ -7307,14 +7483,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-33---2022-05-07"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-32...7.1.0-33">7.1.0-33</a> - 2022-05-07</h2>
 
-<h3 id="merged-75">Merged</h3>
+<h3 id="merged-76">Merged</h3>
 
 <ul>
   <li>autotools: Add ws2_32 library with MagickCore for Win32 platform <a href="https://github.com/ImageMagick/ImageMagick/pull/5119"><code class="language-plaintext highlighter-rouge">#5119</code></a></li>
   <li>Avoid NULL pointer dereference in coders/wmf.c <a href="https://github.com/ImageMagick/ImageMagick/pull/5117"><code class="language-plaintext highlighter-rouge">#5117</code></a></li>
 </ul>
 
-<h3 id="commits-114">Commits</h3>
+<h3 id="commits-115">Commits</h3>
 
 <ul>
   <li>beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/600c455b84e471b700880653a6316c75b238bdc3"><code class="language-plaintext highlighter-rouge">600c455</code></a></li>
@@ -7353,14 +7529,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-32---2022-04-30"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-31...7.1.0-32">7.1.0-32</a> - 2022-04-30</h2>
 
-<h3 id="merged-76">Merged</h3>
+<h3 id="merged-77">Merged</h3>
 
 <ul>
   <li>Add support for FITS images with NaN values <a href="https://github.com/ImageMagick/ImageMagick/pull/5084"><code class="language-plaintext highlighter-rouge">#5084</code></a></li>
   <li>Fixes grammar/typos/markdown <a href="https://github.com/ImageMagick/ImageMagick/pull/5083"><code class="language-plaintext highlighter-rouge">#5083</code></a></li>
 </ul>
 
-<h3 id="commits-115">Commits</h3>
+<h3 id="commits-116">Commits</h3>
 
 <ul>
   <li>prep Beta release <a href="https://github.com/ImageMagick/ImageMagick/commit/d2c4a6fad5d9b1d68f729e09ed9e1af2e28957df"><code class="language-plaintext highlighter-rouge">d2c4a6f</code></a></li>
@@ -7405,7 +7581,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-31---2022-04-23"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-30...7.1.0-31">7.1.0-31</a> - 2022-04-23</h2>
 
-<h3 id="commits-116">Commits</h3>
+<h3 id="commits-117">Commits</h3>
 
 <ul>
   <li>https://github.com/ImageMagick/ImageMagick/issues/4973 <a href="https://github.com/ImageMagick/ImageMagick/commit/c8ecfc44c64c7e06d346fc8d52bd52c3afc42444"><code class="language-plaintext highlighter-rouge">c8ecfc4</code></a></li>
@@ -7455,19 +7631,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-30---2022-04-16"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-29...7.1.0-30">7.1.0-30</a> - 2022-04-16</h2>
 
-<h3 id="merged-77">Merged</h3>
+<h3 id="merged-78">Merged</h3>
 
 <ul>
   <li>fix #5033: runtime error: load of misaligned address <a href="https://github.com/ImageMagick/ImageMagick/pull/5034"><code class="language-plaintext highlighter-rouge">#5034</code></a></li>
 </ul>
 
-<h3 id="fixed-14">Fixed</h3>
+<h3 id="fixed-15">Fixed</h3>
 
 <ul>
   <li>fix #5033: runtime error: load of misaligned address (#5034) <a href="https://github.com/ImageMagick/ImageMagick/issues/5033"><code class="language-plaintext highlighter-rouge">#5033</code></a> <a href="https://github.com/ImageMagick/ImageMagick/issues/5033"><code class="language-plaintext highlighter-rouge">#5033</code></a></li>
 </ul>
 
-<h3 id="commits-117">Commits</h3>
+<h3 id="commits-118">Commits</h3>
 
 <ul>
   <li>https://github.com/ImageMagick/ImageMagick/discussions/4861 <a href="https://github.com/ImageMagick/ImageMagick/commit/347b82801da2b0223a4de34d6c30123041061c2b"><code class="language-plaintext highlighter-rouge">347b828</code></a></li>
@@ -7567,20 +7743,20 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-29---2022-03-27"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-28...7.1.0-29">7.1.0-29</a> - 2022-03-27</h2>
 
-<h3 id="merged-78">Merged</h3>
+<h3 id="merged-79">Merged</h3>
 
 <ul>
   <li>Remove unused EXPLICIT_TEMPLATE_INSTANTIATION <a href="https://github.com/ImageMagick/ImageMagick/pull/4982"><code class="language-plaintext highlighter-rouge">#4982</code></a></li>
   <li>Fixes #4985: 4e+26 is outside the range of representable values of type ‘unsigned long’ at coders/pcl.c:299 <a href="https://github.com/ImageMagick/ImageMagick/pull/4986"><code class="language-plaintext highlighter-rouge">#4986</code></a></li>
 </ul>
 
-<h3 id="fixed-15">Fixed</h3>
+<h3 id="fixed-16">Fixed</h3>
 
 <ul>
   <li>Fixes #4985: 4e+26 is outside the range of representable values of type ‘unsigned long’ at coders/pcl.c:299 (#4986) <a href="https://github.com/ImageMagick/ImageMagick/issues/4985"><code class="language-plaintext highlighter-rouge">#4985</code></a></li>
 </ul>
 
-<h3 id="commits-118">Commits</h3>
+<h3 id="commits-119">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/280e7e6c2183a534efdf08db225dfa21350f0403"><code class="language-plaintext highlighter-rouge">280e7e6</code></a></li>
@@ -7614,14 +7790,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-28---2022-03-20"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-27...7.1.0-28">7.1.0-28</a> - 2022-03-20</h2>
 
-<h3 id="merged-79">Merged</h3>
+<h3 id="merged-80">Merged</h3>
 
 <ul>
   <li>Fix setting the pixel intensity method with SetImageProperty <a href="https://github.com/ImageMagick/ImageMagick/pull/4969"><code class="language-plaintext highlighter-rouge">#4969</code></a></li>
   <li>fix issue: outside the range of representable values of type ‘unsigned int’ at coders/psd.c:1025 <a href="https://github.com/ImageMagick/ImageMagick/pull/4963"><code class="language-plaintext highlighter-rouge">#4963</code></a></li>
 </ul>
 
-<h3 id="commits-119">Commits</h3>
+<h3 id="commits-120">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/daef66469b28411755b42f000daa5c1dceec8697"><code class="language-plaintext highlighter-rouge">daef664</code></a></li>
@@ -7655,7 +7831,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-27---2022-03-04"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-26...7.1.0-27">7.1.0-27</a> - 2022-03-04</h2>
 
-<h3 id="commits-120">Commits</h3>
+<h3 id="commits-121">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/fe3a627b4a9f9c15ef8d34daefc08f5471681f4a"><code class="language-plaintext highlighter-rouge">fe3a627</code></a></li>
@@ -7697,13 +7873,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-26---2022-02-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-25...7.1.0-26">7.1.0-26</a> - 2022-02-21</h2>
 
-<h3 id="merged-80">Merged</h3>
+<h3 id="merged-81">Merged</h3>
 
 <ul>
   <li>Appropriate default kmin, kmax values for lossy and lossless into webp encoder <a href="https://github.com/ImageMagick/ImageMagick/pull/4846"><code class="language-plaintext highlighter-rouge">#4846</code></a></li>
 </ul>
 
-<h3 id="commits-121">Commits</h3>
+<h3 id="commits-122">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/702d55a87c2b6dc5052a9a71bbbeba2b0b2fc619"><code class="language-plaintext highlighter-rouge">702d55a</code></a></li>
@@ -7752,7 +7928,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-25---2022-02-15"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-24...7.1.0-25">7.1.0-25</a> - 2022-02-15</h2>
 
-<h3 id="commits-122">Commits</h3>
+<h3 id="commits-123">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/191fd9864aa54bde02bf1863bc306fbe24843f64"><code class="language-plaintext highlighter-rouge">191fd98</code></a></li>
@@ -7781,7 +7957,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-24---2022-02-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-23...7.1.0-24">7.1.0-24</a> - 2022-02-12</h2>
 
-<h3 id="commits-123">Commits</h3>
+<h3 id="commits-124">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/8c52d6fa50d7c39ea4446d416640e29dada61996"><code class="language-plaintext highlighter-rouge">8c52d6f</code></a></li>
@@ -7824,13 +8000,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-23---2022-02-05"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-22...7.1.0-23">7.1.0-23</a> - 2022-02-05</h2>
 
-<h3 id="merged-81">Merged</h3>
+<h3 id="merged-82">Merged</h3>
 
 <ul>
   <li>Make MagickSet/GetSamplingFactors() use ‘:’ instead of ‘,’ <a href="https://github.com/ImageMagick/ImageMagick/pull/4794"><code class="language-plaintext highlighter-rouge">#4794</code></a></li>
 </ul>
 
-<h3 id="commits-124">Commits</h3>
+<h3 id="commits-125">Commits</h3>
 
 <ul>
   <li>check if image extent is NaN <a href="https://github.com/ImageMagick/ImageMagick/commit/94650bc4f10a5bb49e16c0f766adcb0db5f04a41"><code class="language-plaintext highlighter-rouge">94650bc</code></a></li>
@@ -7865,7 +8041,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-22---2022-01-29"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-21...7.1.0-22">7.1.0-22</a> - 2022-01-29</h2>
 
-<h3 id="commits-125">Commits</h3>
+<h3 id="commits-126">Commits</h3>
 
 <ul>
   <li>bump patch level version <a href="https://github.com/ImageMagick/ImageMagick/commit/d2ce5721f36572fb80c7a4df8ccec83a399f15ee"><code class="language-plaintext highlighter-rouge">d2ce572</code></a></li>
@@ -7881,13 +8057,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-21---2022-01-28"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-20...7.1.0-21">7.1.0-21</a> - 2022-01-28</h2>
 
-<h3 id="merged-82">Merged</h3>
+<h3 id="merged-83">Merged</h3>
 
 <ul>
   <li>msl coder: add support for autoorient <a href="https://github.com/ImageMagick/ImageMagick/pull/4745"><code class="language-plaintext highlighter-rouge">#4745</code></a></li>
 </ul>
 
-<h3 id="commits-126">Commits</h3>
+<h3 id="commits-127">Commits</h3>
 
 <ul>
   <li>It’s a new dawn; It’s a new day; It’s a new life; For ImageMagick <a href="https://github.com/ImageMagick/ImageMagick/commit/03ddd19cfd5a3937aecef34e2173f47c9f2f4825"><code class="language-plaintext highlighter-rouge">03ddd19</code></a></li>
@@ -7914,7 +8090,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-20---2022-01-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-19...7.1.0-20">7.1.0-20</a> - 2022-01-22</h2>
 
-<h3 id="merged-83">Merged</h3>
+<h3 id="merged-84">Merged</h3>
 
 <ul>
   <li>Fix wrong logic when compare two float values with ‘==” directly <a href="https://github.com/ImageMagick/ImageMagick/pull/4723"><code class="language-plaintext highlighter-rouge">#4723</code></a></li>
@@ -7923,7 +8099,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
   <li>Added support for QOI format <a href="https://github.com/ImageMagick/ImageMagick/pull/4653"><code class="language-plaintext highlighter-rouge">#4653</code></a></li>
 </ul>
 
-<h3 id="commits-127">Commits</h3>
+<h3 id="commits-128">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/bc39ec6f0c977dfd2a6aacc334e4143f56e97dd3"><code class="language-plaintext highlighter-rouge">bc39ec6</code></a></li>
@@ -8058,7 +8234,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-19---2021-12-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-18...7.1.0-19">7.1.0-19</a> - 2021-12-22</h2>
 
-<h3 id="commits-128">Commits</h3>
+<h3 id="commits-129">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/8a24e363687b2e9221eb06c90cf236a882f1ff82"><code class="language-plaintext highlighter-rouge">8a24e36</code></a></li>
@@ -8074,7 +8250,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-18---2021-12-18"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-17...7.1.0-18">7.1.0-18</a> - 2021-12-18</h2>
 
-<h3 id="commits-129">Commits</h3>
+<h3 id="commits-130">Commits</h3>
 
 <ul>
   <li>Add note to avoid confusion. <a href="https://github.com/ImageMagick/ImageMagick/commit/2ee9473f35bbf5d42dd8e47e4d0d683eb5c7eda7"><code class="language-plaintext highlighter-rouge">2ee9473</code></a></li>
@@ -8103,7 +8279,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-17---2021-12-04"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-16...7.1.0-17">7.1.0-17</a> - 2021-12-04</h2>
 
-<h3 id="commits-130">Commits</h3>
+<h3 id="commits-131">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/40189c37f33b77df5970ddbba7560c596a61c877"><code class="language-plaintext highlighter-rouge">40189c3</code></a></li>
@@ -8137,7 +8313,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-16---2021-11-21"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-15...7.1.0-16">7.1.0-16</a> - 2021-11-21</h2>
 
-<h3 id="commits-131">Commits</h3>
+<h3 id="commits-132">Commits</h3>
 
 <ul>
   <li>eliminate possible device by zero <a href="https://github.com/ImageMagick/ImageMagick/commit/cdf8735e35ad9df344b99a2ae1255cd0f2f0ccea"><code class="language-plaintext highlighter-rouge">cdf8735</code></a></li>
@@ -8162,13 +8338,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-15---2021-11-20"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-14...7.1.0-15">7.1.0-15</a> - 2021-11-20</h2>
 
-<h3 id="merged-84">Merged</h3>
+<h3 id="merged-85">Merged</h3>
 
 <ul>
   <li>Make exported name be same as in C file. <a href="https://github.com/ImageMagick/ImageMagick/pull/4430"><code class="language-plaintext highlighter-rouge">#4430</code></a></li>
 </ul>
 
-<h3 id="commits-132">Commits</h3>
+<h3 id="commits-133">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/cd9d52cb636d8bb7d996cd7e5017515d34d09bf4"><code class="language-plaintext highlighter-rouge">cd9d52c</code></a></li>
@@ -8205,19 +8381,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-14---2021-11-14"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-13...7.1.0-14">7.1.0-14</a> - 2021-11-14</h2>
 
-<h3 id="merged-85">Merged</h3>
+<h3 id="merged-86">Merged</h3>
 
 <ul>
   <li>Typo in magick color threshold image <a href="https://github.com/ImageMagick/ImageMagick/pull/4431"><code class="language-plaintext highlighter-rouge">#4431</code></a></li>
 </ul>
 
-<h3 id="fixed-16">Fixed</h3>
+<h3 id="fixed-17">Fixed</h3>
 
 <ul>
   <li>Moved the free to the correct position to fix #4446. <a href="https://github.com/ImageMagick/ImageMagick/issues/4446"><code class="language-plaintext highlighter-rouge">#4446</code></a></li>
 </ul>
 
-<h3 id="commits-133">Commits</h3>
+<h3 id="commits-134">Commits</h3>
 
 <ul>
   <li>Fix stripes in output when resizing with OpenCL acceleration enabled <a href="https://github.com/ImageMagick/ImageMagick/commit/0c660f2ff8899401be4acf0ce539f0441ebc370e"><code class="language-plaintext highlighter-rouge">0c660f2</code></a></li>
@@ -8246,7 +8422,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-13---2021-10-28"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-12...7.1.0-13">7.1.0-13</a> - 2021-10-28</h2>
 
-<h3 id="commits-134">Commits</h3>
+<h3 id="commits-135">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/d988cbfa42a0cbe1bb3c90a0aad5fa0b5221f85f"><code class="language-plaintext highlighter-rouge">d988cbf</code></a></li>
@@ -8260,7 +8436,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-12---2021-10-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-11...7.1.0-12">7.1.0-12</a> - 2021-10-25</h2>
 
-<h3 id="commits-135">Commits</h3>
+<h3 id="commits-136">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/1b0f475ea77b71891df97ac0ca4a6c58e7f62b35"><code class="language-plaintext highlighter-rouge">1b0f475</code></a></li>
@@ -8272,7 +8448,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-11---2021-10-24"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-10...7.1.0-11">7.1.0-11</a> - 2021-10-24</h2>
 
-<h3 id="commits-136">Commits</h3>
+<h3 id="commits-137">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/46c028b5b76f590f38fe9c25039a560d848cd888"><code class="language-plaintext highlighter-rouge">46c028b</code></a></li>
@@ -8356,7 +8532,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-10---2021-10-10"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-9...7.1.0-10">7.1.0-10</a> - 2021-10-10</h2>
 
-<h3 id="commits-137">Commits</h3>
+<h3 id="commits-138">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/78efee93db2217a8ad2ff622921e51465de64eb4"><code class="language-plaintext highlighter-rouge">78efee9</code></a></li>
@@ -8379,7 +8555,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-9---2021-10-03"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-8...7.1.0-9">7.1.0-9</a> - 2021-10-03</h2>
 
-<h3 id="commits-138">Commits</h3>
+<h3 id="commits-139">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/a14c4cd8dddfa9fbb431aa55913914ba7f6efd02"><code class="language-plaintext highlighter-rouge">a14c4cd</code></a></li>
@@ -8491,7 +8667,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-8---2021-09-18"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-7...7.1.0-8">7.1.0-8</a> - 2021-09-18</h2>
 
-<h3 id="commits-139">Commits</h3>
+<h3 id="commits-140">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/ffee953296479c7cb6a27b08b3cd12b29a96ef48"><code class="language-plaintext highlighter-rouge">ffee953</code></a></li>
@@ -8518,13 +8694,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-7---2021-09-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-6...7.1.0-7">7.1.0-7</a> - 2021-09-12</h2>
 
-<h3 id="merged-86">Merged</h3>
+<h3 id="merged-87">Merged</h3>
 
 <ul>
   <li>Added decode support for DDS Dxt10 format <a href="https://github.com/ImageMagick/ImageMagick/pull/4126"><code class="language-plaintext highlighter-rouge">#4126</code></a></li>
 </ul>
 
-<h3 id="commits-140">Commits</h3>
+<h3 id="commits-141">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/f135b4cedfb418733d372ffc129eda5e0d1cb1d1"><code class="language-plaintext highlighter-rouge">f135b4c</code></a></li>
@@ -8592,7 +8768,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-6---2021-09-04"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-5...7.1.0-6">7.1.0-6</a> - 2021-09-04</h2>
 
-<h3 id="commits-141">Commits</h3>
+<h3 id="commits-142">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/2d444c93b34f1a77c7d1d7570ba3e9350697af4e"><code class="language-plaintext highlighter-rouge">2d444c9</code></a></li>
@@ -8633,20 +8809,20 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-5---2021-08-22"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-4...7.1.0-5">7.1.0-5</a> - 2021-08-22</h2>
 
-<h3 id="merged-87">Merged</h3>
+<h3 id="merged-88">Merged</h3>
 
 <ul>
   <li>fix #4097：Division by zero in ReadEnhMetaFile() of coders/emf.c <a href="https://github.com/ImageMagick/ImageMagick/pull/4098"><code class="language-plaintext highlighter-rouge">#4098</code></a></li>
   <li>fix Division by zero in XMenuWidget() of MagickCore/widget.c <a href="https://github.com/ImageMagick/ImageMagick/pull/4041"><code class="language-plaintext highlighter-rouge">#4041</code></a></li>
 </ul>
 
-<h3 id="fixed-17">Fixed</h3>
+<h3 id="fixed-18">Fixed</h3>
 
 <ul>
   <li>fix #4097：Division by zero in ReadEnhMetaFile() of coders/emf.c (#4098) <a href="https://github.com/ImageMagick/ImageMagick/issues/4097"><code class="language-plaintext highlighter-rouge">#4097</code></a></li>
 </ul>
 
-<h3 id="commits-142">Commits</h3>
+<h3 id="commits-143">Commits</h3>
 
 <ul>
   <li>Corrected remark to make it clear that this is for both reading and writing. <a href="https://github.com/ImageMagick/ImageMagick/commit/5c09e3e9cc6f904114e5c71cd1ff1a6df46cb9f8"><code class="language-plaintext highlighter-rouge">5c09e3e</code></a></li>
@@ -8724,7 +8900,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-4---2021-07-18"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-3...7.1.0-4">7.1.0-4</a> - 2021-07-18</h2>
 
-<h3 id="commits-143">Commits</h3>
+<h3 id="commits-144">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/433d17474d91aa37c5d933062b9c0a12fcbe9cf3"><code class="language-plaintext highlighter-rouge">433d174</code></a></li>
@@ -8756,13 +8932,13 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-3---2021-07-17"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-2...7.1.0-3">7.1.0-3</a> - 2021-07-17</h2>
 
-<h3 id="merged-88">Merged</h3>
+<h3 id="merged-89">Merged</h3>
 
 <ul>
   <li>magick.sh.in: Corrected sample command <a href="https://github.com/ImageMagick/ImageMagick/pull/3867"><code class="language-plaintext highlighter-rouge">#3867</code></a></li>
 </ul>
 
-<h3 id="commits-144">Commits</h3>
+<h3 id="commits-145">Commits</h3>
 
 <ul>
   <li>Test with mingw-w64 using MSYS2 CI <a href="https://github.com/ImageMagick/ImageMagick/commit/6509eba48ebb5fd8a398a3548389ddcec0b60836"><code class="language-plaintext highlighter-rouge">6509eba</code></a></li>
@@ -8837,7 +9013,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-2---2021-06-25"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-1...7.1.0-2">7.1.0-2</a> - 2021-06-25</h2>
 
-<h3 id="commits-145">Commits</h3>
+<h3 id="commits-146">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/580ab36e3c1f35820007d76a65f899fe070ebd78"><code class="language-plaintext highlighter-rouge">580ab36</code></a></li>
@@ -8850,7 +9026,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-1---2021-06-20"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.1.0-0...7.1.0-1">7.1.0-1</a> - 2021-06-20</h2>
 
-<h3 id="commits-146">Commits</h3>
+<h3 id="commits-147">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/50a0ccbf19bc57f40a372a8c9de11e29de74bcce"><code class="language-plaintext highlighter-rouge">50a0ccb</code></a></li>
@@ -8877,7 +9053,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
 <h2 id="710-0---2021-06-12"><a href="https://github.com/ImageMagick/ImageMagick/compare/7.0.11-14...7.1.0-0">7.1.0-0</a> - 2021-06-12</h2>
 
-<h3 id="commits-147">Commits</h3>
+<h3 id="commits-148">Commits</h3>
 
 <ul>
   <li>… <a href="https://github.com/ImageMagick/ImageMagick/commit/20ff6c82c75ecc5b8241610c25464daf01f615a3"><code class="language-plaintext highlighter-rouge">20ff6c8</code></a></li>
@@ -8977,6 +9153,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -9004,12 +9181,21 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -9031,7 +9217,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>
