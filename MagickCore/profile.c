@@ -1112,12 +1112,12 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
 { \
   if (profile != (StringInfo *) NULL) \
      profile=DestroyStringInfo(profile); \
-  if (cms_context != (cmsContext) NULL) \
-    cmsDeleteContext(cms_context); \
   if (source_info.profile != (cmsHPROFILE) NULL) \
     (void) cmsCloseProfile(source_info.profile); \
   if (target_info.profile != (cmsHPROFILE) NULL) \
     (void) cmsCloseProfile(target_info.profile); \
+  if (cms_context != (cmsContext) NULL) \
+    cmsDeleteContext(cms_context); \
   ThrowBinaryException(severity,tag,context); \
 }
 
@@ -1540,7 +1540,13 @@ MagickExport MagickBooleanType ProfileImage(Image *image,const char *name,
                 cmsDeleteContext(cms_context);
                 return(MagickFalse);
               }
-            if (target_info.colorspace == CMYKColorspace)
+            /*
+              A grayscale image stores one color channel: expand it first or
+              the target channels overwrite each other.
+            */
+            if ((target_info.colorspace == CMYKColorspace) ||
+                ((target_info.channels > 1) &&
+                 (IsGrayColorspace(image->colorspace) != MagickFalse)))
               (void) SetImageColorspace(image,target_info.colorspace,exception);
             /*
               Never run more threads than there are per-thread slots, even if
@@ -1845,7 +1851,11 @@ static void WriteTo8BimProfile(Image *image,const char *name,
       if (LocaleCompare(name,"xmp") == 0)
         profile_id=0x0424;
       else
-        return;
+        if ((LocaleCompare(name,"exif") == 0) &&
+            (profile == (const StringInfo *) NULL))
+          profile_id=0x0422;  /* removal only */
+        else
+          return;
   profile_8bim=(StringInfo *) GetValueFromSplayTree((SplayTreeInfo *) image->profiles,"8bim");
   if (profile_8bim == (StringInfo *) NULL)
     return;
@@ -1878,10 +1888,10 @@ static void WriteTo8BimProfile(Image *image,const char *name,
     if ((size_t) value > length)
       break;
     count=(size_t) value;
-    if ((count & 0x01) != 0)
-      count++;
     if (count > (size_t) ((datum+length)-p))
       break;
+    if (((count & 0x01) != 0) && (count < (size_t) ((datum+length)-p)))
+      count++;  /* the final resource may lack its pad byte */
     if (id != profile_id)
       p+=(ptrdiff_t) count;
     else
@@ -2116,8 +2126,8 @@ static void GetProfilesFromResourceBlock(Image *image,
         break;
       }
     }
-    if ((count & 0x01) != 0)
-      p++;
+    if (((count & 0x01) != 0) && (p < (datum+length)))
+      p++;  /* the final resource may lack its pad byte */
   }
 }
 
