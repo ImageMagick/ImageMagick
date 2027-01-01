@@ -574,8 +574,8 @@ static MagickBooleanType ForwardFourier(const FourierInfo *fourier_info,Image *i
     sizeof(*magnitude_pixels));
   phase_pixels=(double *) GetVirtualMemoryBlob(phase_info);
   (void) memset(phase_pixels,0,fourier_info->width*fourier_info->height*sizeof(*phase_pixels));
-  status=ForwardQuadrantSwap(fourier_info->width,fourier_info->height,
-    MagickFalse,magnitude,magnitude_pixels);
+  status=ForwardQuadrantSwap(fourier_info->width,fourier_info->height,MagickFalse,magnitude,
+    magnitude_pixels);
   if (status != MagickFalse)
     status=ForwardQuadrantSwap(fourier_info->width,fourier_info->height,MagickTrue,phase,
       phase_pixels);
@@ -681,8 +681,7 @@ static MagickBooleanType ForwardFourierTransform(FourierInfo *fourier_info,const
   /*
     Generate the forward Fourier transform.
   */
-  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) ==
-      MagickFalse)
+  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",image->filename);
@@ -810,8 +809,7 @@ static MagickBooleanType ForwardFourierTransformChannel(const Image *image,
   fourier_info.center=fourier_info.width/2+1;
   fourier_info.channel=channel;
   fourier_info.modulus=modulus;
-  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) ==
-      MagickFalse)
+  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",image->filename);
@@ -1159,8 +1157,7 @@ static MagickBooleanType InverseFourierTransform(FourierInfo *fourier_info,
   /*
     Generate the inverse Fourier transform.
   */
-  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) ==
-      MagickFalse)
+  if (IsValidFourierExtent(fourier_info->width,fourier_info->height) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",image->filename);
@@ -1269,8 +1266,7 @@ static MagickBooleanType InverseFourierTransformChannel(const Image *magnitude_i
   fourier_info.center=fourier_info.width/2+1;
   fourier_info.channel=channel;
   fourier_info.modulus=modulus;
-  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) ==
-      MagickFalse)
+  if (IsValidFourierExtent(fourier_info.width,fourier_info.height) == MagickFalse)
     {
       (void) ThrowMagickException(exception,GetMagickModule(),ImageError,
         "WidthOrHeightExceedsLimit","`%s'",magnitude_image->filename);
