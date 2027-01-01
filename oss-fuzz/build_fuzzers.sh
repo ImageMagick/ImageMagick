@@ -14,6 +14,10 @@ for f in $MAGICK_SRC/*_fuzzer.cc; do
     $MAGICK_COMPILER $MAGICK_COMPILER_FLAGS -std=c++11 -I$MAGICK_INCLUDE \
         "$f" -o "$MAGICK_OUTPUT/${fuzzer}_fuzzer" $MAGICK_LIBS
     echo -e "[libfuzzer]\nclose_fd_mask=3" > "$MAGICK_OUTPUT/${fuzzer}_fuzzer.options"
+    if [ -f "$MAGICK_SRC/dictionaries/${fuzzer}.dict" ]; then
+        cp "$MAGICK_SRC/dictionaries/${fuzzer}.dict" \
+           "$MAGICK_OUTPUT/${fuzzer}_fuzzer.dict"
+    fi
 done
 
 for item in $("$MAGICK_SRC/encoder_list"); do

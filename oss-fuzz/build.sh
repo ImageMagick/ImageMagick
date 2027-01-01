@@ -24,3 +24,7 @@ for format in gif jpg png bmp ico webp tif; do
     zip -rj $format.zip $format/
     cp $format.zip "$OUT/encoder_${format}_fuzzer_seed_corpus.zip"
 done
+
+# mvg_fuzzer seed corpus: structured MVG snippets. The MVG grammar is
+# keyword-gated, so structured seeds are what opens the parser.
+python3 "$MAGICK_SRC/gen_mvg_seeds.py" "$OUT/mvg_fuzzer_seed_corpus.zip"
