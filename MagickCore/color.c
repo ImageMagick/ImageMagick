@@ -2242,6 +2242,56 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
 %
 */
 
+static inline double GetCSSChroma(const ColorspaceType colorspace,
+  const double value,const double scale,const MagickStatusType percent)
+{
+  double
+    range;
+
+  /*
+    Map a chroma or an a/b axis to quantum units: 100% is the CSS reference
+    range of the colorspace, a plain number is multiplied by scale.
+  */
+  if (percent == 0)
+    return(scale*value);
+  switch (colorspace)
+  {
+    case LabColorspace:
+    {
+      range=125.0/255.0;
+      break;
+    }
+    case LCHColorspace:
+    case LCHabColorspace:
+    {
+      range=150.0/255.0;
+      break;
+    }
+    case OklabColorspace:
+    case OklchColorspace:
+    {
+      range=0.4;
+      break;
+    }
+    default:
+    {
+      range=1.0;
+      break;
+    }
+  }
+  return((double) QuantumRange*range*value/255.0);
+}
+
+static inline double GetCSSQuantum(const double value,const double scale,
+  const MagickStatusType percent)
+{
+  /*
+    Map a component to quantum units: ParseCSSColor() returns a percentage as
+    [0..255], a plain number is multiplied by scale.
+  */
+  return((percent != 0 ? (double) ScaleCharToQuantum(1) : scale)*value);
+}
+
 static inline double GetCSSUnitInterval(const double value,
   const double range,const MagickStatusType percent)
 {
@@ -2664,8 +2714,9 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
              color->red=(MagickRealType) ClampToQuantum((double) QuantumRange*
                GetCSSUnitInterval(geometry_info.rho,1.0,percent & RhoValue));
            if ((flags & SigmaValue) != 0)
-             color->green=(MagickRealType) ClampToQuantum((double) QuantumRange*
-                geometry_info.sigma);
+             color->green=(MagickRealType) ClampToQuantum(GetCSSChroma(
+               color->colorspace,geometry_info.sigma,(double) QuantumRange,
+               percent & SigmaValue));
            if ((flags & XiValue) != 0)
              color->blue=(MagickRealType) ClampToQuantum((double) QuantumRange*
                 fmod(fmod(geometry_info.xi,360.0)+360.0,360.0)/360.0);
@@ -2678,7 +2729,8 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
               percent & RhoValue)));
             if ((flags & SigmaValue) != 0)
               color->green=(MagickRealType) ClampToQuantum((MagickRealType)
-                (scale*geometry_info.sigma+((double) QuantumRange+1)/2.0));
+                (GetCSSChroma(color->colorspace,geometry_info.sigma,scale,
+                percent & SigmaValue)+((double) QuantumRange+1)/2.0));
             if ((flags & XiValue) != 0)
               {
                 if ((color->colorspace == LCHColorspace) ||
@@ -2689,20 +2741,21 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
                     360.0,360.0)/360.0));
                 else
                   color->blue=(MagickRealType) ClampToQuantum((MagickRealType)
-                    (scale*geometry_info.xi+((double) QuantumRange+1)/2.0));
+                    (GetCSSChroma(color->colorspace,geometry_info.xi,scale,
+                    percent & XiValue)+((double) QuantumRange+1)/2.0));
               }
           }
         else
           {
             if ((flags & RhoValue) != 0)
-              color->red=(double) ClampToQuantum((MagickRealType) (scale*
-                geometry_info.rho));
+              color->red=(double) ClampToQuantum(GetCSSQuantum(
+                geometry_info.rho,scale,percent & RhoValue));
             if ((flags & SigmaValue) != 0)
-              color->green=(double) ClampToQuantum((MagickRealType) (scale*
-                geometry_info.sigma));
+              color->green=(double) ClampToQuantum(GetCSSQuantum(
+                geometry_info.sigma,scale,percent & SigmaValue));
             if ((flags & XiValue) != 0)
-              color->blue=(double) ClampToQuantum((MagickRealType) (scale*
-                geometry_info.xi));
+              color->blue=(double) ClampToQuantum(GetCSSQuantum(
+                geometry_info.xi,scale,percent & XiValue));
           }
       if ((flags & AlphaValue) != 0)
         color->alpha_trait=BlendPixelTrait;
@@ -2710,8 +2763,8 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
       if ((flags & PsiValue) != 0)
         {
           if (color->colorspace == CMYKColorspace)
-            color->black=(double) ClampToQuantum((MagickRealType) (scale*
-              geometry_info.psi));
+            color->black=(double) ClampToQuantum(GetCSSQuantum(
+              geometry_info.psi,scale,percent & PsiValue));
           else
             if (color->alpha_trait != UndefinedPixelTrait)
               color->alpha=(double) ClampToQuantum((double) QuantumRange*
