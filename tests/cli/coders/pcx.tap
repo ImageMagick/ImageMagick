@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..5"
+echo "1..8"
 
 # PCX left/top coordinates should round-trip as page offsets.
 page=`${MAGICK} -size 3x2 xc:red -set page 3x2+10+29 pcx_out.pcx && \
@@ -53,4 +53,33 @@ bits=`${MAGICK} -size 8x1 xc:black -fill white -draw 'point 0,0' \
   dd if=pcx_mono_write_out.pcx bs=1 skip=128 count=1 2>/dev/null | od -An -tu1 |
   tr -d ' '`
 [ "X$bits" = "X128" ] && echo "ok" || echo "not ok"
+
+# The colormap of a 256 color image is at the end of the file, there can be
+# more data between the pixels and the colormap.
+colors_of() {
+  ${MAGICK} "$1" -format '%[pixel:p{0,0}] %[pixel:p{31,31}] ' info:-
+}
+${MAGICK} -size 32x32 gradient:red-blue -type palette pcx_colormap_out.pcx
+size=`wc -c < pcx_colormap_out.pcx`
+{ dd if=pcx_colormap_out.pcx bs=1 count=`expr $size - 769` 2>/dev/null
+  printf '\377\000\377\000'
+  tail -c 769 pcx_colormap_out.pcx; } > pcx_colormap_padded_out.pcx
+colors=`colors_of pcx_colormap_padded_out.pcx`
+[ "X$colors" = "Xsrgb(255,0,0) srgb(0,0,255) " ] && echo "ok" || echo "not ok"
+
+# Data after the colormap is ignored.
+{ cat pcx_colormap_out.pcx; printf 'more data'; } > pcx_colormap_data_out.pcx
+colors=`colors_of pcx_colormap_data_out.pcx`
+[ "X$colors" = "Xsrgb(255,0,0) srgb(0,0,255) " ] && echo "ok" || echo "not ok"
+
+# The pages of a DCX can be in another order than the page table.
+${MAGICK} -size 32x32 gradient:red-blue gradient:lime-yellow -type palette \
+  dcx_pages_out.dcx
+{ dd if=dcx_pages_out.dcx bs=1 count=4 2>/dev/null
+  dd if=dcx_pages_out.dcx bs=1 skip=8 count=4 2>/dev/null
+  dd if=dcx_pages_out.dcx bs=1 skip=4 count=4 2>/dev/null
+  tail -c +13 dcx_pages_out.dcx; } > dcx_pages_swapped_out.dcx
+colors=`colors_of dcx_pages_swapped_out.dcx`
+[ "X$colors" = "Xsrgb(0,255,0) srgb(255,255,0) srgb(255,0,0) srgb(0,0,255) " ] && \
+  echo "ok" || echo "not ok"
 :
