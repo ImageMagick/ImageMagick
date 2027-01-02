@@ -1932,6 +1932,28 @@ ModuleExport void UnregisterMIFFImage(void)
 %
 */
 
+static inline MagickBooleanType IsRunlengthPacketEqual(const Image *image,
+  const PixelInfo *p,const PixelInfo *q)
+{
+  /*
+    Transparent pixels only belong to the same run if their colors match too.
+  */
+  if (AbsolutePixelValue(p->alpha-q->alpha) >= MagickEpsilon)
+    return(MagickFalse);
+  if (image->storage_class == PseudoClass)
+    return(p->index == q->index ? MagickTrue : MagickFalse);
+  if (AbsolutePixelValue(p->red-q->red) >= MagickEpsilon)
+    return(MagickFalse);
+  if (AbsolutePixelValue(p->green-q->green) >= MagickEpsilon)
+    return(MagickFalse);
+  if (AbsolutePixelValue(p->blue-q->blue) >= MagickEpsilon)
+    return(MagickFalse);
+  if ((image->colorspace == CMYKColorspace) &&
+      (AbsolutePixelValue(p->black-q->black) >= MagickEpsilon))
+    return(MagickFalse);
+  return(MagickTrue);
+}
+
 static unsigned char *PopRunlengthPacket(Image *image,unsigned char *pixels,size_t length,
   PixelInfo *pixel)
 {
@@ -2786,7 +2808,8 @@ static MagickBooleanType WriteMIFFImage(const ImageInfo *image_info,
           for (x=1; x < (ssize_t) image->columns; x++)
           {
             GetPixelInfoPixel(image,p,&target);
-            if ((length < 255) && (IsPixelInfoEquivalent(&pixel,&target) != MagickFalse))
+            if ((length < 255) &&
+                (IsRunlengthPacketEqual(image,&pixel,&target) != MagickFalse))
               length++;
             else
               {

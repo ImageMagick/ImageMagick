@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..18"
+echo "1..20"
 
 pipe_direct_output=cli-miff-direct-output.miff
 pipe_stdout_output=cli-miff-stdout-output.miff
@@ -93,6 +93,21 @@ for size in 1x2 5x5; do
   fi
 done
 rm -f miff_lzma_out.miff
+
+# Runs keep the colors of transparent pixels.
+for type in TrueColor Palette; do
+  ${MAGICK} -size 1x1 xc:red xc:lime xc:lime xc:blue +append -type $type \
+    -alpha transparent -depth 8 -compress RLE miff:miff_rle_out.miff
+  pixels=`${MAGICK} miff:miff_rle_out.miff -format '%r %C ' -write info:- \
+    -alpha off -depth 8 \
+    -format '%[hex:p{0,0}] %[hex:p{1,0}] %[hex:p{2,0}] %[hex:p{3,0}]' info:-`
+  case "$type $pixels" in
+    "TrueColor DirectClass "*" RLE FF0000 00FF00 00FF00 0000FF") echo "ok" ;;
+    "Palette PseudoClass "*" RLE FF0000 00FF00 00FF00 0000FF") echo "ok" ;;
+    *) echo "not ok # $type RLE: $pixels" ;;
+  esac
+done
+rm -f miff_rle_out.miff
 
 # Meta channels survive different MIFF image configurations.
 rm -f miff_meta_source.miff miff_meta_mask.miff miff_meta_out.miff
