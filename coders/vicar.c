@@ -112,6 +112,23 @@ static MagickBooleanType IsVICAR(const unsigned char *magick,
 }
 
 /*
+  Read a byte of the label.  Its length is 0 until LBLSIZE is read, there are no
+  more bytes at the end of the label.
+*/
+static int ReadVICARLabelByte(Image *image,const size_t length,ssize_t *count)
+{
+  int
+    c;
+
+  if ((length != 0) && (*count >= (ssize_t) length))
+    return(EOF);
+  c=ReadBlobByte(image);
+  if (c != EOF)
+    (*count)++;
+  return(c);
+}
+
+/*
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %                                                                             %
 %                                                                             %
@@ -206,24 +223,21 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
   /*
     Decode image header.
   */
-  c=ReadBlobByte(image);
-  count=1;
+  length=0;
+  count=0;
+  c=ReadVICARLabelByte(image,length,&count);
   if (c == EOF)
     {
       image=DestroyImage(image);
       return((Image *) NULL);
     }
-  length=0;
   image->columns=0;
   image->rows=0;
   while ((c != EOF) && (isgraph((int) ((unsigned char) c)) != 0) &&
-         ((image->columns == 0) || (image->rows == 0)))
+         ((length != 0) || (image->columns == 0) || (image->rows == 0)))
   {
     if (isalnum((int) ((unsigned char) c)) == 0)
-      {
-        c=ReadBlobByte(image);
-        count++;
-      }
+      c=ReadVICARLabelByte(image,length,&count);
     else
       {
         MagickOffsetType
@@ -242,10 +256,9 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
         {
           if ((size_t) (p-keyword) < (MagickPathExtent-1))
             *p++=(char) c;
-          c=ReadBlobByte(image);
+          c=ReadVICARLabelByte(image,length,&count);
           if (c == EOF)
             break;
-          count++;
         } while (isalnum((int) ((unsigned char) c)) || (c == '_'));
         *p='\0';
         value_expected=MagickFalse;
@@ -253,10 +266,9 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
         {
           if (c == '=')
             value_expected=MagickTrue;
-          c=ReadBlobByte(image);
+          c=ReadVICARLabelByte(image,length,&count);
           if (c == EOF)
             break;
-          count++;
         }
         if ((value_expected == MagickFalse) || (c == EOF))
           continue;
@@ -265,46 +277,40 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
         {
           case '\'':
           {
-            c=ReadBlobByte(image);
-            count++;
+            c=ReadVICARLabelByte(image,length,&count);
             while (c != '\'')
             {
               if ((size_t) (p-value) < (MagickPathExtent-1))
                 *p++=(char) c;
-              c=ReadBlobByte(image);
+              c=ReadVICARLabelByte(image,length,&count);
               if (c == EOF)
                 break;
-              count++;
             }
             break;
           }
           case '"':
           {
-            c=ReadBlobByte(image);
-            count++;
+            c=ReadVICARLabelByte(image,length,&count);
             while (c != '"')
             {
               if ((size_t) (p-value) < (MagickPathExtent-1))
                 *p++=(char) c;
-              c=ReadBlobByte(image);
+              c=ReadVICARLabelByte(image,length,&count);
               if (c == EOF)
                 break;
-              count++;
             }
             break;
           }
           case '(':
           {
-            c=ReadBlobByte(image);
-            count++;
+            c=ReadVICARLabelByte(image,length,&count);
             while (c != ')')
             {
               if ((size_t) (p-value) < (MagickPathExtent-1))
                 *p++=(char) c;
-              c=ReadBlobByte(image);
+              c=ReadVICARLabelByte(image,length,&count);
               if (c == EOF)
                 break;
-              count++;
             }
             break;
           }
@@ -314,22 +320,24 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
             {
               if ((size_t) (p-value) < (MagickPathExtent-1))
                 *p++=(char) c;
-              c=ReadBlobByte(image);
+              c=ReadVICARLabelByte(image,length,&count);
               if (c == EOF)
                 break;
-              count++;
             }
             break;
           }
         }
         *p='\0';
         /*
-          Assign a value to the specified keyword.
+          Assign a value to the specified keyword.  A property or a task starts
+          a section with keywords that do not describe the pixels.
         */
         (void) FormatLocaleString(property,MagickPathExtent,"vicar:%s",keyword);
         LocaleLower(property);
         (void) SetImageProperty(image,property,value,exception);
-        if (LocaleCompare(keyword,"END") == 0)
+        if ((LocaleCompare(keyword,"END") == 0) ||
+            (LocaleCompare(keyword,"PROPERTY") == 0) ||
+            (LocaleCompare(keyword,"TASK") == 0))
           break;
         if (LocaleCompare(keyword,"FORMAT") == 0)
           (void) CopyMagickString(format,value,MagickPathExtent);
@@ -352,19 +360,13 @@ static Image *ReadVICARImage(const ImageInfo *image_info,
       break;
     while (isspace((int) ((unsigned char) c)) != 0)
     {
-      c=ReadBlobByte(image);
+      c=ReadVICARLabelByte(image,length,&count);
       if (c == EOF)
         break;
-      count++;
     }
   }
-  while (count < (ssize_t) length)
-  {
-    c=ReadBlobByte(image);
-    if (c == EOF)
-      break;
-    count++;
-  }
+  while ((count < (ssize_t) length) &&
+         (ReadVICARLabelByte(image,length,&count) != EOF)) ;
   if ((image->columns == 0) || (image->rows == 0))
     ThrowReaderException(CorruptImageError,"NegativeOrZeroImageSize");
   /*
@@ -603,10 +605,11 @@ static MagickBooleanType WriteVICARImage(const ImageInfo *image_info,
   */
   (void) memset(header,' ',MagickPathExtent);
   (void) FormatLocaleString(header,MagickPathExtent,
-    "LBLSIZE=%.17g FORMAT='BYTE' TYPE='IMAGE' BUFSIZE=20000 DIM=2 EOL=0 "
-    "RECSIZE=%.17g ORG='BSQ' NL=%.17g NS=%.17g NB=1 N1=0 N2=0 N3=0 N4=0 NBB=0 "
-    "NLB=0 TASK='ImageMagick'",(double) MagickPathExtent,(double)
-    image->columns,(double) image->rows,(double) image->columns);
+    "LBLSIZE=%.17g FORMAT='BYTE' TYPE='IMAGE' BUFSIZ=20000 DIM=3 EOL=0 "
+    "RECSIZE=%.17g ORG='BSQ' NL=%.17g NS=%.17g NB=1 N1=%.17g N2=%.17g N3=1 "
+    "N4=0 NBB=0 NLB=0 TASK='ImageMagick'",(double) MagickPathExtent,(double)
+    image->columns,(double) image->rows,(double) image->columns,(double)
+    image->columns,(double) image->rows);
   /*
     The label is space padded; replace the string terminator so no NUL
     byte is written into the label.
