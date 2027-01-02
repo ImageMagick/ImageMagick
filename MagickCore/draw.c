@@ -1733,6 +1733,13 @@ static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,const char
       clone_info->composite_mask=DestroyImage(clone_info->composite_mask);
     }
   status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,exception);
+  /*
+    A pattern applies to what is drawn, not to its clip path.
+  */
+  if (clone_info->fill_pattern != (Image *) NULL)
+    clone_info->fill_pattern=DestroyImage(clone_info->fill_pattern);
+  if (clone_info->stroke_pattern != (Image *) NULL)
+    clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
   clone_info->stroke_width=0.0;
   clone_info->alpha=OpaqueAlpha;
   clone_info->clip_path=MagickTrue;
@@ -1832,6 +1839,13 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,const cha
   (void) CloneString(&clone_info->primitive,mask_path);
   status=QueryColorCompliance("#ffffff",AllCompliance,&clone_info->fill,exception);
   status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,exception);
+  /*
+    A pattern applies to what is drawn, not to its mask path.
+  */
+  if (clone_info->fill_pattern != (Image *) NULL)
+    clone_info->fill_pattern=DestroyImage(clone_info->fill_pattern);
+  if (clone_info->stroke_pattern != (Image *) NULL)
+    clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
   clone_info->stroke_width=0.0;
   clone_info->alpha=OpaqueAlpha;
   if (clone_info->macro_expansion == (size_t *) NULL)
