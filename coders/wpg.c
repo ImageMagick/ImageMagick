@@ -1577,6 +1577,17 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
                   (image->rows > GetBlobSize(image)))
                 ThrowReaderException(CorruptImageError,
                   "InsufficientImageDataInFile");
+              ldblk=(ssize_t) ((bpp*(ssize_t) image->columns+7)/8);
+              if (Bitmap2Header1.Compression == 0)
+                {
+                  MagickSizeType
+                    available;
+
+                  if ((GetBlobRemainingSize(image,&available) != MagickFalse) &&
+                      (image->rows > (available/(MagickSizeType) ldblk)))
+                    ThrowReaderException(CorruptImageError,
+                      "InsufficientImageDataInFile");
+                }
               status=SetImageExtent(image,image->columns,image->rows,exception);
               if (status != MagickFalse)
                 status=ResetImagePixels(image,exception);
@@ -1604,7 +1615,6 @@ static Image *ReadWPGImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 {
                 case 0:    /*Uncompressed raster*/
                   {
-                    ldblk=(ssize_t) ((bpp*(ssize_t) image->columns+7)/8);
                     BImgBuff=(unsigned char *) AcquireQuantumMemory((size_t)
                       ldblk+1,sizeof(*BImgBuff));
                     if (BImgBuff == (unsigned char *) NULL)

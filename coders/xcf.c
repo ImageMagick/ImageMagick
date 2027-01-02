@@ -1062,6 +1062,57 @@ static void InitXCFImage(const XCFDocInfo *inDocInfo,XCFLayerInfo *outLayer,
     exception);
 }
 
+/*
+  The level of a layer has one offset for each tile.  Check that they fit in the
+  file before the pixels of the layer are allocated.
+*/
+static MagickBooleanType CheckXCFTileOffsets(Image *image,
+  XCFDocInfo *inDocInfo,const XCFLayerInfo *inLayerInfo,
+  const MagickOffsetType hierarchy_offset,ExceptionInfo *exception)
+{
+  MagickBooleanType
+    status;
+
+  MagickOffsetType
+    offset;
+
+  MagickSizeType
+    available,
+    ntiles;
+
+  if ((hierarchy_offset <= 0) ||
+      ((MagickSizeType) hierarchy_offset >= inDocInfo->file_size) ||
+      (SeekBlob(image,hierarchy_offset,SEEK_SET) != hierarchy_offset))
+    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
+      image->filename);
+  (void) ReadBlobMSBLong(image); /* width */
+  (void) ReadBlobMSBLong(image); /* height */
+  (void) ReadBlobMSBLong(image); /* bytes per pixel */
+  offset=GetXCFOffset(image,inDocInfo);
+  if ((offset <= 0) || ((MagickSizeType) offset >= inDocInfo->file_size) ||
+      (SeekBlob(image,offset,SEEK_SET) != offset))
+    ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+      image->filename);
+  (void) ReadBlobMSBLong(image); /* width */
+  (void) ReadBlobMSBLong(image); /* height */
+  status=GetBlobRemainingSize(image,&available);
+  offset=GetXCFOffset(image,inDocInfo);
+  if (EOFBlob(image) != MagickFalse)
+    ThrowBinaryException(CorruptImageError,"UnexpectedEndOfFile",
+      image->filename);
+  /*
+    The level is empty if the first offset is 0.
+  */
+  if ((offset == 0) || (status == MagickFalse))
+    return(MagickTrue);
+  ntiles=((MagickSizeType) inLayerInfo->width+TILE_WIDTH-1)/TILE_WIDTH;
+  ntiles*=((MagickSizeType) inLayerInfo->height+TILE_HEIGHT-1)/TILE_HEIGHT;
+  if (ntiles > (available/(inDocInfo->version >= 11 ? 8 : 4)))
+    ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+      image->filename);
+  return(MagickTrue);
+}
+
 static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
   XCFDocInfo* inDocInfo,XCFLayerInfo *outLayer,const ssize_t layer,
   ExceptionInfo *exception)
@@ -1221,19 +1272,21 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
           return(MagickTrue);
         }
     }
+  if ((outLayer->width > GetBlobSize(image)) ||
+      (outLayer->height > GetBlobSize(image)))
+    ThrowBinaryException(CorruptImageError,"InsufficientImageDataInFile",
+      image->filename);
+  /* read the hierarchy and layer mask offsets */
+  hierarchy_offset = GetXCFOffset(image,inDocInfo);
+  layer_mask_offset = GetXCFOffset(image,inDocInfo);
+  if (CheckXCFTileOffsets(image,inDocInfo,outLayer,hierarchy_offset,
+      exception) == MagickFalse)
+    return(MagickFalse);
   outLayer->image=CloneImage(image,outLayer->width, outLayer->height,MagickTrue,
     exception);
   if (outLayer->image == (Image *) NULL)
     return(MagickFalse);
   outLayer->width=outLayer->image->columns;
-  if ((outLayer->image->columns > GetBlobSize(image)) ||
-      (outLayer->image->rows > GetBlobSize(image)))
-    {
-      outLayer->image=DestroyImageList(outLayer->image);
-      (void) ThrowMagickException(exception,GetMagickModule(),CorruptImageError,
-        "InsufficientImageDataInFile","`%s'",image->filename);
-      return(MagickFalse);
-    }
   status=SetImageExtent(outLayer->image,outLayer->image->columns,
     outLayer->image->rows,exception);
   if (status != MagickFalse)
@@ -1271,15 +1324,7 @@ static MagickBooleanType ReadOneLayer(const ImageInfo *image_info,Image* image,
         (void) SetImageArtifact(outLayer->image,"compose:args","0,1,1,-0.5");
     }
 
-  /* read the hierarchy and layer mask offsets */
-  hierarchy_offset = GetXCFOffset(image,inDocInfo);
-  layer_mask_offset = GetXCFOffset(image,inDocInfo);
-
   /* read in the hierarchy */
-  if ((hierarchy_offset <= 0) ||
-      ((MagickSizeType) hierarchy_offset >= inDocInfo->file_size))
-    ThrowBinaryException(CorruptImageError,"ImproperImageHeader",
-      image->filename);
   offset=SeekBlob(image, hierarchy_offset, SEEK_SET);
   if (offset != hierarchy_offset)
     ThrowBinaryException(CorruptImageError,"ImproperImageHeader",

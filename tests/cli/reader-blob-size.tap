@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..39"
+echo "1..44"
 
 zeros()
 {
@@ -539,6 +539,72 @@ if cat reader_blob_size_ok_out.otb | LC_ALL=C ${MAGICK} otb:- null: 2>/dev/null 
   echo "ok 39 - valid OTB pipe, MAT v4 and BMP files decode"
 else
   echo "not ok 39 - valid OTB pipe, MAT v4 and BMP files decode"
+fi
+
+# 40-41. XCF layers of 16384x16384 with offsets of 4 bytes, and of 4096x4096 with
+# offsets of 8 bytes (version 11), on a canvas of 1x1.  A list of 65536 or 4096
+# tile offsets does not fit in the 20000 bytes that follow the first one.
+xcf()
+{
+  # $1: width and height of the layer, $2: offset of its first tile
+  printf "gimp xcf file\\000\\000\\000\\000\\001\\000\\000\\000\\001\\000\\000\\000\\000"
+  printf '\000\000\000\000\000\000\000\000\000\000\000\056\000\000\000\000\000\000\000\000'
+  printf "$1\\000\\000\\000\\000\\000\\000\\000\\001\\000"
+  printf '\000\000\000\000\000\000\000\000\000\000\000\117\000\000\000\000'
+  printf "$1\\000\\000\\000\\003\\000\\000\\000\\143\\000\\000\\000\\000"
+  printf "$1$2"
+}
+xcf11()
+{
+  printf "gimp xcf v011\\000\\000\\000\\000\\001\\000\\000\\000\\001\\000\\000\\000\\000"
+  printf '\000\000\000\226\000\000\000\000\000\000\000\000'
+  printf '\000\000\000\000\000\000\000\076'; zeros 16
+  printf "$1\\000\\000\\000\\000\\000\\000\\000\\001\\000"
+  printf '\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\147'; zeros 8
+  printf "$1\\000\\000\\000\\003\\000\\000\\000\\000\\000\\000\\000\\203"; zeros 8
+  printf "$1\\000\\000\\000\\000$2"
+}
+{ xcf '\000\000\100\000\000\000\100\000' '\000\000\000\163'; zeros 20000; } > reader_blob_size_out.xcf
+check_reject 40 "XCF impossible layer dimensions rejected before pixel cache" \
+  xcf:reader_blob_size_out.xcf
+{ xcf11 '\000\000\020\000\000\000\020\000' '\000\000\000\233'; zeros 20000; } > reader_blob_size_v11_out.xcf
+check_reject 41 "XCF version 11 impossible layer dimensions rejected before pixel cache" \
+  xcf:reader_blob_size_v11_out.xcf
+# 42. Uncompressed WPG2 bitmap of 16384x16384 with 8 bits per pixel.
+{ printf '\377WPC\020\000\000\000\001\026\002\000\000\000\000\000\000\016\000\006\000\100\000\100\004\000'; zeros 20000; } > reader_blob_size_out.wpg
+check_reject 42 "WPG2 impossible dimensions rejected before pixel cache" \
+  wpg:reader_blob_size_out.wpg
+# 43. PICT bitmap of 16384x16384 in a picture of 8x8.
+pict()
+{
+  # $1: height and width of the bitmap
+  zeros 512
+  printf '\000\000\000\000\000\000\000\010\000\010\021\001\230\000\001\000\000\000\000'
+  printf "$1"
+  printf '\000\000\000\000\000\010\000\010\000\000\000\000\000\010\000\010\000\000'
+}
+{ pict '\100\000\100\000'; zeros 64; } > reader_blob_size_out.pict
+check_reject 43 "PICT impossible dimensions rejected before pixel cache" \
+  pict:reader_blob_size_out.pict
+# 44. Small files decode: XCF with both offset sizes, a 100x100 XCF layer with an
+# empty level (its first tile offset is 0), and WPG2 and PICT bitmaps.
+{ xcf '\000\000\000\002\000\000\000\001' '\000\000\000\163\000\000\000\000'; printf '\377\000\000\000\377\000'; } > reader_blob_size_ok_out.xcf
+{ xcf11 '\000\000\000\002\000\000\000\001' '\000\000\000\233'; zeros 8; printf '\377\000\000\000\377\000'; } > reader_blob_size_ok_v11_out.xcf
+xcf '\000\000\000\144\000\000\000\144' '\000\000\000\000' > reader_blob_size_ok_empty_out.xcf
+printf '\377WPC\020\000\000\000\001\026\002\000\000\000\000\000\000\016\000\016\010\000\010\000\001\000\360\360\360\360\360\360\360\360' > reader_blob_size_ok_out.wpg
+{ pict '\000\010\000\010'; printf '\360\360\360\360\360\360\360\360\377'; } > reader_blob_size_ok_out.pict
+small=
+for spec in xcf:reader_blob_size_ok_out.xcf xcf:reader_blob_size_ok_v11_out.xcf \
+  xcf:reader_blob_size_ok_empty_out.xcf wpg:reader_blob_size_ok_out.wpg \
+  pict:reader_blob_size_ok_out.pict
+do
+  small="$small`LC_ALL=C ${MAGICK} $spec -format '%wx%h %[fx:mean.r] ' info:- 2>&1`"
+done
+if [ "X$small" = "X2x1 0.5 2x1 0.5 100x100 0 8x8 0.5 8x8 0.5 " ]; then
+  echo "ok 44 - valid XCF, WPG2 and PICT files decode"
+else
+  echo "not ok 44 - valid XCF, WPG2 and PICT files decode"
+  echo "# got='$small'"
 fi
 
 rm -f reader_blob_size_*out.*

@@ -1200,7 +1200,9 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
               *p;
 
             size_t
-              k;
+              k,
+              tile_columns,
+              tile_rows;
 
             ssize_t
               bytes_per_line;
@@ -1222,6 +1224,24 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
               }
             if (ReadRectangle(image,&frame) == MagickFalse)
               ThrowPICTException(CorruptImageError,"ImproperImageHeader");
+            /*
+              The tile has the size of the picture if the frame is empty.
+            */
+            tile_columns=(size_t) (frame.right-frame.left);
+            tile_rows=(size_t) (frame.bottom-frame.top);
+            if ((tile_columns == 0) || (tile_rows == 0))
+              {
+                tile_columns=image->columns;
+                tile_rows=image->rows;
+              }
+            /*
+              A packed row has a length of at least one byte, and at most 129
+              bytes of 8 bi-level pixels are packed into two bytes.
+            */
+            if ((tile_rows*((MagickSizeType) tile_columns/516+1)) >
+                GetBlobSize(image))
+              ThrowPICTException(CorruptImageError,
+                "InsufficientImageDataInFile");
             /*
               Initialize tile image.
             */
@@ -1310,14 +1330,6 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
                   if (ReadBlobByte(image) == EOF)
                     break;
               }
-            /*
-              A packed row has a length of at least one byte, and at most 129
-              bytes of 8 bi-level pixels are packed into two bytes.
-            */
-            if ((tile_image->rows*((MagickSizeType) tile_image->columns/516+1)) >
-                GetBlobSize(image))
-              ThrowPICTException(CorruptImageError,
-                "InsufficientImageDataInFile");
             if ((code != 0x9a) && (code != 0x9b) &&
                 (bytes_per_line & 0x8000) == 0)
               pixels=DecodeImage(image,tile_image,(size_t) bytes_per_line,1,
