@@ -217,6 +217,8 @@ static MagickBooleanType CropToFitImage(Image **image,
 %
 */
 
+#define RadonBlock  64
+
 static void RadonProjection(MatrixInfo *source_matrices,
   MatrixInfo *destination_matrices,const ssize_t sign,size_t *projection)
 {
@@ -233,54 +235,53 @@ static void RadonProjection(MatrixInfo *source_matrices,
 
   p=source_matrices;
   q=destination_matrices;
+  /*
+    Visit the matrices a row at a time.  Within a row each x walks a short
+    diagonal whose cache lines are shared with the next row.
+  */
   for (step=1; step < GetMatrixColumns(p); step*=2)
   {
-    for (x=0; x < (ssize_t) GetMatrixColumns(p); x+=2*(ssize_t) step)
+    const ssize_t
+      rows = (ssize_t) GetMatrixRows(p);
+
+    ssize_t
+      y;
+
+#if defined(MAGICKCORE_OPENMP_SUPPORT)
+    #pragma omp parallel for schedule(static) private(x) \
+      num_threads((int) GetMagickResourceLimit(ThreadResource))
+#endif
+    for (y=0; y < rows; y++)
     {
-      ssize_t
-        i,
-        y;
-
-      unsigned short
-        element,
-        neighbor;
-
-      for (i=0; i < (ssize_t) step; i++)
+      for (x=0; x < (ssize_t) GetMatrixColumns(p); x+=2*(ssize_t) step)
       {
-        for (y=0; y < ((ssize_t) GetMatrixRows(p)-i-1); y++)
+        ssize_t
+          i;
+
+        for (i=0; i < (ssize_t) step; i++)
         {
+          unsigned short
+            element,
+            neighbor,
+            next;
+
           if (GetMatrixElement(p,x+i,y,&element) == MagickFalse)
             continue;
-          if (GetMatrixElement(p,x+i+(ssize_t) step,y+i,&neighbor) == MagickFalse)
+          neighbor=0;
+          next=0;
+          if (((y+i) < rows) &&
+              (GetMatrixElement(p,x+i+(ssize_t) step,y+i,&neighbor) ==
+               MagickFalse))
+            continue;
+          if (((y+i+1) < rows) &&
+              (GetMatrixElement(p,x+i+(ssize_t) step,y+i+1,&next) ==
+               MagickFalse))
             continue;
           neighbor+=element;
+          next+=element;
           if (SetMatrixElement(q,x+2*i,y,&neighbor) == MagickFalse)
             continue;
-          if (GetMatrixElement(p,x+i+(ssize_t) step,y+i+1,&neighbor) == MagickFalse)
-            continue;
-          neighbor+=element;
-          if (SetMatrixElement(q,x+2*i+1,y,&neighbor) == MagickFalse)
-            continue;
-        }
-        for ( ; y < ((ssize_t) GetMatrixRows(p)-i); y++)
-        {
-          if (GetMatrixElement(p,x+i,y,&element) == MagickFalse)
-            continue;
-          if (GetMatrixElement(p,x+i+(ssize_t) step,y+i,&neighbor) == MagickFalse)
-            continue;
-          neighbor+=element;
-          if (SetMatrixElement(q,x+2*i,y,&neighbor) == MagickFalse)
-            continue;
-          if (SetMatrixElement(q,x+2*i+1,y,&element) == MagickFalse)
-            continue;
-        }
-        for ( ; y < (ssize_t) GetMatrixRows(p); y++)
-        {
-          if (GetMatrixElement(p,x+i,y,&element) == MagickFalse)
-            continue;
-          if (SetMatrixElement(q,x+2*i,y,&element) == MagickFalse)
-            continue;
-          if (SetMatrixElement(q,x+2*i+1,y,&element) == MagickFalse)
+          if (SetMatrixElement(q,x+2*i+1,y,&next) == MagickFalse)
             continue;
         }
       }
@@ -293,32 +294,37 @@ static void RadonProjection(MatrixInfo *source_matrices,
   #pragma omp parallel for schedule(static) \
     num_threads((int) GetMagickResourceLimit(ThreadResource))
 #endif
-  for (x=0; x < (ssize_t) GetMatrixColumns(p); x++)
+  for (x=0; x < (ssize_t) GetMatrixColumns(p); x+=RadonBlock)
   {
+    const ssize_t
+      block = MagickMin(RadonBlock,(ssize_t) GetMatrixColumns(p)-x);
+
     size_t
-      sum;
+      sum[RadonBlock] = { 0 };
 
     ssize_t
+      u,
       y;
 
-    sum=0;
-    for (y=0; y < (ssize_t) (GetMatrixRows(p)-1); y++)
-    {
-      ssize_t
-        delta;
+    for (y=0; y < ((ssize_t) GetMatrixRows(p)-1); y++)
+      for (u=0; u < block; u++)
+      {
+        ssize_t
+          delta;
 
-      unsigned short
-        element,
-        neighbor;
+        unsigned short
+          element,
+          neighbor;
 
-      if (GetMatrixElement(p,x,y,&element) == MagickFalse)
-        continue;
-      if (GetMatrixElement(p,x,y+1,&neighbor) == MagickFalse)
-        continue;
-      delta=(ssize_t) element-(ssize_t) neighbor;
-      sum+=(size_t) (delta*delta);
-    }
-    projection[(ssize_t) GetMatrixColumns(p)+sign*x-1]=sum;
+        if (GetMatrixElement(p,x+u,y,&element) == MagickFalse)
+          continue;
+        if (GetMatrixElement(p,x+u,y+1,&neighbor) == MagickFalse)
+          continue;
+        delta=(ssize_t) element-(ssize_t) neighbor;
+        sum[u]+=(size_t) (delta*delta);
+      }
+    for (u=0; u < block; u++)
+      projection[(ssize_t) GetMatrixColumns(p)+sign*(x+u)-1]=sum[u];
   }
 }
 
@@ -1435,6 +1441,9 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
   const ssize_t y_offset,ExceptionInfo *exception)
 {
 #define YShearImageTag  "YShear/Image"
+#if !defined(YShearBlock)
+#define YShearBlock  16
+#endif
 
   typedef enum
   {
@@ -1472,8 +1481,33 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
   #pragma omp parallel for schedule(static) shared(progress,status) \
     magick_number_threads(image,image,width,1)
 #endif
-  for (x=0; x < (ssize_t) width; x++)
+  for (x=0; x < (ssize_t) width; x+=YShearBlock)
   {
+    /*
+      Transfer a block of adjacent columns at a time: a single column touches a
+      cache line per pixel.
+    */
+    const ssize_t
+      block = MagickMin(YShearBlock,(ssize_t) width-x),
+      stride = block*(ssize_t) GetPixelChannels(image);
+
+    Quantum
+      *pixels;
+
+    ssize_t
+      u;
+
+    if (status == MagickFalse)
+      continue;
+    pixels=GetCacheViewAuthenticPixels(image_view,x_offset+x,0,(size_t) block,
+      image->rows,exception);
+    if (pixels == (Quantum *) NULL)
+      {
+        status=MagickFalse;
+        continue;
+      }
+    for (u=0; u < block; u++)
+    {
     double
       area,
       displacement;
@@ -1494,17 +1528,8 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
       i,
       step;
 
-    if (status == MagickFalse)
-      continue;
-    p=GetCacheViewAuthenticPixels(image_view,x_offset+x,0,1,image->rows,
-      exception);
-    if (p == (Quantum *) NULL)
-      {
-        status=MagickFalse;
-        continue;
-      }
-    p+=(ptrdiff_t) y_offset*(ssize_t) GetPixelChannels(image);
-    displacement=degrees*(double) (x-width/2.0);
+    p=pixels+u*(ssize_t) GetPixelChannels(image)+y_offset*stride;
+    displacement=degrees*(double) (x+u-width/2.0);
     if (displacement == 0.0)
       continue;
     if (displacement > 0.0)
@@ -1529,14 +1554,14 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
         */
         if (step > y_offset)
           break;
-        q=p-step*(ssize_t) GetPixelChannels(image);
+        q=p-step*stride;
         for (i=0; i < (ssize_t) height; i++)
         {
           if ((y_offset+i) < step)
             {
-              p+=(ptrdiff_t) GetPixelChannels(image);
+              p+=stride;
               GetPixelInfoPixel(image,p,&pixel);
-              q+=(ptrdiff_t) GetPixelChannels(image);
+              q+=stride;
               continue;
             }
           GetPixelInfoPixel(image,p,&source);
@@ -1545,17 +1570,17 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
             &destination);
           SetPixelViaPixelInfo(image,&destination,q);
           GetPixelInfoPixel(image,p,&pixel);
-          p+=(ptrdiff_t) GetPixelChannels(image);
-          q+=(ptrdiff_t) GetPixelChannels(image);
+          p+=stride;
+          q+=stride;
         }
         CompositePixelInfoAreaBlend(&pixel,(double) pixel.alpha,
           &background,(double) background.alpha,area,&destination);
         SetPixelViaPixelInfo(image,&destination,q);
-        q+=(ptrdiff_t) GetPixelChannels(image);
+        q+=stride;
         for (i=0; i < (step-1); i++)
         {
           SetPixelViaPixelInfo(image,&background,q);
-          q+=(ptrdiff_t) GetPixelChannels(image);
+          q+=stride;
         }
         break;
       }
@@ -1566,12 +1591,12 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
         */
         if (step > (ssize_t) image->rows-y_offset-(ssize_t) height)
           break;
-        p+=(ptrdiff_t) height*GetPixelChannels(image);
-        q=p+step*(ssize_t) GetPixelChannels(image);
+        p+=(ptrdiff_t) ((ssize_t) height*stride);
+        q=p+step*stride;
         for (i=0; i < (ssize_t) height; i++)
         {
-          p-=(ptrdiff_t)GetPixelChannels(image);
-          q-=GetPixelChannels(image);
+          p-=stride;
+          q-=stride;
           GetPixelInfoPixel(image,p,&source);
           CompositePixelInfoAreaBlend(&pixel,(double) pixel.alpha,
             &source,(double) GetPixelAlpha(image,p),area,
@@ -1581,15 +1606,16 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
         }
         CompositePixelInfoAreaBlend(&pixel,(double) pixel.alpha,
           &background,(double) background.alpha,area,&destination);
-        q-=GetPixelChannels(image);
+        q-=stride;
         SetPixelViaPixelInfo(image,&destination,q);
         for (i=0; i < (step-1); i++)
         {
-          q-=GetPixelChannels(image);
+          q-=stride;
           SetPixelViaPixelInfo(image,&background,q);
         }
         break;
       }
+    }
     }
     if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1601,7 +1627,7 @@ static MagickBooleanType YShearImage(Image *image,const double degrees,
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
         #pragma omp atomic
 #endif
-        progress++;
+        progress+=block;
         proceed=SetImageProgress(image,YShearImageTag,progress,width);
         if (proceed == MagickFalse)
           status=MagickFalse;

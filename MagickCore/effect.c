@@ -3438,6 +3438,9 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   size_t
     number_threads;
 
+#if !defined(LocalContrastBlock)
+#define LocalContrastBlock  32
+#endif
 #define LocalContrastImageTag  "LocalContrast/Image"
 
   CacheView
@@ -3488,7 +3491,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   scanLineSize=(ssize_t) MagickMax(image->columns,image->rows);
   width=CastDoubleToSsizeT((double) scanLineSize*0.002*fabs(radius));
   if ((width >= ((MAGICK_SSIZE_MAX-scanLineSize)/2)) ||
-      (HeapOverflowSanityCheck(number_threads,(size_t)
+      (HeapOverflowSanityCheck(number_threads*LocalContrastBlock,(size_t)
        (scanLineSize+2*width)) != MagickFalse) ||
       (HeapOverflowSanityCheck(image->rows,image->columns+(size_t) (2*width)) !=
        MagickFalse))
@@ -3499,7 +3502,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
   image_view=AcquireVirtualCacheView(image,exception);
   contrast_view=AcquireAuthenticCacheView(contrast_image,exception);
   scanLineSize+=(2*width);
-  scanline_info=AcquireVirtualMemory(number_threads*
+  scanline_info=AcquireVirtualMemory(number_threads*LocalContrastBlock*
     (size_t) scanLineSize,sizeof(*scanline));
   if (scanline_info == (MemoryInfo *) NULL)
     {
@@ -3524,7 +3527,8 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
     }
   interImage=(float *) GetVirtualMemoryBlob(interImage_info);
   /*
-    Vertical pass.
+    Vertical pass.  Transfer a block of adjacent columns at a time: a single
+    column touches a cache line per pixel.
   */
   status=MagickTrue;
   {
@@ -3535,7 +3539,7 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
 #pragma omp parallel for schedule(static) \
     magick_number_threads_capped(image,image,image->columns,1,number_threads)
 #endif
-    for (x=0; x < (ssize_t) image->columns; x++)
+    for (x=0; x < (ssize_t) image->columns; x+=LocalContrastBlock)
     {
       const int
         id = GetOpenMPThreadId();
@@ -3543,20 +3547,22 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
       const Quantum
         *magick_restrict p;
 
+      const ssize_t
+        block = MagickMin(LocalContrastBlock,(ssize_t) image->columns-x);
+
       float
         *out,
-        *pix,
         *pixels;
 
       ssize_t
+        i,
         y;
 
       if (status == MagickFalse)
         continue;
       pixels=scanline;
-      pixels+=id*scanLineSize;
-      pix=pixels;
-      p=GetCacheViewVirtualPixels(image_view,x,-(ssize_t) width,1,
+      pixels+=id*LocalContrastBlock*scanLineSize;
+      p=GetCacheViewVirtualPixels(image_view,x,-(ssize_t) width,(size_t) block,
         image->rows+(size_t) (2*width),exception);
       if (p == (const Quantum *) NULL)
         {
@@ -3564,22 +3570,30 @@ MagickExport Image *LocalContrastImage(const Image *image,const double radius,
           continue;
         }
       for (y=0; y < (ssize_t) image->rows+(2*width); y++)
-      {
-        *pix++=(float)GetPixelLuma(image,p);
-        p+=(ptrdiff_t) image->number_channels;
-      }
-      TriangleBlurScanline((ssize_t) image->rows,width,pixels);
+        for (i=0; i < block; i++)
+        {
+          pixels[i*scanLineSize+y]=(float) GetPixelLuma(image,p);
+          p+=(ptrdiff_t) image->number_channels;
+        }
+      for (i=0; i < block; i++)
+        TriangleBlurScanline((ssize_t) image->rows,width,pixels+i*scanLineSize);
       out=interImage+x+width;
       for (y=0; y < (ssize_t) image->rows; y++)
       {
-        /* write to output */
-        *out=pixels[y];
-        /* mirror into padding */
-        if ((x <= width) && (x != 0))
-          *(out-(x*2))=*out;
-        if ((x > (ssize_t) image->columns-width-2) &&
-            (x != (ssize_t) image->columns-1))
-          *(out+((image->columns-(size_t) x-1)*2))=*out;
+        for (i=0; i < block; i++)
+        {
+          const ssize_t
+            u = x+i;
+
+          /* write to output */
+          out[i]=pixels[i*scanLineSize+y];
+          /* mirror into padding */
+          if ((u <= width) && (u != 0))
+            out[i-(u*2)]=out[i];
+          if ((u > (ssize_t) image->columns-width-2) &&
+              (u != (ssize_t) image->columns-1))
+            out[i+(((ssize_t) image->columns-u-1)*2)]=out[i];
+        }
         out+=image->columns+(size_t) (width*2);
       }
     }
