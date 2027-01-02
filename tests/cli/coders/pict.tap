@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..26"
+echo "1..32"
 
 # Images of any width should round-trip, a scanline of less than 8 bytes is
 # not packed.
@@ -164,4 +164,36 @@ position "$frame" '\377\370\000\000\000\004\000\000' '8x8+0+4 of 32x24+0+4'
 # The frame starts at 20,10.
 position '\000\012\000\024\000\042\000\064' '\000\034\000\000\000\016\000\000' \
   '16x8+8+4 of 32x24+8+4'
+
+# A picture without the 512 bytes before it starts with its size.  The size can
+# differ from the size of the file, and is not known when reading from a pipe.
+header()
+{
+  actual=`${MAGICK} compare -metric AE $2 $3 null: 2>&1`
+  [ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # header $1: $actual"
+}
+for size in '\001\002' '\000\200' '\200\000'; do
+  { printf "$size"
+    tail -c +515 pict_color_out.pict
+  } > pict_header_out.pict
+  header "$size" pict_color_out.ppm pict_header_out.pict
+done
+rm -f pict_header_out.miff
+cat pict_header_out.pict | ${MAGICK} pict:- pict_header_out.miff
+header pipe pict_color_out.ppm pict_header_out.miff
+
+# The opcodes of a version 1 picture have one byte.
+{ printf '\000\074\000\000\000\000\000\004\000\020\021\001'
+  printf '\220\000\002\000\000\000\000\000\004\000\020'
+  printf '\000\000\000\000\000\004\000\020\000\000\000\000\000\004\000\020'
+  printf '\000\000\377\000\360\360\001\200\000\001\377'
+} > pict_version_out.pict
+header version pict_bitmap_out.pbm pict_version_out.pict
+
+# A file with these 512 bytes whose size is a multiple of 65536.
+size=`wc -c < pict_color_out.pict`
+{ cat pict_color_out.pict
+  dd if=/dev/zero bs=1 count=`expr 65536 - $size` 2>/dev/null
+} > pict_header_out.pict
+header 65536 pict_color_out.ppm pict_header_out.pict
 :
