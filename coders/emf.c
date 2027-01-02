@@ -67,6 +67,8 @@
 #include "MagickCore/memory_.h"
 #include "MagickCore/pixel.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
@@ -550,6 +552,8 @@ static Image *ReadEMFImage(const ImageInfo *image_info,ExceptionInfo *exception)
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
+  if (IsPathAuthorized(ReadPolicyRights,image_info->filename) == MagickFalse)
+    ThrowPolicyException(image_info->filename,(Image *) NULL);
   image=AcquireImage(image_info,exception);
   hemf=ReadEnhMetaFile(image_info->filename,&width,&height);
   if (hemf == (HENHMETAFILE) NULL)
@@ -807,6 +811,8 @@ static Image *ReadEMFImage(const ImageInfo *image_info,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",
       image_info->filename);
+  if (IsPathAuthorized(ReadPolicyRights,image_info->filename) == MagickFalse)
+    ThrowPolicyException(image_info->filename,(Image *) NULL);
   image=AcquireImage(image_info,exception);
   if (Gdiplus::GdiplusStartup(&token,&startup_input,NULL) != 
     Gdiplus::Status::Ok)

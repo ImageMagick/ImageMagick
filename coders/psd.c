@@ -2458,6 +2458,8 @@ ModuleExport MagickBooleanType ReadPSDLayers(Image *image,
     status;
 
   status=IsRightsAuthorized(CoderPolicyDomain,ReadPolicyRights,"PSD");
+  if (status != MagickFalse)
+    status=IsRightsAuthorized(ModulePolicyDomain,ReadPolicyRights,"PSD");
   if (status == MagickFalse)
     return(MagickTrue);
   return(ReadPSDLayersInternal(image,image_info,psd_info,MagickFalse,
@@ -4101,6 +4103,8 @@ ModuleExport MagickBooleanType WritePSDLayers(Image * image,
     status;
 
   status=IsRightsAuthorized(CoderPolicyDomain,WritePolicyRights,"PSD");
+  if (status != MagickFalse)
+    status=IsRightsAuthorized(ModulePolicyDomain,WritePolicyRights,"PSD");
   if (status == MagickFalse)
     return(MagickTrue);
   return WritePSDLayersInternal(image,image_info,psd_info,(size_t*) NULL,

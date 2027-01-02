@@ -36,6 +36,7 @@
     * Blocking the delegates that hand untrusted files to document converters
       (LibreOffice, html2ps, Graphviz, dvips, hp2xx, Blender) or that launch
       desktop programs and printers.  Other delegates remain available.
+    * Preventing capture of the display.
     * Limiting large allocation requests that could otherwise lead to
       excessive memory consumption.
 
@@ -174,6 +175,8 @@
     untrusted input through them.
   -->
   <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  <!-- Deny the modules that capture the display. -->
+  <policy domain="module" rights="none" pattern="{SCREENSHOT,X}"/>
   <!--
     Coder rules match the registered coder name, so format aliases are listed
     explicitly (e.g. EPSF/EPI/EPSI for PS, EPDF/PDFA/POCKETMOD for PDF) in

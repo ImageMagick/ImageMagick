@@ -236,6 +236,9 @@
   <!-- Disable SVG entity substitution. -->
   <!-- <policy domain="system" name="svg" rights="none" pattern="substitute-entities"/> -->
 
+  <!-- Disable MSL entity substitution. -->
+  <!-- <policy domain="system" name="msl" rights="none" pattern="substitute-entities"/> -->
+
   <!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
   <!-- <policy domain="system" name="filename:literal" value="true"/> -->
 

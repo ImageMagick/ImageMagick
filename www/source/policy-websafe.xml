@@ -184,6 +184,10 @@
     Because nothing else is granted, this also denies reading and writing the
     scripting, vector and document formats (MVG, MSL, SVG, PS, EPS, PDF, XPS,
     PCL, TXT, ...), font files, and the built-in pseudo-formats.
+
+    The allow list also covers formats that have no built-in coder and are
+    handled only by an external delegate (DOC, HTML, WDP, ...).  If delegates
+    are enabled, list such a format here as well to permit it.
   -->
   <policy domain="coder" rights="none" pattern="*"/>
   <policy domain="coder" rights="read|write" pattern="{GIF,JPE,JPEG,JPG,PJPEG,PNG,PNG00,PNG8,PNG24,PNG32,PNG48,PNG64,WEBP}"/>

@@ -477,6 +477,19 @@ static MagickBooleanType IsCoderAuthorized(const char *module,
   return(MagickTrue);
 }
 
+static MagickBooleanType IsDelegateFormatAuthorized(const char *format,
+  const PolicyRights rights,ExceptionInfo *exception)
+{
+  /*
+    A format handled only by an external delegate has no registered coder and
+    never reaches IsCoderAuthorized().  Evaluate the coder policy against its
+    name, otherwise a coder allow list does not cover these formats.
+  */
+  if (IsRightsAuthorized(CoderPolicyDomain,rights,format) == MagickFalse)
+    ThrowPolicyException(format,MagickFalse);
+  return(MagickTrue);
+}
+
 static void InitializeConstituteInfo(const ImageInfo *image_info,
   ConstituteInfo *constitute_info)
 {
@@ -944,6 +957,14 @@ static Image *ReadImageInternal(const ImageInfo *image_info,
           (void) ThrowMagickException(exception,GetMagickModule(),
             MissingDelegateError,"NoDecodeDelegateForThisImageFormat","`%s'",
             read_info->filename);
+          if (read_info->temporary != MagickFalse)
+            (void) RelinquishUniqueFileResource(read_info->filename);
+          read_info=DestroyImageInfo(read_info);
+          return((Image *) NULL);
+        }
+      if (IsDelegateFormatAuthorized(read_info->magick,ReadPolicyRights,
+            exception) == MagickFalse)
+        {
           if (read_info->temporary != MagickFalse)
             (void) RelinquishUniqueFileResource(read_info->filename);
           read_info=DestroyImageInfo(read_info);
@@ -1594,6 +1615,14 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
           /*
             Process image with bi-modal delegate.
           */
+          if (IsDelegateFormatAuthorized(write_info->magick,WritePolicyRights,
+                exception) == MagickFalse)
+            {
+              write_info=DestroyImageInfo(write_info);
+              (void) CopyMagickString(image->filename,filename,
+                MagickPathExtent);
+              return(MagickFalse);
+            }
           (void) CopyMagickString(image->filename,image->magick_filename,
             MagickPathExtent);
           status=InvokeDelegate(write_info,image,image->magick,
@@ -1611,6 +1640,17 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
       char
         image_filename[MagickPathExtent];
 
+      if ((GetImageEncoder(magick_info) != (EncodeImageHandler *) NULL) &&
+          (IsCoderAuthorized(magick_info->magick_module,magick_info->name,
+            WritePolicyRights,exception) == MagickFalse))
+        {
+          /*
+            Opening the blob truncates the output: do not destroy an existing
+            file for an image that may not be encoded.
+          */
+          write_info=DestroyImageInfo(write_info);
+          return(MagickFalse);
+        }
       (void) CopyMagickString(image_filename,image->filename,MagickPathExtent);
       status=OpenBlob(image_info,image,WriteBinaryBlobMode,exception);
       (void) CopyMagickString(write_info->filename,image->filename,
@@ -1659,6 +1699,14 @@ MagickExport MagickBooleanType WriteImage(const ImageInfo *image_info,
           /*
             Process the image with delegate.
           */
+          if (IsDelegateFormatAuthorized(write_info->magick,WritePolicyRights,
+                exception) == MagickFalse)
+            {
+              write_info=DestroyImageInfo(write_info);
+              (void) CopyMagickString(image->filename,filename,
+                MagickPathExtent);
+              return(MagickFalse);
+            }
           *write_info->filename='\0';
           if (GetDelegateThreadSupport(delegate_info) == MagickFalse)
             LockSemaphoreInfo(delegate_info->semaphore);

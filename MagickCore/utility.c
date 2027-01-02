@@ -915,6 +915,7 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
       magick[MagickPathExtent],
       *option,
       path[MagickPathExtent],
+      pattern[MagickPathExtent],
       subimage[MagickPathExtent];
 
     MagickBooleanType
@@ -995,6 +996,16 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
         ExpandFilename(path);
         if (*home_directory == '\0')
           getcwd_utf8(home_directory,MagickPathExtent-1);
+        /*
+          Do not list a directory whose files may not be read.  The argument is
+          left as is, so that reading it reports the policy violation.
+        */
+        (void) CopyMagickString(pattern,*path == '\0' ? home_directory : path,MagickPathExtent);
+        if (LocaleCompare(pattern,DirectorySeparator) != 0)
+          (void) ConcatenateMagickString(pattern,DirectorySeparator,MagickPathExtent);
+        (void) ConcatenateMagickString(pattern,filename,MagickPathExtent);
+        if (IsPathAuthorized(ReadPolicyRights,pattern) == MagickFalse)
+          continue;
         filelist=ListFiles(*path == '\0' ? home_directory : path,filename,&number_files);
       }
     else

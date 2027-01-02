@@ -55,6 +55,8 @@
 #include "MagickCore/monitor.h"
 #include "MagickCore/monitor-private.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/policy.h"
+#include "MagickCore/policy-private.h"
 #include "MagickCore/quantum-private.h"
 #include "MagickCore/static.h"
 #include "MagickCore/string_.h"
@@ -87,6 +89,23 @@ do \
   if (resource != (MagickCacheResource *) NULL) \
     resource=DestroyMagickCacheResource(resource); \
 } while (0)
+
+static MagickBooleanType IsDMRPathAuthorized(const PolicyRights rights,
+  const char *path,const char *iri,ExceptionInfo *exception)
+{
+  char
+    filename[MagickPathExtent];
+
+  /*
+    The repository is opened by the MagickCache library rather than by
+    OpenBlob(): enforce the path policy on the resource within it here.
+  */
+  (void) FormatLocaleString(filename,MagickPathExtent,"%s%s%s",path,
+    DirectorySeparator,iri);
+  if (IsPathAuthorized(rights,filename) == MagickFalse)
+    ThrowPolicyException(path,MagickFalse);
+  return(MagickTrue);
+}
 
 /*
   Forward declarations.
@@ -265,6 +284,9 @@ do \
           ThrowDMRReadException();
         }
     }
+  if (IsDMRPathAuthorized(ReadPolicyRights,path,image_info->filename,
+        exception) == MagickFalse)
+    ThrowDMRReadException();
   cache=AcquireMagickCache(path,passkey);
   if (cache == (MagickCache *) NULL)
     {
@@ -731,6 +753,8 @@ do \
   if (image_info->adjoin == MagickFalse)
     (void) InterpretImageFilename(image_info,image,image_info->filename,(int) image->scene,iri,
       exception);
+  if (IsDMRPathAuthorized(WritePolicyRights,path,iri,exception) == MagickFalse)
+    ThrowDMRWriteException();
   cache=AcquireMagickCache(path,passkey);
   if (cache == (MagickCache *) NULL)
     {

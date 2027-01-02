@@ -318,10 +318,12 @@ static Image *RenderSVGImage(const ImageInfo *image_info,Image *image,
     {
       /*
         The delegate is run directly rather than through InvokeDelegate(), so
-        enforce the delegate policy on its name here.
+        enforce the delegate policy on its name here.  It is optional: this is
+        not an error because the caller falls back to an internal renderer.
       */
-      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized","`%s'",
-        "svg:decode");
+      if (image->debug != MagickFalse)
+        (void) LogMagickEvent(CoderEvent,GetMagickModule(),
+          "security policy denies the svg:decode delegate, using an internal renderer");
       return((Image *) NULL);
     }
   delegate_info=GetDelegateInfo("svg:decode",(char *) NULL,exception);
@@ -3991,7 +3993,12 @@ static Image *ReadSVGImage(const ImageInfo *image_info,ExceptionInfo *exception)
     }
   status=IsRightsAuthorized(CoderPolicyDomain,ReadPolicyRights,"MSVG");
   if (status == MagickFalse)
-    image=DestroyImageList(image);
+    {
+      errno=EPERM;
+      (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,
+        "NotAuthorized","`%s'","MSVG");
+      image=DestroyImageList(image);
+    }
   else
     image=RenderMSVGImage(image_info,image,exception);
   return(image);

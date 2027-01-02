@@ -345,6 +345,13 @@ WandExport MagickBooleanType ImportImageCommand(ImageInfo *image_info,
       }
   }
   /*
+    The screen is captured with XImportImage() rather than by reading "x:", so
+    enforce the policies of the X coder here.
+  */
+  if ((IsRightsAuthorized(CoderPolicyDomain,ReadPolicyRights,"X") == MagickFalse) ||
+      (IsRightsAuthorized(ModulePolicyDomain,ReadPolicyRights,"X") == MagickFalse))
+    ThrowImportException(PolicyError,"NotAuthorized","X");
+  /*
     Get user defaults from X resource database.
   */
   display=XOpenDisplay(server_name);
