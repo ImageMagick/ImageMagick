@@ -269,6 +269,22 @@ static OPJ_SIZE_T JP2WriteHandler(void *buffer,OPJ_SIZE_T length,void *context)
   return((OPJ_SIZE_T) count);
 }
 
+static MagickBooleanType IsJP2ImageCMYK(const opj_image_t *jp2_image)
+{
+  if (jp2_image->numcomps < 4)
+    return(MagickFalse);
+  if (jp2_image->color_space == 5)
+    return(MagickTrue);
+  /*
+    The colorspace of an ICC profile is at offset 16.
+  */
+  if ((jp2_image->icc_profile_buf != (unsigned char *) NULL) &&
+      (jp2_image->icc_profile_len >= 20) &&
+      (memcmp(jp2_image->icc_profile_buf+16,"CMYK",4) == 0))
+    return(MagickTrue);
+  return(MagickFalse);
+}
+
 static MagickBooleanType JP2ComponentHasAlpha(const ImageInfo* image_info,
   opj_image_comp_t comp)
 {
@@ -315,6 +331,7 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
 
   ssize_t
     i,
+    number_colors,
     y;
 
   unsigned char
@@ -492,13 +509,19 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
     else
       if (jp2_image->color_space == 3)
         SetImageColorspace(image,Rec601YCbCrColorspace,exception);
-  if (jp2_image->numcomps > 3)
+      else
+        if (IsJP2ImageCMYK(jp2_image) != MagickFalse)
+          SetImageColorspace(image,CMYKColorspace,exception);
+  number_colors=image->colorspace == CMYKColorspace ? 4 : 3;
+  if ((ssize_t) jp2_image->numcomps > number_colors)
     {
       size_t
         number_meta_channels;
 
-      number_meta_channels=jp2_image->numcomps-3;
-      if (JP2ComponentHasAlpha(image_info,jp2_image->comps[3]) != MagickFalse)
+      number_meta_channels=(size_t) ((ssize_t) jp2_image->numcomps-
+        number_colors);
+      if (JP2ComponentHasAlpha(image_info,jp2_image->comps[number_colors]) !=
+          MagickFalse)
         {
           image->alpha_trait=BlendPixelTrait;
           number_meta_channels-=1;
@@ -635,21 +658,25 @@ static Image *ReadJP2Image(const ImageInfo *image_info,ExceptionInfo *exception)
             SetPixelBlue(image,ClampToQuantum(pixel),q);
             break;
           }
-          case 3:
-          {
-            if ((image->alpha_trait & BlendPixelTrait) != 0)
-              SetPixelAlpha(image,ClampToQuantum(pixel),q);
-            else
-              SetPixelChannel(image,MetaPixelChannels,ClampToQuantum(pixel),q);
-            break;
-          }
           default:
           {
             ssize_t
-              offset = MetaPixelChannels+i-3;
+              offset = MetaPixelChannels+i-number_colors;
 
+            if (i < number_colors)
+              {
+                SetPixelBlack(image,ClampToQuantum(pixel),q);
+                break;
+              }
             if ((image->alpha_trait & BlendPixelTrait) != 0)
-              offset--;
+              {
+                if (i == number_colors)
+                  {
+                    SetPixelAlpha(image,ClampToQuantum(pixel),q);
+                    break;
+                  }
+                offset--;
+              }
             SetPixelChannel(image,(PixelChannel) offset,ClampToQuantum(pixel),
               q);
             break;
