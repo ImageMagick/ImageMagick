@@ -103,6 +103,7 @@ TESTS_TESTS = \
   tests/cli/coders/sixel.tap \
   tests/cli/coders/sun.tap \
   tests/cli/coders/svg.tap \
+  tests/cli/coders/tga.tap \
   tests/cli/coders/tiff.tap \
   tests/cli/coders/txt.tap \
   tests/cli/coders/uhdr.tap \

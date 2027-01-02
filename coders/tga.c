@@ -994,19 +994,21 @@ static MagickBooleanType WriteTGAImage(const ImageInfo *image_info,Image *image,
       tga_info.attributes|=0x10;
       break;
     }
-    case UndefinedOrientation:
-    case TopLeftOrientation:
-    {
-      tga_info.attributes|=0x20;
+    case BottomLeftOrientation:
       break;
-    }
     case TopRightOrientation:
     {
       tga_info.attributes|=0x30;
       break;
     }
     default:
+    {
+      /*
+        TGA has no orientation that swaps rows and columns.
+      */
+      tga_info.attributes|=0x20;
       break;
+    }
   }
   /*
     Write TGA header.

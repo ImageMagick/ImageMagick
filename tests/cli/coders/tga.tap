@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the TGA coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+# The origin of a TGA image can be in any corner, so these four orientations
+# are applied.
+${MAGICK} -size 1x2 xc:red xc:lime xc:blue +append -size 1x1 xc:white \
+  -geometry +1+1 -composite -depth 8 tga_orient_out.miff
+for orientation in TopLeft TopRight BottomRight BottomLeft; do
+  ${MAGICK} tga_orient_out.miff -orient $orientation tga_orient_out.tga
+  actual=`${MAGICK} tga_orient_out.miff -orient $orientation -auto-orient \
+    tga_orient_out.tga -metric AE -compare -format '%[distortion]' info: 2>&1`
+  [ "X$actual" = "X0" ] && echo "ok" || echo "not ok # $orientation: $actual"
+done
+
+# TGA can't swap rows and columns, the pixels are written as they are.
+for orientation in LeftTop RightTop RightBottom LeftBottom; do
+  ${MAGICK} tga_orient_out.miff -orient $orientation tga_orient_out.tga
+  actual=`${MAGICK} tga_orient_out.miff tga_orient_out.tga -metric AE \
+    -compare -format '%[distortion]' info: 2>&1`
+  [ "X$actual" = "X0" ] && echo "ok" || echo "not ok # $orientation: $actual"
+done
+rm -f tga_orient_out.miff tga_orient_out.tga
+:
