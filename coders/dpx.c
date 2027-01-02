@@ -1172,9 +1172,22 @@ static Image *ReadDPXImage(const ImageInfo *image_info,ExceptionInfo *exception)
         available;
 
       if ((extent != 0) &&
-          (GetBlobRemainingSize(image,&available) != MagickFalse) &&
-          ((MagickSizeType) image->rows > (available/extent)))
-        ThrowReaderException(CorruptImageError,"InsufficientImageDataInFile");
+          (GetBlobRemainingSize(image,&available) != MagickFalse))
+        {
+          size_t
+            padded_extent;
+
+          if ((MagickSizeType) image->rows > (available/extent))
+            ThrowReaderException(CorruptImageError,
+              "InsufficientImageDataInFile");
+          /*
+            Lines are padded to 32 bits, but not by all writers. Leave out the
+            padding when the file is too small for it.
+          */
+          padded_extent=4*((extent+3)/4);
+          if ((MagickSizeType) image->rows <= (available/padded_extent))
+            extent=padded_extent;
+        }
     }
     switch (component_type)
     {

@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..11"
+echo "1..14"
 
 # Fill allocated memory with a pattern that is visible in a pixel (glibc only).
 MALLOC_PERTURB_=184
@@ -90,5 +90,21 @@ ${MAGICK} -size 1x1 'xc:#1a64e7' -depth 64 dpx_depth_out.dpx &&
   [ "X$depth" = "X32" ] && [ "X`echo $actual`" = "X26 100 231" ] &&
   echo "ok" || echo "not ok # depth 64 DPX: $depth, $actual"
 
-rm -f dpx_elements_out.dpx dpx_gray_out.dpx dpx_depth_out.dpx
+# Lines are padded to 32 bits, files without the padding should still be read.
+check_lines()
+{
+  ${MAGICK} -size 3x2 xc:black -endian MSB -depth $1 dpx_header_out.dpx
+  dd if=dpx_header_out.dpx of=dpx_lines_out.dpx bs=8192 count=1 2>/dev/null
+  printf "$2" >> dpx_lines_out.dpx
+  actual=`${MAGICK} dpx_lines_out.dpx -depth 8 gray:- | od -An -tu1`
+  [ "X`echo $actual`" = "X0 51 255 255 51 0" ] && echo "ok" || \
+    echo "not ok # $1-bit lines:" $actual
+}
+
+check_lines 12 '\000\000\063\060\377\360\000\000\377\360\063\060\000\000\000\000'
+check_lines 16 '\000\000\063\063\377\377\000\000\377\377\063\063\000\000\000\000'
+check_lines 16 '\000\000\063\063\377\377\377\377\063\063\000\000'
+
+rm -f dpx_elements_out.dpx dpx_gray_out.dpx dpx_depth_out.dpx \
+  dpx_header_out.dpx dpx_lines_out.dpx
 :
