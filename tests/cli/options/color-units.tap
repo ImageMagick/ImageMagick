@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# A component of a functional color can be a number or a percentage, both
+# after a comma and after a slash.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+
+echo "1..20"
+
+check()
+{
+  actual=`${MAGICK} -size 1x1 "xc:$1" -format "%[fx:abs($2-($3))<0.01]" info:`
+  test "X$actual" = "X1" && echo "ok" || echo "not ok # $1: $2 is not $3"
+}
+
+# alpha: 0.5 and 50% are the same
+check 'rgba(255,0,0,0.5)' u.a 0.5
+check 'rgba(255,0,0,50%)' u.a 0.5
+check 'rgb(255 0 0 / 0.5)' u.a 0.5
+check 'rgb(255 0 0 / 50%)' u.a 0.5
+check 'hsla(0,100%,50%,50%)' u.a 0.5
+check 'hsl(0 100% 50% / 0.5)' u.a 0.5
+check 'graya(50%,0.5)' u.a 0.5
+check 'graya(50%,50%)' u.a 0.5
+check 'cmyka(0,255,0,0,0.5)' u.a 0.5
+check 'cmyka(0,255,0,0,50%)' u.a 0.5
+check 'lab(50 0 0 / 0.5)' u.a 0.5
+check 'lab(50 0 0 / 50%)' u.a 0.5
+
+# lightness: a percentage is a fraction of the full range
+check 'lab(50,0,0)' u.r 0.5
+check 'lab(50%,0,0)' u.r 0.5
+check 'oklab(50%,0,0)' u.r 0.5
+check 'oklch(0.5,0,0)' u.r 0.5
+check 'oklch(50%,0,0)' u.r 0.5
+
+# all of these blend red with white
+for fill in 'rgba(255,0,0,0.5)' 'rgba(255,0,0,50%)' 'rgb(255 0 0 / 0.5)'
+do
+  actual=`${MAGICK} -size 10x10 xc:white -fill "$fill" \
+    -draw 'rectangle 0,0 9,9' \
+    -format '%[fx:abs(u.p{5,5}.g-0.5)<0.01]' info:`
+  test "X$actual" = "X1" && echo "ok" || echo "not ok # draw $fill"
+done
+:

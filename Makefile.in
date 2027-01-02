@@ -6464,6 +6464,7 @@ TESTS_TESTS = \
   tests/cli/options/charcoal.tap \
   tests/cli/options/chop-splice.tap \
   tests/cli/options/coalesce.tap \
+  tests/cli/options/color-units.tap \
   tests/cli/options/colorize.tap \
   tests/cli/options/colormap.tap \
   tests/cli/options/colors.tap \

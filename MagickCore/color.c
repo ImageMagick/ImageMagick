@@ -2242,8 +2242,18 @@ static MagickBooleanType LoadColorCache(LinkedListInfo *cache,const char *xml,
 %
 */
 
+static inline double GetCSSUnitInterval(const double value,
+  const double range,const MagickStatusType percent)
+{
+  /*
+    Map a CSS component to [0..1]: ParseCSSColor() returns a percentage as
+    [0..255], a plain number is unscaled and spans [0..range].
+  */
+  return(value/(percent != 0 ? 255.0 : range));
+}
+
 static MagickStatusType ParseCSSColor(const char *magick_restrict color,
-  GeometryInfo *geometry_info)
+  GeometryInfo *geometry_info,MagickStatusType *percent)
 {
   char
     *q;
@@ -2254,8 +2264,12 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
   MagickStatusType
     flags;
 
+  /*
+    The percent flags identify which components were given as a percentage.
+  */
   SetGeometryInfo(geometry_info);
   flags=NoValue;
+  *percent=NoValue;
   if ((color == (char *) NULL) || (*color == '\0'))
     return(flags);
   q=(char *) color;
@@ -2269,13 +2283,18 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
     double
       intensity;
 
+    MagickBooleanType
+      is_percent;
+
     p=q;
+    is_percent=MagickFalse;
     intensity=StringToFloat(p,&q);
     if (p == q)
       break;
     if (*q == '%')
       {
         intensity*=0.01*255.0;
+        is_percent=MagickTrue;
         q++;
       }
     switch (i)
@@ -2284,6 +2303,8 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
       {
         geometry_info->rho=intensity;
         flags|=RhoValue;
+        if (is_percent != MagickFalse)
+          *percent|=RhoValue;
         if (LocaleNCompare(q,"deg",3) == 0)
           q+=(ptrdiff_t) 3;
         break;
@@ -2292,24 +2313,32 @@ static MagickStatusType ParseCSSColor(const char *magick_restrict color,
       {
         geometry_info->sigma=intensity;
         flags|=SigmaValue;
+        if (is_percent != MagickFalse)
+          *percent|=SigmaValue;
         break;
       }
       case 2:
       {
         geometry_info->xi=intensity;
         flags|=XiValue;
+        if (is_percent != MagickFalse)
+          *percent|=XiValue;
         break;
       }
       case 3:
       {
         geometry_info->psi=intensity;
         flags|=PsiValue;
+        if (is_percent != MagickFalse)
+          *percent|=PsiValue;
         break;
       }
       case 4:
       {
         geometry_info->chi=intensity;
         flags|=ChiValue;
+        if (is_percent != MagickFalse)
+          *percent|=ChiValue;
         break;
       }
     }
@@ -2406,7 +2435,8 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
     geometry_info;
 
   MagickStatusType
-    flags;
+    flags,
+    percent;
 
   PixelInfo
     named_color;
@@ -2593,9 +2623,9 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
           color->depth=8;
         }
       if (i >= (ssize_t) strlen(name))
-        flags=ParseCSSColor(name,&geometry_info);
+        flags=ParseCSSColor(name,&geometry_info,&percent);
       else
-        flags=ParseCSSColor(name+i+1,&geometry_info);
+        flags=ParseCSSColor(name+i+1,&geometry_info,&percent);
       if (flags == 0)
         {
           char
@@ -2632,7 +2662,7 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
          {
            if ((flags & RhoValue) != 0)
              color->red=(MagickRealType) ClampToQuantum((double) QuantumRange*
-                geometry_info.rho);
+               GetCSSUnitInterval(geometry_info.rho,1.0,percent & RhoValue));
            if ((flags & SigmaValue) != 0)
              color->green=(MagickRealType) ClampToQuantum((double) QuantumRange*
                 geometry_info.sigma);
@@ -2644,7 +2674,8 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
         if (IsLabCompatibleColorspace(color->colorspace) != MagickFalse)
           {
             color->red=(MagickRealType) ClampToQuantum((MagickRealType)
-              ((double) QuantumRange*geometry_info.rho/100.0));
+              ((double) QuantumRange*GetCSSUnitInterval(geometry_info.rho,100.0,
+              percent & RhoValue)));
             if ((flags & SigmaValue) != 0)
               color->green=(MagickRealType) ClampToQuantum((MagickRealType)
                 (scale*geometry_info.sigma+((double) QuantumRange+1)/2.0));
@@ -2683,19 +2714,13 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
               geometry_info.psi));
           else
             if (color->alpha_trait != UndefinedPixelTrait)
-              {
-                if ((flags & AlphaValue) != 0)
-                  color->alpha=(double) ClampToQuantum((MagickRealType) (scale*
-                    geometry_info.psi));
-                else
-                  color->alpha=(double) ClampToQuantum((MagickRealType) (
-                    (double) QuantumRange*geometry_info.psi));
-              }
+              color->alpha=(double) ClampToQuantum((double) QuantumRange*
+                GetCSSUnitInterval(geometry_info.psi,1.0,percent & PsiValue));
         }
       if (((flags & ChiValue) != 0) &&
           (color->alpha_trait != UndefinedPixelTrait))
         color->alpha=(double) ClampToQuantum((double) QuantumRange*
-          geometry_info.chi);
+          GetCSSUnitInterval(geometry_info.chi,1.0,percent & ChiValue));
       if ((LocaleCompare(colorspace,"gray") == 0) ||
           (LocaleCompare(colorspace,"lineargray") == 0))
         {
@@ -2704,7 +2729,7 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
           if (((flags & SigmaValue) != 0) &&
               (color->alpha_trait != UndefinedPixelTrait))
             color->alpha=(double) ClampToQuantum((double) QuantumRange*
-              geometry_info.sigma);
+              GetCSSUnitInterval(geometry_info.sigma,1.0,percent & SigmaValue));
         }
       if ((LocaleCompare(colorspace,"HCL") == 0) ||
           (LocaleCompare(colorspace,"HSB") == 0) ||
