@@ -2811,6 +2811,7 @@ OPENCL_ENDIF()
       // Load LDS
       for (int i = get_local_id(1); i < tileSize; i += get_local_size(1))
         buffer[get_local_id(0) + i * tileRowPixels] = convert_float(stage[(i / 4) + (16 * channel)]);
+      barrier(CLK_LOCAL_MEM_FENCE);
 
       // Process
 
