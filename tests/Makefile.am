@@ -131,6 +131,7 @@ TESTS_TESTS = \
   tests/cli/options/draw-image.tap \
   tests/cli/options/evaluate.tap \
   tests/cli/options/features.tap \
+  tests/cli/options/gamma.tap \
   tests/cli/options/gray-colors.tap \
   tests/cli/options/kuwahara.tap \
   tests/cli/options/limit.tap \

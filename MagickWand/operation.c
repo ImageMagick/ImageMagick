@@ -2545,7 +2545,11 @@ static MagickBooleanType CLISimpleOperatorImage(MagickCLI *cli_wand,
           if (IfNormalOp)
             constant=MagickSafeReciprocal(constant);
           (void) EvaluateImage(_image,PowEvaluateOperator,constant,_exception);
-          _image->gamma*=StringToDouble(arg1,(char **) NULL);
+          if (IfNormalOp)
+            _image->gamma*=StringToDouble(arg1,(char **) NULL);
+          else
+            if (constant > MagickEpsilon)
+              _image->gamma/=constant;
 #endif
           /* Set gamma setting -- Old meaning of "+gamma"
            * _image->gamma=StringToDouble(arg1,(char **) NULL);
