@@ -258,6 +258,9 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
       image->alpha_trait=(alpha_bits > 0) || (tga_info.bits_per_pixel == 32) ||
         (tga_info.colormap_size == 32) ?  BlendPixelTrait : UndefinedPixelTrait;
     }
+  else
+    if (tga_info.bits_per_pixel == 16)
+      image->alpha_trait=BlendPixelTrait;
   if ((tga_info.image_type != TGAColormap) &&
       (tga_info.image_type != TGARLEColormap))
     image->depth=(size_t) ((tga_info.bits_per_pixel <= 8) ? 8 :
@@ -270,7 +273,10 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
     image->storage_class=PseudoClass;
   if ((tga_info.image_type == TGAMonochrome) ||
       (tga_info.image_type == TGARLEMonochrome))
-    (void) SetImageColorspace(image,GRAYColorspace,exception);
+    {
+      image->depth=8;
+      (void) SetImageColorspace(image,GRAYColorspace,exception);
+    }
   image->compression=NoCompression;
   if ((tga_info.image_type == TGARLEColormap) ||
       (tga_info.image_type == TGARLEMonochrome) ||
@@ -565,11 +571,22 @@ static Image *ReadTGAImage(const ImageInfo *image_info,ExceptionInfo *exception)
             QuantumAny
               range;
 
+            if (ReadBlob(image,2,pixels) != 2)
+              ThrowReaderException(CorruptImageError,"UnableToReadImageData");
+            if (image->colorspace == GRAYColorspace)
+              {
+                /*
+                  Gray scale and alpha.
+                */
+                pixel.red=(MagickRealType) ScaleCharToQuantum(pixels[0]);
+                pixel.green=pixel.red;
+                pixel.blue=pixel.red;
+                pixel.alpha=(MagickRealType) ScaleCharToQuantum(pixels[1]);
+                break;
+              }
             /*
               5 bits each of RGB.
             */
-            if (ReadBlob(image,2,pixels) != 2)
-              ThrowReaderException(CorruptImageError,"UnableToReadImageData");
             j=pixels[0];
             k=pixels[1];
             range=GetQuantumRange(5UL);
