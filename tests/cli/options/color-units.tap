@@ -6,7 +6,7 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..35"
+echo "1..44"
 
 check()
 {
@@ -46,6 +46,13 @@ check 'lch(50 75 30)' 'u.g' 0.5+75/255
 check 'oklab(50% 50% 0)' 'u.g' 0.7
 check 'oklab(50% 0 -50%)' 'u.b' 0.3
 
+# oklab: a number is in [0..1] for L, and signed for a and b
+check 'oklab(0.5 0.1 0)' u.r 0.5
+check 'oklab(0.5 0.1 0)' u.g 0.6
+check 'oklab(0.5 0 -0.1)' u.b 0.4
+check 'oklab(0.5 0 0 / 0.5)' u.a 0.5
+check 'color(oklab 0.5 0.1 0)' u.g 0.6
+
 # color(): a number is in [0..1] and can be mixed with a percentage
 check 'color(srgb 50% 0 0)' 'u.r' 0.5
 check 'color(srgb 0.5 0 0)' 'u.r' 0.5
@@ -62,4 +69,18 @@ do
     -format '%[fx:abs(u.p{5,5}.g-0.5)<0.01]' info:`
   test "X$actual" = "X1" && echo "ok" || echo "not ok # draw $fill"
 done
+
+# oklab() is the CSS color, and reads back as the color it was written from
+for color in red blue 'rgba(0,128,0,0.5)'
+do
+  tuple=`${MAGICK} -size 1x1 "xc:$color" -colorspace Oklab -depth 16 \
+    -format '%[pixel:p{0,0}]' info:`
+  actual=`${MAGICK} -size 1x1 "xc:$tuple" -colorspace sRGB "xc:$color" \
+    -format '%[fx:abs(u.r-v.r)+abs(u.g-v.g)+abs(u.b-v.b)+abs(u.a-v.a)<0.01]\n' \
+    info: | sed -n 1p`
+  test "X$actual" = "X1" && echo "ok" || echo "not ok # $color as $tuple"
+done
+actual=`${MAGICK} -size 1x1 'xc:oklab(0.627955 0.224863 0.125846)' \
+  -colorspace sRGB -format '%[fx:abs(u.r-1)+abs(u.g)+abs(u.b)<0.01]' info:`
+test "X$actual" = "X1" && echo "ok" || echo "not ok # oklab red"
 :

@@ -1181,7 +1181,12 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
     color,
     scale;
 
+  MagickBooleanType
+    css_oklab;
+
   color=0.0;
+  css_oklab=(compliance != NoCompliance) &&
+    (pixel->colorspace == OklabColorspace) ? MagickTrue : MagickFalse;
   scale=QuantumRange;
   if ((compliance != NoCompliance) || (pixel->depth <= 8))
     scale=255.0;
@@ -1201,7 +1206,8 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
         scale=100.0;
       if (pixel->colorspace == XYZColorspace)
         color/=2.55;
-      if (pixel->colorspace == OklchColorspace)
+      if ((pixel->colorspace == OklchColorspace) ||
+          (css_oklab != MagickFalse))
         scale=1.0;
       break;
     }
@@ -1215,7 +1221,8 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
         color-=QuantumRange/2.0;
       if (pixel->colorspace == XYZColorspace)
         color/=2.55;
-      if (pixel->colorspace == OklchColorspace)
+      if ((pixel->colorspace == OklchColorspace) ||
+          (css_oklab != MagickFalse))
         scale=1.0;
       break;
     }
@@ -1224,7 +1231,7 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
       color=pixel->blue;
       if (IsHueCompatibleColorspace(pixel->colorspace) != MagickFalse)
         scale=100.0f;
-      if (pixel->colorspace == LabColorspace)
+      if ((pixel->colorspace == LabColorspace) || (css_oklab != MagickFalse))
         color-=QuantumRange/2.0;
       if ((pixel->colorspace == LCHColorspace) ||
           (pixel->colorspace == LCHabColorspace) ||
@@ -1232,7 +1239,8 @@ MagickExport void ConcatenateColorComponent(const PixelInfo *pixel,
         color*=360.0/255.0;
       if (pixel->colorspace == XYZColorspace)
         color/=2.55;
-      if (pixel->colorspace == OklchColorspace)
+      if ((pixel->colorspace == OklchColorspace) ||
+          (css_oklab != MagickFalse))
         scale=1.0;
       break;
     }
@@ -2721,6 +2729,24 @@ static MagickBooleanType ParseColor(LinkedListInfo *cache,const char *name,
              color->blue=(MagickRealType) ClampToQuantum((double) QuantumRange*
                 fmod(fmod(geometry_info.xi,360.0)+360.0,360.0)/360.0);
          }
+      else
+        if (color->colorspace == OklabColorspace)
+          {
+            /*
+              L is [0..1] and the a/b axes are signed, stored offset by 0.5.
+            */
+            if ((flags & RhoValue) != 0)
+              color->red=(MagickRealType) ClampToQuantum((double) QuantumRange*
+                GetCSSUnitInterval(geometry_info.rho,1.0,percent & RhoValue));
+            if ((flags & SigmaValue) != 0)
+              color->green=(MagickRealType) ClampToQuantum(GetCSSChroma(
+                color->colorspace,geometry_info.sigma,(double) QuantumRange,
+                percent & SigmaValue)+(double) QuantumRange/2.0);
+            if ((flags & XiValue) != 0)
+              color->blue=(MagickRealType) ClampToQuantum(GetCSSChroma(
+                color->colorspace,geometry_info.xi,(double) QuantumRange,
+                percent & XiValue)+(double) QuantumRange/2.0);
+          }
       else
         if (IsLabCompatibleColorspace(color->colorspace) != MagickFalse)
           {
