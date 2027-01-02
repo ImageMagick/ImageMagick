@@ -2259,6 +2259,18 @@ static int format8BIM(Image *ifile, Image *ofile)
      */
     if (ID != THUMBNAIL_ID)
       {
+        unsigned char
+          *p;
+
+        /*
+          The resource name is untrusted profile data and is written as
+          one field of a text record: replace control characters and
+          the field delimiters so the name cannot forge additional
+          8BIMTEXT records or inject terminal escape sequences.
+        */
+        for (p=PString; *p != '\0'; p++)
+          if ((*p < 0x20) || (*p == 0x7f) || (*p == '=') || (*p == '"'))
+            *p='_';
         /* now finish up by formatting this binary data into
          * ASCII equivalent
          */

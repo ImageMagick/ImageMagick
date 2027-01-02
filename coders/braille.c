@@ -268,9 +268,29 @@ static MagickBooleanType WriteBRAILLEImage(const ImageInfo *image_info,
       value=GetImageProperty(image,"label",exception);
       if (value != (const char *) NULL)
         {
-          (void) FormatLocaleString(buffer,MagickPathExtent,"Title: %s\n",
-            value);
-          (void) WriteBlobString(image,buffer);
+          char
+            *title;
+
+          /*
+            The label is untrusted image metadata and the title is a
+            single header line: replace control characters so the label
+            cannot forge Width or Height records or inject terminal
+            escape sequences into the text output.
+          */
+          title=AcquireString(value);
+          if (title != (char *) NULL)
+            {
+              char
+                *p;
+
+              for (p=title; *p != '\0'; p++)
+                if (((unsigned char) *p < 0x20) || (*p == 0x7f))
+                  *p=' ';
+              (void) FormatLocaleString(buffer,MagickPathExtent,
+                "Title: %s\n",title);
+              title=DestroyString(title);
+              (void) WriteBlobString(image,buffer);
+            }
         }
       if (image->page.x != 0)
         {
