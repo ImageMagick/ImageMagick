@@ -5,7 +5,7 @@
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..26"
+echo "1..33"
 
 # 50% soft-light 50% leaves the backdrop unchanged
 r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
@@ -109,4 +109,40 @@ for compose in SeamlessBlend SaliencyBlend; do
     -delete 0-2 -compose Difference -composite -format '%[fx:maxima<0.001]' info:`
   test "X$r" = "X1" && echo "ok" || echo "not ok # $compose: $r"
 done
+
+# an overlay with an alpha out of range, as -resize leaves it with HDRI, gives
+# a color between the overlay and the canvas
+${MAGICK} -size 100x100 xc:none -fill 'rgb(50,50,50)' \
+  -draw 'circle 50,50 50,12' -filter Lanczos -resize 400x400 \
+  MIFF:compose_formulas_overlay.miff
+canvas="-size 400x400 xc:rgb(200,200,200)"
+range='%[fx:minima>49/255&&maxima<201/255]'
+check_range() {
+  name="$1"
+  shift
+  r=`${MAGICK} "$@" -alpha off -format "$range" info:`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $name: $r"
+}
+check_range "over" $canvas compose_formulas_overlay.miff -composite
+check_range "dissolve" $canvas compose_formulas_overlay.miff \
+  -compose Dissolve -define compose:args=100 -composite
+check_range "dst-over" compose_formulas_overlay.miff $canvas \
+  -compose DstOver -composite
+check_range "flatten" compose_formulas_overlay.miff \
+  -background 'rgb(200,200,200)' -flatten
+check_range "alpha remove" compose_formulas_overlay.miff \
+  -background 'rgb(200,200,200)' -alpha remove
+check_range "draw" $canvas \
+  -draw "rotate 5 image Over 0,0 0,0 'compose_formulas_overlay.miff'"
+
+# compose:clamp=off blends with the alpha as it is
+r=`${MAGICK} $canvas compose_formulas_overlay.miff -define compose:clamp=off \
+  -composite -alpha off -format '%[fx:minima<49/255&&maxima>201/255]' info:`
+case "`${MAGICK} -version`" in
+  *HDRI*) expect=1 ;;
+  *) expect=0 ;;
+esac
+test "X$r" = "X$expect" && echo "ok" || echo "not ok # clamp off: $r"
+
+rm -f compose_formulas_overlay.miff
 :

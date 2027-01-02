@@ -890,9 +890,6 @@ static MagickBooleanType CompositeOverImage(Image *image,const Image *source_ima
     *image_view,
     *source_view;
 
-  const char
-    *value;
-
   MagickBooleanType
     clamp,
     status;
@@ -953,10 +950,7 @@ static MagickBooleanType CompositeOverImage(Image *image,const Image *source_ima
   */
   status=MagickTrue;
   progress=0;
-  clamp=MagickTrue;
-  value=GetImageArtifact(image,"compose:clamp");
-  if (value != (const char *) NULL)
-    clamp=IsStringTrue(value);
+  clamp=GetCompositeClamp(image);
   source_view=AcquireVirtualCacheView(source_image,exception);
   image_view=AcquireAuthenticCacheView(image,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -1007,6 +1001,14 @@ static MagickBooleanType CompositeOverImage(Image *image,const Image *source_ima
       */
       Sa=QuantumScale*(double) GetPixelAlpha(source_image,p);
       Da=QuantumScale*(double) GetPixelAlpha(image,q);
+      if (clamp != MagickFalse)
+        {
+          /*
+            HDRI alpha can be out of range, e.g. after a resize.
+          */
+          Sa=RoundToUnity(Sa);
+          Da=RoundToUnity(Da);
+        }
       alpha=Sa+Da-Sa*Da;
       gamma=(double) QuantumRange*MagickSafeReciprocal(alpha);
       source_scale=QuantumScale*Sa;
@@ -1549,10 +1551,7 @@ MagickExport MagickBooleanType CompositeImage(Image *image,const Image *composit
       else
         colorspace=(ColorspaceType) colorspace_type;
     }
-  clamp=MagickTrue;
-  artifact=GetImageArtifact(image,"compose:clamp");
-  if (artifact != (const char *) NULL)
-    clamp=IsStringTrue(artifact);
+  clamp=GetCompositeClamp(image);
   compose_sync=MagickTrue;
   artifact=GetImageArtifact(image,"compose:sync");
   if (artifact != (const char *) NULL)
@@ -2488,6 +2487,14 @@ MagickExport MagickBooleanType CompositeImage(Image *image,const Image *composit
       */
       Sa=QuantumScale*(double) GetPixelAlpha(source_image,p);
       Da=QuantumScale*(double) GetPixelAlpha(image,q);
+      if (clamp != MagickFalse)
+        {
+          /*
+            HDRI alpha can be out of range, e.g. after a resize.
+          */
+          Sa=RoundToUnity(Sa);
+          Da=RoundToUnity(Da);
+        }
       switch (compose)
       {
         case BumpmapCompositeOp:

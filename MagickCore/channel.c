@@ -1380,6 +1380,9 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
     }
     case RemoveAlphaChannel:
     {
+      MagickBooleanType
+        clamp;
+
       PixelInfo
         background;
 
@@ -1393,6 +1396,7 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
         before compositing over it.
       */
       ConformPixelInfo(image,&image->background_color,&background,exception);
+      clamp=GetCompositeClamp(image);
       status=SetImageStorageClass(image,DirectClass,exception);
       if (status == MagickFalse)
         break;
@@ -1419,7 +1423,16 @@ MagickExport MagickBooleanType SetImageAlphaChannel(Image *image,
           }
         for (x=0; x < (ssize_t) image->columns; x++)
         {
-          FlattenPixelInfo(image,&background,background.alpha,q,(double) GetPixelAlpha(image,q),q);
+          double
+            alpha;
+
+          /*
+            HDRI alpha can be out of range, e.g. after a resize.
+          */
+          alpha=(double) GetPixelAlpha(image,q);
+          if (clamp != MagickFalse)
+            alpha=MagickMin(MagickMax(alpha,0.0),(double) QuantumRange);
+          FlattenPixelInfo(image,&background,background.alpha,q,alpha,q);
           q+=(ptrdiff_t) GetPixelChannels(image);
         }
         if (SyncCacheViewAuthenticPixels(image_view,exception) == MagickFalse)

@@ -1213,6 +1213,7 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,const Image *source,
     *source_view;
 
   MagickBooleanType
+    clamp,
     status;
 
   PixelInfo
@@ -1290,6 +1291,7 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,const Image *source,
   if (edge.y2 > ((double) image->rows-1.0))
     edge.y2=(double) image->rows-1.0;
   GetPixelInfo(image,&zero);
+  clamp=GetCompositeClamp(image);
   start=CastDoubleToSsizeT(ceil(edge.y1-0.5));
   stop=CastDoubleToSsizeT(floor(edge.y2+0.5));
   source_view=AcquireVirtualCacheView(source,exception);
@@ -1360,6 +1362,14 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,const Image *source,
       if (row_status == MagickFalse)
         break;
       GetPixelInfoPixel(image,q,&composite);
+      if (clamp != MagickFalse)
+        {
+          /*
+            HDRI alpha can be out of range, e.g. after a resize.
+          */
+          pixel.alpha=MagickMin(MagickMax(pixel.alpha,0.0),(double) QuantumRange);
+          composite.alpha=MagickMin(MagickMax(composite.alpha,0.0),(double) QuantumRange);
+        }
       CompositePixelInfoOver(&pixel,pixel.alpha,&composite,composite.alpha,&composite);
       SetPixelViaPixelInfo(image,&composite,q);
       q+=(ptrdiff_t) GetPixelChannels(image);

@@ -24,6 +24,7 @@
 #include "MagickCore/artifact.h"
 #include "MagickCore/image-private.h"
 #include "MagickCore/pixel-accessor.h"
+#include "MagickCore/string_.h"
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
@@ -194,6 +195,20 @@ static inline void DisableCompositeClampUnlessSpecified(Image *image)
 {
   if (GetImageArtifact(image,"compose:clamp") == (const char *) NULL)
     (void) SetImageArtifact(image,"compose:clamp","off");
+}
+
+static inline MagickBooleanType GetCompositeClamp(const Image *image)
+{
+  const char
+    *value;
+
+  /*
+    Clamping is on by default, disable it with -define compose:clamp=off.
+  */
+  value=GetImageArtifact(image,"compose:clamp");
+  if (value == (const char *) NULL)
+    return(MagickTrue);
+  return(IsStringTrue(value));
 }
 
 static inline MagickBooleanType GetCompositeClipToSelf(
