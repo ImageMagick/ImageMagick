@@ -104,6 +104,7 @@
 #define MaxArcAngle  1099511627776.0  /* 2^40 degrees */
 #define MaxDashSegments  4194304  /* per polygon edge */
 #define MinDashLength  0.01  /* minimum rendered dash/gap, in pixels */
+#define DashTolerance  1.0e-6  /* slack when a dash meets the start of a closed subpath */
 #define ThrowPointExpectedException(token,exception) \
 { \
   (void) ThrowMagickException(exception,GetMagickModule(),DrawError, \
@@ -1892,11 +1893,16 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
   DrawInfo
     *clone_info;
 
+  MagickBooleanType
+    closed_path,
+    leading_dash;
+
   MagickStatusType
     status;
 
   PrimitiveInfo
-    *dash_polygon;
+    *dash_polygon,
+    *leading_polygon;
 
   ssize_t
     i;
@@ -1947,6 +1953,17 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
       }
   }
   length=scale*draw_info->dash_pattern[n]-offset;
+  /*
+    The start of a closed subpath is a line join, not the end of a dash.  Hold back a dash that
+    leaves the start until we know whether the last dash runs into it.
+  */
+  i=(ssize_t) number_vertices-1;
+  closed_path=(primitive_info->closed_subpath != MagickFalse) &&
+    (fabs(primitive_info[i].point.x-primitive_info[0].point.x) < DashTolerance) &&
+    (fabs(primitive_info[i].point.y-primitive_info[0].point.y) < DashTolerance) ? MagickTrue :
+    MagickFalse;
+  leading_dash=(closed_path != MagickFalse) && ((n & 0x01) == 0) ? MagickTrue : MagickFalse;
+  leading_polygon=(PrimitiveInfo *) NULL;
   j=1;
   status=MagickTrue;
   maximum_length=0.0;
@@ -1960,6 +1977,7 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
       continue;
     if (fabs(length) < MagickEpsilon)
       {
+        leading_dash=MagickFalse;
         if (fabs(draw_info->dash_pattern[n]) >= MagickEpsilon)
           n++;
         if (fabs(draw_info->dash_pattern[n]) < MagickEpsilon)
@@ -1985,6 +2003,9 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
         {
           if ((j+1) > (ssize_t) number_vertices)
             break;
+          if ((closed_path != MagickFalse) && (i == (ssize_t) (number_vertices-1)) &&
+              ((maximum_length-total_length) < DashTolerance))
+            break;  /* this dash ends at the start of the subpath */
           dash_polygon[j]=primitive_info[i-1];
           dash_polygon[j].closed_subpath=MagickFalse;
           dash_polygon[j].point.x=(double) (primitive_info[i-1].point.x+dx*total_length*
@@ -1995,7 +2016,23 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
           j++;
           dash_polygon[0].coordinates=(size_t) j;
           dash_polygon[j].primitive=UndefinedPrimitive;
-          status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
+          if (leading_dash != MagickFalse)
+            {
+              leading_dash=MagickFalse;
+              leading_polygon=(PrimitiveInfo *) AcquireQuantumMemory((size_t) j+1UL,
+                sizeof(*leading_polygon));
+              if (leading_polygon == (PrimitiveInfo *) NULL)
+                {
+                  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                    "MemoryAllocationFailed","`%s'","");
+                  status=MagickFalse;
+                  break;
+                }
+              (void) memcpy(leading_polygon,dash_polygon,((size_t) j+1UL)*
+                sizeof(*leading_polygon));
+            }
+          else
+            status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
           if (status == MagickFalse)
             break;
         }
@@ -2014,18 +2051,51 @@ static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
     dash_polygon[j].coordinates=1;
     j++;
   }
-  if ((status != MagickFalse) && (total_length < maximum_length) && ((n & 0x01) == 0) && (j > 1))
+  if (closed_path != MagickFalse)
     {
-      dash_polygon[j]=primitive_info[i-1];
-      dash_polygon[j].closed_subpath=MagickFalse;
-      dash_polygon[j].point.x+=MagickEpsilon;
-      dash_polygon[j].point.y+=MagickEpsilon;
-      dash_polygon[j].coordinates=1;
-      j++;
-      dash_polygon[0].coordinates=(size_t) j;
-      dash_polygon[j].primitive=UndefinedPrimitive;
-      status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
+      /*
+        Does the last dash reach the start of the subpath?  Ignore a sliver from rounding error.
+      */
+      if ((status != MagickFalse) && ((n & 0x01) == 0) && ((j > 2) || ((j == 2) &&
+          (hypot(dash_polygon[1].point.x-dash_polygon[0].point.x,dash_polygon[1].point.y-
+           dash_polygon[0].point.y) >= DashTolerance))))
+        {
+          if (leading_dash != MagickFalse)
+            dash_polygon[0].closed_subpath=MagickTrue;  /* one dash covers the entire subpath */
+          if (leading_polygon != (PrimitiveInfo *) NULL)
+            {
+              /*
+                Continue the last dash with the leading dash; they share the start point.
+              */
+              for (i=1; i < (ssize_t) leading_polygon[0].coordinates; i++)
+                dash_polygon[j++]=leading_polygon[i];
+              leading_polygon=(PrimitiveInfo *) RelinquishMagickMemory(leading_polygon);
+            }
+          dash_polygon[0].coordinates=(size_t) j;
+          dash_polygon[j].primitive=UndefinedPrimitive;
+          status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
+        }
+      if (leading_polygon != (PrimitiveInfo *) NULL)
+        {
+          if (status != MagickFalse)
+            status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,leading_polygon,
+              exception);
+          leading_polygon=(PrimitiveInfo *) RelinquishMagickMemory(leading_polygon);
+        }
     }
+  else
+    if ((status != MagickFalse) && (total_length < maximum_length) && ((n & 0x01) == 0) && (j > 1))
+      {
+        dash_polygon[j]=primitive_info[i-1];
+        dash_polygon[j].closed_subpath=MagickFalse;
+        dash_polygon[j].point.x+=MagickEpsilon;
+        dash_polygon[j].point.y+=MagickEpsilon;
+        dash_polygon[j].coordinates=1;
+        j++;
+        dash_polygon[0].coordinates=(size_t) j;
+        dash_polygon[j].primitive=UndefinedPrimitive;
+        status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
+      }
   dash_polygon=(PrimitiveInfo *) RelinquishMagickMemory(dash_polygon);
   clone_info=DestroyDrawInfo(clone_info);
   return(status != 0 ? MagickTrue : MagickFalse);

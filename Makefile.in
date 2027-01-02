@@ -6490,6 +6490,7 @@ TESTS_TESTS = \
   tests/cli/options/sample.tap \
   tests/cli/options/sketch.tap \
   tests/cli/options/statistic.tap \
+  tests/cli/options/stroke-dash.tap \
   tests/cli/options/transpose.tap \
   tests/cli/options/trim.tap \
   tests/cli/profiles/exif-color.tap \
