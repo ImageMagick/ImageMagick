@@ -748,8 +748,9 @@ MagickExport MagickBooleanType AutoThresholdImage(Image *image,const AutoThresho
   if (status == MagickFalse)
     return(MagickFalse);
   /*
-    Threshold image.
+    Threshold image at the upper edge of the histogram bin.
   */
+  threshold=MagickMin(threshold+50.0/MaxIntensity,100.0);
   (void) FormatLocaleString(property,MagickPathExtent,"%g%%",threshold);
   (void) SetImageProperty(image,"auto-threshold:threshold",property,exception);
   if (IsStringTrue(GetImageArtifact(image,"auto-threshold:verbose")) != MagickFalse)
