@@ -10119,8 +10119,8 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
                 (ScaleQuantumToShort((Quantum) image->colormap[0].blue) & mask);
 
               ping_trans_color.gray=(png_uint_16)
-                (ScaleQuantumToShort((Quantum) GetPixelInfoIntensity(image,
-                   image->colormap)) & mask);
+                (ScaleQuantumToShort(ClampToQuantum(GetPixelInfoIntensity(image,
+                   image->colormap))) & mask);
 
               ping_trans_color.index=(png_byte) 0;
 
