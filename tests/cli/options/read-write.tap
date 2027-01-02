@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..8"
+echo "1..9"
 
 ${MAGICK} -read ${SRCDIR}/rose.pnm info: && echo "ok" || echo "not ok"
 ${MAGICK} ${SRCDIR}/rose.pnm -write info: -exit && echo "ok" || echo "not ok"
@@ -60,4 +60,18 @@ for format in '%w ' '%[fx:w] '; do
     echo "not ok # ${format} $actual"
 done
 rm -f read_write_broken_out.png
+
+# Only quotes around a name are special in a file list.
+dir=read_write_list_dir
+rm -rf "${dir}"
+mkdir "${dir}" || exit 1
+${MAGICK} -size 1x1 xc:red "${dir}\\back.ppm"
+${MAGICK} -size 2x1 xc:red "${dir}/mom's.ppm"
+${MAGICK} -size 3x1 xc:red "${dir}/R&B.ppm"
+${MAGICK} -size 4x1 xc:red "${dir}/two words.ppm"
+printf '%s\n' "${dir}\\back.ppm" "${dir}/mom's.ppm" "${dir}/R&B.ppm" \
+  "\"${dir}/two words.ppm\"[9x9]" > "${dir}/list.txt"
+actual=`${IDENTIFY} -format '%w ' "@${dir}/list.txt" 2>/dev/null`
+[ "X$actual" = "X1 2 3 9 " ] && echo "ok" || echo "not ok # $actual"
+rm -rf "${dir}" "${dir}\\back.ppm"
 :

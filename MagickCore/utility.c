@@ -870,6 +870,52 @@ static inline void getcwd_utf8(char *path,size_t extent)
 #endif
 }
 
+static char **StringToFileList(char *text,size_t *number_files)
+{
+  char
+    **filelist,
+    *name,
+    *p,
+    *q,
+    quote;
+
+  const char
+    *whitespace = " \t\n\v\f\r";
+
+  /*
+    Whitespace separates the names and a name may be quoted.  Anything else is
+    part of the name, e.g. the backslashes of a Windows path or an apostrophe.
+    Do not use isspace(), in some locales it matches a byte of a UTF-8 letter.
+  */
+  *number_files=0;
+  filelist=(char **) AcquireQuantumMemory(strlen(text)/2+1,sizeof(*filelist));
+  if (filelist == (char **) NULL)
+    return((char **) NULL);
+  for (p=text+strspn(text,whitespace); *p != '\0'; p+=strspn(p,whitespace))
+  {
+    quote='\0';
+    if ((*p == '"') || (*p == '\''))
+      quote=(*p++);
+    name=p;
+    for (q=p; *p != '\0'; p++)
+    {
+      if ((quote == '\0') && (strchr(whitespace,*p) != (char *) NULL))
+        break;
+      if (*p == quote)
+        quote='\0';
+      else
+        *q++=(*p);
+    }
+    if (*p != '\0')
+      p++;
+    *q='\0';
+    filelist[(*number_files)++]=ConstantString(name);
+  }
+  if (*number_files == 0)
+    filelist=(char **) RelinquishMagickMemory(filelist);
+  return(filelist);
+}
+
 MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
   char ***arguments)
 {
@@ -1016,9 +1062,6 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
         ExceptionInfo
           *exception;
 
-        int
-          length;
-
         /*
           Generate file list from file list (e.g. @filelist.txt).
         */
@@ -1027,21 +1070,8 @@ MagickExport MagickBooleanType ExpandFilenames(int *number_arguments,
         exception=DestroyExceptionInfo(exception);
         if (files == (char *) NULL)
           continue;
-        filelist=StringToArgv(files,&length);
+        filelist=StringToFileList(files,&number_files);
         files=DestroyString(files);
-        if (filelist == (char **) NULL)
-          continue;
-        if (length <= 1)
-          {
-            if (length == 1)
-              filelist[0]=DestroyString(filelist[0]);
-            filelist=(char **) RelinquishMagickMemory(filelist);
-            continue;
-          }
-        filelist[0]=DestroyString(filelist[0]);
-        for (j=0; j < (ssize_t) (length-1); j++)
-          filelist[j]=filelist[j+1];
-        number_files=(size_t) (length-1);
       }
     if (filelist == (char **) NULL)
       continue;
