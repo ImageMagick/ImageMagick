@@ -19,7 +19,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..16"
+echo "1..19"
 
 check() {
   name="$1"
@@ -138,6 +138,72 @@ ${MAGICK} -size 4x1 xc:white xc:black +append mask_write_out.pgm
 check 'resize' '0 0 0 255 0 0 0 255 128 128 128 255 128 128 128 255' \
   -size 1x1 xc:white xc:black +append -write mpr:t +delete -size 8x1 tile:mpr:t \
   -write-mask mask_write_out.pgm -filter box -resize 4x1! +write-mask
+
+# A fill pattern does not leak into a clip path or composite mask.
+cat > mask_out.mvg <<MVG
+push defs
+push pattern p 0 0 16 16
+fill "#c86400"
+rectangle 4,4 7,7
+pop pattern
+push clip-path "c"
+rectangle 2,2 14,14
+pop clip-path
+pop defs
+push graphic-context
+clip-path "c"
+fill "p"
+rectangle 0,0 15,15
+pop graphic-context
+MVG
+check 'clip path and fill pattern' '0 0 0 255 200 100 0 255 200 100 0 255' \
+  -size 16x16 xc:black -draw @mask_out.mvg \
+  \( -clone 0 -crop 1x1+1+1 \) \( -clone 0 -crop 1x1+4+4 \) \
+  \( -clone 0 -crop 1x1+7+7 \) -delete 0 +repage +append
+
+cat > mask_out.mvg <<MVG
+push defs
+push pattern p 0 0 16 16
+fill "#c86400"
+rectangle 4,4 7,7
+pop pattern
+push clip-path "c"
+rectangle 2,2 14,14
+pop clip-path
+pop defs
+push graphic-context
+fill "p"
+push graphic-context
+clip-path "c"
+rectangle 0,0 15,15
+pop graphic-context
+pop graphic-context
+MVG
+check 'inherited fill pattern and clip path' '0 0 0 255 200 100 0 255 200 100 0 255' \
+  -size 16x16 xc:black -draw @mask_out.mvg \
+  \( -clone 0 -crop 1x1+1+1 \) \( -clone 0 -crop 1x1+4+4 \) \
+  \( -clone 0 -crop 1x1+7+7 \) -delete 0 +repage +append
+
+cat > mask_out.mvg <<MVG
+push defs
+push pattern p 0 0 16 16
+fill "#c86400"
+rectangle 4,4 7,7
+pop pattern
+push mask "m"
+rectangle 2,2 14,14
+pop mask
+pop defs
+push graphic-context
+fill "p"
+mask "m"
+rectangle 0,0 15,15
+pop graphic-context
+MVG
+check 'fill pattern and mask' '0 0 0 255 200 100 0 255 200 100 0 255' \
+  -size 16x16 xc:black -draw @mask_out.mvg \
+  \( -clone 0 -crop 1x1+1+1 \) \( -clone 0 -crop 1x1+4+4 \) \
+  \( -clone 0 -crop 1x1+7+7 \) -delete 0 +repage +append
 
 rm -f mask_left_out.pgm mask_out.miff mask_out.mvg mask_write_out.pgm
 :
