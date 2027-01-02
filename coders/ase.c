@@ -1372,18 +1372,7 @@ static MagickBooleanType IsASEColormapShared(const Image *image)
 
 static unsigned short ASEDelay(const Image *image)
 {
-  double
-    delay_ms;
-
-  size_t
-    ticks_per_second;
-
-  ticks_per_second=(image->ticks_per_second > 0) ?
-    (size_t) image->ticks_per_second : 100;
-  delay_ms=((double) image->delay*1000.0)/(double) ticks_per_second+0.5;
-  if (delay_ms > 65535.0)
-    delay_ms=65535.0;
-  return((unsigned short) delay_ms);
+  return((unsigned short) MagickMin(ScaleImageDelay(image,1000),65535));
 }
 
 static void WriteASECelHeader(Image *image,const size_t chunk_size,

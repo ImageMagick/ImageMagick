@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "ImageMagick software distribution is classified as ECCN 5D002.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Export Classification</h1>
@@ -419,7 +419,7 @@
   <div class="row mb-4">
     <div class="col-12">
       <p class="lead text-body-secondary">
-        ImageMagick Studio LLC is a limited liability corporation based in the United States of America. All products are developed via online collaboration in public forums and distributed from a central server within the U.S. Consequently, U.S. export laws and regulations apply to our distributions and remain in force as technology is re-exported worldwide. Export control information may be required for record keeping, bundling/embedding, encryption reporting, and shipping. Additional guidance can be found at the <a href="http://www.bis.doc.gov/">U.S. Bureau of Industry and Security</a>.
+        ImageMagick Studio LLC is a limited liability corporation based in the United States of America. All products are developed via online collaboration in public forums and distributed from a central server within the U.S. Consequently, U.S. export laws and regulations apply to our distributions and remain in force as technology is re-exported worldwide. Export control information may be required for record keeping, bundling/embedding, encryption reporting, and shipping. Additional guidance can be found at the <a href="https://www.bis.gov/">U.S. Bureau of Industry and Security</a>.
       </p>
     </div>
   </div>
@@ -428,10 +428,10 @@
   <section class="mb-4">
     <h2 class="h4 pb-2 border-bottom mb-3">Classification and Compliance</h2>
     <p>
-      The <a href="https://github.com/ImageMagick/ImageMagick/">ImageMagick</a> software distribution is classified as <a href="http://www.access.gpo.gov/bis/ear/txt/ccl5-pt2.txt">ECCN 5D002</a>. However, ImageMagick Studio LLC makes no warranty or representation that this classification is accurate, current, or complete. 
+      The <a href="https://github.com/ImageMagick/ImageMagick/">ImageMagick</a> software distribution is classified as <a href="https://www.ecfr.gov/current/title-15/subtitle-B/chapter-VII/subchapter-C/part-774?toc=1">ECCN 5D002</a>. However, ImageMagick Studio LLC makes no warranty or representation that this classification is accurate, current, or complete. 
     </p>
     <p>
-      ImageMagick is exported under the <a href="http://www.access.gpo.gov/bis/ear/txt/740.txt">TSU exception in EAR 740.13(e)</a>, which applies to publicly available open-source software containing or designed for use with encryption. The TSU exception further notes:
+      ImageMagick is exported under the <a href="https://www.ecfr.gov/current/title-15/subtitle-B/chapter-VII/subchapter-C/part-740/section-740.13">TSU exception in EAR 740.13(e)</a>, which applies to publicly available open-source software containing or designed for use with encryption. The TSU exception further notes:
     </p>
 
     <div class="card bg-body-tertiary border-0 shadow-sm mb-3">
@@ -512,6 +512,7 @@
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -539,12 +540,21 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -566,7 +576,7 @@
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

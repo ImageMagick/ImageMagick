@@ -596,10 +596,8 @@ static MagickBooleanType WriteFLIFImage(const ImageInfo *image_info,
     }
     if (status == MagickFalse)
       break;
-    if (image->ticks_per_second != 0)
-      flif_image_set_frame_delay(flifimage,(uint32_t) ((1000*
-        (MagickOffsetType) image->delay)/(MagickOffsetType)
-        image->ticks_per_second));
+    flif_image_set_frame_delay(flifimage,(uint32_t) MagickMin(
+      ScaleImageDelay(image,1000),UINT32_MAX));
     flif_encoder_add_image(flifenc,flifimage);
     status=SetImageProgress(image,SaveImagesTag,scene,number_scenes);
     if (status == MagickFalse)

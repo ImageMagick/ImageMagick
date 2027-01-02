@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "Learn how to configure and enforce ImageMagick’s security policy to balance functionality with protection. Explore open, limited, secure, and websafe options, along with resource limits, coder restrictions, and best practices for securing containers, servers, and web applications.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Security Policy</h1>
@@ -459,9 +459,16 @@
     </div>
   </div>
   <p>A per-user policy can lower the memory limit to 256MiB. It cannot raise the limit to 1GiB, and delegates stay disabled even if it grants them <code>execute</code> rights.</p>
+  <h3 class="h5 fw-bold mt-4 mb-3" id="current-directory">Configuration Files in the Current Directory</h3>
+  <p>Portable (uninstalled) builds, configured with <code>--disable-installed</code>, also search the current directory for configuration files. Any build does so if <code>MAGICK_CONFIGURE_PATH</code> has an empty element, such as a leading or trailing <code>:</code> (<code>;</code> under Windows). Because the current directory may be writable by someone other than the administrator, ImageMagick does not trust these files:</p>
+  <ul>
+    <li><strong><code>policy.xml</code></strong> is treated as a per-user policy: it can tighten the system policy, but never loosen it.</li>
+    <li><strong><code>delegates.xml</code></strong> is ignored, because delegates are commands that ImageMagick executes.</li>
+  </ul>
+  <p>In contrast, a directory you name in <code>MAGICK_CONFIGURE_PATH</code>, including <code>.</code>, is trusted: its <code>policy.xml</code> is treated as a system policy unless the directory is a per-user configuration directory, and its <code>delegates.xml</code> is loaded. Only name directories that untrusted users cannot write to.</p>
   <p>To relax the system policy, edit the system <code>policy.xml</code>. In a shared or hosted environment, ask your administrator or hosting provider to make the change.</p>
   <div class="alert alert-info border-0 shadow-sm mb-4" role="alert">
-    <p class="mb-0 small"><strong>Upgrading:</strong> Earlier releases did not enforce this rule consistently. If you relied on a per-user policy to loosen the system policy, move those settings to the system <code>policy.xml</code>.</p>
+    <p class="mb-0 small"><strong>Upgrading:</strong> Earlier releases did not enforce this rule consistently. If you relied on a per-user policy to loosen the system policy, move those settings to the system <code>policy.xml</code>. Earlier releases also trusted <code>policy.xml</code> and <code>delegates.xml</code> in the current directory. If you relied on either, move it to a configuration directory that only administrators can modify.</p>
   </div>
   <hr class="my-4 text-muted opacity-25">
   <h2 class="h4 fw-bold mt-4 mb-3" id="environment"><i class="bi bi-sliders me-2 text-primary"></i>Selecting the Right Security Policy for Your Environment</h2>
@@ -757,7 +764,7 @@
       $ magick identify -list policy
     </div>
   </div>
-  <p>The <code>Path:</code> lines in the output show which policy files were loaded. If a per-user setting appears to have no effect, check whether the system policy is more restrictive.</p>
+  <p>The <code>Path:</code> lines in the output show which policy files were loaded. A path of <code>policy.xml</code>, without a directory, is typically a file in the <a href="#current-directory">current directory</a>. If a per-user setting appears to have no effect, check whether the system policy is more restrictive.</p>
   <hr class="my-4 text-muted opacity-25">
   <h2 class="h4 fw-bold mt-4 mb-3" id="synchronize"><i class="bi bi-hdd me-2 text-primary"></i>Pixel Cache Synchronize Policy</h2>
   <p>When writing pixels to disk, ImageMagick preallocates and memory-maps files for performance. However, if disk space runs out during population, the OS may trigger a <code>SIGBUS</code> signal. Setting <code>synchronize</code> to <code>true</code> ensures data is flushed and synchronized immediately, preventing crashes and offering early error reporting:</p>
@@ -782,6 +789,7 @@
     <li class="list-group-item bg-transparent"><strong>Deploy sandboxing:</strong> Run ImageMagick inside isolated containers or restricted user namespaces.</li>
     <li class="list-group-item bg-transparent"><strong>Disable dangerous coders:</strong> Turn off vector graphics (MVG) and remote network fetches (HTTPS) on public instances.</li>
     <li class="list-group-item bg-transparent"><strong>Review delegates:</strong> Audit <code>delegates.xml</code> and use absolute pathnames (e.g., <code>/usr/bin/gs</code>) to prevent path hijacking.</li>
+    <li class="list-group-item bg-transparent"><strong>Control the configuration path:</strong> Do not run ImageMagick from a directory that untrusted users can write to, such as an upload directory. If you set <code>MAGICK_CONFIGURE_PATH</code>, use absolute paths and leave no empty elements.</li>
     <li class="list-group-item bg-transparent"><strong>Keep ImageMagick updated:</strong> Always run the latest stable release to incorporate critical security patches.</li>
   </ol>
 </div>
@@ -850,6 +858,7 @@
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -877,12 +886,21 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -904,7 +922,7 @@
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

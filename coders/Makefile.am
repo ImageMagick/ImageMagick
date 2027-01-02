@@ -62,6 +62,11 @@ MAGICKCORE_JXL_MODULES = coders/jxl.la
 MAGICKCORE_JXL_SRCS = coders/jxl.c
 endif
 
+if KTX_DELEGATE
+MAGICKCORE_KTX2_MODULES = coders/ktx2.la
+MAGICKCORE_KTX2_SRCS = coders/ktx2.c
+endif
+
 if DMR_DELEGATE
 MAGICKCORE_DMR_MODULES = coders/dmr.la
 MAGICKCORE_DMR_SRCS = coders/dmr.c
@@ -226,6 +231,7 @@ MAGICKCORE_CODER_SRCS = \
 	coders/jxl.h \
 	coders/kernel.c \
 	coders/kernel.h \
+	coders/ktx2.h \
 	coders/label.c \
 	coders/label.h \
 	coders/mac.c \
@@ -408,6 +414,7 @@ MAGICKCORE_CODER_SRCS = \
 	$(MAGICKCORE_JPEG_SRCS) \
 	$(MAGICKCORE_JP2_SRCS) \
 	$(MAGICKCORE_JXL_SRCS) \
+	$(MAGICKCORE_KTX2_SRCS) \
 	$(MAGICKCORE_PNG_SRCS) \
 	$(MAGICKCORE_THORVG_SRCS) \
 	$(MAGICKCORE_TIFF_SRCS) \
@@ -481,6 +488,7 @@ CODERS_NOINST_HDRS = \
 	coders/json.h \
 	coders/jxl.h \
 	coders/kernel.h \
+	coders/ktx2.h \
 	coders/label.h \
 	coders/lottie.h \
 	coders/mac.h \
@@ -709,6 +717,7 @@ coders_LTLIBRARIES = \
 	$(MAGICKCORE_JPEG_MODULES) \
 	$(MAGICKCORE_JP2_MODULES) \
 	$(MAGICKCORE_JXL_MODULES) \
+	$(MAGICKCORE_KTX2_MODULES) \
 	$(MAGICKCORE_PNG_MODULES) \
 	$(MAGICKCORE_THORVG_MODULES) \
 	$(MAGICKCORE_TIFF_MODULES) \
@@ -1073,6 +1082,12 @@ coders_kernel_la_SOURCES   = coders/kernel.c
 coders_kernel_la_CPPFLAGS  = $(MAGICK_CODER_CPPFLAGS)
 coders_kernel_la_LDFLAGS   = $(MODULECOMMONFLAGS)
 coders_kernel_la_LIBADD    = $(MAGICKCORE_LIBS)
+
+# KTX2 coder module
+coders_ktx2_la_SOURCES     = coders/ktx2.c
+coders_ktx2_la_CPPFLAGS    = $(MAGICK_CODER_CPPFLAGS) $(KTX_CFLAGS)
+coders_ktx2_la_LDFLAGS     = $(MODULECOMMONFLAGS)
+coders_ktx2_la_LIBADD      = $(MAGICKCORE_LIBS) $(KTX_LIBS) $(MATH_LIBS)
 
 # LABEL coder module
 coders_label_la_SOURCES    = coders/label.c

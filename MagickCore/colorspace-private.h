@@ -28,6 +28,7 @@
 #define IlluminantZ  1.08883
 #define CIEEpsilon  (216.0/24389.0)
 #define CIEK  (24389.0/27.0)
+#define YCbCrMidpoint  (QuantumScale*floor(((double) QuantumRange+1.0)/2.0))
 
 #define Jzazbz_b  (1.15)  /* https://observablehq.com/@jrus/jzazbz */
 #define Jzazbz_g  (0.66)  /* refactored by N. Robidoux */
@@ -831,9 +832,9 @@ static inline void ConvertProPhotoToXYZ(const double red,const double green,
   r=DecodeProPhotoGamma(red);
   g=DecodeProPhotoGamma(green);
   b=DecodeProPhotoGamma(blue);
-  *X=0.7555955658900282*r+0.1127436655178373*g+0.0821324357049653*b;
-  *Y=0.2683282461782205*r+0.7150752884539787*g+0.0165534985001434*b;
-  *Z=0.0039151841976084*r-0.0129334367723803*g+1.0979964577789472*b;
+  *X=0.7555849466177531*r+0.1127239958858642*g+0.0821469845480545*b;
+  *Y=0.2683182806216315*r+0.7151231912368590*g+0.0165585281415093*b;
+  *Z=0.0039159728572566*r-0.0129335506581998*g+1.0980753285608216*b;
 }
 
 static inline void ConvertProPhotoToRGB(const double r,const double g,
@@ -865,17 +866,17 @@ static inline void ConvertRGBToXYZ(const double red,const double green,
     r;
 
   /*
-    Convert RGB to XYZ colorspace.
+    Convert RGB to XYZ colorspace, the exact inverse of ConvertXYZToRGB().
   */
   r=QuantumScale*DecodePixelGamma(red);
   g=QuantumScale*DecodePixelGamma(green);
   b=QuantumScale*DecodePixelGamma(blue);
-  *X=(0.4123955889674142161*r)+(0.3575834307637148171*g)+
-    (0.1804926473817015735*b);
-  *Y=(0.2125862307855955516*r)+(0.7151703037034108499*g)+
-    (0.07220049864333622685*b);
-  *Z=(0.01929721549174694484*r)+(0.1191838645808485318*g)+
-    (0.9504971251315797660*b);
+  *X=(0.41239079926595923*r)+(0.35758433938387801*g)+
+    (0.18048078840183429*b);
+  *Y=(0.21263900587151022*r)+(0.71516867876775603*g)+
+    (0.072192315360733714*b);
+  *Z=(0.019330818715591818*r)+(0.11919477979462598*g)+
+    (0.9505321522496607*b);
 }
 
 static inline void ConvertRGBToCAT02LMS(const double R,const double G,
@@ -1302,9 +1303,9 @@ static inline void ConvertXYZToProPhoto(const double X,const double Y,
     g,
     r;
 
-  r=1.4032050507563978*X-0.2230765275957243*Y-0.1015995551322791*Z;
-  g=(-0.5262859911123869)*X+1.4817399861846425*Y+0.0170284426293807*Z;
-  b=(-0.0112026707771436)*X+0.0182490353025901*Y+0.9113126095897348*Z;
+  r=1.4032029378304709*X-0.2230228699288896*Y-0.1016104785179558*Z;
+  g=(-0.5262303211926755)*X+1.4816174225598402*Y+0.0170250890727387*Z;
+  b=(-0.0112022652862214)*X+0.0182464034796209*Y+0.9112472274915048*Z;
   *red=EncodeProPhotoGamma(r);
   *green=EncodeProPhotoGamma(g);
   *blue=EncodeProPhotoGamma(b);
@@ -1729,7 +1730,13 @@ static inline void ConvertRGBToYPbPr(const double red,const double green,
 static inline void ConvertRGBToYCbCr(const double red,const double green,
   const double blue,double *Y,double *Cb,double *Cr)
 {
+  /*
+    Center Cb and Cr on a representable quantum (e.g. 128 of 255) rather than
+    0.5, otherwise neutral colors do not survive integer storage.
+  */
   ConvertRGBToYPbPr(red,green,blue,Y,Cb,Cr);
+  *Cb+=YCbCrMidpoint-0.5;
+  *Cr+=YCbCrMidpoint-0.5;
 }
 
 static inline void ConvertRGBToYUV(const double red,const double green,
@@ -1806,7 +1813,8 @@ static inline void ConvertYPbPrToRGB(const double Y,const double Pb,
 static inline void ConvertYCbCrToRGB(const double Y,const double Cb,
   const double Cr,double *red,double *green,double *blue)
 {
-  ConvertYPbPrToRGB(Y,Cb,Cr,red,green,blue);
+  ConvertYPbPrToRGB(Y,Cb-(YCbCrMidpoint-0.5),Cr-(YCbCrMidpoint-0.5),red,green,
+    blue);
 }
 
 static inline void ConvertYDbDrToRGB(const double Y,const double Db,

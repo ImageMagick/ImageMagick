@@ -48,7 +48,6 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
-#include "MagickCore/constitute-private.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/feature.h"
@@ -1558,58 +1557,28 @@ static MagickBooleanType EncodeImageAttributes(Image *image,FILE *file,
     YAMLFormatLocaleFile(file,"    montage: %s\n",image->montage);
   if (image->directory != (char *) NULL)
     {
-      Image
-        *tile;
-
-      ImageInfo
-        *image_info;
-
       char
+        filename[MagickPathExtent],
         *p,
         *q;
 
-      WarningHandler
-        handler;
-
       /*
-        Display visual image directory.
+        Display visual image directory.  The directory is untrusted image
+        content: list the tile names, but never open the images they refer to.
       */
-      image_info=AcquireImageInfo();
-      (void) CloneString(&image_info->size,"64x64");
       (void) FormatLocaleFile(file,"    montageDirectory: \n");
       for (p=image->directory; *p != '\0'; )
       {
         q=p;
         while ((*q != '\xff') && (*q != '\0') &&
-               ((size_t) (q-p+1) < sizeof(image_info->filename)))
+               ((size_t) (q-p+1) < sizeof(filename)))
           q++;
-        (void) CopyMagickString(image_info->filename,p,(size_t) (q-p+1));
+        (void) CopyMagickString(filename,p,(size_t) (q-p+1));
         p=q;
         if (*p == '\xff')
           p++;
-        YAMLFormatLocaleFile(file,"      - name: %s\n",
-          image_info->filename);
-        handler=SetWarningHandler((WarningHandler) NULL);
-        tile=StrictReadImage(image_info,exception);
-        (void) SetWarningHandler(handler);
-        if (tile == (Image *) NULL)
-          continue;
-        (void) FormatLocaleFile(file,"        info: %.17gx%.17g %s\n",
-          (double) tile->magick_columns,(double) tile->magick_rows,
-          tile->magick);
-        (void) SignatureImage(tile,exception);
-        ResetImagePropertyIterator(tile);
-        property=GetNextImageProperty(tile);
-        while (property != (const char *) NULL)
-        {
-          YAMLFormatLocaleFile(file,"        %s: ",property);
-          value=GetImageProperty(tile,property,exception);
-          YAMLFormatLocaleFile(file,"%s\n",value);
-          property=GetNextImageProperty(tile);
-        }
-        tile=DestroyImageList(tile);
+        YAMLFormatLocaleFile(file,"      - name: %s\n",filename);
       }
-      image_info=DestroyImageInfo(image_info);
     }
   ResetImagePropertyIterator(image);
   property=GetNextImageProperty(image);

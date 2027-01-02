@@ -60,6 +60,7 @@
 #include "MagickCore/geometry.h"
 #include "MagickCore/histogram.h"
 #include "MagickCore/image.h"
+#include "MagickCore/image-private.h"
 #include "MagickCore/layer.h"
 #include "MagickCore/locale-private.h"
 #include "MagickCore/list.h"
@@ -4671,34 +4672,12 @@ MagickExport MagickBooleanType SetImageProperty(Image *image,
           GeometryInfo
             geometry_info;
 
-          ssize_t
-            delay,
-            ticks_per_second;
-
+          /*
+            Without a tick rate the delay is in ticks of the image, as is %T.
+          */
           flags=ParseGeometry(value,&geometry_info);
-          delay=CastDoubleToSsizeT(floor(geometry_info.rho+0.5));
-          if (delay < 0)
-            delay=0;
-          if ((flags & GreaterValue) != 0)
-            {
-              if (image->delay > (size_t) delay)
-                image->delay=(size_t) delay;
-            }
-          else
-            if ((flags & LessValue) != 0)
-              {
-                if (image->delay < (size_t) delay)
-                  image->delay=(size_t) delay;
-              }
-            else
-              image->delay=(size_t) delay;
-          if ((flags & SigmaValue) != 0)
-            {
-              ticks_per_second=CastDoubleToSsizeT(floor(
-                geometry_info.sigma+0.5));
-              if (ticks_per_second > 0)
-                image->ticks_per_second=ticks_per_second;
-            }
+          SetImageDelayFromGeometry(image,flags,&geometry_info,
+            GetImageTicksPerSecond(image));
           return(MagickTrue);
         }
       if (LocaleCompare("delay_units",property) == 0)

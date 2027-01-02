@@ -1170,7 +1170,7 @@ static Image *ReadBMPImage(const ImageInfo *image_info,ExceptionInfo *exception)
           image->colors,4*sizeof(*bmp_colormap));
         if (bmp_colormap == (unsigned char *) NULL)
           ThrowReaderException(ResourceLimitError,"MemoryAllocationFailed");
-        if ((bmp_info.size == 12) || (bmp_info.size == 64))
+        if (bmp_info.size == 12)
           packet_size=3;
         else
           packet_size=4;

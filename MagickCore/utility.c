@@ -237,15 +237,18 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
             char
               path[MagickPathExtent];
 
+            /*
+              If the absolute source path cannot be formed, copy the file below.
+            */
             *path='\0';
-            if (getcwd(path,MagickPathExtent) == (char *) NULL)
-              return(MagickFalse);
-            if ((strlen(path)+strlen(DirectorySeparator)+strlen(source)) >= MagickPathExtent)
-              return(MagickFalse);
-            (void) ConcatenateMagickString(path,DirectorySeparator,MagickPathExtent);
-            (void) ConcatenateMagickString(path,source,MagickPathExtent);
-            if (symlink(path,destination) == 0)
-              return(MagickTrue);
+            if ((getcwd(path,MagickPathExtent) != (char *) NULL) &&
+                ((strlen(path)+strlen(DirectorySeparator)+strlen(source)) < MagickPathExtent))
+              {
+                (void) ConcatenateMagickString(path,DirectorySeparator,MagickPathExtent);
+                (void) ConcatenateMagickString(path,source,MagickPathExtent);
+                if (symlink(path,destination) == 0)
+                  return(MagickTrue);
+              }
           }
       }
   }
@@ -282,7 +285,6 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
       {
         if (errno == EINTR)
           continue;
-        (void) RelinquishUniqueFileResource(destination);
         status=MagickFalse;
         break;
       }
@@ -309,19 +311,19 @@ MagickExport MagickBooleanType AcquireUniqueSymbolicLink(const char *source,
       }
       if (written != length)
         {
-          (void) RelinquishUniqueFileResource(destination);
           status=MagickFalse;
           break;
         }
     }
   }
   if (close_utf8(destination_file) != 0)
-    {
-      if (status != MagickFalse)
-        (void) RelinquishUniqueFileResource(destination);
-      status=MagickFalse;
-    }
+    status=MagickFalse;
   (void) close_utf8(source_file);
+  /*
+    Remove an incomplete copy only once closed: Windows cannot delete open files.
+  */
+  if (status == MagickFalse)
+    (void) RelinquishUniqueFileResource(destination);
   buffer=(unsigned char *) RelinquishMagickMemory(buffer);
   return(status);
 }
@@ -1263,9 +1265,13 @@ MagickPrivate MagickBooleanType GetExecutionPath(char *path,const size_t extent)
     execution_path=(const char *) getexecname();
     if (execution_path != (const char *) NULL)
       {
-        if (*execution_path != *DirectorySeparator)
-          (void) ConcatenateMagickString(path,DirectorySeparator,extent);
-        (void) ConcatenateMagickString(path,execution_path,extent);
+        if (*execution_path == *DirectorySeparator)
+          (void) CopyMagickString(path,execution_path,extent);
+        else
+          {
+            (void) ConcatenateMagickString(path,DirectorySeparator,extent);
+            (void) ConcatenateMagickString(path,execution_path,extent);
+          }
       }
   }
 #endif
@@ -1548,7 +1554,11 @@ MagickExport void GetPathComponent(const char *path,PathType type,
             if (*p == '.')
               break;
           }
-          if (*p == '.')
+          /*
+            A leading period names a hidden file, it does not start an extension.
+          */
+          if ((*p == '.') && (p > component) &&
+              (IsBasenameSeparator(*(p-1)) == MagickFalse))
             *p='\0';
           break;
         }
@@ -1719,9 +1729,9 @@ MagickPrivate char **GetPathComponents(const char *path,size_t *number_component
 %
 %  GetPathTemplate() constructs a template for a temporary filename.
 %
-%  The format of the GetPathComponent function is:
+%  The format of the GetPathTemplate function is:
 %
-%      MagickBooleanType GetPathComponent(const char *path)
+%      MagickBooleanType GetPathTemplate(char *path)
 %
 %  A description of each parameter follows:
 %
@@ -1775,8 +1785,6 @@ MagickExport MagickBooleanType GetPathTemplate(char *path)
   if (directory == (char *) NULL)
     directory=ConstantString(P_tmpdir);
 #endif
-  if (directory == (char *) NULL)
-    return(MagickFalse);
   value=GetPolicyValue("resource:temporary-path");
   if (value != (char *) NULL)
     {
@@ -1785,8 +1793,13 @@ MagickExport MagickBooleanType GetPathTemplate(char *path)
     }
   if (directory == (char *) NULL)
     return(MagickFalse);
+  /*
+    The directory, separator, template, and terminating null must fit in path.
+  */
   directory_length=strlen(directory);
-  if ((directory_length == 0) || (directory_length > (MagickPathExtent-25)))
+  if ((directory_length == 0) ||
+      ((directory_length+strlen(DirectorySeparator)+
+        sizeof("magick-" MagickPathTemplate)) > MagickPathExtent))
     {
       directory=DestroyString(directory);
       return(MagickFalse);

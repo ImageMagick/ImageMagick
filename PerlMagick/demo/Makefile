@@ -12,7 +12,11 @@ all:
 	perl annotate.pl
 	perl composite.pl
 	perl shuffle.pl
+	perl annotate_words.pl
+	perl settings.pl
 
 clean:
 	/bin/rm -f showcase.pam button.pam boat.pam shadow.pam tree.pam \
-	    compose-specials.pam single-pixels.pam  pixel-fx.pam shuffle.pam
+	    compose-specials.pam single-pixels.pam pixel-fx.pam shuffle.pam \
+	    annotate.pam annotate_words.pam composite.pam piddle.pam \
+	    settings.pam shapes.pam stegano.pam

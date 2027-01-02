@@ -106,6 +106,9 @@
   #include "coders/jxl.h"
 #endif
 #include "coders/kernel.h"
+#if defined(MAGICKCORE_KTX_DELEGATE)
+  #include "coders/ktx2.h"
+#endif
 #include "coders/label.h"
 #if defined(MAGICKCORE_THORVG_DELEGATE)
   #include "coders/lottie.h"

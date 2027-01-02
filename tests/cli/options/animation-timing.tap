@@ -1,0 +1,120 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for image delays with different ticks per second.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..15"
+
+# delays IMAGE...: the delay of each frame, in ticks x ticks per second
+delays()
+{
+  ${MAGICK} "$@" -verbose info:- 2>/dev/null |
+    sed -n 's/^  Delay: //p' | tr '\n' ' '
+}
+
+# check NAME EXPECTED ACTUAL
+check()
+{
+  [ "X$2" = "X$3" ] && echo "ok - $1" || {
+    echo "not ok - $1"
+    echo "# expected '$2', got '$3'"
+  }
+}
+
+skip()
+{
+  echo "ok - $1 # SKIP $2"
+}
+
+# has FORMAT: can the format be read and written?
+has()
+{
+  ${MAGICK} -list format | grep -E "^ *$1\*? .*rw" >/dev/null
+}
+
+${MAGICK} -size 8x8 xc:red -set delay 10x100 \
+  \( xc:lime -set delay 33x1000 \) \( xc:blue -set delay 1x30 \) \
+  timing_mixed_out.miff
+${MAGICK} -size 8x8 xc:red xc:blue -set delay 5x100 timing_5cs_out.gif
+${MAGICK} -size 8x8 xc:red xc:blue -set delay 100x1000 timing_100ms_out.miff
+
+# Layer methods keep the delay and the ticks per second of each frame.
+check "MIFF" "10x100 33x1000 1x30 " "$(delays timing_mixed_out.miff)"
+check "coalesce" "10x100 33x1000 1x30 " \
+  "$(delays timing_mixed_out.miff -coalesce)"
+check "optimize" "10x100 33x1000 1x30 " \
+  "$(delays timing_mixed_out.miff -layers optimize)"
+
+# 1/100 + 1/60 + 1/60 seconds is 13/300 seconds.
+check "merged delays" "13x300 1x60 " "$(delays -size 8x8 \
+  \( xc:red -set delay 1x100 \) \( xc:red xc:red xc:blue -set delay 1x60 \) \
+  -layers remove-dups)"
+
+# -delay compares seconds, not ticks, and defaults to 100 ticks per second.
+check "-delay, longer than" "5x100 5x100 " \
+  "$(delays -delay '100x1000>' timing_5cs_out.gif)"
+check "-delay, longer than, default ticks" "100x1000 100x1000 " \
+  "$(delays -delay '20>' timing_100ms_out.miff)"
+check "-delay, less than" "100x1000 100x1000 " \
+  "$(delays -delay '100x1000<' timing_5cs_out.gif)"
+check "-delay, default ticks" "50x100 50x100 " \
+  "$(delays -delay 50 timing_100ms_out.miff)"
+check "-set delay" "5x100 5x100 " \
+  "$(delays timing_5cs_out.gif -set delay '100x1000>')"
+# %T is in ticks of the image, and so is -set delay.
+check "-set delay %T" "100x1000 100x1000 " \
+  "$(delays timing_100ms_out.miff -set delay %T)"
+
+# MNG has one tick rate for all the frames.
+if has MNG; then
+  ${MAGICK} timing_100ms_out.miff timing_out.mng
+  check "MNG" "1x10 1x10 " "$(delays timing_out.mng)"
+  ${MAGICK} timing_mixed_out.miff timing_out.mng
+  check "MNG mixed ticks" "300x3000 99x3000 100x3000 " \
+    "$(delays timing_out.mng)"
+else
+  skip "MNG" "no MNG support"
+  skip "MNG mixed ticks" "no MNG support"
+fi
+
+# JPEG XL has one tick rate for all the frames.
+if has JXL; then
+  ${MAGICK} timing_mixed_out.miff timing_out.jxl
+  check "JXL mixed ticks" "300x3000 99x3000 100x3000 " \
+    "$(delays timing_out.jxl)"
+else
+  skip "JXL mixed ticks" "no JXL support"
+fi
+
+# APNG frames are not repeated and keep their delays, at any frame rate.
+if command -v ffmpeg >/dev/null 2>&1; then
+  ${MAGICK} -size 8x8 xc:red xc:lime xc:blue -set delay '%[fx:t==1?50:10]' \
+    timing_out.apng
+  check "APNG" "1x10 1x2 1x10 " "$(delays apng:timing_out.apng)"
+  ${MAGICK} -size 8x8 xc:red xc:lime xc:blue xc:white xc:black \
+    -set delay 1x60 timing_out.apng
+  check "APNG 60 frames per second" "1x60 1x60 1x60 1x60 1x60 " \
+    "$(delays apng:timing_out.apng)"
+else
+  skip "APNG" "ffmpeg unavailable"
+  skip "APNG 60 frames per second" "ffmpeg unavailable"
+fi
+
+rm -f timing_mixed_out.miff timing_5cs_out.gif timing_100ms_out.miff \
+  timing_out.mng timing_out.jxl timing_out.apng
+:

@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "Use PerlMagick to read, manipulate, or write an image or image sequence from within a Perl script.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">PerlMagick, Perl API</h1>
@@ -441,7 +441,7 @@
       <a href="../download/index.html" class="fw-semibold">PerlMagick</a> is an object-oriented <a href="https://www.perl.org/" target="_blank" rel="noopener">Perl</a> interface to ImageMagick. Use the module to read, manipulate, or write an image or image sequence from within a Perl script, making it well suited for Web CGI scripts. ImageMagick 6.5.5 or above and Perl version 5.005_02 or greater are required for PerlMagick to build properly.
     </p>
     <p>Several useful scripts demonstrate the capabilities of PerlMagick: perform Web-based image manipulation and conversion with <a href="https://download.imagemagick.org/archive/perl/">MagickStudio</a>, generate plant images using mathematical constructs with <a href="https://github.com/ImageMagick/ImageMagick/blob/main/PerlMagick/demo/tree.pl" target="_blank" rel="noopener">L-systems</a>, or browse collections of thumbnail images with the <a href="https://webmagick.sourceforge.net/" target="_blank" rel="noopener">WebMagick Image Navigator</a>.</p>
-    <p>You can also try PerlMagick directly in your Web browser at <a href="https://magickstudio.imagemagick.org/" target="_blank" rel="noopener">ImageMagick Studio</a>, or explore <a href="../examples/index.html">examples</a> of select PerlMagick functions.</p>
+    <p>You can also try PerlMagick directly in your Web browser at <a href="https://magickstudio.imagemagick.org/scripts/MagickStudio.cgi" target="_blank" rel="noopener">ImageMagick Studio</a>, or explore <a href="../examples/index.html">examples</a> of select PerlMagick functions.</p>
   </section>
   <section class="mb-5">
     <h2 class="fw-bold border-bottom pb-2 mb-3"><a class="anchor" id="installation"></a>Installation</h2>
@@ -454,11 +454,11 @@
 
 
 
-<a href="https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-38/ImageMagick-7.1.2-38.7z">source</a>
+<a href="https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-39/ImageMagick-7.1.2-39.7z">source</a>
  release and unpack it:</p>
     <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>tar xvzf ImageMagick.tar.gz</code></pre>
     <p>Configure and compile ImageMagick with Perl support:</p>
-    <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>cd ImageMagick-7.1.2-38
+    <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>cd ImageMagick-7.1.2-39
 ./configure -with-perl
 make</code></pre>
     <p>Once compiled without errors, install it (administrator privileges required) and update the dynamic linker run-time bindings:</p>
@@ -502,7 +502,7 @@ $image = Image::Magick::Q16->new;</code></pre>
     <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>@$image = ();</code></pre>
     <p>To delete a single image from a multi-image sequence, use:</p>
     <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>undef $image->[$x];</code></pre>
-    <p>Some PerlMagick methods rely on external delegates such as <a href="http://www.cs.wisc.edu/~ghost/" target="_blank" rel="noopener">Ghostscript</a>, which may require adding their directory to your <code>PATH</code> environment variable (for example, in Linux):</p>
+    <p>Some PerlMagick methods rely on external delegates such as <a href="https://pages.cs.wisc.edu/~ghost/" target="_blank" rel="noopener">Ghostscript</a>, which may require adding their directory to your <code>PATH</code> environment variable (for example, in Linux):</p>
     <pre class="p-3 rounded bg-body-tertiary border font-mono small"><code>$ENV{PATH} = '/../bin:/usr/bin:/usr/local/bin';</code></pre>
   </section>
   <section class="mb-5">
@@ -624,7 +624,7 @@ close(IMAGE);</code></pre>
 open(IMAGE, ">$filename");
 $image->Write(file=>\*IMAGE, filename=>$filename);
 close(IMAGE);</code></pre>
-    <p>Note that reading from or writing to a Perl filehandle may fail under Windows due to mismatched C-runtime library versions between ImageMagick and ActiveState Perl distributions, or if a DLL is linked with <code>/MT</code>. See <a href="http://msdn.microsoft.com/en-us/library/ms235460.aspx" target="_blank" rel="noopener">Potential Errors Passing CRT Objects Across DLL Boundaries</a> for details.</p>
+    <p>Note that reading from or writing to a Perl filehandle may fail under Windows due to mismatched C-runtime library versions between ImageMagick and ActiveState Perl distributions, or if a DLL is linked with <code>/MT</code>. See <a href="https://learn.microsoft.com/en-us/cpp/c-runtime-library/potential-errors-passing-crt-objects-across-dll-boundaries" target="_blank" rel="noopener">Potential Errors Passing CRT Objects Across DLL Boundaries</a> for details.</p>
     <p>If <code>%0Nd</code>, <code>%0No</code>, or <code>%0Nx</code> appears in the filename, it is interpreted as a <code>printf</code> format specification and replaced with the decimal, octal, or hexadecimal scene number. For example, <code>image%03d.miff</code> writes files <code>image000.miff</code>, <code>image001.miff</code>, etc.</p>
     <p>You can optionally append <i>Image</i> to any method name (for example, <code>ReadImage()</code> is an alias for <code>Read()</code>).</p>
   </section>
@@ -2471,6 +2471,7 @@ XServerWarning</code></pre>
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -2498,12 +2499,21 @@ XServerWarning</code></pre>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -2525,7 +2535,7 @@ XServerWarning</code></pre>
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

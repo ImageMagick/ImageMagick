@@ -6,14 +6,14 @@
 # NOTE: versions of IM older than IM v6.5.3-4 will need to rename the
 # parameter  "args=>"   to  the mis-named "blend=>" parameter.
 #
-# Also not that "composite -watermark" is actually known as the compose
+# Also note that "composite -watermark" is actually known as the compose
 # method "Modulate".
 #
 # Essentially each image is equivalent to
-#   convert logo: -crop 80x80+140+60 +repage \
+#   magick logo: -crop 80x80+140+60 +repage \
 #           -size 60x60 gradient:black-white \
 #           -alpha set miff:- |\
-#    composite -  -geometry +10+10 -virtual-pixel gray \
+#    magick composite -  -geometry +10+10 -virtual-pixel gray \
 #              -dissolve 70x30   show:
 # for various composition methods.
 #
@@ -22,7 +22,8 @@ use Image::Magick;
 
 # Background or Destination image
 my $dest=Image::Magick->new();
-$dest->Read('logo:');
+my $x=$dest->Read('logo:');
+warn "$x" if "$x";
 $dest->Crop('100x100+400+100');  # wizards hat
 $dest->Set(page=>'0x0+0+0');
 $dest->Set(alpha=>'Set');
@@ -30,19 +31,23 @@ $dest->Set(alpha=>'Set');
 # Source, Composite or Overlay image
 my $src=Image::Magick->new();
 $src->Set(size=>'80x80');
-$src->Read('gradient:black-white');
+$x=$src->Read('gradient:black-white');
+warn "$x" if "$x";
 $src->Set(alpha=>'Set');
+$src->Set(background=>'none');  # fills the corners exposed by 'rotate'
 
 my $offset="+10+10";
 
-# Circle Mask Image (same size as Destination)
+# Circle Mask Image (same size as Source)
 my $circle=Image::Magick->new();
 $circle->Set(size=>'80x80');
-$circle->Read('xc:none');
+$x=$circle->Read('xc:none');
+warn "$x" if "$x";
 $circle->Draw(fill=>'white',primitive=>'circle',points=>'39.5,39.5 10,39.5');
 
 my $texture=Image::Magick->new();
-$texture->Read('pattern:checkerboard');
+$x=$texture->Read('pattern:checkerboard');
+warn "$x" if "$x";
 
 # List of images generated
 my $results=Image::Magick->new();
@@ -185,7 +190,8 @@ push(@$results, $clone);
 # ---------------
 # Demonstrate rotation
 # note that offset is automatically adjusted to keep rotated image
-# centered relative to its '0' rotation position
+# centered relative to its '0' rotation position.  The exposed corners are
+# filled with the background color of the source image.
 
 $clone=$dest->Clone();
 $clone->Label('Rotate 0\n');
@@ -193,7 +199,6 @@ $clone->Composite(
   image=>$src,
   compose=>'over',
   rotate=>0,
-  background=>'none',
   geometry=>$offset,
 );
 push(@$results, $clone);
@@ -204,7 +209,6 @@ $clone->Composite(
   image=>$src,
   compose=>'over',
   rotate=>10,
-  background=>'none',
   geometry=>$offset,
 );
 push(@$results, $clone);
@@ -215,7 +219,6 @@ $clone->Composite(
   image=>$src,
   compose=>'over',
   rotate=>45,
-  background=>'none',
   geometry=>$offset,
 );
 push(@$results, $clone);
@@ -226,7 +229,6 @@ $clone->Composite(
   image=>$src,
   compose=>'over',
   rotate=>90,
-  background=>'none',
   geometry=>$offset,
 );
 push(@$results, $clone);
@@ -250,5 +252,6 @@ my $montage=$results->Montage(font=>'Generic.ttf',
   frame=>'6x6+2+2',
   shadow=>'True',
 );
-$montage->Write('compose-specials.pam');
+$x=$montage->Write('compose-specials.pam');
+warn "$x" if "$x";
 $montage->Write(magick=>'SHOW',title=>"Compose");

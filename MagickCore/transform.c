@@ -203,7 +203,8 @@ static MagickBooleanType IsPixelLayoutEqual(const Image *source,const Image *des
 
   /*
     Both images store the same channels at the same offsets: pixels can be copied
-    verbatim.
+    verbatim.  Call this only once the destination pixels are queued: a clone can
+    have a stale channel map until its pixel cache is opened.
   */
   if (GetPixelChannels(source) != GetPixelChannels(destination))
     return(MagickFalse);
@@ -294,8 +295,7 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     *chop_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -362,7 +362,6 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
     Extract chop image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,chop_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   chop_view=AcquireAuthenticCacheView(chop_image,exception);
@@ -372,6 +371,9 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
 #endif
   for (y=0; y < (ssize_t) chop_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -388,6 +390,7 @@ MagickExport Image *ChopImage(const Image *image,const RectangleInfo *chop_info,
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,chop_image);
     /*
       Copy the pixels to the left and to the right of the chopped columns.
     */
@@ -632,8 +635,7 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     *crop_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -765,7 +767,6 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
     Crop image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,crop_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   crop_view=AcquireAuthenticCacheView(crop_image,exception);
@@ -775,6 +776,9 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
 #endif
   for (y=0; y < (ssize_t) crop_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -790,6 +794,7 @@ MagickExport Image *CropImage(const Image *image,const RectangleInfo *geometry,
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,crop_image);
     CopyPixels(image,p,crop_image,verbatim,crop_image->columns,q);
     if (SyncCacheViewAuthenticPixels(crop_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1107,8 +1112,7 @@ MagickExport Image *ExcerptImage(const Image *image,const RectangleInfo *geometr
     *excerpt_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -1135,7 +1139,6 @@ MagickExport Image *ExcerptImage(const Image *image,const RectangleInfo *geometr
     Excerpt each row.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,excerpt_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   excerpt_view=AcquireAuthenticCacheView(excerpt_image,exception);
@@ -1145,6 +1148,9 @@ MagickExport Image *ExcerptImage(const Image *image,const RectangleInfo *geometr
 #endif
   for (y=0; y < (ssize_t) excerpt_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -1160,6 +1166,7 @@ MagickExport Image *ExcerptImage(const Image *image,const RectangleInfo *geometr
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,excerpt_image);
     CopyPixels(image,p,excerpt_image,verbatim,excerpt_image->columns,q);
     if (SyncCacheViewAuthenticPixels(excerpt_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1294,8 +1301,7 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
     *flip_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -1321,7 +1327,6 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
     Flip image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,flip_image);
   progress=0;
   page=image->page;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -1332,6 +1337,9 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
 #endif
   for (y=0; y < (ssize_t) flip_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -1348,6 +1356,7 @@ MagickExport Image *FlipImage(const Image *image,ExceptionInfo *exception)
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,flip_image);
     CopyPixels(image,p,flip_image,verbatim,flip_image->columns,q);
     if (SyncCacheViewAuthenticPixels(flip_view,exception) == MagickFalse)
       status=MagickFalse;
@@ -1423,8 +1432,7 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     *flop_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -1450,7 +1458,6 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
     Flop each row.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,flop_image);
   progress=0;
   page=image->page;
   image_view=AcquireVirtualCacheView(image,exception);
@@ -1461,6 +1468,9 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
 #endif
   for (y=0; y < (ssize_t) flop_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -1479,6 +1489,7 @@ MagickExport Image *FlopImage(const Image *image,ExceptionInfo *exception)
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,flop_image);
     q+=(ptrdiff_t) GetPixelChannels(flop_image)*flop_image->columns;
     for (x=0; x < (ssize_t) flop_image->columns; x++)
     {
@@ -1562,8 +1573,7 @@ static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
     *destination_view;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   ssize_t
     y;
@@ -1571,7 +1581,6 @@ static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
   if ((columns == 0) || (rows == 0))
     return(MagickTrue);
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(source,destination);
   source_view=AcquireVirtualCacheView(source,exception);
   destination_view=AcquireAuthenticCacheView(destination,exception);
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
@@ -1581,7 +1590,8 @@ static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
   for (y=0; y < (ssize_t) rows; y++)
   {
     MagickBooleanType
-      sync;
+      sync,
+      verbatim;
 
     const Quantum
       *magick_restrict p;
@@ -1602,6 +1612,7 @@ static MagickBooleanType CopyImageRegion(Image *destination,const Image *source,
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(source,destination);
     CopyPixels(source,p,destination,verbatim,columns,q);
     sync=SyncCacheViewAuthenticPixels(destination_view,exception);
     if (sync == MagickFalse)
@@ -1833,8 +1844,7 @@ MagickExport Image *SpliceImage(const Image *image,const RectangleInfo *geometry
     *splice_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -1947,7 +1957,6 @@ MagickExport Image *SpliceImage(const Image *image,const RectangleInfo *geometry
     Splice image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,splice_image);
   progress=0;
   /*
     The splice occupies columns [columns,offset_x) and rows [rows,offset_y) of
@@ -1968,6 +1977,9 @@ MagickExport Image *SpliceImage(const Image *image,const RectangleInfo *geometry
 #endif
   for (y=0; y < (ssize_t) splice_image->rows; y++)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -1986,6 +1998,7 @@ MagickExport Image *SpliceImage(const Image *image,const RectangleInfo *geometry
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,splice_image);
     SplicePixels(image,p,splice_image,verbatim,(size_t) columns,q);
     p+=(ptrdiff_t) GetPixelChannels(image)*columns;
     q+=(ptrdiff_t) GetPixelChannels(splice_image)*offset_x;
@@ -2148,8 +2161,7 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
     *transpose_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -2176,7 +2188,6 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
     Transpose image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,transpose_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   transpose_view=AcquireAuthenticCacheView(transpose_image,exception);
@@ -2190,6 +2201,9 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
 #endif
   for (y=0; y < (ssize_t) image->rows; y+=TransposeBandExtent)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -2213,6 +2227,7 @@ MagickExport Image *TransposeImage(const Image *image,ExceptionInfo *exception)
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,transpose_image);
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       const Quantum
@@ -2305,8 +2320,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     *transverse_image;
 
   MagickBooleanType
-    status,
-    verbatim;
+    status;
 
   MagickOffsetType
     progress;
@@ -2332,7 +2346,6 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
     Transverse image.
   */
   status=MagickTrue;
-  verbatim=IsPixelLayoutEqual(image,transverse_image);
   progress=0;
   image_view=AcquireVirtualCacheView(image,exception);
   transverse_view=AcquireAuthenticCacheView(transverse_image,exception);
@@ -2342,6 +2355,9 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
 #endif
   for (y=0; y < (ssize_t) image->rows; y+=TransposeBandExtent)
   {
+    MagickBooleanType
+      verbatim;
+
     const Quantum
       *magick_restrict p;
 
@@ -2369,6 +2385,7 @@ MagickExport Image *TransverseImage(const Image *image,ExceptionInfo *exception)
         status=MagickFalse;
         continue;
       }
+    verbatim=IsPixelLayoutEqual(image,transverse_image);
     for (x=0; x < (ssize_t) image->columns; x++)
     {
       const Quantum

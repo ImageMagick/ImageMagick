@@ -18,12 +18,13 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..47"
+echo "1..53"
 
-# Q8 reads 16-bit gray through a 256 entry colormap: allow half an 8-bit level.
+# Q8 rounds 16-bit gray and, without HDRI, the inputs to the Divide test.
 case `${MAGICK} -version | head -n 1` in
-  *" Q8"*) fuzz=0.2% ;;
-  *) fuzz=0 ;;
+  *" Q8-HDRI "*) fuzz=0.2%; divide=50 ;;
+  *" Q8"*) fuzz=0.2%; divide=51 ;;
+  *) fuzz=0; divide=50 ;;
 esac
 
 # Compare image $1 with frame $3 of PSD $2.
@@ -146,11 +147,11 @@ mode() {
   [ "X$actual" = "X$3" ] && echo "ok" || echo "not ok # $1: $actual"
 }
 mode MinusSrc white 10
-mode Divide 'gray(10%)' 50
+mode Divide 'gray(10%)' $divide
 
 # Each PSD channel has its own planes.
 if ${MAGICK} -size 3x2 'xc:gray(10%)' 'xc:gray(20%)' 'xc:gray(30%)' \
-    'xc:gray(40%)' 'xc:gray(50%)' 'xc:gray(60%)' \
+    'xc:gray(40%)' 'xc:gray(128)' 'xc:gray(60%)' \
     -set colorspace sRGB -combine -depth 8 psd_meta_source_out.miff &&
     ${MAGICK} psd_meta_source_out.miff psd_meta_out.psd; then
   meta_actual=`${MAGICK} 'psd_meta_out.psd[0]' -depth 8 txt:- | sed -n '2s/^[^(]*(\([^)]*\)).*/\1/p'`
@@ -160,3 +161,51 @@ else
 fi
 rm -f psd_meta_source_out.miff psd_meta_out.psd
 :
+
+(
+check()
+{
+  expected=$1
+  shift
+  actual=`"${MAGICK}" "$@" info:-` && [ "$actual" = "$expected" ] &&
+    echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
+}
+
+"${MAGICK}" -size 40x30 xc:none \
+  \( -size 10x10 xc:red -repage +28+18 \) \
+  \( -size 16x16 xc:blue -repage -4+5 \) psd_canvas_out.psd
+
+# Each layer has the canvas of the image, also without reading the pixels.
+check '40x30 40x30+0+0 10x10 40x30+28+18 16x16 40x30-4+5 ' \
+  psd_canvas_out.psd -format '%wx%h %g '
+check '40x30 40x30+0+0 10x10 40x30+28+18 16x16 40x30-4+5 ' \
+  -ping psd_canvas_out.psd -format '%wx%h %g '
+# Flattening the layers keeps what is outside of the first one.
+check '40x30 100 0 100 0' 'psd_canvas_out.psd[1--1]' -background none -flatten \
+  -format '%wx%h %[fx:round(100*p{30,20}.r)] %[fx:round(100*p{20,20}.a)] %[fx:round(100*p{5,10}.b)] %[fx:round(100*p{39,29}.a)]'
+:
+)
+
+(
+groups="${SRCDIR}/layer_groups.psd"
+
+check()
+{
+  expected=$1
+  shift
+  actual=`"${MAGICK}" "$@" info:-` && [ "$actual" = "$expected" ] &&
+    echo "ok" || { echo "not ok"; echo "# expected '$expected', got '$actual'"; }
+}
+
+# A hidden group with a visible group in it, a visible group, and a hidden group
+# that is closed in the layers panel.
+check 'bg Over, red None, green None, magenta None, blue Over, black None, ' \
+  "${groups}[1--1]" -format '%[label] %[compose], '
+check '100,100,100 100,100,100 100,100,100 0,0,100 100,100,100 ' \
+  "${groups}[1--1]" -flatten -crop 1x1 \
+  -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)] '
+# The hidden layers still have their pixels.
+check '100,0,0' "${groups}[2]" \
+  -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)]'
+:
+)

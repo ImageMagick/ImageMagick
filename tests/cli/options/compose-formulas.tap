@@ -1,11 +1,11 @@
 #!/bin/sh
 #
-# SoftLight, Atop and DstAtop against the W3C compositing formulas.
+# Compose methods against their formulas.
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
 
-echo "1..16"
+echo "1..26"
 
 # 50% soft-light 50% leaves the backdrop unchanged
 r=`${MAGICK} -size 1x1 xc:gray50 xc:gray50 -compose SoftLight -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
@@ -66,4 +66,47 @@ done
 # divide: gray divided by black is white, black divided by black stays black
 r=`${MAGICK} -size 1x1 'xc:rgb(50%,0%,100%)' xc:black -compose Divide -composite -format '%[fx:abs(u.r-1)+u.g+abs(u.b-1)<0.01]' info:`
 test "X$r" = "X1" && echo "ok" || echo "not ok # divide: $r"
+
+# threshold: a difference above the default 5% threshold blends by half
+r=`${MAGICK} -size 1x1 xc:black xc:white -compose Threshold -composite -format '%[fx:abs(u.r-0.5)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # threshold: $r"
+
+# minus-dst and minus-src: same direction with and without compose:sync
+for compose in MinusDst MinusSrc; do
+  r=`${MAGICK} -size 1x1 'xc:gray(20%)' 'xc:gray(80%)' \
+    \( -clone 0,1 -compose $compose -composite \) \
+    \( -clone 0,1 -define compose:sync=false -compose $compose -composite \) \
+    -format '%[fx:abs(u[2].r-u[3].r)<0.01]\n' info:- | sed -n 1p`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $compose sync: $r"
+done
+
+# modulus-add and modulus-subtract: a sum or difference of exactly 1 is white
+r=`${MAGICK} -size 1x1 xc:white xc:black -compose ModulusAdd -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # modulusadd: $r"
+r=`${MAGICK} -size 1x1 xc:black xc:white -compose ModulusSubtract -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # modulussubtract: $r"
+
+# soft-burn: a black source keeps a white backdrop
+r=`${MAGICK} -size 1x1 xc:white xc:black -compose SoftBurn -composite -format '%[fx:abs(u.r-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # softburn: $r"
+
+# src: the canvas is cleared outside of the overlay
+r=`${MAGICK} -size 3x1 xc:red \( -size 1x1 xc:blue \) -geometry +1+0 -compose Src -composite -format '%[fx:u.p{0,0}.r+u.p{0,0}.b+abs(u.p{1,0}.b-1)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # src: $r"
+
+# multiply: with outside-overlay the virtual pixels keep their alpha
+r=`${MAGICK} -size 3x1 'xc:rgba(255,0,0,0.5)' \( -size 1x1 'xc:rgba(0,0,255,0.5)' \) -geometry +1+0 -define compose:outside-overlay=true -compose Multiply -composite -format '%[fx:abs(u.p{0,0}.a-0.5)<0.01]' info:`
+test "X$r" = "X1" && echo "ok" || echo "not ok # outside overlay alpha: $r"
+
+# seamless-blend and saliency-blend: an overlay that sticks out of the top left
+# of the canvas matches the same overlay cropped to the canvas
+for compose in SeamlessBlend SaliencyBlend; do
+  r=`${MAGICK} -size 20x20 gradient:red-blue \
+    \( -size 12x12 gradient:yellow-green -rotate 90 -alpha set \) \
+    \( -clone 1 -crop 8x8+4+4 +repage \) -define compose:args=10 \
+    \( -clone 0,1 -geometry -4-4 -compose $compose -composite \) \
+    \( -clone 0,2 -geometry +0+0 -compose $compose -composite \) \
+    -delete 0-2 -compose Difference -composite -format '%[fx:maxima<0.001]' info:`
+  test "X$r" = "X1" && echo "ok" || echo "not ok # $compose: $r"
+done
 :

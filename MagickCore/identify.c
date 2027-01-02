@@ -54,7 +54,6 @@
 #include "MagickCore/color.h"
 #include "MagickCore/configure.h"
 #include "MagickCore/constitute.h"
-#include "MagickCore/constitute-private.h"
 #include "MagickCore/decorate.h"
 #include "MagickCore/delegate.h"
 #include "MagickCore/draw.h"
@@ -794,9 +793,12 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   /*
     Display verbose info about the image.
   */
-  p=GetVirtualPixels(image,0,0,1,1,exception);
-  ping=p == (const Quantum *) NULL ? MagickTrue : MagickFalse;
-  (void) SignatureImage(image,exception);
+  ping=image->ping;
+  if (ping == MagickFalse)
+    {
+      p=GetVirtualPixels(image,0,0,1,1,exception);
+      ping=p == (const Quantum *) NULL ? MagickTrue : MagickFalse;
+    }
   channel_statistics=(ChannelStatistics *) NULL;
   channel_moments=(ChannelMoments *) NULL;
   channel_phash=(ChannelPerceptualHash *) NULL;
@@ -804,6 +806,7 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
   depth=0;
   if (ping == MagickFalse)
     {
+      (void) SignatureImage(image,exception);
       depth=GetImageDepth(image,exception);
       channel_statistics=GetImageStatistics(image,exception);
       artifact=GetImageArtifact(image,"identify:moments");
@@ -1381,59 +1384,27 @@ MagickExport MagickBooleanType IdentifyImage(Image *image,FILE *file,
     (void) FormatLocaleFile(file,"  Montage: %s\n",image->montage);
   if (image->directory != (char *) NULL)
     {
-      Image
-        *tile;
-
-      ImageInfo
-        *image_info;
-
       char
+        filename[MagickPathExtent],
         *d,
         *q;
 
-      WarningHandler
-        handler;
-
       /*
-        Display visual image directory.
+        Display visual image directory.  The directory is untrusted image
+        content: list the tile names, but never open the images they refer to.
       */
-      image_info=AcquireImageInfo();
-      (void) CloneString(&image_info->size,"64x64");
       (void) FormatLocaleFile(file,"  Directory:\n");
       for (d=image->directory; *d != '\0'; )
       {
         q=d;
-        while ((*q != '\xff') && (*q != '\0') && ((size_t) (q-d+1) < sizeof(image_info->filename)))
+        while ((*q != '\xff') && (*q != '\0') && ((size_t) (q-d+1) < sizeof(filename)))
           q++;
-        (void) CopyMagickString(image_info->filename,d,(size_t) (q-d+1));
+        (void) CopyMagickString(filename,d,(size_t) (q-d+1));
         d=q;
         if (*d == '\xff')
           d++;
-        (void) FormatLocaleFile(file,"    %s",image_info->filename);
-        handler=SetWarningHandler((WarningHandler) NULL);
-        tile=StrictReadImage(image_info,exception);
-        (void) SetWarningHandler(handler);
-        if (tile == (Image *) NULL)
-          {
-            (void) FormatLocaleFile(file,"\n");
-            continue;
-          }
-        (void) FormatLocaleFile(file," %.17gx%.17g %s\n",(double) tile->magick_columns,
-          (double) tile->magick_rows,tile->magick);
-        (void) SignatureImage(tile,exception);
-        ResetImagePropertyIterator(tile);
-        property=GetNextImageProperty(tile);
-        while (property != (const char *) NULL)
-        {
-          (void) FormatLocaleFile(file,"  %s:\n",property);
-          value=GetImageProperty(tile,property,exception);
-          if (value != (const char *) NULL)
-            (void) FormatLocaleFile(file,"%s\n",value);
-          property=GetNextImageProperty(tile);
-        }
-        tile=DestroyImageList(tile);
+        (void) FormatLocaleFile(file,"    %s\n",filename);
       }
-      image_info=DestroyImageInfo(image_info);
     }
   (void) FormatLocaleString(key,MagickPathExtent,"8BIM:1999,2998:#1");
   value=GetImageProperty(image,key,exception);

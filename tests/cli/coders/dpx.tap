@@ -18,7 +18,7 @@
 #
 . ./common.shi
 . ${srcdir}/tests/common.shi
-echo "1..10"
+echo "1..11"
 
 # Fill allocated memory with a pattern that is visible in a pixel (glibc only).
 MALLOC_PERTURB_=184
@@ -83,5 +83,12 @@ for depth in 8 10 16; do
   done
 done
 
-rm -f dpx_elements_out.dpx dpx_gray_out.dpx
+# DPX output must remain readable when the requested depth exceeds 32 bits.
+${MAGICK} -size 1x1 'xc:#1a64e7' -depth 64 dpx_depth_out.dpx &&
+  depth=`${IDENTIFY} -format '%z' dpx_depth_out.dpx` &&
+  actual=`${MAGICK} dpx_depth_out.dpx -depth 8 rgb:- | od -An -tu1` &&
+  [ "X$depth" = "X32" ] && [ "X`echo $actual`" = "X26 100 231" ] &&
+  echo "ok" || echo "not ok # depth 64 DPX: $depth, $actual"
+
+rm -f dpx_elements_out.dpx dpx_gray_out.dpx dpx_depth_out.dpx
 :

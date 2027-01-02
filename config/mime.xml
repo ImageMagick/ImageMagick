@@ -752,6 +752,8 @@
   <mime type="image/jp2" description="JPEG-2000 image" priority="100" pattern="*.jpx" />
   <mime type="image/jp2" description="JPEG-2000 image" priority="100" pattern="*.j2k" />
   <mime type="image/jp2" description="JPEG-2000 image" priority="100" pattern="*.jpf" />
+  <mime type="image/ktx2" acronym="KTX2" description="Khronos texture version 2" data-type="string" offset="0" magic="\253KTX 20\273" priority="50" />
+  <mime type="image/ktx2" acronym="KTX2" description="Khronos texture version 2" priority="100" pattern="*.ktx2" />
   <mime type="image/x-dds" description="DirectDraw surface" data-type="string" offset="0" magic="DDS" priority="50" />
   <mime type="image/x-dds" description="DirectDraw surface" priority="100" pattern="*.dds" />
   <mime type="image/x-xcursor" description="X11 cursor" data-type="string" offset="0" magic="Xcur" priority="50" />

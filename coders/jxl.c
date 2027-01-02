@@ -1202,13 +1202,10 @@ static inline uint32_t JXLGetDuration(const Image *image,
     duration;
 
   /*
-    The ticks per second of the codestream are those of the first frame.
+    The codestream has a single tick rate for all the frames.
   */
-  duration=(double) image->delay;
-  if ((image->ticks_per_second > 0) && ((uint32_t) image->ticks_per_second !=
-       basic_info->animation.tps_numerator))
-    duration=floor(duration*basic_info->animation.tps_numerator/
-      image->ticks_per_second+0.5);
+  duration=(double) ScaleImageDelay(image,(size_t)
+    basic_info->animation.tps_numerator);
   /*
     A frame without a duration is a layer of the next frame, not a frame of its
     own: the decoder merges it unless it is the last one.
@@ -1698,8 +1695,9 @@ static MagickBooleanType WriteJXLImage(const ImageInfo *image_info,Image *image,
     {
       basic_info.have_animation=JXL_TRUE;
       basic_info.animation.num_loops=(uint32_t) image->iterations;
-      basic_info.animation.tps_numerator=(image->ticks_per_second > 0) ?
-        (uint32_t) image->ticks_per_second : 100U;
+      /* The codestream stores the ticks per second in 30 bits. */
+      basic_info.animation.tps_numerator=(uint32_t)
+        GetImageListTicksPerSecond(image,(size_t) 1 << 30);
       basic_info.animation.tps_denominator=1;
     }
   basic_info.orientation=OrientationToJXLOrientation(image->orientation);

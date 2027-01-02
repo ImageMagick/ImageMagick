@@ -38,8 +38,14 @@
         <message name="CacheResourcesExhausted">
           cache resources exhausted
         </message>
+        <message name="DistributedPixelCache">
+          distributed pixel cache
+        </message>
         <message name="IncompatibleAPI">
           incompatible API
+        </message>
+        <message name="InvalidMatrixDimensions">
+          invalid matrix dimensions
         </message>
         <message name="NoPixelsDefinedInCache">
           no pixels defined in cache
@@ -59,6 +65,12 @@
         <message name="UnableToGetCacheNexus">
           unable to get cache nexus
         </message>
+        <message name="UnableToGetPixelsFromCache">
+          unable to get pixels from cache
+        </message>
+        <message name="UnableToOpenFile">
+          unable to open file
+        </message>
         <message name="UnableToOpenPixelCache">
           unable to open pixel cache
         </message>
@@ -76,10 +88,21 @@
         <message name="UnableToAcquireCacheView">
           unable to acquire cache view
         </message>
+        <message name="UnableToBind">
+          unable to bind
+        </message>
         <message name="UnableToExtendPixelCache">
           unable to extend pixel cache
         </message>
+        <message name="UnableToListen">
+          unable to listen
+        </message>
       </fatalerror>
+      <warning>
+        <message name="DistributedPixelCache">
+          distributed pixel cache
+        </message>
+      </warning>
     </cache>
     <coder>
       <error>
@@ -89,14 +112,23 @@
         <message name="CoderNestedTooDeeply">
           coder nested too deeply
         </message>
+        <message name="ColormapTooLarge">
+          colormap too large
+        </message>
         <message name="ColormapTypeNotSupported">
           colormap type not supported
         </message>
         <message name="ColorspaceModelIsNotSupported">
           colorspace model is not supported
         </message>
+        <message name="CompressionNotSupported">
+          compression not supported
+        </message>
         <message name="CompressNotSupported">
           compression not supported
+        </message>
+        <message name="CorruptImage">
+          corrupt image
         </message>
         <message name="DataEncodingSchemeIsNotSupported">
           data encoding scheme is not supported
@@ -110,8 +142,20 @@
         <message name="EncryptedWPGImageFileNotSupported">
           encrypted WPG image file not supported
         </message>
+        <message name="FailedToCreateDecoder">
+          failed to create decoder
+        </message>
+        <message name="FailedToCreateEncoder">
+          failed to create encoder
+        </message>
+        <message name="FailedToEncodeImage">
+          failed to encode image
+        </message>
         <message name="FractalCompressNotSupported">
           fractal compression not supported
+        </message>
+        <message name="GdiplusStartupFailed">
+          GDI+ startup failed
         </message>
         <message name="ImageColumnOrRowSizeIsNotSupported">
           image column or row size is not supported
@@ -131,6 +175,15 @@
         <message name="ImageIsNotTiled">
           image is not tiled
         </message>
+        <message name="ImageTypeNotSupported">
+          image type not supported
+        </message>
+        <message name="IncompatibleSizeOfDouble">
+          incompatible size of double
+        </message>
+        <message name="InvalidPangoMarkup">
+          invalid Pango markup
+        </message>
         <message name="IrregularChannelGeometryNotSupported">
           irregular channel geometry not supported
         </message>
@@ -149,11 +202,20 @@
         <message name="MapStorageTypeIsNotSupported">
           map storage type is not supported
         </message>
+        <message name="MemoryAllocationFailed">
+          memory allocation failed
+        </message>
         <message name="MultidimensionalMatricesAreNotSupported">
           multi-dimensional matrices are not supported
         </message>
         <message name="MultipleRecordListNotSupported">
           multiple record list not supported
+        </message>
+        <message name="NestedC2PADecodeNotSupported">
+          nested C2PA decode not supported
+        </message>
+        <message name="NextDepthOffsetExceedsLimit">
+          next depth offset exceeds limit
         </message>
         <message name="NoBitmapOnClipboard">
           no bitmap on clipboard
@@ -200,8 +262,44 @@
         <message name="UnableToCreateADC">
           unable to create a DC
         </message>
+        <message name="UnableToCreateDC">
+          unable to create a DC
+        </message>
+        <message name="UnableToDecodeGainMap">
+          unable to decode gain map
+        </message>
         <message name="UnableToDecompressImage">
           unable to decompress image
+        </message>
+        <message name="UnableToEncodeBaseImage">
+          unable to encode base image
+        </message>
+        <message name="UnableToEncodeGainMap">
+          unable to encode gain map
+        </message>
+        <message name="UnableToEncodeImageFile">
+          unable to encode image file
+        </message>
+        <message name="UnableToExportPixels">
+          unable to export pixels
+        </message>
+        <message name="UnableToInitializeFPXLibrary">
+          unable to initialize FPX library
+        </message>
+        <message name="UnableToReadImageData">
+          unable to read image data
+        </message>
+        <message name="UnableToTransformGainMap">
+          unable to transform gain map
+        </message>
+        <message name="UnableToWriteBlob">
+          unable to write blob
+        </message>
+        <message name="UnableToWriteImage">
+          unable to write image
+        </message>
+        <message name="UnableToWriteImageData">
+          unable to write image data
         </message>
         <message name="UnableToWriteMPEGParameters">
           unable to write MPEG parameters
@@ -209,16 +307,46 @@
         <message name="UnableToZipCompressImage">
           unable to zip-compress image
         </message>
+        <message name="UnsupportedCellTypeInTheMatrix">
+          unsupported cell type in the matrix
+        </message>
+        <message name="UnsupportedNumberOfChannels">
+          unsupported number of channels
+        </message>
         <message name="ZIPCompressNotSupported">
           ZIP compression not supported
         </message>
       </error>
       <warning>
+        <message name="CorruptImageProfile">
+          corrupt image profile
+        </message>
         <message name="ExifProfileSizeExceedsLimit">
           exif profile size exceeds limit and will be truncated
         </message>
+        <message name="InvalidAPPMarker">
+          invalid APP marker
+        </message>
+        <message name="LabelTruncated">
+          label truncated
+        </message>
         <message name="LosslessToLossyJPEGConversion">
           lossless to lossy JPEG conversion
+        </message>
+        <message name="ProfileSizeExceedsLimit">
+          profile size exceeds limit
+        </message>
+        <message name="UnableToCopyProfile">
+          unable to copy profile
+        </message>
+        <message name="UnableToRenderMetafile">
+          unable to render metafile
+        </message>
+        <message name="UnsupportedBlendMode">
+          unsupported blend mode
+        </message>
+        <message name="XmpProfileSizeExceedsLimit">
+          XMP profile size exceeds limit and will not be saved
         </message>
       </warning>
     </coder>
@@ -227,14 +355,47 @@
         <message name="IncludeElementNestedTooDeeply">
           include element nested too deeply
         </message>
+        <message name="IncludeNodeNestedTooDeeply">
+          include node nested too deeply
+        </message>
+        <message name="MemoryAllocationFailed">
+          memory allocation failed
+        </message>
+        <message name="MissingColorName">
+          missing color name
+        </message>
         <message name="PolicyValidationException">
           security policy failed to validate
+        </message>
+        <message name="RegistryKeyLookupFailed">
+          registry key lookup failed
         </message>
         <message name="UnableToOpenConfigureFile">
           unable to access configure file
         </message>
+        <message name="UnrecognizedPolicyDomain">
+          unrecognized policy domain
+        </message>
+        <message name="UnrecognizedPolicyRights">
+          unrecognized policy rights
+        </message>
+        <message name="UnterminatedComment">
+          unterminated comment
+        </message>
+        <message name="UnterminatedDOCTYPE">
+          unterminated DOCTYPE
+        </message>
+        <message name="UnterminatedPolicyElement">
+          unterminated policy element
+        </message>
       </error>
       <warning>
+        <message name="DelegateMissingCommand">
+          delegate missing command
+        </message>
+        <message name="MissingTypeName">
+          missing type name
+        </message>
         <message name="UnableToOpenConfigureFile">
           unable to access configure file
         </message>
@@ -252,6 +413,9 @@
           <message name="AnErrorHasOccurredWritingToFile">
             an error has occurred writing to file
           </message>
+          <message name="BackslashRbad">
+            invalid \r escape in format
+          </message>
           <message name="CipherSupportNotEnabled">
             cipher support not enabled
           </message>
@@ -261,14 +425,44 @@
           <message name="CorruptImage">
             corrupt image
           </message>
+          <message name="CorruptImageError">
+            corrupt image
+          </message>
+          <message name="CorruptWBMPimage">
+            corrupt WBMP image
+          </message>
+          <message name="DataStorageTypeIsNotSupported">
+            data storage type is not supported
+          </message>
+          <message name="EOFduringFormat">
+            unexpected end-of-file while parsing format
+          </message>
+          <message name="FieldTooLong">
+            field too long
+          </message>
           <message name="FileFormatVersionMismatch">
             file format version mismatch
+          </message>
+          <message name="FileSizeTooLarge">
+            file size too large
+          </message>
+          <message name="FormatConsumesNoInput">
+            format consumes no input
           </message>
           <message name="ImageDepthNotSupported">
             image depth not supported
           </message>
+          <message name="ImageDoesNotContainMergedImage">
+            image does not contain a merged image
+          </message>
           <message name="ImageFileDoesNotContainAnyImageData">
             image file does not contain any image data
+          </message>
+          <message name="ImageTypeNotSupported">
+            image type not supported
+          </message>
+          <message name="ImageWidthsOrHeightsDiffer">
+            image widths or heights differ
           </message>
           <message name="ImproperImageHeader">
             improper image header
@@ -276,8 +470,23 @@
           <message name="InsufficientImageDataInFile">
             insufficient image data in file
           </message>
+          <message name="InvalidChunkSize">
+            invalid chunk size
+          </message>
           <message name="InvalidColormapIndex">
             invalid colormap index
+          </message>
+          <message name="InvalidFrameHeader">
+            invalid frame header
+          </message>
+          <message name="InvalidImageDimensions">
+            invalid image dimensions
+          </message>
+          <message name="InvalidNumberOfFrames">
+            invalid number of frames
+          </message>
+          <message name="InvalidNumberOfLayers">
+            invalid number of layers
           </message>
           <message name="InvalidPixel">
             invalid pixel
@@ -297,17 +506,44 @@
           <message name="NonOS2HeaderSizeError">
             non OS2 BMP header size less than 40
           </message>
+          <message name="NotAVIFFImage">
+            not a VIFF image
+          </message>
           <message name="NotEnoughPixelData">
             not enough pixel data
           </message>
           <message name="NotEnoughTiles">
             not enough tiles found in level
           </message>
+          <message name="NumChannelsError">
+            unexpected number of channels
+          </message>
+          <message name="ParseIntegerError">
+            unable to parse integer
+          </message>
+          <message name="RLEDecoderError">
+            RLE decoder error
+          </message>
+          <message name="TooManyProfiles">
+            too many profiles
+          </message>
           <message name="TooMuchImageDataInFile">
             too much image data in file
           </message>
           <message name="StaticPlanesValueNotEqualToOne">
             static planes value not equal to 1
+          </message>
+          <message name="TypeError">
+            invalid value type
+          </message>
+          <message name="UnableToCompressImage">
+            unable to compress image
+          </message>
+          <message name="UnableToCreateTemporaryFile">
+            unable to create temporary file
+          </message>
+          <message name="UnableToDecompressImage">
+            unable to decompress image
           </message>
           <message name="UnableToReadExtensionBlock">
             unable to read extension block
@@ -324,8 +560,20 @@
           <message name="UnableToUncompressImage">
             unable to uncompress image
           </message>
+          <message name="UnableToWriteBlob">
+            unable to write blob
+          </message>
+          <message name="UnableToWriteImageData">
+            unable to write image data
+          </message>
           <message name="UnexpectedEndOfFile">
             unexpected end-of-file
+          </message>
+          <message name="UnexpectedEof">
+            unexpected end-of-file
+          </message>
+          <message name="UnexpectedInputChar">
+            unexpected input character
           </message>
           <message name="UnexpectedSamplingFactor">
             unexpected sampling factor
@@ -339,11 +587,20 @@
           <message name="UnrecognizedImageCompression">
             unrecognized compression
           </message>
+          <message name="UnrecognizedImageCompressionType">
+            unrecognized compression type
+          </message>
           <message name="UnrecognizedNumberOfColors">
             unrecognized number of colors
           </message>
           <message name="UnsupportedBitsPerPixel">
             unsupported bits per pixel
+          </message>
+          <message name="UnsupportedColorDepth">
+            unsupported color depth
+          </message>
+          <message name="UnusedPushedChar">
+            unused pushed-back character
           </message>
         </error>
         <fatalerror>
@@ -352,14 +609,38 @@
           </message>
         </fatalerror>
         <warning>
+          <message name="CorruptImage">
+            corrupt image
+          </message>
+          <message name="ImageBoundsExceeded">
+            image bounds exceeded
+          </message>
+          <message name="ImproperImageHeader">
+            improper image header
+          </message>
           <message name="InsufficientImageDataInFile">
             insufficient image data in file
+          </message>
+          <message name="InvalidColormapIndex">
+            invalid colormap index
           </message>
           <message name="LengthAndFilesizeDoNotMatch">
             length and filesize do not match
           </message>
           <message name="SkipToSyncByte">
             corrupt PCD image, skipping to sync byte
+          </message>
+          <message name="TooFewPixels">
+            too few pixels
+          </message>
+          <message name="TooManyPixels">
+            too many pixels
+          </message>
+          <message name="UnableToReadImageData">
+            unable to read image data
+          </message>
+          <message name="UnexpectedEndOfFile">
+            unexpected end-of-file
           </message>
         </warning>
       </image>
@@ -371,6 +652,9 @@
         </message>
         <message name="FailedToComputeOutputSize">
           failed to compute output size
+        </message>
+        <message name="FailedToExecuteCommand">
+          failed to execute command
         </message>
         <message name="FailedToRenderFile">
           failed to render file
@@ -384,11 +668,17 @@
         <message name="PCLDelegateFailed">
           PCL delegate failed
         </message>
+        <message name="PDFDelegateFailed">
+          PDF delegate failed
+        </message>
         <message name="PostscriptDelegateFailed">
           Postscript delegate failed
         </message>
         <message name="UnableToCreateImage">
           unable to create image
+        </message>
+        <message name="UnableToCreateImageFile">
+          unable to create image file
         </message>
         <message name="UnableToDecodeImageFile">
           unable to decode image file
@@ -438,13 +728,24 @@
         <message name="UnableToSetSummaryInfo">
           unable to set summary info
         </message>
+        <message name="UnableToWriteImageData">
+          unable to write image data
+        </message>
         <message name="UnableToWriteSVGFormat">
           unable to write SVG format
+        </message>
+        <message name="VideoDelegateFailed">
+          video delegate failed
         </message>
         <message name="XPSDelegateFailed">
           XPS delegate failed
         </message>
       </error>
+      <fatalerror>
+        <message name="EscapeJproblem">
+          incomplete \j escape in format
+        </message>
+      </fatalerror>
     </delegate>
     <draw>
       <error>
@@ -475,10 +776,18 @@
         <message name="URLNotFound">
           URL not found
         </message>
+        <message name="VectorGraphicsExpandedTooMuch">
+          vector graphics expanded too much
+        </message>
         <message name="VectorGraphicsNestedTooDeeply">
           vector graphics nested too deeply
         </message>
       </error>
+      <warning>
+        <message name="NotCurrentlyPushingPatternDefinition">
+          not currently pushing pattern definition
+        </message>
+      </warning>
     </draw>
     <file>
       <open>
@@ -492,6 +801,12 @@
           <message name="UnableToOpenFile">
             unable to open file
           </message>
+          <message name="UnableToReadImageData">
+            unable to read image data
+          </message>
+          <message name="UnableToWriteBlob">
+            unable to write blob
+          </message>
           <message name="UnableToWriteFile">
             unable to write file
           </message>
@@ -502,6 +817,9 @@
       <error>
         <message name="AngleIsDiscontinuous">
           angle is discontinuous
+        </message>
+        <message name="CipherSupportNotEnabled">
+          cipher support not enabled
         </message>
         <message name="ColormappedImageRequired">
           colormapped image required
@@ -515,8 +833,14 @@
         <message name="ExplicitCoderNotAllowed">
           explicit coder not allowed
         </message>
+        <message name="FramesNotSameDimensions">
+          frames do not have the same dimensions
+        </message>
         <message name="ImageDepthNotSupported">
           image depth not supported
+        </message>
+        <message name="ImageDoesNotHaveAnAlphaChannel">
+          image does not have an alpha channel
         </message>
         <message name="ImageSequenceRequired">
           image sequence is required
@@ -530,6 +854,15 @@
         <message name="ImageSizeDiffers">
           image size differs
         </message>
+        <message name="InsufficientImageDataInRaster">
+          insufficient image data in raster
+        </message>
+        <message name="InvalidDimensions">
+          invalid dimensions
+        </message>
+        <message name="InvalidMetaChannel">
+          invalid meta channel
+        </message>
         <message name="LeftAndRightImageSizesDiffer">
           left and right image sizes differ
         </message>
@@ -538,6 +871,15 @@
         </message>
         <message name="ImageTypeNotSupported">
           image type not supported
+        </message>
+        <message name="ListLengthExceedsLimit">
+          list length exceeds limit
+        </message>
+        <message name="MemoryAllocationFailed">
+          memory allocation failed
+        </message>
+        <message name="MultispectralImageRequired">
+          multispectral image required
         </message>
         <message name="NegativeOrZeroImageSize">
           negative or zero image size
@@ -551,8 +893,17 @@
         <message name="TooManyClusters">
           too many cluster
         </message>
+        <message name="UnableToCloneImage">
+          unable to clone image
+        </message>
         <message name="UnableToCreateColorTransform">
           unable to create color transform
+        </message>
+        <message name="UnableToPersistKey">
+          unable to persist key
+        </message>
+        <message name="UnableToResizeImage">
+          unable to resize image
         </message>
         <message name="WidthOrHeightExceedsLimit">
           width or height exceeds limit
@@ -561,6 +912,9 @@
       <warning>
         <message name="AssociateProfile">
           associate profile with image, a source and destination color profile required for transform
+        </message>
+        <message name="CorruptImageProfile">
+          corrupt image profile
         </message>
         <message name="ImagesTooDissimilar">
           images too dissimilar
@@ -620,6 +974,9 @@
         <message name="UnableToRegisterImageFormat">
           unable to register image format
         </message>
+        <message name="UnableToSetFilteringValue">
+          unable to set filtering value
+        </message>
       </error>
       <fatalerror>
         <message name="UnableToInitializeModuleLoader">
@@ -649,6 +1006,12 @@
         <message name="DivideByZero">
           divide by zero
         </message>
+        <message name="EmptyChannelSeparator">
+          empty channel separator
+        </message>
+        <message name="EmptyFormat">
+          empty format
+        </message>
         <message name="FrameIsLessThanImageSize">
           frame is less than image size
         </message>
@@ -658,6 +1021,9 @@
         <message name="GeometryDoesNotContainImage">
           geometry does not contain image
         </message>
+        <message name="ImageNestedTooDeeply">
+          image nested too deeply
+        </message>
         <message name="ImageSequenceRequired">
           image sequence is required
         </message>
@@ -666,6 +1032,9 @@
         </message>
         <message name="InvalidArgument">
           invalid argument for option
+        </message>
+        <message name="InvalidMetaChannelCount">
+          invalid meta channel count
         </message>
         <message name="InvalidUseOfOption">
           invalid use of option
@@ -703,6 +1072,9 @@
         <message name="MapImageRequired">
           map image required
         </message>
+        <message name="MaskImageRequired">
+          mask image required
+        </message>
         <message name="MissingArgument">
           missing required argument
         </message>
@@ -712,11 +1084,23 @@
         <message name="MissingExpression">
           missing expression
         </message>
+        <message name="MissingGeometry">
+          missing geometry
+        </message>
+        <message name="MissingLogFormat">
+          missing log format
+        </message>
         <message name="MissingNullSeparator">
           missing Null Image List Separator
         </message>
         <message name="MissingOutputFilename">
           missing output filename
+        </message>
+        <message name="MissingStereoImage">
+          missing stereo image
+        </message>
+        <message name="MissingWatermarkImage">
+          missing watermark image
         </message>
         <message name="MustSpecifyImageManifest">
           must specify an image manifest
@@ -729,6 +1113,12 @@
         </message>
         <message name="MustSpecifyImageSize">
           must specify image size
+        </message>
+        <message name="NegativeOrZeroImageSize">
+          negative or zero image size
+        </message>
+        <message name="NestedTileImagesAreNotPermitted">
+          nested tile images are not permitted
         </message>
         <message name="NoBlobDefined">
           no Binary Large OBjects defined
@@ -763,14 +1153,29 @@
         <message name="NotEnoughParameters">
           not enough parameters
         </message>
+        <message name="NullInlineImageContent">
+          null inline image content
+        </message>
         <message name="ParenthesisNestedTooDeeply">
           parenthesis nested too deeply
+        </message>
+        <message name="PassphraseTooShort">
+          passphrase too short
         </message>
         <message name="ReferenceImageRequired">
           reference image required
         </message>
         <message name="ReferenceIsNotMyType">
           reference is not my type
+        </message>
+        <message name="RemapImageRequired">
+          remap image required
+        </message>
+        <message name="SetImageAlphaChannelFailure">
+          unable to set image alpha channel
+        </message>
+        <message name="SetPixelMetaChannelsFailure">
+          unable to set pixel meta channels
         </message>
         <message name="SetReadOnlyProperty">
           attempt to set read-only property
@@ -784,11 +1189,20 @@
         <message name="SubimageSpecificationReturnsNoImages">
           subimage specification returns no images
         </message>
+        <message name="TooManyChannels">
+          too many channels
+        </message>
+        <message name="TrailingEscapeInFormat">
+          trailing escape in format
+        </message>
         <message name="TwoOrMoreImagesRequired">
           two or more images required
         </message>
         <message name="UnableToAccessPath">
           unable to access file path
+        </message>
+        <message name="UnableToCloneImage">
+          unable to clone image
         </message>
         <message name="UnableToOpenFile">
           unable to open file
@@ -802,14 +1216,32 @@
         <message name="UnbalancedBraces">
           unbalanced braces
         </message>
+        <message name="UnbalancedCurlyBraces">
+          unbalanced curly braces
+        </message>
         <message name="UnbalancedParenthesis">
           unbalanced parenthesis
         </message>
         <message name="UndefinedVariable">
           undefined variable
         </message>
+        <message name="UnrecognizedAlignType">
+          unrecognized align type
+        </message>
+        <message name="UnrecognizedAlphaChannelOption">
+          unrecognized alpha channel option
+        </message>
+        <message name="UnrecognizedArgument">
+          unrecognized argument
+        </message>
         <message name="UnrecognizedAttribute">
           unrecognized attribute
+        </message>
+        <message name="UnrecognizedAutoThresholdMethod">
+          unrecognized auto threshold method
+        </message>
+        <message name="UnrecognizedBooleanType">
+          unrecognized boolean type
         </message>
         <message name="UnrecognizedChannelType">
           unrecognized channel type
@@ -817,11 +1249,23 @@
         <message name="UnrecognizedColor">
           unrecognized color
         </message>
+        <message name="UnrecognizedColormapType">
+          unrecognized colormap type
+        </message>
         <message name="UnrecognizedColorspace">
           unrecognized colorspace
         </message>
+        <message name="UnrecognizedColorspaceType">
+          unrecognized colorspace type
+        </message>
+        <message name="UnrecognizedComplexOperator">
+          unrecognized complex operator
+        </message>
         <message name="UnrecognizedComposeOperator">
           unrecognized compose operator
+        </message>
+        <message name="UnrecognizedComposeType">
+          unrecognized compose type
         </message>
         <message name="UnrecognizedCompressType">
           unrecognized compress type
@@ -856,6 +1300,9 @@
         <message name="UnrecognizedGravityType">
           unrecognized gravity type
         </message>
+        <message name="UnrecognizedIlluminantMethod">
+          unrecognized illuminant method
+        </message>
         <message name="UnrecognizedImageCompression">
           unrecognized image compression
         </message>
@@ -871,8 +1318,17 @@
         <message name="UnrecognizedImageOrientation">
           unrecognized image orientation
         </message>
+        <message name="UnrecognizedImageShuffle">
+          unrecognized image shuffle
+        </message>
         <message name="UnrecognizedImageType">
           unrecognized image type
+        </message>
+        <message name="UnrecognizedIntensityMethod">
+          unrecognized intensity method
+        </message>
+        <message name="UnrecognizedIntensityType">
+          unrecognized intensity type
         </message>
         <message name="UnrecognizedIntentType">
           unrecognized intent type
@@ -886,6 +1342,9 @@
         <message name="UnrecognizedKernelType">
           unrecognized kernel type
         </message>
+        <message name="UnrecognizedLayerMethod">
+          unrecognized layer method
+        </message>
         <message name="UnrecognizedListType">
           unrecognized list type
         </message>
@@ -898,11 +1357,20 @@
         <message name="UnrecognizedMorphologyMethod">
           unrecognized morphology method
         </message>
+        <message name="UnrecognizedNoiseType">
+          unrecognized noise type
+        </message>
         <message name="UnrecognizedOption">
           unrecognized option
         </message>
+        <message name="UnrecognizedOrientationType">
+          unrecognized orientation type
+        </message>
         <message name="UnrecognizedPerlMagickMethod">
           unrecognized PerlMagick method
+        </message>
+        <message name="UnrecognizedPixelIntensityMethod">
+          unrecognized pixel intensity method
         </message>
         <message name="UnrecognizedPixelMap">
           unrecognized pixel map
@@ -913,8 +1381,14 @@
         <message name="UnrecognizedResourceType">
           unrecognized resource type
         </message>
+        <message name="UnrecognizedShuffleMode">
+          unrecognized shuffle mode
+        </message>
         <message name="UnrecognizedSparseColorMethod">
           unrecognized sparse color method
+        </message>
+        <message name="UnrecognizedStatisticType">
+          unrecognized statistic type
         </message>
         <message name="UnrecognizedStorageType">
           unrecognized storage type
@@ -924,6 +1398,9 @@
         </message>
         <message name="UnrecognizedStyleType">
           unrecognized style type
+        </message>
+        <message name="UnrecognizedThresholdMethod">
+          unrecognized threshold method
         </message>
         <message name="UnrecognizedType">
           unrecognized type
@@ -957,8 +1434,14 @@
         <message name="FilenameTruncated">
           image filename truncated
         </message>
+        <message name="InvalidUseOfOption">
+          invalid use of option
+        </message>
         <message name="MissingAnImageFilename">
           missing an image filename
+        </message>
+        <message name="MissingArgument">
+          missing required argument
         </message>
         <message name="ScriptIsBinary">
           script is binary
@@ -1007,6 +1490,18 @@
         </message>
       </fatalerror>
       <warning>
+        <message name="InvalidArgument">
+          invalid argument for option
+        </message>
+        <message name="InvalidOption">
+          invalid option
+        </message>
+        <message name="NotAuthorized">
+          attempt to perform an operation not authorized by the security policy
+        </message>
+        <message name="ParseError">
+          parse error
+        </message>
         <message name="ReplacedOption">
           option has been replaced
         </message>
@@ -1037,6 +1532,9 @@
         <message name="UnrecognizedColor">
           unrecognized color
         </message>
+        <message name="UnrecognizedComposeOperator">
+          unrecognized compose operator
+        </message>
         <message name="ZeroTimeAnimation">
           animation only contains zero time delays
         </message>
@@ -1062,8 +1560,20 @@
     <resource>
       <limit>
         <error>
+          <message name="ColorspaceColorProfileMismatch">
+            color profile operates on another colorspace
+          </message>
+          <message name="ImproperImageHeader">
+            improper image header
+          </message>
+          <message name="InvalidLength">
+            invalid length
+          </message>
           <message name="ListLengthExceedsLimit">
             list length exceeds limit
+          </message>
+          <message name="MaximumProfilesExceeded">
+            maximum number of profiles exceeded
           </message>
           <message name="MemoryAllocationFailed">
             memory allocation failed
@@ -1074,6 +1584,18 @@
           <message name="ProfileSizeExceedsLimit">
             profile size exceeds limit
           </message>
+          <message name="ResourceLimitError">
+            resource limit exceeded
+          </message>
+          <message name="SequenceWrapError">
+            cipher counter sequence wrapped
+          </message>
+          <message name="SVGTextGlyphLimitExceeded">
+            SVG text glyph limit exceeded
+          </message>
+          <message name="TextGlyphLimitExceeded">
+            text glyph limit exceeded
+          </message>
           <message name="TimeLimitExceeded">
             time limit exceeded
           </message>
@@ -1082,6 +1604,9 @@
           </message>
           <message name="TooManyObjects">
             too many objects
+          </message>
+          <message name="TooManyProfiles">
+            too many profiles
           </message>
           <message name="UnableToAcquireString">
             unable to acquire string
@@ -1092,8 +1617,20 @@
           <message name="UnableToConvertFont">
             unable to convert font
           </message>
+          <message name="UnableToCreateADC">
+            unable to create a DC
+          </message>
+          <message name="UnableToCreateBitmap">
+            unable to create bitmap
+          </message>
           <message name="UnableToCreateColormap">
             unable to create colormap
+          </message>
+          <message name="UnableToCreateStandardColormap">
+            unable to create standard colormap
+          </message>
+          <message name="UnableToDecodeImageFile">
+            unable to decode image file
           </message>
           <message name="UnableToDitherImage">
             unable to dither image
@@ -1101,11 +1638,23 @@
           <message name="UnableToClonePackageInfo">
             unable to clone package info
           </message>
+          <message name="UnableToEncodeImageFile">
+            unable to encode image file
+          </message>
           <message name="UnableToGetPackageInfo">
             unable to get package info
           </message>
+          <message name="UnableToReadImageData">
+            unable to read image data
+          </message>
+          <message name="WidthOrHeightExceedsLimit">
+            width or height exceeds limit
+          </message>
         </error>
         <fatalerror>
+          <message name="TimeLimitExceeded">
+            time limit exceeded
+          </message>
           <message name="UnableToAllocateDashPattern">
             unable to allocate dash pattern
           </message>
@@ -1115,14 +1664,26 @@
           <message name="UnableToAllocateGammaMap">
             unable to allocate gamma map
           </message>
+          <message name="UnableToAllocateGradientStops">
+            unable to allocate gradient stops
+          </message>
           <message name="UnableToAllocateImage">
             unable to allocate image
           </message>
           <message name="UnableToAllocateImagePixels">
             unable to allocate image pixels
           </message>
+          <message name="UnableToConvertStringToARGV">
+            unable to convert string to argument vector
+          </message>
           <message name="UnableToDestroySemaphore">
             unable to destroy semaphore
+          </message>
+          <message name="UnableToDitherImage">
+            unable to dither image
+          </message>
+          <message name="UnableToGetPixelInfo">
+            unable to get pixel info
           </message>
           <message name="UnableToInstantiateSemaphore">
             unable to instantiate semaphore
@@ -1162,8 +1723,17 @@
           </message>
         </fatalerror>
         <warning>
+          <message name="MaximumProfilesExceeded">
+            maximum number of profiles exceeded
+          </message>
           <message name="MemoryAllocationFailed">
             memory allocation failed
+          </message>
+          <message name="ProfileSizeExceedsLimit">
+            profile size exceeds limit
+          </message>
+          <message name="TooManyExceptions">
+            too many exceptions
           </message>
         </warning>
       </limit>
@@ -1187,6 +1757,12 @@
         </message>
       </error>
       <warning>
+        <message name="CompressionNotSupported">
+          compression not supported
+        </message>
+        <message name="FontSubstitutionRequired">
+          font substitution required
+        </message>
         <message name="UnableToReadFont">
           unable to read font
         </message>
@@ -1207,8 +1783,17 @@
     </stream>
     <wand>
       <error>
+        <message name="HDRIMismatch">
+          HDRI support mismatch between MagickCore and MagickWand
+        </message>
         <message name="InvalidColormapIndex">
           invalid colormap index
+        </message>
+        <message name="MemoryAllocationFailed">
+          memory allocation failed
+        </message>
+        <message name="UnableToCreateTemporaryFile">
+          unable to create temporary file
         </message>
         <message name="ZeroRegionSize">
           zero region size
@@ -1297,6 +1882,9 @@
         </message>
       </error>
       <fatalerror>
+        <message name="MemoryAllocationFailed">
+          memory allocation failed
+        </message>
         <message name="UnableToCreateCursor">
           unable to create X cursor
         </message>
@@ -1308,6 +1896,9 @@
         </message>
         <message name="UnableToCreateTextProperty">
           unable to create text property
+        </message>
+        <message name="UnableToCreateWindow">
+          unable to create window
         </message>
         <message name="UnableToCreateXWindow">
           unable to create X window

@@ -1109,8 +1109,9 @@ static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
     WebPPictureFree(&picture);
     if (status == MagickFalse)
       break;
-    effective_delta=(size_t) CastDoubleToSizeT((double) frame->delay*1000.0*
-      MagickSafeReciprocal((double) frame->ticks_per_second)+0.5);
+    effective_delta=ScaleImageDelay(frame,1000);
+    if (effective_delta > 0xffffff)
+      effective_delta=0xffffff;  /* the frame duration has 24 bits */
     if (effective_delta < 10)
       {
         /*
@@ -1118,15 +1119,13 @@ static MagickBooleanType WriteAnimatedWEBPImage(const ImageInfo *image_info,
           delay when this one has none, otherwise fall back to 100ms.
         */
         effective_delta=100;
-        if ((frame->delay == 0) && (frame->previous != (Image *) NULL) &&
-            (frame->previous->ticks_per_second != 0))
+        if ((frame->delay == 0) && (frame->previous != (Image *) NULL))
           {
             size_t
               previous_delta;
 
-            previous_delta=(size_t) CastDoubleToSizeT(
-              (double) frame->previous->delay*1000.0*MagickSafeReciprocal(
-              (double) frame->previous->ticks_per_second)+0.5);
+            previous_delta=MagickMin(ScaleImageDelay(frame->previous,1000),
+              0xffffff);
             if (previous_delta >= 10)
               effective_delta=previous_delta;
           }

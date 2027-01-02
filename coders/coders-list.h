@@ -105,6 +105,9 @@ AddMagickCoder(JSON)
   AddMagickCoder(JXL)
 #endif
 AddMagickCoder(KERNEL)
+#if defined(MAGICKCORE_KTX_DELEGATE)
+  AddMagickCoder(KTX2)
+#endif
 AddMagickCoder(LABEL)
 #if defined(MAGICKCORE_THORVG_DELEGATE)
   AddMagickCoder(LOTTIE)

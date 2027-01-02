@@ -1,13 +1,14 @@
 #!/usr/bin/perl
 #
-# Methods for to Get and Set single pixels in images using PerlMagick
+# Methods to Get and Set single pixels in images using PerlMagick
 #
 use strict;
 use Image::Magick;
 
 # read image
 my $im=Image::Magick->new();
-$im->Read('logo:');
+my $x=$im->Read('logo:');
+warn "$x" if "$x";
 
 # ---
 
@@ -43,5 +44,6 @@ $im->Set(page=>'0x0+0+0');
 $im->Scale('1000%');
 
 # Output the changed pixels
-$im->Write('single-pixels.pam');
+$x=$im->Write('single-pixels.pam');
+warn "$x" if "$x";
 $im->Write(magick=>'SHOW',title=>"Single Pixel");

@@ -48,7 +48,6 @@
 #include "MagickCore/colorspace.h"
 #include "MagickCore/colorspace-private.h"
 #include "MagickCore/constitute.h"
-#include "MagickCore/constitute-private.h"
 #include "MagickCore/exception.h"
 #include "MagickCore/exception-private.h"
 #include "MagickCore/feature.h"
@@ -1693,69 +1692,36 @@ static MagickBooleanType EncodeImageAttributes(Image *image,FILE *file,
     JSONFormatLocaleFile(file,"    \"montage\": %s,\n",image->montage);
   if (image->directory != (char *) NULL)
     {
-      Image
-        *tile;
-
-      ImageInfo
-        *image_info;
-
       char
+        filename[MagickPathExtent],
         *p,
         *q;
 
       ssize_t
         entries;
 
-      WarningHandler
-        handler;
-
       /*
-        Display visual image directory.
+        Display visual image directory.  The directory is untrusted image
+        content: list the tile names, but never open the images they refer to.
       */
-      image_info=AcquireImageInfo();
-      (void) CloneString(&image_info->size,"64x64");
       (void) FormatLocaleFile(file,"    \"montageDirectory\": [");
       entries=0;
       for (p=image->directory; *p != '\0'; )
       {
         q=p;
         while ((*q != '\xff') && (*q != '\0') &&
-               ((size_t) (q-p+1) < sizeof(image_info->filename)))
+               ((size_t) (q-p+1) < sizeof(filename)))
           q++;
-        (void) CopyMagickString(image_info->filename,p,(size_t) (q-p+1));
+        (void) CopyMagickString(filename,p,(size_t) (q-p+1));
         p=q;
         if (*p == '\xff')
           p++;
         if (entries++ != 0)
           (void) FormatLocaleFile(file,",");
-        JSONFormatLocaleFile(file,"{\n       \"name\": %s",
-          image_info->filename);
-        handler=SetWarningHandler((WarningHandler) NULL);
-        tile=StrictReadImage(image_info,exception);
-        (void) SetWarningHandler(handler);
-        if (tile == (Image *) NULL)
-          {
-            (void) FormatLocaleFile(file,"\n    }");
-            continue;
-          }
-        (void) FormatLocaleFile(file,",\n       \"info\": \"%.17gx%.17g %s\"",
-          (double) tile->magick_columns,(double) tile->magick_rows,
-          tile->magick);
-        (void) SignatureImage(tile,exception);
-        ResetImagePropertyIterator(tile);
-        property=GetNextImageProperty(tile);
-        while (property != (const char *) NULL)
-        {
-          JSONFormatLocaleFile(file,",\n       %s: ",property);
-          value=GetImageProperty(tile,property,exception);
-          JSONFormatLocaleFile(file,"%s",value);
-          property=GetNextImageProperty(tile);
-        }
-        tile=DestroyImageList(tile);
+        JSONFormatLocaleFile(file,"{\n       \"name\": %s",filename);
         (void) FormatLocaleFile(file,"\n    }");
       }
       (void) FormatLocaleFile(file,"],\n");
-      image_info=DestroyImageInfo(image_info);
     }
   ResetImagePropertyIterator(image);
   property=GetNextImageProperty(image);

@@ -768,6 +768,8 @@ static Image *ReadMPCImage(const ImageInfo *image_info,ExceptionInfo *exception)
                 if (LocaleCompare(keyword,"ticks-per-second") == 0)
                   {
                     image->ticks_per_second=(ssize_t) StringToLong(options);
+                    if (image->ticks_per_second <= 0)
+                      image->ticks_per_second=UndefinedTicksPerSecond;
                     break;
                   }
                 if (LocaleCompare(keyword,"tile-offset") == 0)

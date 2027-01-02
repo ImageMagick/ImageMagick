@@ -104,6 +104,15 @@ typedef struct _ResourceInfo
     throttle_limit,
     time_limit;
 } ResourceInfo;
+
+typedef struct _TemporaryResourceInfo
+{
+  struct stat
+    attributes;
+
+  MagickSizeType
+    disk;  /* disk resource charged to this file, in bytes */
+} TemporaryResourceInfo;
 
 /*
   Global declarations.
@@ -463,6 +472,20 @@ MagickExport void AsynchronousResourceComponentTerminus(void)
 %
 */
 
+static void *DestroyTemporaryResourceInfo(void *temporary_info)
+{
+  TemporaryResourceInfo
+    *info;
+
+  /*
+    The file is gone: return the disk resource that was charged to it.
+  */
+  info=(TemporaryResourceInfo *) temporary_info;
+  if (info->disk != 0)
+    RelinquishMagickResource(DiskResource,info->disk);
+  return(RelinquishMagickMemory(info));
+}
+
 static void UnregisterAsyncTemporaryResource(const char *path)
 {
   size_t
@@ -558,8 +581,8 @@ MagickExport int AcquireUniqueFileResource(char *path)
   StringInfo
     *key;
 
-  struct stat
-    *attributes;
+  TemporaryResourceInfo
+    *temporary_info;
 
   unsigned char
     *datum;
@@ -631,26 +654,32 @@ MagickExport int AcquireUniqueFileResource(char *path)
   LockSemaphoreInfo(resource_semaphore[FileResource]);
   if (temporary_resources == (SplayTreeInfo *) NULL)
     temporary_resources=NewSplayTree(CompareSplayTreeString,
-      DestroyTemporaryResources,RelinquishMagickMemory);
-  attributes=(struct stat *) AcquireCriticalMemory(sizeof(struct stat));
-  status=GetPathAttributes(path,attributes);
+      DestroyTemporaryResources,DestroyTemporaryResourceInfo);
+  temporary_info=(TemporaryResourceInfo *) AcquireCriticalMemory(
+    sizeof(*temporary_info));
+  temporary_info->disk=0;
+  status=GetPathAttributes(path,&temporary_info->attributes);
   if (status == MagickFalse)
-    attributes=(struct stat *) RelinquishMagickMemory(attributes);
+    temporary_info=(TemporaryResourceInfo *) RelinquishMagickMemory(
+      temporary_info);
   else
     {
-      struct stat
-        *stale_attributes;
+      TemporaryResourceInfo
+        *stale_info;
 
       /*
         A stale entry for this path (file removed outside of RelinquishUniqueFileResource)
         must not be replaced through AddValueToSplayTree().
       */
-      stale_attributes=(struct stat *) GetValueFromSplayTree(temporary_resources,
-        (const void *) path);
-      if (stale_attributes != (struct stat *) NULL)
+      stale_info=(TemporaryResourceInfo *) GetValueFromSplayTree(
+        temporary_resources,(const void *) path);
+      if (stale_info != (TemporaryResourceInfo *) NULL)
         {
-          *stale_attributes=(*attributes);
-          attributes=(struct stat *) RelinquishMagickMemory(attributes);
+          if (stale_info->disk != 0)
+            RelinquishMagickResource(DiskResource,stale_info->disk);
+          *stale_info=(*temporary_info);
+          temporary_info=(TemporaryResourceInfo *) RelinquishMagickMemory(
+            temporary_info);
         }
       else
         {
@@ -658,11 +687,12 @@ MagickExport int AcquireUniqueFileResource(char *path)
             *my_key;
 
           my_key=ConstantString(path);
-          status=AddValueToSplayTree(temporary_resources,my_key,attributes);
+          status=AddValueToSplayTree(temporary_resources,my_key,temporary_info);
           if (status == MagickFalse)
             {
               my_key=DestroyString(my_key);
-              attributes=(struct stat *) RelinquishMagickMemory(attributes);
+              temporary_info=(TemporaryResourceInfo *) RelinquishMagickMemory(
+                temporary_info);
             }
         }
       if (status != MagickFalse)
@@ -676,6 +706,63 @@ MagickExport int AcquireUniqueFileResource(char *path)
       return(-1);
     }
   return(file);
+}
+
+/*
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%                                                                             %
+%                                                                             %
+%                                                                             %
++   A c q u i r e U n i q u e F i l e D i s k R e s o u r c e                 %
+%                                                                             %
+%                                                                             %
+%                                                                             %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+%  AcquireUniqueFileDiskResource() charges the specified number of bytes to the
+%  disk resource on behalf of a file created by AcquireUniqueFileResource().
+%  The charge is held for as long as the file exists:
+%  RelinquishUniqueFileResource() returns it.  MagickFalse is returned if the
+%  disk resource is exhausted, or if the path is not a unique file resource.
+%
+%  The format of the AcquireUniqueFileDiskResource() method is:
+%
+%      MagickBooleanType AcquireUniqueFileDiskResource(const char *path,
+%        const MagickSizeType size)
+%
+%  A description of each parameter follows:
+%
+%    o path: the path returned by AcquireUniqueFileResource().
+%
+%    o size: the number of bytes about to be written to the file.
+%
+*/
+MagickPrivate MagickBooleanType AcquireUniqueFileDiskResource(const char *path,
+  const MagickSizeType size)
+{
+  MagickBooleanType
+    status;
+
+  TemporaryResourceInfo
+    *temporary_info;
+
+  assert(path != (const char *) NULL);
+  status=MagickFalse;
+  if (resource_semaphore[FileResource] == (SemaphoreInfo *) NULL)
+    ActivateSemaphoreInfo(&resource_semaphore[FileResource]);
+  LockSemaphoreInfo(resource_semaphore[FileResource]);
+  temporary_info=(TemporaryResourceInfo *) NULL;
+  if (temporary_resources != (SplayTreeInfo *) NULL)
+    temporary_info=(TemporaryResourceInfo *) GetValueFromSplayTree(
+      temporary_resources,(const void *) path);
+  if (temporary_info != (TemporaryResourceInfo *) NULL)
+    {
+      status=AcquireMagickResource(DiskResource,size);
+      if (status != MagickFalse)
+        temporary_info->disk+=size;
+    }
+  UnlockSemaphoreInfo(resource_semaphore[FileResource]);
+  return(status);
 }
 
 /*
@@ -822,8 +909,8 @@ MagickExport MagickSizeType GetMagickResource(const ResourceType type)
 */
 MagickExport MagickBooleanType IsFileResourceIdentityValid(const char *path)
 {
-  const struct stat
-    *temporary_attributes;
+  const TemporaryResourceInfo
+    *temporary_info;
 
   MagickBooleanType
     status = MagickTrue;
@@ -836,17 +923,17 @@ MagickExport MagickBooleanType IsFileResourceIdentityValid(const char *path)
   if (resource_semaphore[FileResource] == (SemaphoreInfo *) NULL)
     ActivateSemaphoreInfo(&resource_semaphore[FileResource]);
   LockSemaphoreInfo(resource_semaphore[FileResource]);
-  temporary_attributes=(const struct stat *) NULL;
+  temporary_info=(const TemporaryResourceInfo *) NULL;
   if (temporary_resources != (SplayTreeInfo *) NULL)
-    temporary_attributes=(const struct stat *) GetValueFromSplayTree(
+    temporary_info=(const TemporaryResourceInfo *) GetValueFromSplayTree(
       temporary_resources,(const void *) path);
-  if (temporary_attributes != (const struct stat *) NULL)
+  if (temporary_info != (const TemporaryResourceInfo *) NULL)
     {
       status=GetPathAttributes(path,&attributes);
       if (status != MagickFalse)
-        if ((attributes.st_dev != temporary_attributes->st_dev) ||
-            (attributes.st_ino != temporary_attributes->st_ino) ||
-            (attributes.st_mode != temporary_attributes->st_mode))
+        if ((attributes.st_dev != temporary_info->attributes.st_dev) ||
+            (attributes.st_ino != temporary_info->attributes.st_ino) ||
+            (attributes.st_mode != temporary_info->attributes.st_mode))
           status=MagickFalse;
     }
   UnlockSemaphoreInfo(resource_semaphore[FileResource]);

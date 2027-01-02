@@ -88,7 +88,7 @@
 %
 %  The format is:
 %
-%      void ClearBounds(Image *image,RectangleInfo *bounds,
+%      MagickBooleanType ClearBounds(Image *image,RectangleInfo *bounds,
 %        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
@@ -100,8 +100,7 @@
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static void ClearBounds(Image *image,RectangleInfo *bounds,
-  ExceptionInfo *exception)
+static MagickBooleanType ClearBounds(Image *image,RectangleInfo *bounds,ExceptionInfo *exception)
 {
   size_t
     height,
@@ -113,10 +112,9 @@ static void ClearBounds(Image *image,RectangleInfo *bounds,
   /*
     Ignore null bounds and clamp the rest to the image extent.
   */
-  if ((bounds->x < 0) || (bounds->y < 0) ||
-      (bounds->x >= (ssize_t) image->columns) ||
+  if ((bounds->x < 0) || (bounds->y < 0) || (bounds->x >= (ssize_t) image->columns) ||
       (bounds->y >= (ssize_t) image->rows))
-    return;
+    return(MagickTrue);
   width=bounds->width;
   if (width > (size_t) ((ssize_t) image->columns-bounds->x))
     width=(size_t) ((ssize_t) image->columns-bounds->x);
@@ -124,9 +122,10 @@ static void ClearBounds(Image *image,RectangleInfo *bounds,
   if (height > (size_t) ((ssize_t) image->rows-bounds->y))
     height=(size_t) ((ssize_t) image->rows-bounds->y);
   if ((width == 0) || (height == 0))
-    return;
-  if ((image->alpha_trait & BlendPixelTrait) == 0)
-    (void) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
+    return(MagickTrue);
+  if (((image->alpha_trait & BlendPixelTrait) == 0) &&
+      (SetImageAlphaChannel(image,OpaqueAlphaChannel,exception) == MagickFalse))
+    return(MagickFalse);
   for (y=0; y < (ssize_t) height; y++)
   {
     ssize_t
@@ -137,15 +136,16 @@ static void ClearBounds(Image *image,RectangleInfo *bounds,
 
     q=GetAuthenticPixels(image,bounds->x,bounds->y+y,width,1,exception);
     if (q == (Quantum *) NULL)
-      break;
+      return(MagickFalse);
     for (x=0; x < (ssize_t) width; x++)
     {
       SetPixelAlpha(image,TransparentAlpha,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)
-      break;
+      return(MagickFalse);
   }
+  return(MagickTrue);
 }
 
 /*
@@ -330,8 +330,8 @@ static RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %  AddImageDelay() adds the time delay of an image to a running total.  The sum
-%  is exact when the tick rates match, otherwise it is rounded to the nearest
-%  tick of the finer rate.
+%  is exact, in the coarsest tick rate that represents both delays.  It is only
+%  rounded, to the nearest microsecond, if that rate is unreasonably large.
 %
 %  The format of the AddImageDelay method is:
 %
@@ -350,19 +350,23 @@ static RectangleInfo GetFrameBounds(const Image *frame,const Image *canvas)
 static void AddImageDelay(const Image *image,size_t *delay,
   ssize_t *ticks_per_second)
 {
-  double
-    duration;
+  Image
+    total;
+
+  size_t
+    ticks;
 
   if (image->ticks_per_second == *ticks_per_second)
     {
       *delay+=image->delay;
       return;
     }
-  duration=(double) *delay/(double) MagickMax(*ticks_per_second,1)+
-    (double) image->delay/(double) MagickMax(image->ticks_per_second,1);
-  *ticks_per_second=MagickMax(MagickMax(*ticks_per_second,
-    image->ticks_per_second),1);
-  *delay=CastDoubleToSizeT(duration*(double) *ticks_per_second+0.5);
+  (void) memset(&total,0,sizeof(total));
+  total.delay=(*delay);
+  total.ticks_per_second=(*ticks_per_second);
+  ticks=GetCommonTicksPerSecond(image,GetImageTicksPerSecond(&total));
+  *delay=ScaleImageDelay(&total,ticks)+ScaleImageDelay(image,ticks);
+  *ticks_per_second=(ssize_t) ticks;
 }
 
 /*
@@ -424,7 +428,11 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
     return((Image *) NULL);
   coalesce_image->background_color.alpha_trait=BlendPixelTrait;
   coalesce_image->background_color.alpha=(MagickRealType) TransparentAlpha;
-  (void) SetImageBackgroundColor(coalesce_image,exception);
+  if (SetImageBackgroundColor(coalesce_image,exception) == MagickFalse)
+    {
+      coalesce_image=DestroyImage(coalesce_image);
+      return((Image *) NULL);
+    }
   coalesce_image->page=bounds;
   coalesce_image->dispose=NoneDispose;
   /*
@@ -444,8 +452,13 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
       ((next->page.x+(ssize_t) next->columns) >= (ssize_t) bounds.width) &&
       ((next->page.y+(ssize_t) next->rows) >= (ssize_t) bounds.height))
     coalesce_image->alpha_trait=next->alpha_trait;
-  (void) CompositeImage(coalesce_image,next,CopyCompositeOp,MagickTrue,
-    next->page.x,next->page.y,exception);
+  if (CompositeImage(coalesce_image,next,CopyCompositeOp,MagickTrue,
+      next->page.x,next->page.y,exception) == MagickFalse)
+    {
+      dispose_image=DestroyImage(dispose_image);
+      coalesce_image=DestroyImage(coalesce_image);
+      return((Image *) NULL);
+    }
   next=GetNextImageInList(next);
   for ( ; next != (Image *) NULL; next=GetNextImageInList(next))
   {
@@ -456,7 +469,8 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
       *attribute;
 
     MagickBooleanType
-      cleared;
+      cleared,
+      status;
 
     /*
       Determine the bounds that was overlaid in the previous image.
@@ -480,8 +494,13 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
     /*
       Clear the overlaid area of the coalesced bounds for background disposal
     */
-    if (next->previous->dispose == BackgroundDispose)
-      ClearBounds(dispose_image,&bounds,exception);
+    if ((next->previous->dispose == BackgroundDispose) &&
+        (ClearBounds(dispose_image,&bounds,exception) == MagickFalse))
+      {
+        dispose_image=DestroyImage(dispose_image);
+        coalesce_image=DestroyImageList(coalesce_image);
+        return((Image *) NULL);
+      }
     /*
       Next image is the dispose image, overlaid with next frame in sequence.
     */
@@ -496,6 +515,7 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
     previous=coalesce_image;
     coalesce_image=GetNextImageInList(coalesce_image);
     coalesce_image->background_color.alpha_trait=BlendPixelTrait;
+    status=MagickTrue;
     attribute=GetImageProperty(next,"webp:mux-blend",exception);
     if (attribute == (const char *) NULL)
       compose=next->alpha_trait != UndefinedPixelTrait ? OverCompositeOp :
@@ -510,11 +530,21 @@ MagickExport Image *CoalesceImages(const Image *image,ExceptionInfo *exception)
         if ((compose == CopyCompositeOp) &&
             ((next->alpha_trait & BlendPixelTrait) != 0) &&
             ((coalesce_image->alpha_trait & BlendPixelTrait) == 0))
-          (void) SetImageAlphaChannel(coalesce_image,OpaqueAlphaChannel,
+          status=SetImageAlphaChannel(coalesce_image,OpaqueAlphaChannel,
             exception);
       }
-    (void) CompositeImage(coalesce_image,next,compose,MagickTrue,next->page.x,
-      next->page.y,exception);
+    if (status != MagickFalse)
+      status=CompositeImage(coalesce_image,next,compose,MagickTrue,
+        next->page.x,next->page.y,exception);
+    if (status == MagickFalse)
+      {
+        /*
+          Never return a frame whose pixels were not set.
+        */
+        dispose_image=DestroyImage(dispose_image);
+        coalesce_image=DestroyImageList(coalesce_image);
+        return((Image *) NULL);
+      }
     (void) CloneImageProfiles(coalesce_image,next);
     (void) CloneImageProperties(coalesce_image,next);
     (void) CloneImageArtifacts(coalesce_image,next);
@@ -600,12 +630,19 @@ MagickExport Image *DisposeImages(const Image *images,ExceptionInfo *exception)
   dispose_image->dispose=NoneDispose;
   dispose_image->background_color.alpha_trait=BlendPixelTrait;
   dispose_image->background_color.alpha=(MagickRealType) TransparentAlpha;
-  (void) SetImageBackgroundColor(dispose_image,exception);
+  if (SetImageBackgroundColor(dispose_image,exception) == MagickFalse)
+    {
+      dispose_image=DestroyImage(dispose_image);
+      return((Image *) NULL);
+    }
   dispose_images=NewImageList();
   for (next=image; next != (Image *) NULL; next=GetNextImageInList(next))
   {
     Image
       *current_image;
+
+    MagickBooleanType
+      status;
 
     /*
       Overlay this frame's image over the previous disposal image.
@@ -618,16 +655,26 @@ MagickExport Image *DisposeImages(const Image *images,ExceptionInfo *exception)
         return((Image *) NULL);
       }
     current_image->background_color.alpha_trait=BlendPixelTrait;
-    (void) CompositeImage(current_image,next,
+    status=CompositeImage(current_image,next,
       next->alpha_trait != UndefinedPixelTrait ? OverCompositeOp : CopyCompositeOp,
       MagickTrue,next->page.x,next->page.y,exception);
     /*
       Handle Background dispose: image is displayed for the delay period.
     */
-    if (next->dispose == BackgroundDispose)
+    if ((status != MagickFalse) && (next->dispose == BackgroundDispose))
       {
         bounds=GetFrameBounds(next,current_image);
-        ClearBounds(current_image,&bounds,exception);
+        status=ClearBounds(current_image,&bounds,exception);
+      }
+    if (status == MagickFalse)
+      {
+        /*
+          Never return a frame whose pixels were not set.
+        */
+        current_image=DestroyImage(current_image);
+        dispose_images=DestroyImageList(dispose_images);
+        dispose_image=DestroyImage(dispose_image);
+        return((Image *) NULL);
       }
     /*
       Select the appropriate previous/disposed image.
@@ -1001,6 +1048,9 @@ MagickExport Image *CompareImagesLayers(const Image *image,
     *image_b,
     *layers;
 
+  MagickBooleanType
+    status;
+
   RectangleInfo
     *bounds,
     canvas;
@@ -1040,10 +1090,17 @@ MagickExport Image *CompareImagesLayers(const Image *image,
     }
   image_a->background_color.alpha_trait=BlendPixelTrait;
   image_a->background_color.alpha=(MagickRealType) TransparentAlpha;
-  (void) SetImageBackgroundColor(image_a,exception);
+  status=SetImageBackgroundColor(image_a,exception);
   image_a->page=canvas;
-  (void) CompositeImage(image_a,next,CopyCompositeOp,MagickTrue,next->page.x,
-    next->page.y,exception);
+  if (status != MagickFalse)
+    status=CompositeImage(image_a,next,CopyCompositeOp,MagickTrue,next->page.x,
+      next->page.y,exception);
+  if (status == MagickFalse)
+    {
+      image_a=DestroyImage(image_a);
+      bounds=(RectangleInfo *) RelinquishMagickMemory(bounds);
+      return((Image *) NULL);
+    }
   /*
     Compute the bounding box of changes for the later images
   */
@@ -1059,8 +1116,15 @@ MagickExport Image *CompareImagesLayers(const Image *image,
         return((Image *) NULL);
       }
     image_b->background_color.alpha_trait=BlendPixelTrait;
-    (void) CompositeImage(image_a,next,CopyCompositeOp,MagickTrue,next->page.x,
+    status=CompositeImage(image_a,next,CopyCompositeOp,MagickTrue,next->page.x,
       next->page.y,exception);
+    if (status == MagickFalse)
+      {
+        image_b=DestroyImage(image_b);
+        image_a=DestroyImage(image_a);
+        bounds=(RectangleInfo *) RelinquishMagickMemory(bounds);
+        return((Image *) NULL);
+      }
     bounds[i]=CompareImagesBounds(image_b,image_a,method,exception);
     image_b=DestroyImage(image_b);
     i++;
@@ -1262,7 +1326,13 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
   prev_image->dispose=NoneDispose;
   prev_image->background_color.alpha_trait=BlendPixelTrait;
   prev_image->background_color.alpha=(MagickRealType) TransparentAlpha;
-  (void) SetImageBackgroundColor(prev_image,exception);
+  if (SetImageBackgroundColor(prev_image,exception) == MagickFalse)
+    {
+      bounds=(RectangleInfo *) RelinquishMagickMemory(bounds);
+      disposals=(DisposeType *) RelinquishMagickMemory(disposals);
+      prev_image=DestroyImage(prev_image);
+      return((Image *) NULL);
+    }
   /*
     Figure out the area of overlay of the first frame
     No pixel could be cleared as all pixels are already cleared.
@@ -1370,7 +1440,7 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
                 return((Image *) NULL);
               }
             dup_image->background_color.alpha_trait=BlendPixelTrait;
-            ClearBounds(dup_image,&dup_bounds,exception);
+            (void) ClearBounds(dup_image,&dup_bounds,exception);
             try_bounds=CompareImagesBounds(dup_image,curr,CompareAnyLayer,exception);
             if ( cleared ||
                    dup_bounds.width*dup_bounds.height
@@ -1400,7 +1470,7 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
           }
         bgnd_image->background_color.alpha_trait=BlendPixelTrait;
         bgnd_bounds=bounds[i-1]; /* interim bounds of the previous image */
-        ClearBounds(bgnd_image,&bgnd_bounds,exception);
+        (void) ClearBounds(bgnd_image,&bgnd_bounds,exception);
         try_bounds=CompareImagesBounds(bgnd_image,curr,CompareAnyLayer,exception);
         try_cleared=IsBoundsCleared(bgnd_image,curr,&try_bounds,exception);
 #if DEBUG_OPT_FRAME
@@ -1467,7 +1537,7 @@ static Image *OptimizeLayerFrames(const Image *image,const LayerMethod method,
                     (double) bgnd_bounds.x,(double) bgnd_bounds.y );
 #endif
               }
-            ClearBounds(bgnd_image,&bgnd_bounds,exception);
+            (void) ClearBounds(bgnd_image,&bgnd_bounds,exception);
 #if DEBUG_OPT_FRAME
 /* Something strange is happening with a specific animation
  * CompareAnyLayers (normal method) and CompareClearLayers returns the whole
@@ -1778,7 +1848,11 @@ MagickExport void OptimizeImageTransparency(const Image *image,
   dispose_image->dispose=NoneDispose;
   dispose_image->background_color.alpha_trait=BlendPixelTrait;
   dispose_image->background_color.alpha=(MagickRealType) TransparentAlpha;
-  (void) SetImageBackgroundColor(dispose_image,exception);
+  if (SetImageBackgroundColor(dispose_image,exception) == MagickFalse)
+    {
+      dispose_image=DestroyImage(dispose_image);
+      return;
+    }
   /*
     The disposal of the last frame is not needed.
   */
@@ -1786,6 +1860,9 @@ MagickExport void OptimizeImageTransparency(const Image *image,
   {
     Image
       *current_image;
+
+    MagickBooleanType
+      status;
 
     /*
       Overlay this frame's image over the previous disposal image
@@ -1797,17 +1874,25 @@ MagickExport void OptimizeImageTransparency(const Image *image,
         return;
       }
     current_image->background_color.alpha_trait=BlendPixelTrait;
-    (void) CompositeImage(current_image,next,next->alpha_trait != UndefinedPixelTrait ?
+    status=CompositeImage(current_image,next,next->alpha_trait != UndefinedPixelTrait ?
       OverCompositeOp : CopyCompositeOp,MagickTrue,next->page.x,next->page.y,
       exception);
     /*
       At this point the image would be displayed, for the delay period.
       Work out the disposal of the previous image
     */
-    if (next->dispose == BackgroundDispose)
+    if ((status != MagickFalse) && (next->dispose == BackgroundDispose))
       {
         bounds=GetFrameBounds(next,current_image);
-        ClearBounds(current_image,&bounds,exception);
+        status=ClearBounds(current_image,&bounds,exception);
+      }
+    if (status == MagickFalse)
+      {
+        /*
+          Do not optimize a frame against pixels that were not set.
+        */
+        current_image=DestroyImage(current_image);
+        break;
       }
     if (next->dispose != PreviousDispose)
       {
@@ -1821,8 +1906,9 @@ MagickExport void OptimizeImageTransparency(const Image *image,
       Optimize Transparency of the next frame
     */
     next=GetNextImageInList(next);
-    (void) CompositeImage(next,dispose_image,ChangeMaskCompositeOp,MagickTrue,
-      -(next->page.x),-(next->page.y),exception);
+    if (CompositeImage(next,dispose_image,ChangeMaskCompositeOp,MagickTrue,
+        -(next->page.x),-(next->page.y),exception) == MagickFalse)
+      break;
   }
   dispose_image=DestroyImage(dispose_image);
   return;
@@ -2319,7 +2405,11 @@ MagickExport Image *MergeImageLayers(Image *image,const LayerMethod method,
       return((Image *) NULL);
     }
   canvas->background_color.alpha_trait=BlendPixelTrait;
-  (void) SetImageBackgroundColor(canvas,exception);
+  if (SetImageBackgroundColor(canvas,exception) == MagickFalse)
+    {
+      canvas=DestroyImage(canvas);
+      return((Image *) NULL);
+    }
   canvas->page=page;
   canvas->dispose=UndefinedDispose;
   /*

@@ -756,6 +756,9 @@
 /* Define if you have jpeg-xl library */
 #undef JXL_DELEGATE
 
+/* Define if you have Khronos texture library */
+#undef KTX_DELEGATE
+
 /* Define if you have LCMS library */
 #undef LCMS_DELEGATE
 

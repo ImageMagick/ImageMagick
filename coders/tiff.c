@@ -4065,6 +4065,16 @@ static MagickBooleanType WriteTIFFImage(const ImageInfo *image_info,Image *image
             ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
           }
       }
+    if ((quantum_info->depth > 32) &&
+        (quantum_info->format != FloatingPointQuantumFormat))
+      {
+        status=SetQuantumDepth(image,quantum_info,32);
+        if (status == MagickFalse)
+          {
+            quantum_info=DestroyQuantumInfo(quantum_info);
+            ThrowTIFFWriterException(ResourceLimitError,"MemoryAllocationFailed");
+          }
+      }
     option=GetImageOption(image_info,"quantum:polarity");
     if (option == (const char *) NULL)
       option=GetImageArtifact(image,"tiff:photometric");

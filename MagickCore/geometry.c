@@ -115,7 +115,7 @@ static const PageInfo
     MagickPagesize("c0", "2599x3676"),
     MagickPagesize("c1", "1837x2599"),
     MagickPagesize("c2", "1298x1837"),
-    MagickPagesize("c3", "918x1296"),
+    MagickPagesize("c3", "918x1298"),
     MagickPagesize("c4", "649x918"),
     MagickPagesize("c5", "459x649"),
     MagickPagesize("c6", "323x459"),
@@ -139,13 +139,13 @@ static const PageInfo
     MagickPagesize("isob7", "249x354"),
     MagickPagesize("isob8", "176x249"),
     MagickPagesize("isob9", "125x176"),
-    MagickPagesize("jisb0", "1030x1456"),
-    MagickPagesize("jisb1", "728x1030"),
-    MagickPagesize("jisb2", "515x728"),
-    MagickPagesize("jisb3", "364x515"),
-    MagickPagesize("jisb4", "257x364"),
-    MagickPagesize("jisb5", "182x257"),
-    MagickPagesize("jisb6", "128x182"),
+    MagickPagesize("jisb0", "2920x4127"),
+    MagickPagesize("jisb1", "2064x2920"),
+    MagickPagesize("jisb2", "1460x2064"),
+    MagickPagesize("jisb3", "1032x1460"),
+    MagickPagesize("jisb4", "729x1032"),
+    MagickPagesize("jisb5", "516x729"),
+    MagickPagesize("jisb6", "363x516"),
     MagickPagesize("ledger", "1224x792"),
     MagickPagesize("legal", "612x1008"),
     MagickPagesize("lettersmall", "612x792"),
@@ -168,26 +168,22 @@ static const PageInfo
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetGeometry() parses a geometry specification and returns the width,
-%  height, x, and y values.  It also returns flags that indicates which
-%  of the four values (width, height, x, y) were located in the string, and
-%  whether the x or y values are negative.  In addition, there are flags to
-%  report any meta characters (%, !, <, or >).
+%  GetGeometry() parses a geometry specification and returns the width, height, x, and y values.  It
+%  also returns flags that indicates which of the four values (width, height, x, y) were located in
+%  the string, and whether the x or y values are negative.  In addition, there are flags to report
+%  any meta characters (%, !, <, or >).
 %
-%  The value must form a proper geometry style specification of WxH+X+Y
-%  of integers only, and values can not be separated by comma, colon, or
-%  slash characters.  See ParseGeometry() below.
+%  The value must form a proper geometry style specification of WxH+X+Y of integers only, and values
+%  can not be separated by comma, colon, or slash characters.  See ParseGeometry() below.
 %
-%  Offsets may be prefixed by multiple signs to make offset string
-%  substitutions easier to handle from shell scripts.
-%  For example: "-10-10", "-+10-+10", or "+-10+-10" will generate negative
-%  offsets, while "+10+10", "++10++10", or "--10--10" will generate positive
-%  offsets.
+%  Offsets may be prefixed by multiple signs to make offset string substitutions easier to handle
+%  from shell scripts.  For example: "-10-10", "-+10-+10", or "+-10+-10" will generate negative
+%  offsets, while "+10+10", "++10++10", or "--10--10" will generate positive offsets.
 %
 %  The format of the GetGeometry method is:
 %
-%      MagickStatusType GetGeometry(const char *geometry,ssize_t *x,ssize_t *y,
-%        size_t *width,size_t *height)
+%      MagickStatusType GetGeometry(const char *geometry,ssize_t *x,ssize_t *y,size_t *width,
+%        size_t *height)
 %
 %  A description of each parameter follows:
 %
@@ -195,12 +191,11 @@ static const PageInfo
 %
 %    o x,y:  The x and y offset as determined by the geometry specification.
 %
-%    o width,height:  The width and height as determined by the geometry
-%      specification.
+%    o width,height:  The width and height as determined by the geometry specification.
 %
 */
-MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
-  ssize_t *y,size_t *width,size_t *height)
+MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,ssize_t *y,size_t *width,
+  size_t *height)
 {
   char
     *p,
@@ -350,8 +345,7 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
   if ((*p != '+') && (*p != '-'))
     {
       c=(int) ((unsigned char) *q);
-      if ((c == 215) || (*q == 'x') || (*q == 'X') || (*q == ':') ||
-          (*q == '\0'))
+      if ((c == 215) || (*q == 'x') || (*q == 'X') || (*q == ':') || (*q == '\0'))
         {
           /*
             Parse width.
@@ -447,12 +441,11 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
   /* Debugging Geometry */
   (void) fprintf(stderr,"GetGeometry...\n");
   (void) fprintf(stderr,"Input: %s\n",geometry);
-  (void) fprintf(stderr,"Flags: %c %c %s %s\n",
-    (flags & WidthValue) ? 'W' : ' ',(flags & HeightValue) ? 'H' : ' ',
-    (flags & XValue) ? ((flags & XNegative) ? "-X" : "+X") : "  ",
+  (void) fprintf(stderr,"Flags: %c %c %s %s\n",(flags & WidthValue) ? 'W' : ' ',
+    (flags & HeightValue) ? 'H' : ' ',(flags & XValue) ? ((flags & XNegative) ? "-X" : "+X") : "  ",
     (flags & YValue) ? ((flags & YNegative) ? "-Y" : "+Y") : "  ");
-  (void) fprintf(stderr,"Geometry: %ldx%ld%+ld%+ld\n",(long) *width,(long)
-    *height,(long) *x,(long) *y);
+  (void) fprintf(stderr,"Geometry: %ldx%ld%+ld%+ld\n",(long) *width,(long) *height,(long) *x,
+    (long) *y);
 #endif
   return(flags);
 }
@@ -468,8 +461,7 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetPageGeometry() replaces any page mnemonic with the equivalent size in
-%  picas.
+%  GetPageGeometry() replaces any page mnemonic with the equivalent size in picas.
 %
 %  The format of the GetPageGeometry method is:
 %
@@ -477,9 +469,8 @@ MagickExport MagickStatusType GetGeometry(const char *geometry,ssize_t *x,
 %
 %  A description of each parameter follows.
 %
-%   o  page_geometry:  Specifies a pointer to an array of characters.  The
-%      string is either a Postscript page name (e.g. A4) or a postscript page
-%      geometry (e.g. 612x792+36+36).
+%   o  page_geometry:  Specifies a pointer to an array of characters.  The string is either a
+%      Postscript page name (e.g. A4) or a postscript page geometry (e.g. 612x792+36+36).
 %
 */
 MagickExport char *GetPageGeometry(const char *page_geometry)
@@ -497,6 +488,7 @@ MagickExport char *GetPageGeometry(const char *page_geometry)
   for (i=0; *Pagesizes[i].name != '\0'; i++)
   {
     int
+      c,
       status;
 
     status=LocaleNCompare(Pagesizes[i].name,page_geometry,Pagesizes[i].extent);
@@ -509,12 +501,17 @@ MagickExport char *GetPageGeometry(const char *page_geometry)
           geometry;
 
         /*
+          Skip partial matches (e.g. 4x60 is not 4x6, a11 is not a1).
+        */
+        c=(int) ((unsigned char) page_geometry[Pagesizes[i].extent]);
+        if ((isdigit(c) != 0) || (c == '.'))
+          continue;
+        /*
           Replace mnemonic with the equivalent size in dots-per-inch.
         */
-        (void) FormatLocaleString(page,MagickPathExtent,"%s%.80s",
-          Pagesizes[i].geometry,page_geometry+Pagesizes[i].extent);
-        flags=GetGeometry(page,&geometry.x,&geometry.y,&geometry.width,
-          &geometry.height);
+        (void) FormatLocaleString(page,MagickPathExtent,"%s%.80s",Pagesizes[i].geometry,
+          page_geometry+Pagesizes[i].extent);
+        flags=GetGeometry(page,&geometry.x,&geometry.y,&geometry.width,&geometry.height);
         if ((flags & GreaterValue) == 0)
           (void) ConcatenateMagickString(page,">",MagickPathExtent);
         break;
@@ -534,16 +531,16 @@ MagickExport char *GetPageGeometry(const char *page_geometry)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GravityAdjustGeometry() adjusts the offset of a region with regard to the
-%  given: width, height and gravity; against which it is positioned.
+%  GravityAdjustGeometry() adjusts the offset of a region with regard to the given: width, height
+%  and gravity; against which it is positioned.
 %
-%  The region should also have an appropriate width and height to correctly
-%  set the right offset of the top left corner of the region.
+%  The region should also have an appropriate width and height to correctly set the right offset of
+%  the top left corner of the region.
 %
 %  The format of the GravityAdjustGeometry method is:
 %
-%      void GravityAdjustGeometry(const size_t width, const size_t height,
-%        const GravityType gravity,RectangleInfo *region);
+%      void GravityAdjustGeometry(const size_t width, const size_t height,const GravityType gravity,
+%        RectangleInfo *region);
 %
 %  A description of each parameter follows:
 %
@@ -554,8 +551,8 @@ MagickExport char *GetPageGeometry(const char *page_geometry)
 %    o region:  The region requiring a offset adjustment relative to gravity
 %
 */
-MagickExport void GravityAdjustGeometry(const size_t width,
-  const size_t height,const GravityType gravity,RectangleInfo *region)
+MagickExport void GravityAdjustGeometry(const size_t width,const size_t height,
+  const GravityType gravity,RectangleInfo *region)
 {
   if (region->height == 0)
     region->height=height;
@@ -574,8 +571,7 @@ MagickExport void GravityAdjustGeometry(const size_t width,
     case SouthGravity:
     case CenterGravity:
     {
-      region->x=CastDoubleToSsizeT((double) width/2.0-region->width/2.0+
-        region->x);
+      region->x=CastDoubleToSsizeT((double) width/2.0-region->width/2.0+region->x);
       break;
     }
     case ForgetGravity:
@@ -598,8 +594,7 @@ MagickExport void GravityAdjustGeometry(const size_t width,
     case WestGravity:
     case CenterGravity:
     {
-      region->y=CastDoubleToSsizeT((double) height/2.0-region->height/2.0+
-        region->y);
+      region->y=CastDoubleToSsizeT((double) height/2.0-region->height/2.0+region->y);
       break;
     }
     case ForgetGravity:
@@ -623,8 +618,8 @@ MagickExport void GravityAdjustGeometry(const size_t width,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IsGeometry() returns MagickTrue if the geometry specification is valid.
-%  Examples are 100, 100x200, x200, 100x200+10+20, +10+20, 200%, 200x200!, etc.
+%  IsGeometry() returns MagickTrue if the geometry specification is valid.  Examples are 100,
+%  100x200, x200, 100x200+10+20, +10+20, 200%, 200x200!, etc.
 %
 %  The format of the IsGeometry method is:
 %
@@ -660,20 +655,19 @@ MagickExport MagickBooleanType IsGeometry(const char *geometry)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IsSceneGeometry() returns MagickTrue if the geometry is a valid scene
-%  specification (e.g. [1], [1-9], [1,7,4]).
+%  IsSceneGeometry() returns MagickTrue if the geometry is a valid scene specification (e.g. [1],
+%  [1-9], [1,7,4]).
 %
 %  The format of the IsSceneGeometry method is:
 %
-%      MagickBooleanType IsSceneGeometry(const char *geometry,
-%        const MagickBooleanType pedantic)
+%      MagickBooleanType IsSceneGeometry(const char *geometry,const MagickBooleanType pedantic)
 %
 %  A description of each parameter follows:
 %
 %    o geometry: This string is the geometry specification.
 %
-%    o pedantic: A value other than 0 invokes a more restrictive set of
-%      conditions for a valid specification (e.g. [1], [1-4], [4-1]).
+%    o pedantic: A value other than 0 invokes a more restrictive set of conditions for a valid
+%      specification (e.g. [1], [1-4], [4-1]).
 %
 */
 MagickExport MagickBooleanType IsSceneGeometry(const char *geometry,
@@ -728,8 +722,7 @@ MagickExport MagickBooleanType IsSceneGeometry(const char *geometry,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickBooleanType ListPagesizes(FILE *file,
-  ExceptionInfo *magick_unused(exception))
+MagickExport MagickBooleanType ListPagesizes(FILE *file,ExceptionInfo *magick_unused(exception))
 {
 #define MaxMagickSpaces  ((int) sizeof(Pagesizes[0].name))
 
@@ -761,16 +754,15 @@ MagickExport MagickBooleanType ListPagesizes(FILE *file,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseAbsoluteGeometry() returns a region as defined by the geometry string,
-%  without any modification by percentages or gravity.
+%  ParseAbsoluteGeometry() returns a region as defined by the geometry string, without any
+%  modification by percentages or gravity.
 %
-%  It currently just a wrapper around GetGeometry(), but may be expanded in
-%  the future to handle other positioning information.
+%  It currently just a wrapper around GetGeometry(), but may be expanded in the future to handle
+%  other positioning information.
 %
 %  The format of the ParseAbsoluteGeometry method is:
 %
-%      MagickStatusType ParseAbsoluteGeometry(const char *geometry,
-%        RectangleInfo *region_info)
+%      MagickStatusType ParseAbsoluteGeometry(const char *geometry,RectangleInfo *region_info)
 %
 %  A description of each parameter follows:
 %
@@ -779,14 +771,13 @@ MagickExport MagickBooleanType ListPagesizes(FILE *file,
 %    o region_info: the region as defined by the geometry string.
 %
 */
-MagickExport MagickStatusType ParseAbsoluteGeometry(const char *geometry,
-  RectangleInfo *region_info)
+MagickExport MagickStatusType ParseAbsoluteGeometry(const char *geometry,RectangleInfo *region_info)
 {
   MagickStatusType
     flags;
 
-  flags=GetGeometry(geometry,&region_info->x,&region_info->y,
-    &region_info->width,&region_info->height);
+  flags=GetGeometry(geometry,&region_info->x,&region_info->y,&region_info->width,
+    &region_info->height);
   return(flags);
 }
 
@@ -801,15 +792,15 @@ MagickExport MagickStatusType ParseAbsoluteGeometry(const char *geometry,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseAffineGeometry() returns an affine matrix as defined by a string of 4
-%  to 6 comma/space separated floating point values.
+%  ParseAffineGeometry() returns an affine matrix as defined by a string of 4 to 6 comma/space
+%  separated floating point values.
 %
 %  The affine matrix determinant is checked for validity of the values.
 %
 %  The format of the ParseAffineGeometry method is:
 %
-%      MagickStatusType ParseAffineGeometry(const char *geometry,
-%        AffineMatrix *affine_matrix,ExceptionInfo *exception)
+%      MagickStatusType ParseAffineGeometry(const char *geometry,AffineMatrix *affine_matrix,
+%        ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -820,8 +811,8 @@ MagickExport MagickStatusType ParseAbsoluteGeometry(const char *geometry,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
-  AffineMatrix *affine_matrix,ExceptionInfo *exception)
+MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,AffineMatrix *affine_matrix,
+  ExceptionInfo *exception)
 {
   char
     token[MagickPathExtent];
@@ -884,11 +875,10 @@ MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
       }
     }
   }
-  determinant=(affine_matrix->sx*affine_matrix->sy-affine_matrix->rx*
-    affine_matrix->ry);
+  determinant=(affine_matrix->sx*affine_matrix->sy-affine_matrix->rx*affine_matrix->ry);
   if ((IsNaN(determinant) != 0) || (fabs(determinant) < MagickEpsilon))
-    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-      "InvalidArgument","'%s' : 'Indeterminate Matrix'",geometry);
+    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidArgument",
+      "'%s' : 'Indeterminate Matrix'",geometry);
   return(flags);
 }
 
@@ -903,26 +893,22 @@ MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseGeometry() parses a geometry specification and returns the sigma,
-%  rho, xi, and psi values.  It also returns flags that indicates which
-%  of the four values (sigma, rho, xi, psi) were located in the string, and
-%  whether the xi or pi values are negative.
+%  ParseGeometry() parses a geometry specification and returns the sigma, rho, xi, and psi values.
+%  It also returns flags that indicates which of the four values (sigma, rho, xi, psi) were located
+%  in the string, and whether the xi or pi values are negative.
 %
-%  In addition, it reports if there are any of meta characters (%, !, <, >, @,
-%  and ^) flags present. It does not report the location of the percentage
-%  relative to the values.
+%  In addition, it reports if there are any of meta characters (%, !, <, >, @, and ^) flags present.
+%  It does not report the location of the percentage relative to the values.
 %
-%  Values may also be separated by commas, colons, or slashes, and offsets.
-%  Chroma subsampling definitions have to be in the form of a:b:c.  Offsets may
-%  be prefixed by multiple signs to make offset string substitutions easier to
-%  handle from shell scripts.  For example: "-10-10", "-+10-+10", or "+-10+-10"
-%  will generate negative offsets, while "+10+10", "++10++10", or "--10--10"
-%  will generate positive offsets.
+%  Values may also be separated by commas, colons, or slashes, and offsets.  Chroma subsampling
+%  definitions have to be in the form of a:b:c.  Offsets may be prefixed by multiple signs to make
+%  offset string substitutions easier to handle from shell scripts.  For example: "-10-10",
+%  "-+10-+10", or "+-10+-10" will generate negative offsets, while "+10+10", "++10++10", or
+%  "--10--10" will generate positive offsets.
 %
 %  The format of the ParseGeometry method is:
 %
-%      MagickStatusType ParseGeometry(const char *geometry,
-%        GeometryInfo *geometry_info)
+%      MagickStatusType ParseGeometry(const char *geometry,GeometryInfo *geometry_info)
 %
 %  A description of each parameter follows:
 %
@@ -931,8 +917,7 @@ MagickExport MagickStatusType ParseAffineGeometry(const char *geometry,
 %    o geometry_info:  returns the parsed width/height/x/y in this structure.
 %
 */
-MagickExport MagickStatusType ParseGeometry(const char *geometry,
-  GeometryInfo *geometry_info)
+MagickExport MagickStatusType ParseGeometry(const char *geometry,GeometryInfo *geometry_info)
 {
   char
     *p,
@@ -946,7 +931,8 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
     coordinate;
 
   int
-    c;
+    c,
+    extent;
 
   MagickStatusType
     flags;
@@ -961,8 +947,9 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
     return(flags);
   if (strlen(geometry) >= (MagickPathExtent-1))
     return(flags);
-  c=MagickSscanf(geometry,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf",&coordinate.rho,
-    &coordinate.sigma,&coordinate.xi,&coordinate.psi);
+  extent=0;
+  c=MagickSscanf(geometry,"%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf%n",&coordinate.rho,&coordinate.sigma,
+    &coordinate.xi,&coordinate.psi,&extent);
   if (c == 4)
     {
       /*
@@ -973,6 +960,16 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
       geometry_info->xi=coordinate.xi;
       geometry_info->psi=coordinate.psi;
       flags|=RhoValue | SigmaValue | XiValue | PsiValue;
+      /*
+        Optional chi and percent (e.g. 10,20,30,40,50%).
+      */
+      if (MagickSscanf(geometry+extent,"%*[ ,%]%lf",&coordinate.chi) == 1)
+        {
+          geometry_info->chi=coordinate.chi;
+          flags|=ChiValue;
+        }
+      if (strchr(geometry+extent,'%') != (char *) NULL)
+        flags|=PercentValue;
       return(flags);
     }
   (void) CopyMagickString(pedantic_geometry,geometry,MagickPathExtent);
@@ -1095,8 +1092,8 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
   if (LocaleNCompare(p,"0x",2) == 0)
     (void) strtol(p,&q,10);
   c=(int) ((unsigned char) *q);
-  if ((c == 215) || (*q == 'x') || (*q == 'X') || (*q == ':') ||
-      (*q == ',') || (*q == '/') || (*q =='\0'))
+  if ((c == 215) || (*q == 'x') || (*q == 'X') || (*q == ':') || (*q == ',') || (*q == '/') ||
+      (*q =='\0'))
     {
       /*
         Parse rho.
@@ -1114,8 +1111,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
     }
   q=p;
   c=(int) ((unsigned char) *p);
-  if ((c == 215) || (*p == 'x') || (*p == 'X') || (*p == ':') || (*p == ',') ||
-      (*p == '/'))
+  if ((c == 215) || (*p == 'x') || (*p == 'X') || (*p == ':') || (*p == ',') || (*p == '/'))
     {
       /*
         Parse sigma.
@@ -1124,8 +1120,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
       while (isspace((int) ((unsigned char) *p)) != 0)
         p++;
       c=(int) ((unsigned char) *q);
-      if (((c != 215) && (*q != 'x') && (*q != 'X') && (*q != ':')) ||
-          ((*p != '+') && (*p != '-')))
+      if (((c != 215) && (*q != 'x') && (*q != 'X') && (*q != ':')) || ((*p != '+') && (*p != '-')))
         {
           q=p;
           value=StringToDouble(p,&p);
@@ -1162,8 +1157,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
         }
       while (isspace((int) ((unsigned char) *p)) != 0)
         p++;
-      if ((*p == '+') || (*p == '-') || (*p == ',') || (*p == '/') ||
-          (*p == ':'))
+      if ((*p == '+') || (*p == '-') || (*p == ',') || (*p == '/') || (*p == ':'))
         {
           /*
             Parse psi value.
@@ -1188,8 +1182,7 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
       }
       while (isspace((int) ((unsigned char) *p)) != 0)
         p++;
-      if ((*p == '+') || (*p == '-') || (*p == ',') || (*p == '/') ||
-          (*p == ':'))
+      if ((*p == '+') || (*p == '-') || (*p == ',') || (*p == '/') || (*p == ':'))
         {
           /*
             Parse chi value.
@@ -1224,8 +1217,8 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
       if (((flags & XiValue) != 0) && (geometry_info->xi == 0.0))
         geometry_info->sigma=2.0;
     }
-  if (((flags & RhoValue) != 0) && ((flags & SigmaValue) == 0) &&
-      ((flags & XiValue) != 0) && ((flags & XiNegative) != 0))
+  if (((flags & RhoValue) != 0) && ((flags & SigmaValue) == 0) && ((flags & XiValue) != 0) &&
+      ((flags & XiNegative) != 0))
     {
       if ((flags & PsiValue) == 0)
         {
@@ -1273,14 +1266,13 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
 #if 0
   /* Debugging Geometry */
   (void) fprintf(stderr,"ParseGeometry...\n");
-  (void) fprintf(stderr,"Flags: %c %c %s %s %s\n",
-    (flags & RhoValue) ? 'W' : ' ',(flags & SigmaValue) ? 'H' : ' ',
+  (void) fprintf(stderr,"Flags: %c %c %s %s %s\n",(flags & RhoValue) ? 'W' : ' ',
+    (flags & SigmaValue) ? 'H' : ' ',
     (flags & XiValue) ? ((flags & XiNegative) ? "-X" : "+X") : "  ",
     (flags & PsiValue) ? ((flags & PsiNegative) ? "-Y" : "+Y") : "  ",
     (flags & ChiValue) ? ((flags & ChiNegative) ? "-Z" : "+Z") : "  ");
-  (void) fprintf(stderr,"Geometry: %lg,%lg,%lg,%lg,%lg\n",geometry_info->rho,
-    geometry_info->sigma,geometry_info->xi,geometry_info->psi,
-    geometry_info->chi);
+  (void) fprintf(stderr,"Geometry: %lg,%lg,%lg,%lg,%lg\n",geometry_info->rho,geometry_info->sigma,
+    geometry_info->xi,geometry_info->psi,geometry_info->chi);
 #endif
   return(flags);
 }
@@ -1296,16 +1288,14 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseGravityGeometry() returns a region as defined by the geometry string
-%  with respect to the given image page (canvas) dimensions and the images
-%  gravity setting.
+%  ParseGravityGeometry() returns a region as defined by the geometry string with respect to the
+%  given image page (canvas) dimensions and the images gravity setting.
 %
-%  This is typically used for specifying a area within a given image for
-%  cropping images to a smaller size, chopping out rows and or columns, or
-%  resizing and positioning overlay images.
+%  This is typically used for specifying a area within a given image for cropping images to a
+%  smaller size, chopping out rows and or columns, or resizing and positioning overlay images.
 %
-%  Percentages are relative to image size and not page size, and are set to
-%  nearest integer (pixel) size.
+%  Percentages are relative to image size and not page size, and are set to nearest integer (pixel)
+%  size.
 %
 %  The format of the ParseGravityGeometry method is:
 %
@@ -1316,14 +1306,14 @@ MagickExport MagickStatusType ParseGeometry(const char *geometry,
 %
 %    o geometry:  The geometry string (e.g. "100x100+10+10").
 %
-%    o region_info: the region as defined by the geometry string with respect
-%      to the image dimensions and its gravity.
+%    o region_info: the region as defined by the geometry string with respect to the image
+%      dimensions and its gravity.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
-  const char *geometry,RectangleInfo *region_info,ExceptionInfo *exception)
+MagickExport MagickStatusType ParseGravityGeometry(const Image *image,const char *geometry,
+  RectangleInfo *region_info,ExceptionInfo *exception)
 {
   MagickStatusType
     flags;
@@ -1332,11 +1322,11 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
     height,
     width;
 
+  SetGeometry(image,region_info);
   if ((geometry == (char *) NULL) || (*geometry == '\0'))
     return(NoValue);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",geometry);
-  SetGeometry(image,region_info);
   if (image->page.width != 0)
     region_info->width=image->page.width;
   if (image->page.height != 0)
@@ -1344,8 +1334,8 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
   flags=ParseAbsoluteGeometry(geometry,region_info);
   if (flags == NoValue)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "InvalidGeometry","`%s'",geometry);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidGeometry","`%s'",
+        geometry);
       return(flags);
     }
   if ((flags & PercentValue) != 0)
@@ -1390,26 +1380,25 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
         flags|=XValue | YValue;
       (void) ParseGeometry(geometry,&geometry_info);
       geometry_ratio=geometry_info.rho;
-      image_ratio=(double) image->columns*MagickSafeReciprocal((double)
-        image->rows);
+      image_ratio=(double) image->columns*MagickSafeReciprocal((double) image->rows);
       region_info->width=image->columns;
       region_info->height=image->rows;
       if ((flags & MaximumValue) != 0)
         {
           if (geometry_ratio < image_ratio)
-            region_info->height=CastDoubleToSizeT((double) image->rows*
-              image_ratio*MagickSafeReciprocal(geometry_ratio)+0.5);
+            region_info->height=CastDoubleToSizeT((double) image->rows*image_ratio*
+              MagickSafeReciprocal(geometry_ratio)+0.5);
           else
-            region_info->width=CastDoubleToSizeT((double) image->columns*
-              geometry_ratio*MagickSafeReciprocal(image_ratio)+0.5);
+            region_info->width=CastDoubleToSizeT((double) image->columns*geometry_ratio*
+              MagickSafeReciprocal(image_ratio)+0.5);
         }
       else
         if (geometry_ratio >= image_ratio)
-          region_info->height=CastDoubleToSizeT((double) image->rows*
-            image_ratio*MagickSafeReciprocal(geometry_ratio)+0.5);
+          region_info->height=CastDoubleToSizeT((double) image->rows*image_ratio*
+            MagickSafeReciprocal(geometry_ratio)+0.5);
         else
-          region_info->width=CastDoubleToSizeT((double) image->columns*
-            geometry_ratio*MagickSafeReciprocal(image_ratio)+0.5);
+          region_info->width=CastDoubleToSizeT((double) image->columns*geometry_ratio*
+            MagickSafeReciprocal(image_ratio)+0.5);
     }
   /*
     Adjust offset according to gravity setting.
@@ -1417,22 +1406,18 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
   width=region_info->width;
   height=region_info->height;
   if (width == 0)
-    region_info->width=(image->page.width != 0) ? image->page.width :
-      image->columns;
+    region_info->width=(image->page.width != 0) ? image->page.width : image->columns;
   if (height == 0)
-    region_info->height=(image->page.height != 0) ? image->page.height :
-      image->rows;
+    region_info->height=(image->page.height != 0) ? image->page.height : image->rows;
   GravityAdjustGeometry(image->columns,image->rows,image->gravity,region_info);
   if ((flags & LessValue) != 0)
-    if ((region_info->width < image->columns) &&
-        (region_info->height < image->rows))
+    if ((region_info->width < image->columns) && (region_info->height < image->rows))
       {
         SetGeometry(image,region_info);
         return(NoValue);
       }
   if ((flags & GreaterValue) != 0)
-    if ((region_info->width > image->columns) &&
-        (region_info->height > image->rows))
+    if ((region_info->width > image->columns) && (region_info->height > image->rows))
       {
         SetGeometry(image,region_info);
         return(NoValue);
@@ -1453,13 +1438,12 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseMetaGeometry() is similar to GetGeometry() except the returned
-%  geometry is modified as determined by the meta characters:  %, !, <, >, @,
-%  :, and ^ in relation to image resizing.
+%  ParseMetaGeometry() is similar to GetGeometry() except the returned geometry is modified as
+%  determined by the meta characters:  %, !, <, >, @, :, and ^ in relation to image resizing.
 %
-%  Final image dimensions are adjusted so as to preserve the aspect ratio as
-%  much as possible, while generating a integer (pixel) size, and fitting the
-%  image within the specified geometry width and height.
+%  Final image dimensions are adjusted so as to preserve the aspect ratio as much as possible, while
+%  generating a integer (pixel) size, and fitting the image within the specified geometry width and
+%  height.
 %
 %  Flags are interpreted...
 %     %   geometry size is given percentage of original width and height given
@@ -1472,8 +1456,8 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
 %
 %  The format of the ParseMetaGeometry method is:
 %
-%      MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
-%        ssize_t *y, size_t *width,size_t *height)
+%      MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,ssize_t *y, size_t *width,
+%        size_t *height)
 %
 %  A description of each parameter follows:
 %
@@ -1481,12 +1465,12 @@ MagickExport MagickStatusType ParseGravityGeometry(const Image *image,
 %
 %    o x,y:  The x and y offset, set according to the geometry specification.
 %
-%    o width,height:  The width and height of original image, modified by
-%      the given geometry specification.
+%    o width,height:  The width and height of original image, modified by the given geometry
+%      specification.
 %
 */
-MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
-  ssize_t *y,size_t *width,size_t *height)
+MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,ssize_t *y,
+  size_t *width,size_t *height)
 {
   GeometryInfo
     geometry_info;
@@ -1550,25 +1534,23 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
       */
       (void) ParseGeometry(geometry,&geometry_info);
       geometry_ratio=geometry_info.rho;
-      image_ratio=(double) stasis_width*MagickSafeReciprocal((double)
-        stasis_height);
+      image_ratio=(double) stasis_width*MagickSafeReciprocal((double) stasis_height);
       if (geometry_ratio >= image_ratio)
         {
           *width=stasis_width;
-          *height=CastDoubleToSizeT((double) (MagickSafeReciprocal(
-            geometry_ratio)*stasis_height*image_ratio)+0.5);
+          *height=CastDoubleToSizeT((double) (MagickSafeReciprocal(geometry_ratio)*stasis_height*
+            image_ratio)+0.5);
         }
       else
         {
-          *width=CastDoubleToSizeT(MagickSafeReciprocal(image_ratio)*
-            stasis_width*geometry_ratio+0.5);
+          *width=CastDoubleToSizeT(MagickSafeReciprocal(image_ratio)*stasis_width*geometry_ratio+
+            0.5);
           *height=stasis_height;
         }
       stasis_width=(*width);
       stasis_height=(*height);
     }
-  if (((flags & AspectValue) != 0) || ((*width == stasis_width) &&
-      (*height == stasis_height)))
+  if (((flags & AspectValue) != 0) || ((*width == stasis_width) && (*height == stasis_height)))
     {
       if ((flags & RhoValue) == 0)
         *width=stasis_width;
@@ -1613,10 +1595,8 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
                   (scale_factor < ((double) *height/(double) stasis_width)))
                 scale_factor=(double) *height/(double) stasis_width;
             }
-      *width=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_width+0.5),
-        1.0));
-      *height=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_height+0.5),
-        1.0));
+      *width=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_width+0.5),1.0));
+      *height=CastDoubleToSizeT(MagickMax(floor(scale_factor*stasis_height+0.5),1.0));
     }
   if ((flags & GreaterValue) != 0)
     {
@@ -1647,16 +1627,13 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
       (void) ParseGeometry(geometry,&geometry_info);
       area=geometry_info.rho+sqrt(MagickEpsilon);
       distance=sqrt((double) stasis_width*stasis_height);
-      scale.x=(double) stasis_width*MagickSafeReciprocal(distance*
-        MagickSafeReciprocal(sqrt(area)));
+      scale.x=(double) stasis_width*MagickSafeReciprocal(distance*MagickSafeReciprocal(sqrt(area)));
       scale.y=(double) stasis_height*MagickSafeReciprocal(distance*
         MagickSafeReciprocal(sqrt(area)));
       if ((scale.x < (double) *width) || (scale.y < (double) *height))
         {
-          *width=CastDoubleToSizeT((double) stasis_width*MagickSafeReciprocal(
-            distance*MagickSafeReciprocal(sqrt(area)))+0.5);
-          *height=CastDoubleToSizeT((double) stasis_height*MagickSafeReciprocal(
-            distance*MagickSafeReciprocal(sqrt(area)))+0.5);
+          *width=CastDoubleToSizeT(MagickMax(scale.x+0.5,1.0));
+          *height=CastDoubleToSizeT(MagickMax(scale.y+0.5,1.0));
         }
     }
   return(flags);
@@ -1673,30 +1650,29 @@ MagickExport MagickStatusType ParseMetaGeometry(const char *geometry,ssize_t *x,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParsePageGeometry() returns a region as defined by the geometry string with
-%  respect to the image page (canvas) dimensions.
+%  ParsePageGeometry() returns a region as defined by the geometry string with respect to the image
+%  page (canvas) dimensions.
 %
-%  WARNING: Percentage dimensions remain relative to the actual image
-%  dimensions, and not canvas dimensions.
+%  WARNING: Percentage dimensions remain relative to the actual image dimensions, and not canvas
+%  dimensions.
 %
 %  The format of the ParsePageGeometry method is:
 %
-%      MagickStatusType ParsePageGeometry(const Image *image,
-%        const char *geometry,RectangleInfo *region_info,
-%        ExceptionInfo *exception)
+%      MagickStatusType ParsePageGeometry(const Image *image,const char *geometry,
+%        RectangleInfo *region_info,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
 %    o geometry:  The geometry string (e.g. "100x100+10+10").
 %
-%    o region_info: the region as defined by the geometry string with
-%      respect to the image and its gravity.
+%    o region_info: the region as defined by the geometry string with respect to the image and its
+%      gravity.
 %
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickStatusType ParsePageGeometry(const Image *image,
-  const char *geometry,RectangleInfo *region_info,ExceptionInfo *exception)
+MagickExport MagickStatusType ParsePageGeometry(const Image *image,const char *geometry,
+  RectangleInfo *region_info,ExceptionInfo *exception)
 {
   MagickStatusType
     flags;
@@ -1711,8 +1687,8 @@ MagickExport MagickStatusType ParsePageGeometry(const Image *image,
   flags=ParseAbsoluteGeometry(geometry,region_info);
   if (flags == NoValue)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-        "InvalidGeometry","`%s'",geometry);
+      (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidGeometry","`%s'",
+        geometry);
       return(flags);
     }
   if ((flags & PercentValue) != 0)
@@ -1720,8 +1696,8 @@ MagickExport MagickStatusType ParsePageGeometry(const Image *image,
       region_info->width=image->columns;
       region_info->height=image->rows;
     }
-  flags=ParseMetaGeometry(geometry,&region_info->x,&region_info->y,
-    &region_info->width,&region_info->height);
+  flags=ParseMetaGeometry(geometry,&region_info->x,&region_info->y,&region_info->width,
+    &region_info->height);
   if ((((flags & WidthValue) != 0) || ((flags & HeightValue) != 0)) &&
       (((flags & PercentValue) != 0) || ((flags & SeparatorValue) == 0)))
     {
@@ -1744,18 +1720,16 @@ MagickExport MagickStatusType ParsePageGeometry(const Image *image,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseRegionGeometry() returns a region as defined by the geometry string
-%  with respect to the image dimensions and aspect ratio.
+%  ParseRegionGeometry() returns a region as defined by the geometry string with respect to the
+%  image dimensions and aspect ratio.
 %
-%  This is basically a wrapper around ParseMetaGeometry.  This is typically
-%  used to parse a geometry string to work out the final integer dimensions
-%  for image resizing.
+%  This is basically a wrapper around ParseMetaGeometry.  This is typically used to parse a geometry
+%  string to work out the final integer dimensions for image resizing.
 %
 %  The format of the ParseRegionGeometry method is:
 %
-%      MagickStatusType ParseRegionGeometry(const Image *image,
-%        const char *geometry,RectangleInfo *region_info,
-%        ExceptionInfo *exception)
+%      MagickStatusType ParseRegionGeometry(const Image *image,const char *geometry,
+%        RectangleInfo *region_info,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -1766,8 +1740,8 @@ MagickExport MagickStatusType ParsePageGeometry(const Image *image,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-MagickExport MagickStatusType ParseRegionGeometry(const Image *image,
-  const char *geometry,RectangleInfo *region_info,ExceptionInfo *exception)
+MagickExport MagickStatusType ParseRegionGeometry(const Image *image,const char *geometry,
+  RectangleInfo *region_info,ExceptionInfo *exception)
 {
   MagickStatusType
     flags;
@@ -1775,11 +1749,11 @@ MagickExport MagickStatusType ParseRegionGeometry(const Image *image,
   SetGeometry(image,region_info);
   if (geometry == (const char *) NULL)
     return(NoValue);
-  flags=ParseMetaGeometry(geometry,&region_info->x,&region_info->y,
-    &region_info->width,&region_info->height);
+  flags=ParseMetaGeometry(geometry,&region_info->x,&region_info->y,&region_info->width,
+    &region_info->height);
   if (flags == NoValue)
-    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,
-      "InvalidGeometry","`%s'",geometry);
+    (void) ThrowMagickException(exception,GetMagickModule(),OptionError,"InvalidGeometry","`%s'",
+      geometry);
   return(flags);
 }
 

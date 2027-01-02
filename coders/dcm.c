@@ -2933,6 +2933,9 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
     x;
 
   Quantum
+    blue,
+    green,
+    red,
     *q;
 
   ssize_t
@@ -3029,9 +3032,9 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
             index=(int) info->max_value-index;
           index=(int) ConstrainColormapIndex(image,(ssize_t) index,exception);
           SetPixelIndex(image,(Quantum) index,q);
-          pixel.red=(unsigned int) image->colormap[index].red;
-          pixel.green=(unsigned int) image->colormap[index].green;
-          pixel.blue=(unsigned int) image->colormap[index].blue;
+          red=(Quantum) image->colormap[index].red;
+          green=(Quantum) image->colormap[index].green;
+          blue=(Quantum) image->colormap[index].blue;
         }
       else
         {
@@ -3080,19 +3083,22 @@ static MagickBooleanType ReadDCMPixels(Image *image,DCMInfo *info,
           pixel.red&=info->mask;
           pixel.green&=info->mask;
           pixel.blue&=info->mask;
+          red=(Quantum) pixel.red;
+          green=(Quantum) pixel.green;
+          blue=(Quantum) pixel.blue;
           if (info->scale != (Quantum *) NULL)
             {
               if ((MagickSizeType) pixel.red <= GetQuantumRange(info->depth))
-                pixel.red=(unsigned int) info->scale[pixel.red];
+                red=info->scale[pixel.red];
               if ((MagickSizeType) pixel.green <= GetQuantumRange(info->depth))
-                pixel.green=(unsigned int) info->scale[pixel.green];
+                green=info->scale[pixel.green];
               if ((MagickSizeType) pixel.blue <= GetQuantumRange(info->depth))
-                pixel.blue=(unsigned int) info->scale[pixel.blue];
+                blue=info->scale[pixel.blue];
             }
         }
-      SetPixelRed(image,(Quantum) pixel.red,q);
-      SetPixelGreen(image,(Quantum) pixel.green,q);
-      SetPixelBlue(image,(Quantum) pixel.blue,q);
+      SetPixelRed(image,red,q);
+      SetPixelGreen(image,green,q);
+      SetPixelBlue(image,blue,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
     if (SyncAuthenticPixels(image,exception) == MagickFalse)

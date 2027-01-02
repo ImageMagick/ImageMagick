@@ -21,7 +21,7 @@
 echo "1..6"
 
 # RGB, alpha, and two meta channels.
-meta_source="xc:gray(10%) xc:gray(20%) xc:gray(30%) xc:gray(40%) xc:gray(50%) xc:gray(60%)"
+meta_source="xc:gray(10%) xc:gray(20%) xc:gray(30%) xc:gray(40%) xc:gray(128) xc:gray(60%)"
 ${MAGICK} -size 3x2 ${meta_source} -set colorspace sRGB -combine -depth 8 \
   meta_source.miff
 

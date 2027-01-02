@@ -721,6 +721,12 @@ static const Quantum *GetVirtualPixelStream(const Image *image,
   assert(image->signature == MagickCoreSignature);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
+  if (image->ping != MagickFalse)
+    {
+      (void) ThrowMagickException(exception,GetMagickModule(),StreamError,
+        "PixelCacheIsNotOpen","`%s'",image->filename);
+      return((const Quantum *) NULL);
+    }
   if ((x < 0) || (y < 0) || (columns == 0) || (rows == 0) ||
       (columns > image->columns) || (rows > image->rows) ||
       ((size_t) x > (image->columns-columns)) ||

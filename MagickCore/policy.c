@@ -137,8 +137,8 @@ typedef struct _PolicyMapInfo
 static const PolicyMapInfo
   PolicyMap[] =
   {
-    { UndefinedPolicyDomain, UndefinedPolicyRights, (const char *) NULL,
-      (const char *) NULL, (const char *) NULL }
+    { UndefinedPolicyDomain, UndefinedPolicyRights, (const char *) NULL, (const char *) NULL,
+      (const char *) NULL }
   };
 
 static LinkedListInfo
@@ -313,9 +313,8 @@ static LinkedListInfo *AcquirePolicyCache(const char *filename,ExceptionInfo *ex
     policy_info=(PolicyInfo *) AcquireMagickMemory(sizeof(*policy_info));
     if (policy_info == (PolicyInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'",
-          p->name == (char *) NULL ? "" : p->name);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->name == (char *) NULL ? "" : p->name);
         CatchException(exception);
         continue;
       }
@@ -415,8 +414,7 @@ static PolicyInfo *GetPolicyInfo(const char *name,ExceptionInfo *exception)
     if (*q != ':')
       continue;
     *q='\0';
-    parsed_domain=ParseCommandOption(MagickPolicyDomainOptions,
-      MagickTrue,policyname);
+    parsed_domain=ParseCommandOption(MagickPolicyDomainOptions,MagickTrue,policyname);
     if (parsed_domain >= 0)
       domain=(PolicyDomain) parsed_domain;
     (void) memmove(policyname,q+1,strlen(q+1)+1);
@@ -501,8 +499,7 @@ MagickExport const PolicyInfo **GetPolicyInfoList(const char *pattern,
     return((const PolicyInfo **) NULL);
   LockSemaphoreInfo(policy_semaphore);
   capacity=(size_t) GetNumberOfElementsInLinkedList(policy_cache)+1UL;
-  policies=(const PolicyInfo **) AcquireQuantumMemory(capacity,
-    sizeof(*policies));
+  policies=(const PolicyInfo **) AcquireQuantumMemory(capacity,sizeof(*policies));
   if (policies == (const PolicyInfo **) NULL)
     {
       UnlockSemaphoreInfo(policy_semaphore);
@@ -816,8 +813,7 @@ MagickExport MagickBooleanType IsPathAuthorized(const PolicyRights rights,
 
   if (path == (const char *) NULL)
     return(MagickFalse);
-  symlink_follow_allowed=IsRightsAuthorizedByName(
-    SystemPolicyDomain,"symlink",rights,"follow");
+  symlink_follow_allowed=IsRightsAuthorizedByName(SystemPolicyDomain,"symlink",rights,"follow");
   status=IsRightsAuthorized(PathPolicyDomain,rights,path);
   if ((status != MagickFalse) && (symlink_follow_allowed == MagickFalse))
     {
@@ -952,9 +948,8 @@ static inline MagickBooleanType IsPolicyRightsGranted(const PolicyRights request
   return(MagickTrue);
 }
 
-MagickExport MagickBooleanType IsRightsAuthorizedByName(
-  const PolicyDomain domain,const char *name,const PolicyRights rights,
-  const char *pattern)
+MagickExport MagickBooleanType IsRightsAuthorizedByName(const PolicyDomain domain,const char *name,
+  const PolicyRights rights,const char *pattern)
 {
   char
     *canonical_directory = (char *) NULL,
@@ -1037,8 +1032,7 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
           */
           GetPathComponent(pattern,CanonicalPath,given_path);
           if (IsPolicyPathSeparator(*given_path) != MagickFalse)
-            (void) CopyMagickString(directory,DirectorySeparator,
-              MagickPathExtent);
+            (void) CopyMagickString(directory,DirectorySeparator,MagickPathExtent);
           else
             (void) CopyMagickString(directory,".",MagickPathExtent);
         }
@@ -1162,8 +1156,8 @@ MagickExport MagickBooleanType IsRightsAuthorizedByName(
   if (canonical_path != (char *) NULL)
     canonical_path=DestroyString(canonical_path);
   if ((GetLogEventMask() & PolicyEvent) != 0)
-    (void) LogMagickEvent(PolicyEvent,GetMagickModule(),"  authorized: %s",
-      status == MagickFalse ? "false" : "true");
+    (void) LogMagickEvent(PolicyEvent,GetMagickModule(),"  authorized: %s",status == MagickFalse ?
+      "false" : "true");
   return(status);
 }
 
@@ -1256,8 +1250,7 @@ MagickExport MagickBooleanType ListPolicyInfo(FILE *file,ExceptionInfo *exceptio
           (void) FormatLocaleFile(file,"Execute ");
         (void) FormatLocaleFile(file,"\n");
         if (policy_info[i]->pattern != (char *) NULL)
-          (void) FormatLocaleFile(file,"    pattern: %s\n",
-            policy_info[i]->pattern);
+          (void) FormatLocaleFile(file,"    pattern: %s\n",policy_info[i]->pattern);
       }
   }
   policy_info=(const PolicyInfo **) RelinquishMagickMemory((void *) policy_info);
@@ -1361,7 +1354,14 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
       }
     (void) GetNextToken(q,&q,extent,token);
     if (*token == '\0')
-      break;
+      {
+        /*
+          An empty quoted string (e.g. xmlns="") is not the end of the policies.
+        */
+        if (*q == '\0')
+          break;
+        continue;
+      }
     (void) CopyMagickString(keyword,token,MagickPathExtent);
     if (LocaleNCompare(keyword,"<!DOCTYPE",9) == 0)
       {
@@ -1380,9 +1380,11 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
     if (LocaleCompare(keyword,"<include") == 0)
       {
         /*
-          Include element.
+          Include element: stop at the end of the start tag, so the policies
+          that follow <include file="..."></include> are not skipped.
         */
-        while (((*token != '/') || (*(token+1) != '>')) && (*q != '\0'))
+        while ((LocaleCompare(token,"/>") != 0) && (LocaleCompare(token,">") != 0) &&
+               (*q != '\0'))
         {
           (void) CopyMagickString(keyword,token,MagickPathExtent);
           (void) GetNextToken(q,&q,extent,token);
@@ -1429,6 +1431,7 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
                     break;
                 }
             }
+          *token='\0';  /* an attribute value does not end the tag */
         }
         if (status == MagickFalse)
           break;
@@ -1437,10 +1440,11 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
     if (LocaleCompare(keyword,"<policy") == 0)
       {
         /*
-          Policy element (replace any unclosed prior element to prevent leak).
+          Policy element.  Fail closed if the prior element is not closed: it
+          may deny rights.
         */
         if (policy_info != (PolicyInfo *) NULL)
-          policy_info=(PolicyInfo *) DestroyPolicyElement(policy_info);
+          break;
         policy_info=(PolicyInfo *) AcquireCriticalMemory(sizeof(*policy_info));
         (void) memset(policy_info,0,sizeof(*policy_info));
         policy_info->path=AcquirePolicyString(filename,1);
@@ -1450,14 +1454,15 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
       }
     if (policy_info == (PolicyInfo *) NULL)
       continue;
-    if ((LocaleCompare(keyword,"/>") == 0) || (LocaleCompare(keyword,"</policy>") == 0))
+    if ((LocaleCompare(keyword,"/>") == 0) || (LocaleCompare(keyword,"</policy>") == 0) ||
+        (LocaleCompare(keyword,"</policy") == 0))
       {
         status=AppendValueToLinkedList(cache,policy_info);
         if (status == MagickFalse)
           {
             (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
-              "MemoryAllocationFailed","`%s'",
-              policy_info->name == (char *) NULL ? "" : policy_info->name);
+              "MemoryAllocationFailed","`%s'",policy_info->name == (char *) NULL ?
+              "" : policy_info->name);
             policy_info=(PolicyInfo *) DestroyPolicyElement(policy_info);
           }
         policy_info=(PolicyInfo *) NULL;
@@ -1565,7 +1570,15 @@ static MagickBooleanType LoadPolicyCache(LinkedListInfo *cache,const char *polic
       break;
   }
   if (policy_info != (PolicyInfo *) NULL)
-    (void) DestroyPolicyElement(policy_info);
+    {
+      if (status != MagickFalse)
+        {
+          (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+            "UnterminatedPolicyElement","`%s'",filename);
+          status=MagickFalse;
+        }
+      policy_info=(PolicyInfo *) DestroyPolicyElement(policy_info);
+    }
   token=(char *) RelinquishMagickMemory(token);
   return(status);
 }

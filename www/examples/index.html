@@ -7,13 +7,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ImageMagick | Examples of ImageMagick Usage</title>
-  <meta name="description" content="Discover practical ImageMagick command‑line examples for converting, editing, composing, and transforming images. Learn real‑world usage patterns with scripts and demonstrations covering formats, effects, and automation.">
+  <title>ImageMagick | ImageMagick Showcase</title>
+  <meta name="description" content="Explore 75+ ImageMagick operations, shown mostly on one photo of a fishing boat, each with the command that made it. Browse examples of resizing, distortion, color, contrast, noise removal, artistic effects, and more.">
   <link rel="canonical" href="index.html">
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -264,8 +264,8 @@
   </style>
 
   <!-- Open Graph -->
-  <meta property="og:title" content="ImageMagick | Examples of ImageMagick Usage">
-  <meta property="og:description" content="Discover practical ImageMagick command‑line examples for converting, editing, composing, and transforming images. Learn real‑world usage patterns with scripts and demonstrations covering formats, effects, and automation.">
+  <meta property="og:title" content="ImageMagick | ImageMagick Showcase">
+  <meta property="og:description" content="Explore 75+ ImageMagick operations, shown mostly on one photo of a fishing boat, each with the command that made it. Browse examples of resizing, distortion, color, contrast, noise removal, artistic effects, and more.">
   <meta property="og:image" content="../image/logo.png">
   <meta property="og:url" content="index.html">
   <meta property="og:type" content="website">
@@ -278,10 +278,10 @@
     "name": "ImageMagick",
     "url": "https://imagemagick.org/examples/",
     "image": "https://imagemagick.org/image/logo.png",
-    "description": "Discover practical ImageMagick command‑line examples for converting, editing, composing, and transforming images. Learn real‑world usage patterns with scripts and demonstrations covering formats, effects, and automation.",
+    "description": "Explore 75+ ImageMagick operations, shown mostly on one photo of a fishing boat, each with the command that made it. Browse examples of resizing, distortion, color, contrast, noise removal, artistic effects, and more.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,11 +370,11 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
-          <h1 class="display-5 fw-bold mb-3">Examples of ImageMagick Usage</h1>
-          <p class="lead text-light opacity-75 mb-4 fs-6">Discover practical ImageMagick command‑line examples for converting, editing, composing, and transforming images. Learn real‑world usage patterns with scripts and demonstrations covering formats, effects, and automation.</p>
+          <h1 class="display-5 fw-bold mb-3">ImageMagick Showcase</h1>
+          <p class="lead text-light opacity-75 mb-4 fs-6">Explore 75+ ImageMagick operations, shown mostly on one photo of a fishing boat, each with the command that made it. Browse examples of resizing, distortion, color, contrast, noise removal, artistic effects, and more.</p>
           <div class="d-flex flex-wrap gap-2">
             <a href="../download/index.html" class="btn btn-im-primary px-4 py-2 fw-semibold d-flex align-items-center gap-2 shadow">
               <i class="bi bi-download"></i> Get ImageMagick
@@ -414,32 +414,948 @@
       <div class="row g-5">
         <!-- Main Column -->
         <div class="col-lg-8 im-main-content">
-          <div class="container py-4">
-  <!-- Lead Section -->
-  <div class="row mb-4">
-    <div class="col-lg-10 mx-auto text-center">
-      <p class="lead text-body-secondary fs-5">
-        These examples of ImageMagick usage illustrate what you can do with an image from the command line, a program interface, or script. You can generate this image yourself with this <a href="../perl-magick/index.html" class="text-decoration-none fw-semibold">PerlMagick</a> script, <a href="https://imagemagick.org/source/examples.pl" class="text-decoration-none fw-semibold">examples.pl</a>.
-      </p>
+          <style>
+  .sc-img { display: block; width: 100%; height: auto;  background: var(--bs-tertiary-bg); }
+  .sc-code { display: block; margin: .35rem 0 .85rem; font-size: .8rem; line-height: 1.5; color: var(--bs-secondary-color); overflow-wrap: anywhere; font-variant-ligatures: none; }
+  @media (min-width: 768px) { .sc-code span { white-space: nowrap; } }
+  .sc-copy, .sc-nav a { --bs-btn-color: var(--bs-body-color); --bs-btn-border-color: var(--bs-border-color); }
+  .sc-note { font-size: .8rem; color: var(--bs-secondary-color); }
+  .sc-cmd { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; font-variant-ligatures: none; }
+  .sc-section h2, .sc-item { scroll-margin-top: 5.5rem; }
+</style>
+
+<div class="container py-4">
+  <!-- How it works -->
+  <img class="img-fluid rounded w-100" src="../image/showcase/boat.jpg" alt="The original picture: a red and yellow wooden fishing boat moored on calm blue-green water, with small boats along the quay behind it" width="720" height="480">
+  <h2 class="h4">One boat, 75+ operations</h2>
+  <p><a href="../image/showcase/boat.jpg" download>Download boat.jpg</a>, then copy any command below and run it in the same folder. For example:</p>
+  <pre class="p-3 mb-3 rounded text-body-secondary bg-body-tertiary sc-cmd"><samp>$ magick boat.jpg -charcoal 1 charcoal.png</samp></pre>
+  <p>To use your own image, replace <code>boat.jpg</code> with its filename. Each name links to the option's documentation.</p>
+
+  <!-- Problem pictures -->
+  <h3 class="h5">Two pictures with something to fix</h3>
+  <p>Denoising and contrast operations need a flawed picture to work on, so those examples start from one of these. Download them, or make them yourself.</p>
+  <div class="row row-cols-1 row-cols-sm-2 g-3 mb-4">
+    <div class="col">
+      <img class="img-fluid rounded" src="../image/showcase/noisy.jpg" alt="The boat covered in speckled noise" width="720" height="480" loading="lazy">
+      <a class="d-inline-block mt-2 fw-semibold" href="../image/showcase/noisy.jpg" download>Download noisy.jpg</a>
+      <code class="sc-code">magick boat.jpg -seed 5 -attenuate 2 +noise Gaussian noisy.jpg</code>
+    </div>
+    <div class="col">
+      <img class="img-fluid rounded" src="../image/showcase/faded.jpg" alt="The boat looking washed out and gray" width="720" height="480" loading="lazy">
+      <a class="d-inline-block mt-2 fw-semibold" href="../image/showcase/faded.jpg" download>Download faded.jpg</a>
+      <code class="sc-code">magick boat.jpg +level 25%,65% faded.jpg</code>
     </div>
   </div>
 
-  <!-- Examples Showcase Card -->
-  <div class="row justify-content-center">
-    <div class="col-lg-10">
-      <div class="card im-card p-3 shadow-sm text-center bg-body-tertiary">
-        <div class="card-body">
-          <a href="https://imagemagick.org/image/examples.jpg" target="_blank" rel="noopener">
-            <img class="img-fluid img-thumbnail rounded shadow-sm" src="https://imagemagick.org/image/examples.jpg" alt="ImageMagick Examples Showcase" width="734" height="2972" name="imagemagick-examples" />
-          </a>
-          <p class="small text-body-secondary mt-3 mb-0">
-            Click on the image to view the full-resolution showcase of ImageMagick capabilities.
-          </p>
-        </div>
+  <!-- Find an operation -->
+  <div class="mb-3" id="sc-find" hidden>
+    <label class="visually-hidden" for="sc-filter">Filter operations</label>
+    <input type="search" class="form-control" id="sc-filter" placeholder="Filter operations (e.g., blur, threshold)..." autocomplete="off">
+    <p class="small text-body-secondary mt-2 mb-0" id="sc-status" role="status"></p>
+  </div>
+  <nav class="sc-nav d-flex flex-wrap gap-2" aria-label="Showcase sections">
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-resize-and-crop">Resize and crop</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-rotate-and-distort">Rotate and distort</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-color">Color</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-tone-and-contrast">Tone and contrast</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-blur-and-sharpen">Blur and sharpen</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-noise">Noise</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-artistic-effects">Artistic effects</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-edges-thresholds-and-shape">Edges, thresholds and shape</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-borders-text-and-overlays">Borders, text and overlays</a>
+    <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#s-images-from-scratch">Images from scratch</a>
+  </nav>
+
+  <section class="sc-section" aria-labelledby="s-resize-and-crop">
+    <h2 class="h4" id="s-resize-and-crop">Resize and crop</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="resize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/resize.webp" alt="Resize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#resize">Resize</a>
+            <code class="sc-code"><span>-resize</span> 60%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -resize 60% resize.png" aria-label="Copy the Resize command">Copy command</button>
+          </figcaption>
+        </figure>
       </div>
+      <div class="col sc-item" id="adaptive-resize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/adaptive-resize.webp" alt="Adaptive Resize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#adaptive-resize">Adaptive Resize</a>
+            <code class="sc-code"><span>-adaptive-resize</span> 60%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -adaptive-resize 60% adaptive-resize.png" aria-label="Copy the Adaptive Resize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="sample">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/sample.webp" alt="Sample example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#sample">Sample</a>
+            <code class="sc-code"><span>-sample</span> 60%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -sample 60% sample.png" aria-label="Copy the Sample command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="scale">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/scale.webp" alt="Scale example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#scale">Scale</a>
+            <code class="sc-code"><span>-scale</span> 5% <span>-scale</span> 2000%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -scale 5% -scale 2000% scale.png" aria-label="Copy the Scale command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="crop">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/crop.webp" alt="Crop example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#crop">Crop</a>
+            <code class="sc-code"><span>-crop</span> 300x300+150+130 <span>+repage</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -crop 300x300+150+130 +repage crop.png" aria-label="Copy the Crop command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="shave">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/shave.webp" alt="Shave example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#shave">Shave</a>
+            <code class="sc-code"><span>-shave</span> 110x60</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -shave 110x60 shave.png" aria-label="Copy the Shave command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-rotate-and-distort">
+    <h2 class="h4" id="s-rotate-and-distort">Rotate and distort</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="flip">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/flip.webp" alt="Flip example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#flip">Flip</a>
+            <code class="sc-code"><span>-flip</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -flip flip.png" aria-label="Copy the Flip command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="flop">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/flop.webp" alt="Flop example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#flop">Flop</a>
+            <code class="sc-code"><span>-flop</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -flop flop.png" aria-label="Copy the Flop command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="rotate">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/rotate.webp" alt="Rotate example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#rotate">Rotate</a>
+            <code class="sc-code"><span>-background</span> none <span>-rotate</span> 30</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -background none -rotate 30 rotate.png" aria-label="Copy the Rotate command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="shear">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/shear.webp" alt="Shear example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#shear">Shear</a>
+            <code class="sc-code"><span>-alpha</span> set <span>-background</span> none <span>-shear</span> 20x10</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -alpha set -background none -shear 20x10 shear.png" aria-label="Copy the Shear command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="roll">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/roll.webp" alt="Roll example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#roll">Roll</a>
+            <code class="sc-code"><span>-roll</span> +240+160</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -roll +240+160 roll.png" aria-label="Copy the Roll command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="distort">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/distort.webp" alt="Distort example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#distort">Distort</a>
+            <code class="sc-code"><span>-virtual-pixel</span> none <span>-distort</span> Arc 60</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -virtual-pixel none -distort Arc 60 distort.png" aria-label="Copy the Distort command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="swirl">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/swirl.webp" alt="Swirl example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#swirl">Swirl</a>
+            <code class="sc-code"><span>-swirl</span> 180</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -swirl 180 swirl.png" aria-label="Copy the Swirl command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="implode">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/implode.webp" alt="Implode example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#implode">Implode</a>
+            <code class="sc-code"><span>-implode</span> 0.5</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -implode 0.5 implode.png" aria-label="Copy the Implode command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="explode">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/explode.webp" alt="Explode example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#implode">Explode</a>
+            <code class="sc-code"><span>-implode</span> -1</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -implode -1 explode.png" aria-label="Copy the Explode command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="wave">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/wave.webp" alt="Wave example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#wave">Wave</a>
+            <code class="sc-code"><span>-background</span> none <span>-wave</span> 25x240</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -background none -wave 25x240 wave.png" aria-label="Copy the Wave command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-color">
+    <h2 class="h4" id="s-color">Color</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="grayscale">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/grayscale.webp" alt="Grayscale example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#grayscale">Grayscale</a>
+            <code class="sc-code"><span>-grayscale</span> Rec709Luma</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -grayscale Rec709Luma grayscale.png" aria-label="Copy the Grayscale command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="monochrome">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/monochrome.webp" alt="Monochrome example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#monochrome">Monochrome</a>
+            <code class="sc-code"><span>-monochrome</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -monochrome monochrome.png" aria-label="Copy the Monochrome command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="negate">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/negate.webp" alt="Negate example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#negate">Negate</a>
+            <code class="sc-code"><span>-negate</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -negate negate.png" aria-label="Copy the Negate command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="tint">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/tint.webp" alt="Tint example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#tint">Tint</a>
+            <code class="sc-code"><span>-fill</span> gold <span>-tint</span> 100</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -fill gold -tint 100 tint.png" aria-label="Copy the Tint command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="modulate">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/modulate.webp" alt="Modulate example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#modulate">Modulate</a>
+            <code class="sc-code"><span>-modulate</span> 100,130,40</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -modulate 100,130,40 modulate.png" aria-label="Copy the Modulate command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="colorspace">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/colorspace.webp" alt="Colorspace example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#colorspace">Colorspace</a>
+            <code class="sc-code"><span>-colorspace</span> Lab <span>-set</span> colorspace sRGB</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -colorspace Lab -set colorspace sRGB colorspace.png" aria-label="Copy the Colorspace command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="color-matrix">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/color-matrix.webp" alt="Color Matrix example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#color-matrix">Color Matrix</a>
+            <code class="sc-code"><span>-color-matrix</span> &quot;0 0 1 0 1 0 1 0 0&quot;</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -color-matrix &quot;0 0 1  0 1 0  1 0 0&quot; color-matrix.png" aria-label="Copy the Color Matrix command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="channel">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/channel.webp" alt="Channel example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#channel">Channel</a>
+            <code class="sc-code"><span>-channel</span> R <span>-separate</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -channel R -separate channel.png" aria-label="Copy the Channel command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="solarize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/solarize.webp" alt="Solarize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#solarize">Solarize</a>
+            <code class="sc-code"><span>-solarize</span> 30%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -solarize 30% solarize.png" aria-label="Copy the Solarize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="posterize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/posterize.webp" alt="Posterize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#posterize">Posterize</a>
+            <code class="sc-code"><span>+dither</span> <span>-posterize</span> 3</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg +dither -posterize 3 posterize.png" aria-label="Copy the Posterize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="quantize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/quantize.webp" alt="Quantize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#colors">Quantize</a>
+            <code class="sc-code"><span>+dither</span> <span>-colors</span> 12</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg +dither -colors 12 quantize.png" aria-label="Copy the Quantize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="segment">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/segment.webp" alt="Segment example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#segment">Segment</a>
+            <code class="sc-code"><span>-colorspace</span> Lab <span>-segment</span> 1x1 <span>-colorspace</span> sRGB</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -colorspace Lab -segment 1x1 -colorspace sRGB segment.png" aria-label="Copy the Segment command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-tone-and-contrast">
+    <h2 class="h4" id="s-tone-and-contrast">Tone and contrast</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="auto-level">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/auto-level.webp" alt="Auto Level example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#auto-level">Auto Level</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-auto-level</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -auto-level auto-level.png" aria-label="Copy the Auto Level command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="normalize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/normalize.webp" alt="Normalize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#normalize">Normalize</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-normalize</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -normalize normalize.png" aria-label="Copy the Normalize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="level">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/level.webp" alt="Level example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#level">Level</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-level</span> 25%,65%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -level 25%,65% level.png" aria-label="Copy the Level command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="linear-stretch">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/linear-stretch.webp" alt="Linear Stretch example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#linear-stretch">Linear Stretch</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-linear-stretch</span> 2%x2%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -linear-stretch 2%x2% linear-stretch.png" aria-label="Copy the Linear Stretch command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="contrast-stretch">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/contrast-stretch.webp" alt="Contrast Stretch example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#contrast-stretch">Contrast Stretch</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-contrast-stretch</span> 2%x4%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -contrast-stretch 2%x4% contrast-stretch.png" aria-label="Copy the Contrast Stretch command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="contrast">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/contrast.webp" alt="Contrast example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#brightness-contrast">Contrast</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-brightness-contrast</span> 0x50</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -brightness-contrast 0x50 contrast.png" aria-label="Copy the Contrast command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="sigmoidal-contrast">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/sigmoidal-contrast.webp" alt="Sigmoidal Contrast example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#sigmoidal-contrast">Sigmoidal Contrast</a>
+            <span class="sc-note">Starts from faded.jpg</span>
+            <code class="sc-code"><span>-sigmoidal-contrast</span> 12x45%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick faded.jpg -sigmoidal-contrast 12x45% sigmoidal-contrast.png" aria-label="Copy the Sigmoidal Contrast command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="gamma">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/gamma.webp" alt="Gamma example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#gamma">Gamma</a>
+            <code class="sc-code"><span>-gamma</span> 2</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -gamma 2 gamma.png" aria-label="Copy the Gamma command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="auto-gamma">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/auto-gamma.webp" alt="Auto Gamma example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#auto-gamma">Auto Gamma</a>
+            <code class="sc-code"><span>-auto-gamma</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -auto-gamma auto-gamma.png" aria-label="Copy the Auto Gamma command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="equalize">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/equalize.webp" alt="Equalize example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#equalize">Equalize</a>
+            <code class="sc-code"><span>-equalize</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -equalize equalize.png" aria-label="Copy the Equalize command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="retinex">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/retinex.webp" alt="Retinex example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#retinex">Retinex</a>
+            <span class="sc-note">Needs 7.1.2-40 or later</span>
+            <code class="sc-code"><span>-retinex</span> 1x1+240+3</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -retinex 1x1+240+3 retinex.png" aria-label="Copy the Retinex command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-blur-and-sharpen">
+    <h2 class="h4" id="s-blur-and-sharpen">Blur and sharpen</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="blur">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/blur.webp" alt="Blur example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#blur">Blur</a>
+            <code class="sc-code"><span>-blur</span> 0x8</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -blur 0x8 blur.png" aria-label="Copy the Blur command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="gaussian-blur">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/gaussian-blur.webp" alt="Gaussian Blur example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#gaussian-blur">Gaussian Blur</a>
+            <code class="sc-code"><span>-gaussian-blur</span> 0x5</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -gaussian-blur 0x5 gaussian-blur.png" aria-label="Copy the Gaussian Blur command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="adaptive-blur">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/adaptive-blur.webp" alt="Adaptive Blur example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#adaptive-blur">Adaptive Blur</a>
+            <code class="sc-code"><span>-adaptive-blur</span> 0x8</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -adaptive-blur 0x8 adaptive-blur.png" aria-label="Copy the Adaptive Blur command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="motion-blur">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/motion-blur.webp" alt="Motion Blur example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#motion-blur">Motion Blur</a>
+            <code class="sc-code"><span>-motion-blur</span> 0x20+45</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -motion-blur 0x20+45 motion-blur.png" aria-label="Copy the Motion Blur command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="rotational-blur">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/rotational-blur.webp" alt="Rotational Blur example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#rotational-blur">Rotational Blur</a>
+            <code class="sc-code"><span>-rotational-blur</span> 12</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -rotational-blur 12 rotational-blur.png" aria-label="Copy the Rotational Blur command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="sharpen">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/sharpen.webp" alt="Sharpen example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#sharpen">Sharpen</a>
+            <code class="sc-code"><span>-sharpen</span> 0x6</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -sharpen 0x6 sharpen.png" aria-label="Copy the Sharpen command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="adaptive-sharpen">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/adaptive-sharpen.webp" alt="Adaptive Sharpen example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#adaptive-sharpen">Adaptive Sharpen</a>
+            <code class="sc-code"><span>-adaptive-sharpen</span> 0x6</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -adaptive-sharpen 0x6 adaptive-sharpen.png" aria-label="Copy the Adaptive Sharpen command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="unsharp-mask">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/unsharp-mask.webp" alt="Unsharp Mask example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#unsharp">Unsharp Mask</a>
+            <code class="sc-code"><span>-unsharp</span> 0x6+3+0</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -unsharp 0x6+3+0 unsharp-mask.png" aria-label="Copy the Unsharp Mask command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="convolve">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/convolve.webp" alt="Convolve example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#convolve">Convolve</a>
+            <code class="sc-code"><span>-convolve</span> &quot;-1,-1,-1 -1,9,-1 -1,-1,-1&quot;</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -convolve &quot;-1,-1,-1 -1,9,-1 -1,-1,-1&quot; convolve.png" aria-label="Copy the Convolve command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-noise">
+    <h2 class="h4" id="s-noise">Noise</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="add-noise">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/add-noise.webp" alt="Add Noise example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#noise">Add Noise</a>
+            <code class="sc-code"><span>-attenuate</span> 2 <span>+noise</span> Laplacian</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -attenuate 2 +noise Laplacian add-noise.png" aria-label="Copy the Add Noise command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="despeckle">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/despeckle.webp" alt="Despeckle example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#despeckle">Despeckle</a>
+            <span class="sc-note">Starts from noisy.jpg</span>
+            <code class="sc-code"><span>-despeckle</span> <span>-despeckle</span> <span>-despeckle</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick noisy.jpg -despeckle -despeckle -despeckle despeckle.png" aria-label="Copy the Despeckle command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="median-filter">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/median-filter.webp" alt="Median Filter example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#statistic">Median Filter</a>
+            <span class="sc-note">Starts from noisy.jpg</span>
+            <code class="sc-code"><span>-statistic</span> Median 9x9</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick noisy.jpg -statistic Median 9x9 median-filter.png" aria-label="Copy the Median Filter command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="mode">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/mode.webp" alt="Mode example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#statistic">Mode</a>
+            <code class="sc-code"><span>-statistic</span> Mode 9x9</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -statistic Mode 9x9 mode.png" aria-label="Copy the Mode command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="reduce-noise">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/reduce-noise.webp" alt="Reduce Noise example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#statistic">Reduce Noise</a>
+            <span class="sc-note">Starts from noisy.jpg</span>
+            <code class="sc-code"><span>-statistic</span> Nonpeak 9x9</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick noisy.jpg -statistic Nonpeak 9x9 reduce-noise.png" aria-label="Copy the Reduce Noise command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="wavelet-denoise">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/wavelet-denoise.webp" alt="Wavelet Denoise example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#wavelet-denoise">Wavelet Denoise</a>
+            <span class="sc-note">Starts from noisy.jpg</span>
+            <code class="sc-code"><span>-wavelet-denoise</span> 25%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick noisy.jpg -wavelet-denoise 25% wavelet-denoise.png" aria-label="Copy the Wavelet Denoise command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="kuwahara">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/kuwahara.webp" alt="Kuwahara example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#kuwahara">Kuwahara</a>
+            <span class="sc-note">Starts from noisy.jpg</span>
+            <code class="sc-code"><span>-kuwahara</span> 5</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick noisy.jpg -kuwahara 5 kuwahara.png" aria-label="Copy the Kuwahara command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-artistic-effects">
+    <h2 class="h4" id="s-artistic-effects">Artistic effects</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="charcoal">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/charcoal.webp" alt="Charcoal example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#charcoal">Charcoal</a>
+            <code class="sc-code"><span>-charcoal</span> 1</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -charcoal 1 charcoal.png" aria-label="Copy the Charcoal command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="sketch">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/sketch.webp" alt="Sketch example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#sketch">Sketch</a>
+            <code class="sc-code"><span>-colorspace</span> Gray <span>-sketch</span> 0x20+120</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -colorspace Gray -sketch 0x20+120 sketch.png" aria-label="Copy the Sketch command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="oil-paint">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/oil-paint.webp" alt="Oil Paint example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#paint">Oil Paint</a>
+            <code class="sc-code"><span>-paint</span> 9</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -paint 9 oil-paint.png" aria-label="Copy the Oil Paint command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="emboss">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/emboss.webp" alt="Emboss example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#emboss">Emboss</a>
+            <code class="sc-code"><span>-emboss</span> 0x2</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -emboss 0x2 emboss.png" aria-label="Copy the Emboss command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="shade">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/shade.webp" alt="Shade example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#shade">Shade</a>
+            <code class="sc-code"><span>-shade</span> 120x30</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -shade 120x30 shade.png" aria-label="Copy the Shade command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="spread">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/spread.webp" alt="Spread example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#spread">Spread</a>
+            <code class="sc-code"><span>-spread</span> 12</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -spread 12 spread.png" aria-label="Copy the Spread command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="vignette">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/vignette.webp" alt="Vignette example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#vignette">Vignette</a>
+            <code class="sc-code"><span>-background</span> white <span>-vignette</span> 0x40</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -background white -vignette 0x40 vignette.png" aria-label="Copy the Vignette command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="polaroid">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/polaroid.webp" alt="Polaroid example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#polaroid">Polaroid</a>
+            <code class="sc-code"><span>-caption</span> Magick <span>-gravity</span> center <span>-background</span> none <span>-polaroid</span> -5</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -caption Magick -gravity center -background none -polaroid -5 polaroid.png" aria-label="Copy the Polaroid command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="fx">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/fx.webp" alt="Fx example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#fx">Fx</a>
+            <code class="sc-code"><span>-fx</span> &quot;u*(1+0.5*sin(i/12))&quot;</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -fx &quot;u*(1+0.5*sin(i/12))&quot; fx.png" aria-label="Copy the Fx command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="encipher">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/encipher.webp" alt="Encipher example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#encipher">Encipher</a>
+            <code class="sc-code"><span>-encipher</span> key.txt</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="echo Magick &gt; key.txt &amp;&amp; magick boat.jpg -encipher key.txt encipher.png" aria-label="Copy the Encipher command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-edges-thresholds-and-shape">
+    <h2 class="h4" id="s-edges-thresholds-and-shape">Edges, thresholds and shape</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="detect-edges">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/detect-edges.webp" alt="Detect Edges example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#edge">Detect Edges</a>
+            <code class="sc-code"><span>-edge</span> 2</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -edge 2 detect-edges.png" aria-label="Copy the Detect Edges command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="auto-threshold">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/auto-threshold.webp" alt="Auto Threshold example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#auto-threshold">Auto Threshold</a>
+            <code class="sc-code"><span>-auto-threshold</span> Otsu</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -auto-threshold Otsu auto-threshold.png" aria-label="Copy the Auto Threshold command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="adaptive-threshold">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/adaptive-threshold.webp" alt="Adaptive Threshold example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#lat">Adaptive Threshold</a>
+            <code class="sc-code"><span>-colorspace</span> Gray <span>-lat</span> 25x25+3%</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -colorspace Gray -lat 25x25+3% adaptive-threshold.png" aria-label="Copy the Adaptive Threshold command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="morphology">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/morphology.webp" alt="Morphology example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#morphology">Morphology</a>
+            <code class="sc-code"><span>-morphology</span> Dilate Diamond:6</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -morphology Dilate Diamond:6 morphology.png" aria-label="Copy the Morphology command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-borders-text-and-overlays">
+    <h2 class="h4" id="s-borders-text-and-overlays">Borders, text and overlays</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="border">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/border.webp" alt="Border example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#border">Border</a>
+            <code class="sc-code"><span>-bordercolor</span> gold <span>-border</span> 24</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -bordercolor gold -border 24 border.png" aria-label="Copy the Border command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="frame">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/frame.webp" alt="Frame example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#frame">Frame</a>
+            <code class="sc-code"><span>-mattecolor</span> gray <span>-frame</span> 40x40+10+10</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -mattecolor gray -frame 40x40+10+10 frame.png" aria-label="Copy the Frame command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="raise">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/raise.webp" alt="Raise example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#raise">Raise</a>
+            <code class="sc-code"><span>-raise</span> 30</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -raise 30 raise.png" aria-label="Copy the Raise command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="annotate">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/annotate.webp" alt="Annotate example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#annotate">Annotate</a>
+            <code class="sc-code"><span>-gravity</span> southeast <span>-fill</span> white <span>-pointsize</span> 90 <span>-annotate</span> +20+0 Magick</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -gravity southeast -fill white -pointsize 90 -annotate +20+0 Magick annotate.png" aria-label="Copy the Annotate command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="draw">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/draw.webp" alt="Draw example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#draw">Draw</a>
+            <code class="sc-code"><span>-fill</span> none <span>-stroke</span> gold <span>-strokewidth</span> 6 <span>-draw</span> &quot;circle 264,323 264,275&quot;</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg -fill none -stroke gold -strokewidth 6 -draw &quot;circle 264,323 264,275&quot; draw.png" aria-label="Copy the Draw command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="composite">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/composite.webp" alt="Composite example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#composite">Composite</a>
+            <code class="sc-code">wizard: <span>-geometry</span> x180+565+20 <span>-composite</span></code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick boat.jpg wizard: -geometry x180+565+20 -composite composite.png" aria-label="Copy the Composite command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section" aria-labelledby="s-images-from-scratch">
+    <h2 class="h4" id="s-images-from-scratch">Images from scratch</h2>
+    <div class="row row-cols-2 row-cols-md-3 g-3">
+      <div class="col sc-item" id="gradient">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/gradient.webp" alt="Gradient example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#size">Gradient</a>
+            <code class="sc-code">gradient:dodgerblue-gold</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick -size 720x480 gradient:dodgerblue-gold gradient.png" aria-label="Copy the Gradient command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="col sc-item" id="plasma">
+        <figure class="card im-card h-100 mb-0 overflow-hidden">
+          <img class="sc-img" src="../image/showcase/plasma.webp" alt="Plasma example" width="480" height="320" loading="lazy">
+          <figcaption class="p-3 d-flex flex-column flex-grow-1">
+            <a class="fw-semibold text-decoration-none" href="../command-line-options/index.html#seed">Plasma</a>
+            <code class="sc-code">plasma:fractal</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-auto sc-copy" data-cmd="magick -size 720x480 -seed 7 plasma:fractal plasma.png" aria-label="Copy the Plasma command">Copy command</button>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- More -->
+  <div class="card im-card bg-body-tertiary mt-5">
+    <div class="card-body p-4">
+      <h2 class="h5 mt-0">Go further</h2>
+      <ul class="mb-0">
+        <li><a href="https://usage.imagemagick.org/">Examples of ImageMagick Usage</a>: in-depth tutorials on combining operations.</li>
+        <li><a href="../command-line-processing/index.html">Command-line processing</a>: how a command is put together.</li>
+        <li><a href="../image/showcase/showcase.webp">Classic contact sheet</a>: the original showcase on a single image, generated by the <a href="../perl-magick/index.html">PerlMagick</a> script <a href="../source/showcase.perl">showcase.pl</a>.</li>
+      </ul>
     </div>
   </div>
 </div>
+
+<script>
+(function () {
+  const find = document.getElementById('sc-find'), input = document.getElementById('sc-filter'),
+        status = document.getElementById('sc-status'), items = [...document.querySelectorAll('.sc-item')],
+        sections = [...document.querySelectorAll('.sc-section')];
+  find.hidden = false;
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    let shown = 0;
+    items.forEach(el => {
+      const text = (el.querySelector('a').textContent + ' ' + el.querySelector('code').textContent).toLowerCase();
+      el.hidden = !text.includes(q);
+      if (!el.hidden) shown++;
+    });
+    sections.forEach(s => { s.hidden = !s.querySelector('.sc-item:not([hidden])'); });
+    status.textContent = !q ? '' : shown ? shown + (shown === 1 ? ' operation' : ' operations') : 'No operations match. Try a shorter word.';
+  });
+  document.addEventListener('click', async e => {
+    const btn = e.target.closest('.sc-copy');
+    if (!btn) return;
+    try {
+      await navigator.clipboard.writeText(btn.dataset.cmd);
+      btn.textContent = 'Copied';
+    } catch (err) {
+      const code = btn.previousElementSibling;
+      code.textContent = btn.dataset.cmd;
+      getSelection().selectAllChildren(code);
+      btn.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => { btn.textContent = 'Copy command'; }, 1800);
+  });
+})();
+</script>
 
         </div>
 
@@ -505,6 +1421,7 @@
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -532,12 +1449,21 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -559,7 +1485,7 @@
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

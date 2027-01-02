@@ -54,6 +54,7 @@ TESTS_TESTS = \
   tests/api/guided-filter.tap \
   tests/api/resize-filter-pixels.tap \
   tests/api/wandtest.tap \
+  tests/cli/channel-layout.tap \
   tests/cli/encoder-stream.tap \
   tests/cli/fx.tap \
   tests/cli/gzip.tap \
@@ -82,10 +83,9 @@ TESTS_TESTS = \
   tests/cli/coders/icon.tap \
   tests/cli/coders/ipl.tap \
   tests/cli/coders/jpeg.tap \
-  tests/cli/coders/mat-compressed.tap \
+  tests/cli/coders/ktx2.tap \
   tests/cli/coders/mat.tap \
   tests/cli/coders/miff.tap \
-  tests/cli/coders/mpc-mask.tap \
   tests/cli/coders/mpc.tap \
   tests/cli/coders/palm.tap \
   tests/cli/coders/pam.tap \
@@ -96,8 +96,6 @@ TESTS_TESTS = \
   tests/cli/coders/png.tap \
   tests/cli/coders/pnm.tap \
   tests/cli/coders/ps.tap \
-  tests/cli/coders/psd-canvas.tap \
-  tests/cli/coders/psd-groups.tap \
   tests/cli/coders/psd.tap \
   tests/cli/coders/raw.tap \
   tests/cli/coders/rla.tap \
@@ -107,17 +105,16 @@ TESTS_TESTS = \
   tests/cli/coders/svg.tap \
   tests/cli/coders/tiff.tap \
   tests/cli/coders/txt.tap \
-  tests/cli/coders/uhdr-encoder.tap \
-  tests/cli/coders/uhdr-resize-filter.tap \
   tests/cli/coders/uhdr.tap \
   tests/cli/coders/video.tap \
   tests/cli/coders/viff.tap \
-  tests/cli/coders/webp-animation.tap \
   tests/cli/coders/webp.tap \
   tests/cli/coders/wpg.tap \
   tests/cli/coders/xcf.tap \
+  tests/cli/coders/xwd.tap \
   tests/cli/coders/yaml.tap \
   tests/cli/options/alpha.tap \
+  tests/cli/options/animation-timing.tap \
   tests/cli/options/auto-threshold.tap \
   tests/cli/options/cdl.tap \
   tests/cli/options/charcoal.tap \

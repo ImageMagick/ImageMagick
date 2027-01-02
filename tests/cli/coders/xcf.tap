@@ -53,8 +53,13 @@ check_pixels '255 255 255' "${mask}[1]" -format "$alphas"
 # divide, overlay (which is soft light), grain extract and grain merge of old
 # GIMP versions, then addition, subtract, divide, soft light, grain extract,
 # grain merge, hard mix, and divide with an opacity of 50%.
-check_pixels '63,86,100 0,8,31 60,100,100 20,42,66 34,58,81 13,36,60 '\
-'63,86,100 0,8,31 60,100,100 20,42,66 34,58,81 13,36,60 0,0,100 42,74,85 ' \
+# Grain extract is rounded differently at Q8 without HDRI.
+case `${MAGICK} -version | head -n 1` in
+  *" Q8 "*) grain_extract='35,58,82' ;;
+  *) grain_extract='34,58,81' ;;
+esac
+check_pixels "63,86,100 0,8,31 60,100,100 20,42,66 $grain_extract 13,36,60 "\
+"63,86,100 0,8,31 60,100,100 20,42,66 $grain_extract 13,36,60 0,0,100 42,74,85 " \
   "${SRCDIR}/layer_modes.xcf" -flatten -crop 1x1 \
   -format '%[fx:round(100*r)],%[fx:round(100*g)],%[fx:round(100*b)] '
 # Every layer has the canvas of the 40x30 GIMP image.

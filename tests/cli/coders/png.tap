@@ -128,13 +128,15 @@ actual=`${MAGICK} -size 1x1 xc:red -profile png_profile.icc \
 [ "X$actual" = "Xchunk was found" ] && echo "ok" || echo "not ok # $actual"
 
 # An image with a damaged ICC profile is written with a warning.
+# The CorruptImageProfile tag is translated by the locale files; match the
+# detail only.
 {
   printf 'id=ImageMagick\nclass=DirectClass\ncolumns=1 rows=1 depth=8\n'
   printf 'profile=icc\n\f\n:\032\000\000\000\004test\377\000\000'
 } >png_profile_out.miff
 rm -f png_profile_out.png
 ${MAGICK} png_profile_out.miff png_profile_out.png 2>&1 |
-  grep CorruptImageProfile >/dev/null &&
+  grep "(ICC) @ warning/png.c/" >/dev/null &&
   actual=`${MAGICK} png_profile_out.png -format '%[pixel:p{0,0}]' info: 2>&1`
 [ "X$actual" = "Xsrgb(255,0,0)" ] && echo "ok" || echo "not ok # $actual"
 rm -f png_profile.icc png_profile_out.miff png_profile_out.png

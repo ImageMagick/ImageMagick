@@ -296,22 +296,9 @@ MagickExport Image *AcquireImage(const ImageInfo *image_info,
         geometry_info;
 
       flags=ParseGeometry(option,&geometry_info);
-      if ((flags & GreaterValue) != 0)
-        {
-          if ((double) image->delay > floor(geometry_info.rho+0.5))
-            image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-        }
-      else
-        if ((flags & LessValue) != 0)
-          {
-            if ((double) image->delay < floor(geometry_info.rho+0.5))
-              image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-          }
-        else
-          image->delay=CastDoubleToSizeT(floor(geometry_info.rho+0.5));
-      if ((flags & SigmaValue) != 0)
-        image->ticks_per_second=CastDoubleToSsizeT(floor(geometry_info.sigma+
-          0.5));
+      if (flags != NoValue)
+        SetImageDelayFromGeometry(image,flags,&geometry_info,
+          UndefinedTicksPerSecond);
     }
   option=GetImageOption(image_info,"dispose");
   if (option != (const char *) NULL)
@@ -3163,18 +3150,6 @@ MagickExport MagickBooleanType SetImageInfo(ImageInfo *image_info,
       */
       sans_exception=AcquireExceptionInfo();
       magic_info=GetMagicInfo(magick,(size_t) count,sans_exception);
-      if ((magic_info != (const MagicInfo *) NULL) &&
-          (LocaleCompare(GetMagicName(magic_info),"TIFF") == 0) &&
-          (count >= 132) && (memcmp(magick+128,"DICM",4) == 0) &&
-          ((magick_info == (const MagickInfo *) NULL) ||
-           (LocaleCompare(magick_info->magick_module,"TIFF") != 0)))
-        {
-          /*
-            DICOM with a TIFF header in its preamble.
-          */
-          (void) memset(magick,0,128);
-          magic_info=GetMagicInfo(magick,(size_t) count,sans_exception);
-        }
       magick=(unsigned char *) RelinquishMagickMemory(magick);
       if ((magic_info != (const MagicInfo *) NULL) &&
           (GetMagicName(magic_info) != (char *) NULL))

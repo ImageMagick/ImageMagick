@@ -368,11 +368,19 @@ void Magick::Image::animationDelay(const size_t delay_)
 {
   modifyImage();
   image()->delay=delay_;
+  image()->ticks_per_second=100;
 }
 
 size_t Magick::Image::animationDelay(void) const
 {
-  return(constImage()->delay);
+  const MagickCore::Image
+    *image_;
+
+  image_=constImage();
+  if ((image_->ticks_per_second <= 0) || (image_->ticks_per_second == 100))
+    return(image_->delay);
+  return(static_cast<size_t>(100.0*static_cast<double>(image_->delay)/
+    static_cast<double>(image_->ticks_per_second)+0.5));
 }
 
 void Magick::Image::animationIterations(const size_t iterations_)

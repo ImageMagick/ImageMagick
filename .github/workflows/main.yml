@@ -204,11 +204,11 @@ jobs:
 
       - name: Build ImageMagick
         run: |
-          make
+          make -j$(sysctl -n hw.logicalcpu)
 
       - name: Test ImageMagick
         run: |
-          make check || exit_code=$?
+          make -j$(sysctl -n hw.logicalcpu) check || exit_code=$?
           if [ "$exit_code" != "0" ] ; then cat ./test-suite.log ; fi
           exit $exit_code
 
@@ -276,6 +276,7 @@ jobs:
       - name: Build ImageMagick
         run: cd .github/build/msys2 && makepkg-mingw --noconfirm --syncdeps
         env:
+          IMAGEMAGICK_CONFIGURE_STATIC: --disable-static
           MINGW_ARCH: ucrt64
           PKGEXT: ".pkg.tar.xz"
         shell: msys2 {0}

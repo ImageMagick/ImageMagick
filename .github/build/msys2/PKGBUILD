@@ -47,7 +47,6 @@ makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-pango")
 depends=("${MINGW_PACKAGE_PREFIX}-bzip2"
          "${MINGW_PACKAGE_PREFIX}-djvulibre"
-         "${MINGW_PACKAGE_PREFIX}-flif"
          "${MINGW_PACKAGE_PREFIX}-fftw"
          "${MINGW_PACKAGE_PREFIX}-fontconfig"
          "${MINGW_PACKAGE_PREFIX}-freetype"
@@ -140,6 +139,7 @@ build() {
     --build=${MINGW_CHOST} \
     --host=${MINGW_CHOST} \
     --disable-deprecated \
+    "${IMAGEMAGICK_CONFIGURE_STATIC:---enable-static}" \
     --enable-legacy-support \
     --enable-hdri \
     --with-djvu \

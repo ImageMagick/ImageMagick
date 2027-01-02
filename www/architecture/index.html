@@ -13,7 +13,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#0d1117">
   
-  <link rel="shortcut icon" href="../image/wand.png" type="image/png">
+  <link rel="icon" href="../image/wand.png" type="image/png">
   <link rel="apple-touch-icon" href="../image/wand.png" type="image/png">
   
   <!-- Fonts & Icons -->
@@ -281,7 +281,7 @@
     "description": "Discover the architecture of ImageMagick, including its pixel cache, image properties, profiles, threading, distributed processing, and custom coders/filters. Learn how ImageMagick efficiently manages pixels, metadata, and large images across heterogeneous platforms for powerful image conversion, editing, and composition.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, macOS, Linux, Unix",
-    "softwareVersion": "7.1.2-38",
+    "softwareVersion": "7.1.2-39",
     "license": "https://imagemagick.org/license/",
     "offers": {
       "@type": "Offer",
@@ -347,12 +347,12 @@
           <!-- Theme Dropdown -->
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 border-0 text-white" type="button" id="themeSelect" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select color theme">
-              <i class="bi bi-circle-half"></i>
+              <span id="themeIcon" aria-hidden="true">🌓</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="themeSelect">
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><i class="bi bi-sun-fill"></i> Light</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><i class="bi bi-moon-stars-fill"></i> Dark</button></li>
-              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><i class="bi bi-circle-half"></i> Auto</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('light')"><span aria-hidden="true">☀️</span> Light</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('dark')"><span aria-hidden="true">🌙</span> Dark</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" onclick="setTheme('auto')"><span aria-hidden="true">🌓</span> Auto</button></li>
             </ul>
           </div>
 
@@ -370,7 +370,7 @@
       <div class="row align-items-center g-4">
         <div class="col-lg-7">
           <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill im-hero-badge mb-3">
-            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-38</span>
+            <span class="badge" style="background-color: var(--im-primary);">v7.1.2-39</span>
             <span class="small fw-medium">Latest Stable Release</span>
           </div>
           <h1 class="display-5 fw-bold mb-3">Architecture</h1>
@@ -457,7 +457,7 @@
 
     <div class="card im-card p-4 mb-4">
       <p class="text-body-secondary mb-3">
-        An image typically consists of a rectangular region of pixels and metadata. To convert, edit, or compose an image efficiently, we need convenient access to any pixel anywhere within the region (and sometimes outside the region), as well as across any image in an image sequence. However, hundreds of image formats—such as JPEG, TIFF, PNG, and GIF—complicate on-demand pixel access due to differences in:
+        An image typically consists of a rectangular region of pixels and metadata. To convert, edit, or compose an image efficiently, we need convenient access to any pixel anywhere within the region (and sometimes outside the region), as well as across any image in an image sequence. However, hundreds of image formats, such as JPEG, TIFF, PNG, and GIF, complicate on-demand pixel access due to differences in:
       </p>
       <div class="row g-3 mb-3">
         <div class="col-md-6">
@@ -510,7 +510,7 @@
         Alongside pixels, images carry <a href="#properties" class="text-decoration-none fw-semibold">properties and profiles</a>—such as width, height, depth, colorspace, author, comments, creation date, color management profiles, and EXIF, IPTC, 8BIM, or XMP metadata—accessible via command-line options or API calls.
       </p>
       <p class="text-body-secondary mb-0">
-        Although ImageMagick comprises nearly half a million lines of C code (plus millions of lines in optional delegate libraries like JPEG, PNG, and TIFF), most image processing boils down to reading and writing pixels and metadata. The sections below detail the pixel cache, metadata handling, <a href="#threads" class="text-decoration-none fw-semibold">multithreading</a>, <a href="#coders" class="text-decoration-none fw-semibold">image coders</a>, and custom <a href="#filters" class="text-decoration-none fw-semibold">filters</a>.
+        Although ImageMagick comprises more than half a million lines of C code (plus millions of lines in optional delegate libraries like JPEG, PNG, and TIFF), most image processing boils down to reading and writing pixels and metadata. The sections below detail the pixel cache, metadata handling, <a href="#threads" class="text-decoration-none fw-semibold">multithreading</a>, <a href="#coders" class="text-decoration-none fw-semibold">image coders</a>, and custom <a href="#filters" class="text-decoration-none fw-semibold">filters</a>.
       </p>
     </div>
   </section>
@@ -537,45 +537,47 @@
     </p>
 
     <div class="row g-4 mb-4">
-      <div class="col-md-4">
+      <div class="col-md-6">
         <div class="card im-card h-100 p-3">
           <h6 class="fw-bold text-primary mb-2">Canvas Initialized</h6>
           <p class="small text-body-secondary mb-2">Create a canvas initialized to a background color:</p>
           <div class="terminal-card">
-            <div class="p-2 text-light font-mono small">
-              image=AllocateImage(image_info);<br>
-              if (SetImageExtent(image,640,480) == MagickFalse)<br>
-              &nbsp;&nbsp;{ /* an exception was thrown */ }<br>
-              (void) QueryMagickColor("red",<br>
-              &nbsp;&nbsp;&amp;image-&gt;background_color,&amp;image-&gt;exception);<br>
-              SetImageBackgroundColor(image);
+            <div class="p-3 text-light font-mono small overflow-auto" style="max-height: 75svh;">
+              <pre class="mb-0 text-light">
+image=AllocateImage(image_info);
+if (SetImageExtent(image,640,480) == MagickFalse)
+  { /* an exception was thrown */ }
+(void) QueryMagickColor("red",&amp;image-&gt;background_color,&amp;image-&gt;exception);
+SetImageBackgroundColor(image);
             </div>
           </div>
         </div>
       </div>
-      <div class="col-md-4">
+      <div class="col-md-6">
         <div class="card im-card h-100 p-3">
           <h6 class="fw-bold text-primary mb-2">From Disk Image</h6>
           <p class="small text-body-secondary mb-2">Create from a JPEG image on disk:</p>
           <div class="terminal-card">
-            <div class="p-2 text-light font-mono small">
-              (void) strcpy(image_info-&gt;filename,"image.jpg");<br>
-              image=ReadImage(image_info,exception);<br>
-              if (image == (Image *) NULL)<br>
-              &nbsp;&nbsp;{ /* an exception was thrown */ }
+            <div class="p-3 text-light font-mono small overflow-auto" style="max-height: 75svh;">
+              <pre class="mb-0 text-light">
+(void) strcpy(image_info-&gt;filename,"image.jpg");
+image=ReadImage(image_info,exception);
+if (image == (Image *) NULL)
+  { /* an exception was thrown */ }
             </div>
           </div>
         </div>
       </div>
-      <div class="col-md-4">
+      <div class="col-md-6">
         <div class="card im-card h-100 p-3">
           <h6 class="fw-bold text-primary mb-2">From Memory Blob</h6>
           <p class="small text-body-secondary mb-2">Create from a memory-based image blob:</p>
           <div class="terminal-card">
-            <div class="p-2 text-light font-mono small">
-              image=BlobToImage(blob_info,blob,extent,exception);<br>
-              if (image == (Image *) NULL)<br>
-              &nbsp;&nbsp;{ /* an exception was thrown */ }
+            <div class="p-3 text-light font-mono small overflow-auto" style="max-height: 75svh;">
+              <pre class="mb-0 text-light">
+image=BlobToImage(blob_info,blob,extent,exception);
+if (image == (Image *) NULL)
+  { /* an exception was thrown */ }
             </div>
           </div>
         </div>
@@ -595,7 +597,7 @@
       </div>
       <div class="p-3 text-light font-mono small">
         <span class="text-success">$</span> identify -version<br>
-        Version: ImageMagick 7.1.2-38 2026-12-13 Q16-HDRI https://imagemagick.org
+        Version: ImageMagick 7.1.2-39 2026-12-25 Q16-HDRI https://imagemagick.org
       </div>
     </div>
 
@@ -781,7 +783,7 @@ Resource limits:
     </div>
 
     <p class="text-body-secondary mb-3">
-      For public web services such as <a href="https://magickstudio.imagemagick.org/" class="text-decoration-none fw-semibold">MagickStudio</a>, a hardened <a href="../source/policy-open.xml" class="text-decoration-none fw-semibold">policy.xml</a> prevents denial-of-service and unauthorized file or delegate execution (note that prior to ImageMagick 7.0.1-8, delegate restrictions used <code>domain="coder"</code> instead of <code>domain="delegate"</code>):
+      For public web services such as <a href="https://warrior.imagemagick.org/scripts/MagickStudio.cgi" class="text-decoration-none fw-semibold">Magick Online Studio</a>, a hardened <a href="../source/policy-websafe.xml" class="text-decoration-none fw-semibold">policy.xml</a> prevents denial-of-service and unauthorized file or delegate execution (note that prior to ImageMagick 7.0.1-8, delegate restrictions used <code>domain="coder"</code> instead of <code>domain="delegate"</code>):
     </p>
     <div class="terminal-card mb-4">
       <div class="terminal-header">
@@ -791,56 +793,225 @@ Resource limits:
         <span class="small text-secondary font-mono ms-2">policy.xml</span>
       </div>
       <div class="p-3 text-light font-mono small overflow-auto" style="max-height: 75svh;">
-        <pre class="mb-0 text-light"><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
-&lt;!DOCTYPE policymap [
-  &lt;!ELEMENT policymap (policy)*&gt;
-  &lt;!ATTLIST policymap xmlns CDATA #FIXED ""&gt;
-  &lt;!ELEMENT policy EMPTY&gt;
+        <pre class="mb-0 text-light"><code>&lt;!DOCTYPE policymap [
+  &lt;!ELEMENT policymap (policy)*>
+  &lt;!ATTLIST policymap
+    xmlns CDATA #FIXED ""
+  >
+
+  &lt;!ELEMENT policy EMPTY>
   &lt;!ATTLIST policy
     xmlns   CDATA   #FIXED ""
     domain  NMTOKEN #REQUIRED
     name    NMTOKEN #IMPLIED
     pattern CDATA   #IMPLIED
-    rights  NMTOKEN #IMPLIED
+    rights  CDATA   #IMPLIED
     stealth NMTOKEN #IMPLIED
-    value   CDATA   #IMPLIED&gt;
-]&gt;
-&lt;policymap&gt;
-  &lt;!-- Resource Limits --&gt;
-  &lt;policy domain="resource" name="thread" value="4"/&gt;
-  &lt;policy domain="resource" name="time" value="60"/&gt;
-  &lt;policy domain="resource" name="file" value="768"/&gt;
-  &lt;policy domain="resource" name="memory" value="256MiB"/&gt;
-  &lt;policy domain="resource" name="map" value="512MiB"/&gt;
-  &lt;policy domain="resource" name="area" value="32MP"/&gt;
-  &lt;policy domain="resource" name="disk" value="1GiB"/&gt;
-  &lt;policy domain="resource" name="list-length" value="16"/&gt;
-  &lt;policy domain="resource" name="width" value="4KP"/&gt;
-  &lt;policy domain="resource" name="height" value="4KP"/&gt;
-  &lt;policy domain="resource" name="throttle" value="2"/&gt;
-  &lt;policy domain="resource" name="dynamic-throttle" value="false"/&gt;
+    value   CDATA   #IMPLIED
+  >
+]>
 
-  &lt;!-- Pixel Cache &amp; System Security --&gt;
-  &lt;policy domain="cache" name="memory-map" value="anonymous"/&gt;
-  &lt;policy domain="cache" name="synchronize" value="true"/&gt;
-  &lt;policy domain="system" name="shred" value="1"/&gt;
-  &lt;policy domain="system" name="memory-map" value="anonymous"/&gt;
-  &lt;policy domain="system" name="max-memory-request" value="256MiB"/&gt;
-  &lt;policy domain="system" name="symlink" rights="none" pattern="follow"/&gt;
-  &lt;policy domain="system" name="svg" rights="none" pattern="substitute-entities"/&gt;
+&lt;!--
+  ImageMagick Web-Safe Security Policy
 
-  &lt;!-- Delegate, Filter, Path &amp; Module Restrictions --&gt;
-  &lt;policy domain="delegate" rights="none" pattern="*"/&gt;
-  &lt;policy domain="filter" rights="none" pattern="*"/&gt;
-  &lt;policy domain="path" rights="none" pattern="-"/&gt;
-  &lt;policy domain="path" rights="none" pattern="[Ff][Dd]:*"/&gt;
-  &lt;policy domain="path" rights="none" pattern="/etc/*"/&gt;
-  &lt;policy domain="path" rights="none" pattern="*../*"/&gt;
-  &lt;policy domain="path" rights="none" pattern="@*"/&gt;
-  &lt;policy domain="path" rights="none" pattern="|*"/&gt;
-  &lt;policy domain="module" rights="none" pattern="*"/&gt;
-  &lt;policy domain="module" rights="read | write" pattern="{GIF,JPEG,PNG,WEBP}"/&gt;
-&lt;/policymap&gt;</code></pre>
+  This policy is intended for public-facing services that process untrusted
+  images. It reduces ImageMagick's attack surface while preserving support
+  for common raster image operations.
+
+  Security objectives:
+
+    * Limit CPU, memory, disk, and file resource consumption.
+    * Mitigate denial-of-service attacks through resource and runtime limits.
+    * Prevent access to sensitive local files and Linux virtual filesystems.
+    * Prevent indirect file reads via @filename expansion.
+    * Prevent use of stdin/stdout and file descriptor paths.
+    * Disable all delegates and loadable filters.
+    * Restrict reading and writing to the web image formats GIF, JPEG, PNG
+      and WebP.  Every other coder is denied, including the built-in
+      pseudo-formats (xc:, gradient:, label:, caption:, pattern:, ...).
+
+  The coder allow list is what makes this profile web-safe: a file is
+  identified by its content, not its name, so without it an upload named
+  "photo.jpg" can still select any of the other image, vector, document or
+  font readers.  To accept another format, add its coder name to the allow
+  list in the feature section and review the risk of its decoder first.
+
+  The path rules are a deny list.  When file names can be influenced by a
+  request, also enable the path allow list provided, commented out, in the
+  path section: it has to name your own directories, so it cannot ship
+  enabled.
+
+  Resource limits apply to each process.  Bound the number of concurrent
+  ImageMagick workers so the totals stay within the capacity of the host.
+
+  References:
+
+    https://imagemagick.org/security-policy/
+    https://imagemagick-secevaluator.doyensec.com/
+-->
+
+&lt;policymap>
+
+  &lt;!-- ============================================================= -->
+  &lt;!-- Resource Limits                                                -->
+  &lt;!-- ============================================================= -->
+
+  &lt;!-- Limit ImageMagick to at most four worker threads. -->
+  &lt;policy domain="resource" name="thread" value="4"/>
+
+  &lt;!-- Abort operations that exceed 30 seconds of processing time. -->
+  &lt;policy domain="resource" name="time" value="30"/>
+
+  &lt;!-- Maximum number of simultaneously open pixel-cache files. -->
+  &lt;policy domain="resource" name="file" value="768"/>
+
+  &lt;!-- Maximum heap memory available to the pixel cache. -->
+  &lt;policy domain="resource" name="memory" value="512MiB"/>
+
+  &lt;!-- Maximum amount of memory-mapped pixel cache storage. -->
+  &lt;policy domain="resource" name="map" value="1024MiB"/>
+
+  &lt;!-- Images larger than 32 megapixels spill to disk-backed cache. -->
+  &lt;policy domain="resource" name="area" value="32MP"/>
+
+  &lt;!-- Limit total disk usage for pixel cache and temporary files. -->
+  &lt;policy domain="resource" name="disk" value="2GiB"/>
+
+  &lt;!-- Limit the number of images permitted in a sequence. -->
+  &lt;policy domain="resource" name="list-length" value="16"/>
+
+  &lt;!-- Reject images wider than 8,000 pixels (KP is 1,000 pixels). -->
+  &lt;policy domain="resource" name="width" value="8KP"/>
+
+  &lt;!-- Reject images taller than 8,000 pixels. -->
+  &lt;policy domain="resource" name="height" value="8KP"/>
+
+  &lt;!-- Prevent excessively large single memory allocation requests. -->
+  &lt;policy domain="system" name="max-memory-request" value="512MiB"/>
+
+  &lt;!-- Maximum size of a single image profile. -->
+  &lt;policy domain="system" name="max-profile-size" value="16MiB"/>
+  &lt;policy domain="system" name="max-profile-count" value="16"/>
+
+  &lt;!-- ============================================================= -->
+  &lt;!-- Path Restrictions                                              -->
+  &lt;!-- ============================================================= -->
+
+  &lt;!--
+    Recommended: replace the deny list with an explicit path allow list.
+
+    A deny list can only name the sensitive locations known in advance.  When
+    file names can be influenced by untrusted input, deny every path and grant
+    back only the directories ImageMagick needs.  Rules are evaluated in order
+    and the last match wins, so these lines must stay ABOVE the deny rules
+    that follow; those rules then still apply inside the granted directories.
+
+    Grant the directory images are read from, the directory results are
+    written to, the temporary directory (set resource "temporary-path" to a
+    private directory and grant that), and the font directory if text is
+    rendered.  Paths are matched in canonical form, so "../" sequences and
+    symbolic links cannot be used to leave a granted directory.
+  -->
+  &lt;!-- &lt;policy domain="path" rights="none" pattern="*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read" pattern="/srv/images/incoming/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read|write" pattern="/srv/images/derived/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read|write" pattern="/magick/tmp/*"/> -->
+  &lt;!-- &lt;policy domain="path" rights="read" pattern="/usr/share/fonts/*"/> -->
+
+  &lt;!-- Disallow reading from or writing to stdin/stdout via "-". -->
+  &lt;policy domain="path" rights="none" pattern="-"/>
+
+  &lt;!-- Disable indirect file reads such as @filename. -->
+  &lt;policy domain="path" rights="none" pattern="@*"/>
+
+  &lt;!-- Prevent access to file descriptors (fd:). -->
+  &lt;policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
+  &lt;!-- Prevent the same access through the descriptor device nodes. -->
+  &lt;policy domain="path" rights="none" pattern="/dev/fd/*"/>
+  &lt;!-- Prevent stdin/stdout/stderr access through their device nodes. -->
+  &lt;policy domain="path" rights="none" pattern="/dev/stdin"/>
+  &lt;policy domain="path" rights="none" pattern="/dev/stdout"/>
+  &lt;policy domain="path" rights="none" pattern="/dev/stderr"/>
+
+  &lt;!-- Prevent access to operating system configuration files. -->
+  &lt;policy domain="path" rights="none" pattern="/etc/*"/>
+
+  &lt;!-- Prevent access to Linux process and runtime information. -->
+  &lt;policy domain="path" rights="none" pattern="/proc/*"/>
+
+  &lt;!-- Prevent access to Linux kernel and device information. -->
+  &lt;policy domain="path" rights="none" pattern="/sys/*"/>
+
+  &lt;!-- Prevent access to container and orchestrator secret mounts. -->
+  &lt;policy domain="path" rights="none" pattern="/run/secrets/*"/>
+  &lt;policy domain="path" rights="none" pattern="/var/run/secrets/*"/>
+  &lt;!-- Prevent access to per-user credential stores and application secret
+       files, wherever they live (matched against the canonical path too). -->
+  &lt;policy domain="path" rights="none" pattern="*/.{aws,azure,docker,git,gnupg,kube,ssh}/*"/>
+  &lt;policy domain="path" rights="none" pattern="*/.{env,env.*,git-credentials,htpasswd,netrc,npmrc,pgpass}"/>
+
+  &lt;!-- Disable pipe-based I/O. -->
+  &lt;policy domain="path" rights="none" pattern="|*"/>
+
+  &lt;!-- ============================================================= -->
+  &lt;!-- Feature Restrictions                                           -->
+  &lt;!-- ============================================================= -->
+
+  &lt;!-- Disable all external delegates (Ghostscript, ffmpeg, etc.). -->
+  &lt;policy domain="delegate" rights="none" pattern="*"/>
+
+  &lt;!-- Disable all loadable image filters. -->
+  &lt;policy domain="filter" rights="none" pattern="*"/>
+
+  &lt;!--
+    Web-safe format allow list.
+
+    Deny every coder, then grant back the web image formats.  Rules are
+    evaluated in order and the last match wins, so the deny rule must come
+    first and no later coder rule may grant rights again.
+
+    Coder rules match the registered coder name, so the aliases of each format
+    are listed explicitly: JPG, JPE and PJPEG for JPEG, and the PNG8 through
+    PNG64 output variants for PNG.  Formats that share those modules but are
+    not listed (MNG, JNG, MPO, JPS) stay denied, as does APNG.
+
+    Because nothing else is granted, this also denies reading and writing the
+    scripting, vector and document formats (MVG, MSL, SVG, PS, EPS, PDF, XPS,
+    PCL, TXT, ...), font files, and the built-in pseudo-formats.
+  -->
+  &lt;policy domain="coder" rights="none" pattern="*"/>
+  &lt;policy domain="coder" rights="read|write" pattern="{GIF,JPE,JPEG,JPG,PJPEG,PNG,PNG00,PNG8,PNG24,PNG32,PNG48,PNG64,WEBP}"/>
+
+  &lt;!--
+    Optional: built-in pseudo-formats some applications rely on.  They decode
+    no external data, but each is selected by a "name:" prefix on the file
+    name, so grant them only if untrusted input cannot supply that prefix.
+    XC/CANVAS create a solid canvas, GRADIENT a gradient, MPR is the in-memory
+    image registry, and NULL discards output.  ICC/ICM are needed to apply a
+    color profile from a file with the profile option.  INFO and JSON write
+    image properties as text (e.g. "info:").
+  -->
+  &lt;!-- &lt;policy domain="coder" rights="read" pattern="{CANVAS,GRADIENT,XC}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="read|write" pattern="{MPR,NULL}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="read" pattern="{ICC,ICM}"/> -->
+  &lt;!-- &lt;policy domain="coder" rights="write" pattern="{INFO,JSON}"/> -->
+
+  &lt;!-- Deny the scripting, URL and video modules outright, at module level. -->
+  &lt;policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+
+  &lt;!-- Never let an SVG or MVG document read image files it names, even when
+       the caller asks with -define svg:external-references=true. -->
+  &lt;policy domain="system" name="svg" rights="none" pattern="external-references"/>
+
+  &lt;!-- Treat filenames with percent signs (%) as plain text rather than formatting placeholders. -->
+  &lt;policy domain="system" name="filename:literal" value="true"/>
+
+  &lt;!-- Optional: refuse any path that passes through a symbolic link.  Leave
+       this disabled if the application or its temporary directory is reached
+       through a symbolic link (e.g. a "current" release directory). -->
+  &lt;!-- &lt;policy domain="system" name="symlink" rights="none" pattern="follow"/> -->
+&lt;/policymap>
+        </code></pre>
       </div>
     </div>
 
@@ -1063,12 +1234,12 @@ image=ReadStream(image_info,&amp;StreamPixels,exception);</code></pre>
 <span class="text-success">$</span> magick -define registry:temporary-path=/data/tmp -limit area 0 logo: -resize 250000x250000 logo.miff
 
 <span class="text-secondary"># Monitor long-running disk-backed operations</span>
-<span class="text-success">$</span> magick -monitor -limit memory 2GiB -limit map 4GiB -define registry:temporary-path=/data/tmp   logo: -resize 250000x250000 logo.miff
+<span class="text-success">$</span> magick -monitor -limit memory 2GiB -limit map 4GiB -define registry:temporary-path=/data/tmp logo: -resize 250000x250000 logo.miff
 
 <span class="text-secondary"># Offload across multiple distributed pixel cache hosts</span>
 <span class="text-success">$</span> magick -distribute-cache 6668 &amp;  <span class="text-secondary"># on 192.168.100.50</span>
 <span class="text-success">$</span> magick -distribute-cache 6668 &amp;  <span class="text-secondary"># on 192.168.100.51</span>
-<span class="text-success">$</span> magick -limit memory 2mb -limit map 2mb -limit disk 2gb   -define registry:cache:hosts=192.168.100.50:6668,192.168.100.51:6668   myhugeimage.jpg -sharpen 5x2 myhugeimage.png</samp></pre>
+<span class="text-success">$</span> magick -limit memory 2mb -limit map 2mb -limit disk 2gb -define registry:cache:hosts=192.168.100.50:6668,192.168.100.51:6668 myhugeimage.jpg -sharpen 5x2 myhugeimage.png</samp></pre>
         </div>
       </div>
     </div>
@@ -1242,9 +1413,7 @@ static Image *ReadMGKImage(const ImageInfo *image_info,ExceptionInfo *exception)
 static MagickBooleanType WriteMGKImage(const ImageInfo *image_info,Image *image,
   ExceptionInfo *exception)
 {
-  /* Convert to RGBColorspace, write "id=mgk
-&lt;cols&gt; &lt;rows&gt;
-" header,
+  /* Convert to RGBColorspace, write "id=mgk &lt;cols&gt; &lt;rows&gt;" header,
      and stream scanlines via GetVirtualPixels() + WriteBlob(). */
 }
 
@@ -1284,7 +1453,7 @@ ModuleExport void UnregisterMGKImage(void)
     </div>
     <div class="card im-card p-4">
       <p class="text-body-secondary mb-3">
-        Custom image filters let you plug custom processing algorithms into ImageMagick, invoked from the CLI with <a href="../command-line-options/index.html#process" class="text-decoration-none fw-semibold">-process</a> or via <code>ExecuteModuleProcess()</code> in MagickCore. Below is an outline of the sample <a href="../source/analyze.html" class="text-decoration-none fw-semibold">analyze filter</a>, which computes brightness and saturation statistics (mean, standard deviation, skewness, kurtosis) in parallel with OpenMP and stores them as image properties. Get started with the <a href="https://download.imagemagick.org/archive/kits/" class="text-decoration-none fw-semibold" target="_blank" rel="noopener">Magick Filter Kit</a>:
+        Custom image filters let you plug custom processing algorithms into ImageMagick, invoked from the CLI with <a href="../command-line-options/index.html#process" class="text-decoration-none fw-semibold">-process</a> or via <code>ExecuteModuleProcess()</code> in MagickCore. Below is an outline of the sample <a href="../source/analyze.c" class="text-decoration-none fw-semibold">analyze filter</a>, which computes brightness and saturation statistics (mean, standard deviation, skewness, kurtosis) in parallel with OpenMP and stores them as image properties. Get started with the <a href="https://download.imagemagick.org/archive/kits/" class="text-decoration-none fw-semibold" target="_blank" rel="noopener">Magick Filter Kit</a>:
       </p>
       <div class="terminal-card mb-3">
         <div class="terminal-header">
@@ -1401,6 +1570,7 @@ ModuleExport void UnregisterMGKImage(void)
             <li><a href="../command-line-tools/index.html">Tools</a></li>
             <li><a href="../develop/index.html">APIs &amp; Libraries</a></li>
             <li><a href="../sitemap/index.html">Sitemap</a></li>
+            <li><a href="../links/index.html">Related</a></li>
           </ul>
         </div>
         <div class="col-6 col-md-3 col-lg-2">
@@ -1428,12 +1598,21 @@ ModuleExport void UnregisterMGKImage(void)
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    function updateThemeIcon(theme) {
+      const icons = { light: '☀️', dark: '🌙', auto: '🌓' };
+      document.getElementById('themeIcon').textContent = icons[theme] || icons.auto;
+    }
+
     function setTheme(theme) {
       localStorage.setItem('theme', theme);
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const applied = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
       document.documentElement.setAttribute('data-bs-theme', applied);
+      updateThemeIcon(theme);
     }
+
+    // Show the saved choice on page load
+    updateThemeIcon(localStorage.getItem('theme') || 'auto');
 
     (function() {
       const backToTopBtn = document.getElementById('backToTopBtn');
@@ -1455,7 +1634,7 @@ ModuleExport void UnregisterMGKImage(void)
       });
     })();
   </script>
-  <div class="visually-hidden">
+  <div style="visibility: hidden;">
     <div class="gcse-search"></div>
   </div>
 </body>

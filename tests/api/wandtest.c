@@ -56,8 +56,36 @@
 #include <locale.h>
 #include <time.h>
 #include <MagickWand/MagickWand.h>
+#include <MagickCore/blob-private.h>
 
 #define WandDelay   3
+
+static MagickBooleanType IsBlobOpened(const char *filename,const BlobMode mode)
+{
+  ExceptionInfo
+    *exception;
+
+  Image
+    *image;
+
+  ImageInfo
+    *image_info;
+
+  MagickBooleanType
+    status;
+
+  exception=AcquireExceptionInfo();
+  image_info=AcquireImageInfo();
+  image=AcquireImage(image_info,exception);
+  (void) CopyMagickString(image->filename,filename,MagickPathExtent);
+  status=OpenBlob(image_info,image,mode,exception);
+  if (status != MagickFalse)
+    (void) CloseBlob(image);
+  image=DestroyImage(image);
+  image_info=DestroyImageInfo(image_info);
+  exception=DestroyExceptionInfo(exception);
+  return(status);
+}
 
 static MagickBooleanType ProfileMatches(MagickWand *wand,const char *name,
   const unsigned char *expected,const size_t expected_length)
@@ -77,6 +105,75 @@ static MagickBooleanType ProfileMatches(MagickWand *wand,const char *name,
   if (profile != (unsigned char *) NULL)
     profile=(unsigned char *) MagickRelinquishMemory(profile);
   return(matches);
+}
+
+static MagickBooleanType ValidatePingPixelAccess(void)
+{
+  static const unsigned char
+    farbfeld[48] = { 'f', 'a', 'r', 'b', 'f', 'e', 'l', 'd',
+      0, 0, 0, 2, 0, 0, 0, 2 };
+
+  double
+    mean,
+    standard_deviation;
+
+  ExceptionInfo
+    *exception;
+
+  FILE
+    *file;
+
+  Image
+    *image;
+
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *wand;
+
+  Quantum
+    pixel[MaxPixelChannels];
+
+  exception=AcquireExceptionInfo();
+  file=(FILE *) NULL;
+  wand=NewMagickWand();
+  status=MagickFalse;
+  if (MagickPingImageBlob(wand,farbfeld,sizeof(farbfeld)) == MagickFalse)
+    goto cleanup;
+  image=GetImageFromMagickWand(wand);
+  if ((GetVirtualPixels(image,0,0,1,1,exception) != (const Quantum *) NULL) ||
+      (exception->severity < ErrorException) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) != MagickFalse))
+    goto cleanup;
+  (void) ClearMagickException(exception);
+  if ((GetOneVirtualPixel(image,0,0,pixel,exception) != MagickFalse) ||
+      (exception->severity < ErrorException))
+    goto cleanup;
+  ClearMagickWand(wand);
+  file=tmpfile();
+  if ((file == (FILE *) NULL) ||
+      (fwrite(farbfeld,1,sizeof(farbfeld),file) != sizeof(farbfeld)))
+    goto cleanup;
+  rewind(file);
+  if ((MagickPingImageFile(wand,file) == MagickFalse) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) != MagickFalse))
+    goto cleanup;
+  ClearMagickWand(wand);
+  (void) ClearMagickException(exception);
+  if ((MagickReadImageBlob(wand,farbfeld,sizeof(farbfeld)) == MagickFalse) ||
+      (MagickGetImageMean(wand,&mean,&standard_deviation) == MagickFalse))
+    goto cleanup;
+  image=GetImageFromMagickWand(wand);
+  if (GetVirtualPixels(image,0,0,1,1,exception) == (const Quantum *) NULL)
+    goto cleanup;
+  status=MagickTrue;
+cleanup:
+  if (file != (FILE *) NULL)
+    (void) fclose(file);
+  wand=DestroyMagickWand(wand);
+  exception=DestroyExceptionInfo(exception);
+  return(status);
 }
 
 static MagickBooleanType ValidateJPEGXMPExtensionProfiles(void)
@@ -132,6 +229,155 @@ static MagickBooleanType ValidateJPEGXMPExtensionProfiles(void)
     goto cleanup;
   status=MagickTrue;
 cleanup:
+  wand=DestroyMagickWand(wand);
+  return(status);
+}
+
+static MagickBooleanType ExportScaledImage(MagickWand *wand,const ssize_t scene,
+  unsigned short *pixels)
+{
+  MagickBooleanType
+    status;
+
+  MagickWand
+    *image_wand;
+
+  if (MagickSetIteratorIndex(wand,scene) == MagickFalse)
+    return(MagickFalse);
+  image_wand=MagickGetImage(wand);
+  if (image_wand == (MagickWand *) NULL)
+    return(MagickFalse);
+  status=MagickScaleImage(image_wand,16,16);
+  if (status != MagickFalse)
+    status=MagickExportImagePixels(image_wand,0,0,16,16,"RGBA",ShortPixel,
+      pixels);
+  image_wand=DestroyMagickWand(image_wand);
+  return(status);
+}
+
+static MagickBooleanType ValidatePixelCacheExhaustion(void)
+{
+#define ExhaustionFrames  4
+#define ExhaustionSamples  (16*16*4)
+
+  /*
+    Fail a different pixel cache allocation with each memory limit.  Coalescing
+    must either fail or return the expected frames, and an image whose write
+    failed must not expose pixels that were never set.
+  */
+  static const char
+    *colors[ExhaustionFrames] = { "#ff0000", "#00ff00", "#0000ff", "#ffff00" };
+
+  static unsigned short
+    expect[ExhaustionFrames][ExhaustionSamples],
+    original[ExhaustionSamples],
+    pixels[ExhaustionSamples];
+
+  MagickBooleanType
+    status = MagickFalse;
+
+  MagickSizeType
+    disk_limit,
+    limit,
+    map_limit,
+    memory_limit;
+
+  MagickWand
+    *clone_wand = (MagickWand *) NULL,
+    *coalesce_wand = (MagickWand *) NULL,
+    *frame_wand,
+    *wand = NewMagickWand();
+
+  PixelWand
+    *color = NewPixelWand();
+
+  size_t
+    failures = 0,
+    successes = 0,
+    write_failures = 0;
+
+  ssize_t
+    i;
+
+  disk_limit=MagickGetResourceLimit(DiskResource);
+  map_limit=MagickGetResourceLimit(MapResource);
+  memory_limit=MagickGetResourceLimit(MemoryResource);
+  for (i=0; i < ExhaustionFrames; i++)
+  {
+    MagickBooleanType
+      added;
+
+    size_t
+      extent;
+
+    extent=i == 0 ? 64 : 16;
+    frame_wand=NewMagickWand();
+    added=PixelSetColor(color,colors[i]);
+    if (added != MagickFalse)
+      added=MagickNewImage(frame_wand,extent,extent,color);
+    if (added != MagickFalse)
+      added=MagickSetImagePage(frame_wand,64,64,8*i,8*i);
+    if ((added != MagickFalse) && (i == 1))
+      added=MagickSetImageDispose(frame_wand,BackgroundDispose);
+    if (added != MagickFalse)
+      added=MagickAddImage(wand,frame_wand);
+    frame_wand=DestroyMagickWand(frame_wand);
+    if (added == MagickFalse)
+      goto cleanup;
+  }
+  coalesce_wand=MagickCoalesceImages(wand);
+  if ((coalesce_wand == (MagickWand *) NULL) ||
+      (ExportScaledImage(wand,0,original) == MagickFalse))
+    goto cleanup;
+  for (i=0; i < ExhaustionFrames; i++)
+    if (ExportScaledImage(coalesce_wand,i,expect[i]) == MagickFalse)
+      goto cleanup;
+  coalesce_wand=DestroyMagickWand(coalesce_wand);
+  for (limit=0; limit < (MagickSizeType) (2*1024*1024); limit+=4096)
+  {
+    MagickBooleanType
+      write_status;
+
+    (void) MagickSetIteratorIndex(wand,0);
+    clone_wand=MagickGetImage(wand);
+    if (clone_wand == (MagickWand *) NULL)
+      goto cleanup;
+    (void) MagickSetResourceLimit(DiskResource,0);
+    (void) MagickSetResourceLimit(MapResource,0);
+    (void) MagickSetResourceLimit(MemoryResource,limit);
+    coalesce_wand=MagickCoalesceImages(wand);
+    write_status=MagickSetImageAlphaChannel(clone_wand,OpaqueAlphaChannel);
+    (void) MagickSetResourceLimit(DiskResource,disk_limit);
+    (void) MagickSetResourceLimit(MapResource,map_limit);
+    (void) MagickSetResourceLimit(MemoryResource,memory_limit);
+    if (coalesce_wand == (MagickWand *) NULL)
+      failures++;
+    else
+      {
+        successes++;
+        for (i=0; i < ExhaustionFrames; i++)
+          if ((ExportScaledImage(coalesce_wand,i,pixels) == MagickFalse) ||
+              (memcmp(pixels,expect[i],sizeof(pixels)) != 0))
+            goto cleanup;
+        coalesce_wand=DestroyMagickWand(coalesce_wand);
+      }
+    if (write_status == MagickFalse)
+      {
+        write_failures++;
+        if ((ExportScaledImage(clone_wand,0,pixels) != MagickFalse) &&
+            (memcmp(pixels,original,sizeof(pixels)) != 0))
+          goto cleanup;
+      }
+    clone_wand=DestroyMagickWand(clone_wand);
+  }
+  if ((failures != 0) && (successes != 0) && (write_failures != 0))
+    status=MagickTrue;
+cleanup:
+  if (clone_wand != (MagickWand *) NULL)
+    clone_wand=DestroyMagickWand(clone_wand);
+  if (coalesce_wand != (MagickWand *) NULL)
+    coalesce_wand=DestroyMagickWand(coalesce_wand);
+  color=DestroyPixelWand(color);
   wand=DestroyMagickWand(wand);
   return(status);
 }
@@ -5283,9 +5529,21 @@ do \
   (void) argc;
   (void) argv;
   MagickWandGenesis();
+  if (ValidatePingPixelAccess() == MagickFalse)
+    {
+      (void) FormatLocaleFile(stderr,"Ping pixel access validation failed\n");
+      MagickWandTerminus();
+      return(1);
+    }
   if (ValidateJPEGXMPExtensionProfiles() == MagickFalse)
     {
       (void) FormatLocaleFile(stderr,"JPEG Extended XMP profile lifecycle failed\n");
+      MagickWandTerminus();
+      return(1);
+    }
+  if (ValidatePixelCacheExhaustion() == MagickFalse)
+    {
+      (void) FormatLocaleFile(stderr,"Pixel cache exhaustion validation failed\n");
       MagickWandTerminus();
       return(1);
     }
@@ -5645,6 +5903,65 @@ do \
     montage_pixel=DestroyPixelWand(montage_pixel);
     montage_draw=DestroyDrawingWand(montage_draw);
     montage_input=DestroyMagickWand(montage_input);
+  }
+  {
+    const BlobMode
+      modes[] = { WriteBlobMode, WriteBinaryBlobMode, AppendBlobMode,
+        AppendBinaryBlobMode };
+
+    const char
+      *filename = "wandtest_policy_out.raw";
+
+    ExceptionInfo
+      *exception;
+
+    ssize_t
+      j;
+
+    /*
+      The runtime policy only names this file, and is set last since it cannot
+      be revoked.
+    */
+    (void) FormatLocaleFile(stdout,"Write and append path policy...\n");
+    for (j=0; j < (ssize_t) (sizeof(modes)/sizeof(*modes)); j++)
+    {
+      (void) remove(filename);
+      if (IsBlobOpened(filename,modes[j]) == MagickFalse)
+        {
+          (void) FormatLocaleFile(stderr,"Unable to open blob, mode %d\n",
+            (int) modes[j]);
+          exit(EXIT_FAILURE);
+        }
+    }
+    exception=AcquireExceptionInfo();
+    status=SetMagickSecurityPolicy("<policymap><policy domain=\"path\" "
+      "rights=\"read\" pattern=\"wandtest_policy_out.raw\"/></policymap>",
+      exception);
+    exception=DestroyExceptionInfo(exception);
+    if ((status == MagickFalse) ||
+        (IsBlobOpened(filename,ReadBinaryBlobMode) == MagickFalse))
+      {
+        (void) FormatLocaleFile(stderr,"Unable to read with read rights\n");
+        exit(EXIT_FAILURE);
+      }
+    (void) remove(filename);
+    for (j=0; j < (ssize_t) (sizeof(modes)/sizeof(*modes)); j++)
+    {
+      FILE
+        *file;
+
+      status=IsBlobOpened(filename,modes[j]);
+      file=fopen(filename,"rb");
+      if (file != (FILE *) NULL)
+        (void) fclose(file);
+      if ((status != MagickFalse) || (file != (FILE *) NULL))
+        {
+          (void) remove(filename);
+          (void) FormatLocaleFile(stderr,
+            "Blob opened without write rights, mode %d\n",(int) modes[j]);
+          exit(EXIT_FAILURE);
+        }
+    }
   }
   (void) FormatLocaleFile(stdout,"Wand tests pass.\n");
   MagickWandTerminus();

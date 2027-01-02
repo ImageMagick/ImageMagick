@@ -91,6 +91,7 @@
 /*
   Define declarations.
 */
+#define AffineTolerance  1.0e-6  /* slack when testing source image bounds */
 #define AntialiasThreshold  (1.0/3.0)
 #define BezierQuantum  200
 #define MaxVectorRecursionDepth  400
@@ -197,18 +198,16 @@ typedef struct _PathInfo
   Forward declarations.
 */
 static Image
-  *DrawClippingMask(Image *,const DrawInfo *,const char *,const char *,
-    const size_t,ExceptionInfo *);
+  *DrawClippingMask(Image *,const DrawInfo *,const char *,const char *,const size_t,
+    ExceptionInfo *);
 
 static MagickBooleanType
-  DrawPatternPath_(Image *,const DrawInfo *,const char *,Image **,
-    const size_t,ExceptionInfo *),
-  DrawStrokePolygon(Image *,const DrawInfo *,const PrimitiveInfo *,
-    ExceptionInfo *),
+  DrawPatternPath_(Image *,const DrawInfo *,const char *,Image **,const size_t,ExceptionInfo *),
+  DrawStrokePolygon(Image *,const DrawInfo *,const PrimitiveInfo *,ExceptionInfo *),
   RenderMVGContent(Image *,const DrawInfo *,const size_t,ExceptionInfo *),
   TraceArc(MVGInfo *,const PointInfo,const PointInfo,const PointInfo),
-  TraceArcPath(MVGInfo *,const PointInfo,const PointInfo,const PointInfo,
-    const double,const MagickBooleanType,const MagickBooleanType),
+  TraceArcPath(MVGInfo *,const PointInfo,const PointInfo,const PointInfo,const double,
+    const MagickBooleanType,const MagickBooleanType),
   TraceBezier(MVGInfo *,const size_t),
   TraceCircle(MVGInfo *,const PointInfo,const PointInfo),
   TraceEllipse(MVGInfo *,const PointInfo,const PointInfo,const PointInfo),
@@ -278,8 +277,7 @@ MagickExport DrawInfo *AcquireDrawInfo(void)
 %    o draw_info: the draw info.
 %
 */
-MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
-  const DrawInfo *draw_info)
+MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,const DrawInfo *draw_info)
 {
   DrawInfo
     *clone_info;
@@ -298,14 +296,12 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
         *option;
 
       /*
-        A document's external reference restriction follows every context
-        cloned from it (graphic contexts, patterns, clip and composite masks).
+        A document's external reference restriction follows every context cloned from it (graphic
+        contexts, patterns, clip and composite masks).
       */
-      option=GetImageOption(draw_info->image_info,
-        MagickExternalReferencesOption);
+      option=GetImageOption(draw_info->image_info,MagickExternalReferencesOption);
       if (option != (const char *) NULL)
-        (void) SetImageOption(clone_info->image_info,
-          MagickExternalReferencesOption,option);
+        (void) SetImageOption(clone_info->image_info,MagickExternalReferencesOption,option);
     }
   if (draw_info->id != (char *) NULL)
     (void) CloneString(&clone_info->id,draw_info->id);
@@ -321,11 +317,9 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
   clone_info->stroke=draw_info->stroke;
   clone_info->stroke_width=draw_info->stroke_width;
   if (draw_info->fill_pattern != (Image *) NULL)
-    clone_info->fill_pattern=CloneImage(draw_info->fill_pattern,0,0,MagickTrue,
-      exception);
+    clone_info->fill_pattern=CloneImage(draw_info->fill_pattern,0,0,MagickTrue,exception);
   if (draw_info->stroke_pattern != (Image *) NULL)
-    clone_info->stroke_pattern=CloneImage(draw_info->stroke_pattern,0,0,
-      MagickTrue,exception);
+    clone_info->stroke_pattern=CloneImage(draw_info->stroke_pattern,0,0,MagickTrue,exception);
   clone_info->stroke_antialias=draw_info->stroke_antialias;
   clone_info->text_antialias=draw_info->text_antialias;
   clone_info->fill_rule=draw_info->fill_rule;
@@ -370,26 +364,22 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
       clone_info->dash_pattern=(double *) AcquireQuantumMemory((size_t) (x+1),
         sizeof(*clone_info->dash_pattern));
       if (clone_info->dash_pattern == (double *) NULL)
-        ThrowFatalException(ResourceLimitFatalError,
-          "UnableToAllocateDashPattern");
-      (void) memset(clone_info->dash_pattern,0,(size_t) (x+1)*
-        sizeof(*clone_info->dash_pattern));
-      (void) memcpy(clone_info->dash_pattern,draw_info->dash_pattern,(size_t)
-        x*sizeof(*clone_info->dash_pattern));
+        ThrowFatalException(ResourceLimitFatalError,"UnableToAllocateDashPattern");
+      (void) memset(clone_info->dash_pattern,0,(size_t) (x+1)*sizeof(*clone_info->dash_pattern));
+      (void) memcpy(clone_info->dash_pattern,draw_info->dash_pattern,
+        (size_t) x*sizeof(*clone_info->dash_pattern));
     }
   clone_info->gradient=draw_info->gradient;
-  if ((draw_info->gradient.stops != (StopInfo *) NULL) &&
-      (draw_info->gradient.number_stops > 0))
+  if ((draw_info->gradient.stops != (StopInfo *) NULL) && (draw_info->gradient.number_stops > 0))
     {
       size_t
         number_stops;
 
       number_stops=clone_info->gradient.number_stops;
-      clone_info->gradient.stops=(StopInfo *) AcquireQuantumMemory((size_t)
-        number_stops,sizeof(*clone_info->gradient.stops));
+      clone_info->gradient.stops=(StopInfo *) AcquireQuantumMemory((size_t) number_stops,
+        sizeof(*clone_info->gradient.stops));
       if (clone_info->gradient.stops == (StopInfo *) NULL)
-        ThrowFatalException(ResourceLimitFatalError,
-          "UnableToAllocateGradientStops");
+        ThrowFatalException(ResourceLimitFatalError,"UnableToAllocateGradientStops");
       (void) memcpy(clone_info->gradient.stops,draw_info->gradient.stops,
         (size_t) number_stops*sizeof(*clone_info->gradient.stops));
     }
@@ -402,11 +392,9 @@ MagickExport DrawInfo *CloneDrawInfo(const ImageInfo *image_info,
   if (draw_info->clip_mask != (char *) NULL)
     (void) CloneString(&clone_info->clip_mask,draw_info->clip_mask);
   if (draw_info->clipping_mask != (Image *) NULL)
-    clone_info->clipping_mask=CloneImage(draw_info->clipping_mask,0,0,
-      MagickTrue,exception);
+    clone_info->clipping_mask=CloneImage(draw_info->clipping_mask,0,0,MagickTrue,exception);
   if (draw_info->composite_mask != (Image *) NULL)
-    clone_info->composite_mask=CloneImage(draw_info->composite_mask,0,0,
-      MagickTrue,exception);
+    clone_info->composite_mask=CloneImage(draw_info->composite_mask,0,0,MagickTrue,exception);
   clone_info->render=draw_info->render;
   clone_info->debug=draw_info->debug;
   clone_info->macro_expansion=draw_info->macro_expansion;
@@ -454,10 +442,9 @@ static PolygonInfo *DestroyPolygonInfo(PolygonInfo *polygon_info)
     {
       for (i=0; i < (ssize_t) polygon_info->number_edges; i++)
         if (polygon_info->edges[i].points != (PointInfo *) NULL)
-          polygon_info->edges[i].points=(PointInfo *)
-            RelinquishMagickMemory(polygon_info->edges[i].points);
-      polygon_info->edges=(EdgeInfo *) RelinquishMagickMemory(
-        polygon_info->edges);
+          polygon_info->edges[i].points=(PointInfo *
+            ) RelinquishMagickMemory(polygon_info->edges[i].points);
+      polygon_info->edges=(EdgeInfo *) RelinquishMagickMemory(polygon_info->edges);
     }
   return((PolygonInfo *) RelinquishMagickMemory(polygon_info));
 }
@@ -486,8 +473,7 @@ static int DrawCompareEdges(const void *p_edge,const void *q_edge)
   q=((const EdgeInfo *) q_edge)->points;
   DrawCompareEdge(p[0].y,q[0].y);
   DrawCompareEdge(p[0].x,q[0].x);
-  DrawCompareEdge((p[1].x-p[0].x)*(q[1].y-q[0].y),(p[1].y-p[0].y)*
-    (q[1].x-q[0].x));
+  DrawCompareEdge((p[1].x-p[0].x)*(q[1].y-q[0].y),(p[1].y-p[0].y)*(q[1].x-q[0].x));
   DrawCompareEdge(p[1].y,q[1].y);
   DrawCompareEdge(p[1].x,q[1].x);
   return(0);
@@ -510,18 +496,16 @@ static void LogPolygonInfo(const PolygonInfo *polygon_info)
   p=polygon_info->edges;
   for (i=0; i < (ssize_t) polygon_info->number_edges; i++)
   {
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      edge %.17g:",
-      (double) i);
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      edge %.17g:",(double) i);
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      direction: %s",
       p->direction != MagickFalse ? "down" : "up");
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      ghostline: %s",
       p->ghostline != MagickFalse ? "transparent" : "opaque");
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-      "      bounds: %g,%g - %g,%g",p->bounds.x1,p->bounds.y1,
-      p->bounds.x2,p->bounds.y2);
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      bounds: %g,%g - %g,%g",p->bounds.x1,
+      p->bounds.y1,p->bounds.x2,p->bounds.y2);
     for (j=0; j < (ssize_t) p->number_points; j++)
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"        %g,%g",
-        p->points[j].x,p->points[j].y);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"        %g,%g",p->points[j].x,
+        p->points[j].y);
     p++;
   }
   (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end active-edge");
@@ -543,29 +527,25 @@ static void ReversePoints(PointInfo *points,const size_t number_points)
   }
 }
 
-static EdgeInfo *ResizePolygonEdges(EdgeInfo *edges,const size_t count,
-  const size_t number_edges)
+static EdgeInfo *ResizePolygonEdges(EdgeInfo *edges,const size_t count,const size_t number_edges)
 {
   EdgeInfo
     *resized_edges;
 
   /*
-    Unlike ResizeQuantumMemory(), keep the original edges on failure so the
-    caller can still release the points that each edge owns.
+    Unlike ResizeQuantumMemory(), keep the original edges on failure so the caller can still release
+    the points that each edge owns.
   */
-  resized_edges=(EdgeInfo *) AcquireQuantumMemory(number_edges,
-    sizeof(*resized_edges));
+  resized_edges=(EdgeInfo *) AcquireQuantumMemory(number_edges,sizeof(*resized_edges));
   if (resized_edges == (EdgeInfo *) NULL)
     return((EdgeInfo *) NULL);
   if (count != 0)
-    (void) memcpy(resized_edges,edges,MagickMin(count,number_edges)*
-      sizeof(*resized_edges));
+    (void) memcpy(resized_edges,edges,MagickMin(count,number_edges)*sizeof(*resized_edges));
   edges=(EdgeInfo *) RelinquishMagickMemory(edges);
   return(resized_edges);
 }
 
-static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
-  ExceptionInfo *exception)
+static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,ExceptionInfo *exception)
 {
   long
     direction,
@@ -599,21 +579,19 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
   polygon_info=(PolygonInfo *) AcquireMagickMemory(sizeof(*polygon_info));
   if (polygon_info == (PolygonInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return((PolygonInfo *) NULL);
     }
   number_edges=16;
-  polygon_info->edges=(EdgeInfo *) AcquireQuantumMemory(number_edges,
-    sizeof(*polygon_info->edges));
+  polygon_info->edges=(EdgeInfo *) AcquireQuantumMemory(number_edges,sizeof(*polygon_info->edges));
   if (polygon_info->edges == (EdgeInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return(DestroyPolygonInfo(polygon_info));
     }
-  (void) memset(polygon_info->edges,0,number_edges*
-    sizeof(*polygon_info->edges));
+  (void) memset(polygon_info->edges,0,number_edges*sizeof(*polygon_info->edges));
   direction=0;
   edge=0;
   ghostline=MagickFalse;
@@ -646,12 +624,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
                   *resized_edges;
 
                 number_edges<<=1;
-                resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
-                  number_edges);
+                resized_edges=ResizePolygonEdges(polygon_info->edges,edge,number_edges);
                 if (resized_edges == (EdgeInfo *) NULL)
                   {
-                    (void) ThrowMagickException(exception,GetMagickModule(),
-                      ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+                    (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                      "MemoryAllocationFailed","`%s'","");
                     points=(PointInfo *) RelinquishMagickMemory(points);
                     return(DestroyPolygonInfo(polygon_info));
                   }
@@ -676,12 +653,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
         if (points == (PointInfo *) NULL)
           {
             number_points=16;
-            points=(PointInfo *) AcquireQuantumMemory((size_t) number_points,
-              sizeof(*points));
+            points=(PointInfo *) AcquireQuantumMemory((size_t) number_points,sizeof(*points));
             if (points == (PointInfo *) NULL)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+                (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                  "MemoryAllocationFailed","`%s'","");
                 return(DestroyPolygonInfo(polygon_info));
               }
           }
@@ -699,9 +675,8 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
     */
     next_direction=((path_info[i].point.y > point.y) ||
       ((fabs(path_info[i].point.y-point.y) < MagickEpsilon) &&
-       (path_info[i].point.x > point.x))) ? 1 : -1;
-    if ((points != (PointInfo *) NULL) && (direction != 0) &&
-        (direction != next_direction))
+      (path_info[i].point.x > point.x))) ? 1 : -1;
+    if ((points != (PointInfo *) NULL) && (direction != 0) && (direction != next_direction))
       {
         /*
           New edge.
@@ -713,12 +688,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
               *resized_edges;
 
             number_edges<<=1;
-            resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
-              number_edges);
+            resized_edges=ResizePolygonEdges(polygon_info->edges,edge,number_edges);
             if (resized_edges == (EdgeInfo *) NULL)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+                (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                  "MemoryAllocationFailed","`%s'","");
                 points=(PointInfo *) RelinquishMagickMemory(points);
                 return(DestroyPolygonInfo(polygon_info));
               }
@@ -738,12 +712,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
         polygon_info->number_edges=edge+1;
         points=(PointInfo *) NULL;
         number_points=16;
-        points=(PointInfo *) AcquireQuantumMemory((size_t) number_points,
-          sizeof(*points));
+        points=(PointInfo *) AcquireQuantumMemory((size_t) number_points,sizeof(*points));
         if (points == (PointInfo *) NULL)
           {
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'","");
             return(DestroyPolygonInfo(polygon_info));
           }
         n=1;
@@ -762,15 +735,15 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
           *resized_points;
 
         number_points<<=1;
-        resized_points=(PointInfo *) ResizeQuantumMemory(points,
-          (size_t) number_points,sizeof(*points));
+        resized_points=(PointInfo *) ResizeQuantumMemory(points,(size_t) number_points,
+          sizeof(*points));
         if (resized_points == (PointInfo *) NULL)
           {
             /*
               ResizeQuantumMemory() already released points on failure.
             */
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'","");
             return(DestroyPolygonInfo(polygon_info));
           }
         points=resized_points;
@@ -795,12 +768,11 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
                 *resized_edges;
 
               number_edges<<=1;
-              resized_edges=ResizePolygonEdges(polygon_info->edges,edge,
-                number_edges);
+              resized_edges=ResizePolygonEdges(polygon_info->edges,edge,number_edges);
               if (resized_edges == (EdgeInfo *) NULL)
                 {
-                  (void) ThrowMagickException(exception,GetMagickModule(),
-                    ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+                  (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                    "MemoryAllocationFailed","`%s'","");
                   points=(PointInfo *) RelinquishMagickMemory(points);
                   return(DestroyPolygonInfo(polygon_info));
                 }
@@ -829,12 +801,12 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
       EdgeInfo
         *resized_edges;
 
-      resized_edges=ResizePolygonEdges(polygon_info->edges,
-        polygon_info->number_edges,polygon_info->number_edges);
+      resized_edges=ResizePolygonEdges(polygon_info->edges,polygon_info->number_edges,
+        polygon_info->number_edges);
       if (resized_edges == (EdgeInfo *) NULL)
         {
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+          (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+            "MemoryAllocationFailed","`%s'","");
           return(DestroyPolygonInfo(polygon_info));
         }
       polygon_info->edges=resized_edges;
@@ -845,17 +817,17 @@ static PolygonInfo *ConvertPathToPolygon(const PathInfo *path_info,
       *edge_info;
 
     edge_info=polygon_info->edges+i;
-    edge_info->points=(PointInfo *) ResizeQuantumMemory(edge_info->points,
-      edge_info->number_points,sizeof(*edge_info->points));
+    edge_info->points=(PointInfo *) ResizeQuantumMemory(edge_info->points,edge_info->number_points,
+      sizeof(*edge_info->points));
     if (edge_info->points == (PointInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'","");
         return(DestroyPolygonInfo(polygon_info));
       }
   }
-  qsort(polygon_info->edges,(size_t) polygon_info->number_edges,
-    sizeof(*polygon_info->edges),DrawCompareEdges);
+  qsort(polygon_info->edges,(size_t) polygon_info->number_edges,sizeof(*polygon_info->edges),
+    DrawCompareEdges);
   if ((GetLogEventMask() & DrawEvent) != 0)
     LogPolygonInfo(polygon_info);
   return(polygon_info);
@@ -898,11 +870,9 @@ static void LogPathInfo(const PathInfo *path_info)
 
   (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    begin vector-path");
   for (p=path_info; p->code != EndCode; p++)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-      "      %g,%g %s",p->point.x,p->point.y,p->code == GhostlineCode ?
-      "moveto ghostline" : p->code == OpenCode ? "moveto open" :
-      p->code == MoveToCode ? "moveto" : p->code == LineToCode ? "lineto" :
-      "?");
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      %g,%g %s",p->point.x,p->point.y,
+      p->code == GhostlineCode ? "moveto ghostline" : p->code == OpenCode ? "moveto open" :
+      p->code == MoveToCode ? "moveto" : p->code == LineToCode ? "lineto" : "?");
   (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end vector-path");
 }
 
@@ -945,12 +915,11 @@ static PathInfo *ConvertPrimitiveToPath(const PrimitiveInfo *primitive_info,
       break;
   }
   for (i=0; primitive_info[i].primitive != UndefinedPrimitive; i++) ;
-  path_info=(PathInfo *) AcquireQuantumMemory((size_t) (3UL*i+1UL),
-    sizeof(*path_info));
+  path_info=(PathInfo *) AcquireQuantumMemory((size_t) (3UL*i+1UL),sizeof(*path_info));
   if (path_info == (PathInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return((PathInfo *) NULL);
     }
   coordinates=0;
@@ -1016,14 +985,13 @@ static PathInfo *ConvertPrimitiveToPath(const PrimitiveInfo *primitive_info,
       *resized_path;
 
     /*
-      ResizeQuantumMemory() releases path_info on failure, so it must not be
-      returned unless the resize succeeded.
+      ResizeQuantumMemory() releases path_info on failure, so it must not be returned unless the
+      resize succeeded.
     */
-    resized_path=(PathInfo *) ResizeQuantumMemory(path_info,(size_t) (n+1),
-      sizeof(*path_info));
+    resized_path=(PathInfo *) ResizeQuantumMemory(path_info,(size_t) (n+1),sizeof(*path_info));
     if (resized_path == (PathInfo *) NULL)
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
     path_info=resized_path;
   }
   return(path_info);
@@ -1080,14 +1048,11 @@ MagickExport DrawInfo *DestroyDrawInfo(DrawInfo *draw_info)
   if (draw_info->density != (char *) NULL)
     draw_info->density=DestroyString(draw_info->density);
   if (draw_info->server_name != (char *) NULL)
-    draw_info->server_name=(char *)
-     RelinquishMagickMemory(draw_info->server_name);
+    draw_info->server_name=(char *) RelinquishMagickMemory(draw_info->server_name);
   if (draw_info->dash_pattern != (double *) NULL)
-    draw_info->dash_pattern=(double *) RelinquishMagickMemory(
-      draw_info->dash_pattern);
+    draw_info->dash_pattern=(double *) RelinquishMagickMemory(draw_info->dash_pattern);
   if (draw_info->gradient.stops != (StopInfo *) NULL)
-    draw_info->gradient.stops=(StopInfo *) RelinquishMagickMemory(
-      draw_info->gradient.stops);
+    draw_info->gradient.stops=(StopInfo *) RelinquishMagickMemory(draw_info->gradient.stops);
   if (draw_info->clip_mask != (char *) NULL)
     draw_info->clip_mask=DestroyString(draw_info->clip_mask);
   if (draw_info->clipping_mask != (Image *) NULL)
@@ -1132,8 +1097,8 @@ MagickExport DrawInfo *DestroyDrawInfo(DrawInfo *draw_info)
 %
 */
 
-static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,
-  const double y,const SegmentInfo *edge)
+static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,const double y,
+  const SegmentInfo *edge)
 {
   double
     intercept,
@@ -1177,9 +1142,9 @@ static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,
           inverse_edge.x2=x;
       }
     else
-      if ((z < 0.0) || (CastDoubleToSizeT(floor(z+0.5)) >= image->columns))
+      if ((z < -AffineTolerance) || (z >= ((double) image->columns-AffineTolerance)))
         {
-          inverse_edge.x2=edge->x1;
+          inverse_edge.x2=inverse_edge.x1-1.0;  /* empty */
           return(inverse_edge);
         }
   /*
@@ -1210,9 +1175,9 @@ static SegmentInfo AffineEdge(const Image *image,const AffineMatrix *affine,
           inverse_edge.x2=x;
       }
     else
-      if ((z < 0.0) || (CastDoubleToSizeT(floor(z+0.5)) >= image->rows))
+      if ((z < -AffineTolerance) || (z >= ((double) image->rows-AffineTolerance)))
         {
-          inverse_edge.x2=edge->x2;
+          inverse_edge.x2=inverse_edge.x1-1.0;  /* empty */
           return(inverse_edge);
         }
   return(inverse_edge);
@@ -1226,21 +1191,18 @@ static AffineMatrix InverseAffineMatrix(const AffineMatrix *affine)
   double
     determinant;
 
-  determinant=MagickSafeReciprocal(affine->sx*affine->sy-affine->rx*
-    affine->ry);
+  determinant=MagickSafeReciprocal(affine->sx*affine->sy-affine->rx*affine->ry);
   inverse_affine.sx=determinant*affine->sy;
   inverse_affine.rx=determinant*(-affine->rx);
   inverse_affine.ry=determinant*(-affine->ry);
   inverse_affine.sy=determinant*affine->sx;
-  inverse_affine.tx=(-affine->tx)*inverse_affine.sx-affine->ty*
-    inverse_affine.ry;
-  inverse_affine.ty=(-affine->tx)*inverse_affine.rx-affine->ty*
-    inverse_affine.sy;
+  inverse_affine.tx=(-affine->tx)*inverse_affine.sx-affine->ty*inverse_affine.ry;
+  inverse_affine.ty=(-affine->tx)*inverse_affine.rx-affine->ty*inverse_affine.sy;
   return(inverse_affine);
 }
 
-MagickExport MagickBooleanType DrawAffineImage(Image *image,
-  const Image *source,const AffineMatrix *affine,ExceptionInfo *exception)
+MagickExport MagickBooleanType DrawAffineImage(Image *image,const Image *source,
+  const AffineMatrix *affine,ExceptionInfo *exception)
 {
   AffineMatrix
     inverse_affine;
@@ -1367,9 +1329,9 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,
       inverse_edge.x2=(double) image->columns-1.0;
     if (floor(inverse_edge.x2+0.5) < ceil(inverse_edge.x1-0.5))
       continue;  /* row is left or right of the canvas */
-    q=GetCacheViewAuthenticPixels(image_view,CastDoubleToSsizeT(
-      ceil(inverse_edge.x1-0.5)),y,(size_t) CastDoubleToSsizeT(floor(
-      inverse_edge.x2+0.5)-ceil(inverse_edge.x1-0.5)+1),1,exception);
+    q=GetCacheViewAuthenticPixels(image_view,CastDoubleToSsizeT(ceil(inverse_edge.x1-0.5)),y,
+      (size_t) CastDoubleToSsizeT(floor(inverse_edge.x2+0.5)-ceil(inverse_edge.x1-0.5)+1),1,
+      exception);
     if (q == (Quantum *) NULL)
       {
         status=MagickFalse;
@@ -1381,17 +1343,23 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,
     for (x=CastDoubleToSsizeT(ceil(inverse_edge.x1-0.5));
          x <= CastDoubleToSsizeT(floor(inverse_edge.x2+0.5)); x++)
     {
-      point.x=(double) x*inverse_affine.sx+y*inverse_affine.ry+
-        inverse_affine.tx;
-      point.y=(double) x*inverse_affine.rx+y*inverse_affine.sy+
-        inverse_affine.ty;
-      row_status=InterpolatePixelInfo(source,source_view,
-        UndefinedInterpolatePixel,point.x,point.y,&pixel,exception);
+      point.x=(double) x*inverse_affine.sx+y*inverse_affine.ry+inverse_affine.tx;
+      point.y=(double) x*inverse_affine.rx+y*inverse_affine.sy+inverse_affine.ty;
+      if ((point.x < -AffineTolerance) || (point.x >= ((double) source->columns-AffineTolerance)) ||
+          (point.y < -AffineTolerance) || (point.y >= ((double) source->rows-AffineTolerance)))
+        {
+          /*
+            Outside of the source image: do not replicate its edge.
+          */
+          q+=(ptrdiff_t) GetPixelChannels(image);
+          continue;
+        }
+      row_status=InterpolatePixelInfo(source,source_view,UndefinedInterpolatePixel,point.x,point.y,
+        &pixel,exception);
       if (row_status == MagickFalse)
         break;
       GetPixelInfoPixel(image,q,&composite);
-      CompositePixelInfoOver(&pixel,pixel.alpha,&composite,composite.alpha,
-        &composite);
+      CompositePixelInfoOver(&pixel,pixel.alpha,&composite,composite.alpha,&composite);
       SetPixelViaPixelInfo(image,&composite,q);
       q+=(ptrdiff_t) GetPixelChannels(image);
     }
@@ -1437,9 +1405,8 @@ MagickExport MagickBooleanType DrawAffineImage(Image *image,
 %
 */
 
-static MagickBooleanType DrawBoundingRectangles(Image *image,
-  const DrawInfo *draw_info,const PolygonInfo *polygon_info,
-  ExceptionInfo *exception)
+static MagickBooleanType DrawBoundingRectangles(Image *image,const DrawInfo *draw_info,
+  const PolygonInfo *polygon_info,ExceptionInfo *exception)
 {
   double
     mid;
@@ -1469,8 +1436,7 @@ static MagickBooleanType DrawBoundingRectangles(Image *image,
 
   (void) memset(primitive_info,0,sizeof(primitive_info));
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
-  status=QueryColorCompliance("#000F",AllCompliance,&clone_info->fill,
-    exception);
+  status=QueryColorCompliance("#000F",AllCompliance,&clone_info->fill,exception);
   if (status == MagickFalse)
     {
       clone_info=DestroyDrawInfo(clone_info);
@@ -1493,8 +1459,7 @@ static MagickBooleanType DrawBoundingRectangles(Image *image,
       if ((flags & SigmaValue) != 0)
         resolution.y=geometry_info.sigma;
     }
-  mid=(resolution.x/96.0)*ExpandAffine(&clone_info->affine)*
-    clone_info->stroke_width/2.0;
+  mid=(resolution.x/96.0)*ExpandAffine(&clone_info->affine)*clone_info->stroke_width/2.0;
   bounds.x1=0.0;
   bounds.y1=0.0;
   bounds.x2=0.0;
@@ -1514,25 +1479,23 @@ static MagickBooleanType DrawBoundingRectangles(Image *image,
           bounds.y2=polygon_info->edges[i].bounds.y2;
       }
       bounds.x1-=mid;
-      bounds.x1=bounds.x1 < 0.0 ? 0.0 : bounds.x1 >= (double)
-        image->columns ? (double) image->columns-1 : bounds.x1;
+      bounds.x1=bounds.x1 < 0.0 ? 0.0 : bounds.x1 >= (double) image->columns ?
+        (double) image->columns-1 : bounds.x1;
       bounds.y1-=mid;
-      bounds.y1=bounds.y1 < 0.0 ? 0.0 : bounds.y1 >= (double)
-        image->rows ? (double) image->rows-1 : bounds.y1;
+      bounds.y1=bounds.y1 < 0.0 ? 0.0 : bounds.y1 >= (double) image->rows ? (double) image->rows-1 :
+        bounds.y1;
       bounds.x2+=mid;
-      bounds.x2=bounds.x2 < 0.0 ? 0.0 : bounds.x2 >= (double)
-        image->columns ? (double) image->columns-1 : bounds.x2;
+      bounds.x2=bounds.x2 < 0.0 ? 0.0 : bounds.x2 >= (double) image->columns ?
+        (double) image->columns-1 : bounds.x2;
       bounds.y2+=mid;
-      bounds.y2=bounds.y2 < 0.0 ? 0.0 : bounds.y2 >= (double)
-        image->rows ? (double) image->rows-1 : bounds.y2;
+      bounds.y2=bounds.y2 < 0.0 ? 0.0 : bounds.y2 >= (double) image->rows ? (double) image->rows-1 :
+        bounds.y2;
       for (i=0; i < (ssize_t) polygon_info->number_edges; i++)
       {
         if (polygon_info->edges[i].direction != 0)
-          status=QueryColorCompliance("#f00",AllCompliance,&clone_info->stroke,
-            exception);
+          status=QueryColorCompliance("#f00",AllCompliance,&clone_info->stroke,exception);
         else
-          status=QueryColorCompliance("#0f0",AllCompliance,&clone_info->stroke,
-            exception);
+          status=QueryColorCompliance("#0f0",AllCompliance,&clone_info->stroke,exception);
         if (status == MagickFalse)
           break;
         start.x=(double) (polygon_info->edges[i].bounds.x1-mid);
@@ -1554,8 +1517,7 @@ static MagickBooleanType DrawBoundingRectangles(Image *image,
           return(status == 0 ? MagickFalse : MagickTrue);
         }
     }
-  status=QueryColorCompliance("#00f",AllCompliance,&clone_info->stroke,
-    exception);
+  status=QueryColorCompliance("#00f",AllCompliance,&clone_info->stroke,exception);
   if (status == MagickFalse)
     {
       clone_info=DestroyDrawInfo(clone_info);
@@ -1605,9 +1567,8 @@ static MagickBooleanType DrawBoundingRectangles(Image *image,
 %
 */
 
-static MagickBooleanType DrawClipPath_(Image *image,
-  const DrawInfo *draw_info,const char *id,const size_t depth,
-  ExceptionInfo *exception)
+static MagickBooleanType DrawClipPath_(Image *image,const DrawInfo *draw_info,const char *id,
+  const size_t depth,ExceptionInfo *exception)
 {
   char
     key[MagickPathExtent];
@@ -1621,13 +1582,11 @@ static MagickBooleanType DrawClipPath_(Image *image,
   MagickBooleanType
     status;
 
-  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix
-    "%s",id);
+  (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",id);
   clip_path=GetImageArtifact(image,key);
   if (clip_path == (const char *) NULL)
     return(MagickFalse);
-  clipping_mask=DrawClippingMask(image,draw_info,draw_info->clip_mask,clip_path,
-    depth+1,exception);
+  clipping_mask=DrawClippingMask(image,draw_info,draw_info->clip_mask,clip_path,depth+1,exception);
   if (clipping_mask == (Image *) NULL)
     return(MagickFalse);
   status=SetImageMask(image,WritePixelMask,clipping_mask,exception);
@@ -1635,8 +1594,8 @@ static MagickBooleanType DrawClipPath_(Image *image,
   return(status);
 }
 
-MagickExport MagickBooleanType DrawClipPath(Image *image,
-  const DrawInfo *draw_info,const char *id,ExceptionInfo *exception)
+MagickExport MagickBooleanType DrawClipPath(Image *image,const DrawInfo *draw_info,const char *id,
+  ExceptionInfo *exception)
 {
   return(DrawClipPath_(image,draw_info,id,0,exception));
 }
@@ -1677,8 +1636,8 @@ MagickExport MagickBooleanType DrawClipPath(Image *image,
 %
 */
 
-static MagickBooleanType ChargeRenderExpansion(const DrawInfo *draw_info,
-  const char *id,const double area,ExceptionInfo *exception)
+static MagickBooleanType ChargeRenderExpansion(const DrawInfo *draw_info,const char *id,
+  const double area,ExceptionInfo *exception)
 {
   double
     units;
@@ -1688,10 +1647,9 @@ static MagickBooleanType ChargeRenderExpansion(const DrawInfo *draw_info,
     *expansion;
 
   /*
-    Bound the total work of nested mask, clip-path and pattern renders.  Each
-    one allocates and fills a buffer of `area' pixels, so charge in
-    proportion to that area: a flat charge lets a large canvas multiply a
-    few hundred bytes of MVG into billions of pixel writes.
+    Bound the total work of nested mask, clip-path and pattern renders. Each one allocates and fills
+    a buffer of `area' pixels, so charge in proportion to that area: a flat charge lets a large
+    canvas multiply a few hundred bytes of MVG into billions of pixel writes.
   */
   expansion=draw_info->macro_expansion;
   if (expansion == (size_t *) NULL)
@@ -1703,21 +1661,18 @@ static MagickBooleanType ChargeRenderExpansion(const DrawInfo *draw_info,
   if (units > (double) (MacroExpansionLimit/MaskExpansionCost))
     units=(double) (MacroExpansionLimit/MaskExpansionCost)+1.0;
   cost=(size_t) units*MaskExpansionCost;
-  if ((cost > MacroExpansionLimit) ||
-      (*expansion > (MacroExpansionLimit-cost)))
+  if ((cost > MacroExpansionLimit) || (*expansion > (MacroExpansionLimit-cost)))
     {
       (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
-        "VectorGraphicsExpandedTooMuch","`%s'",id != (const char *) NULL ?
-        id : "");
+        "VectorGraphicsExpandedTooMuch","`%s'",id != (const char *) NULL ? id : "");
       return(MagickFalse);
     }
   *expansion+=cost;
   return(MagickTrue);
 }
 
-static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,
-  const char *id,const char *clip_path,const size_t depth,
-  ExceptionInfo *exception)
+static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,const char *id,
+  const char *clip_path,const size_t depth,ExceptionInfo *exception)
 {
   DrawInfo
     *clone_info;
@@ -1740,26 +1695,23 @@ static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,
   assert(draw_info != (const DrawInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (ChargeRenderExpansion(draw_info,id,(double) image->columns*(double)
-        image->rows,exception) == MagickFalse)
+  if (ChargeRenderExpansion(draw_info,id,(double) image->columns*(double) image->rows,
+                            exception) == MagickFalse)
     return((Image *) NULL);
   clip_mask=AcquireImage((const ImageInfo *) NULL,exception);
   status=SetImageExtent(clip_mask,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImage(clip_mask));
   status=SetImageMask(clip_mask,WritePixelMask,(Image *) NULL,exception);
-  status=QueryColorCompliance("#0000",AllCompliance,
-    &clip_mask->background_color,exception);
+  status=QueryColorCompliance("#0000",AllCompliance,&clip_mask->background_color,exception);
   clip_mask->background_color.alpha=(MagickRealType) TransparentAlpha;
   clip_mask->background_color.alpha_trait=BlendPixelTrait;
   status=SetImageBackgroundColor(clip_mask,exception);
   if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"\nbegin clip-path %s",
-      id);
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"\nbegin clip-path %s",id);
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   (void) CloneString(&clone_info->primitive,clip_path);
-  status=QueryColorCompliance("#ffffff",AllCompliance,&clone_info->fill,
-    exception);
+  status=QueryColorCompliance("#ffffff",AllCompliance,&clone_info->fill,exception);
   if (clone_info->clip_mask != (char *) NULL)
     clone_info->clip_mask=DestroyString(clone_info->clip_mask);
   if (clone_info->composite_mask != (Image *) NULL)
@@ -1769,8 +1721,7 @@ static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,
       */
       clone_info->composite_mask=DestroyImage(clone_info->composite_mask);
     }
-  status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,
-    exception);
+  status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,exception);
   clone_info->stroke_width=0.0;
   clone_info->alpha=OpaqueAlpha;
   clone_info->clip_path=MagickTrue;
@@ -1828,9 +1779,8 @@ static Image *DrawClippingMask(Image *image,const DrawInfo *draw_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
-  const char *id,const char *mask_path,const size_t depth,
-  ExceptionInfo *exception)
+static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,const char *id,
+  const char *mask_path,const size_t depth,ExceptionInfo *exception)
 {
   Image
     *composite_mask,
@@ -1853,29 +1803,24 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
   assert(draw_info != (const DrawInfo *) NULL);
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
-  if (ChargeRenderExpansion(draw_info,id,(double) image->columns*(double)
-        image->rows,exception) == MagickFalse)
+  if (ChargeRenderExpansion(draw_info,id,(double) image->columns*(double) image->rows,
+                            exception) == MagickFalse)
     return((Image *) NULL);
   composite_mask=AcquireImage((const ImageInfo *) NULL,exception);
   status=SetImageExtent(composite_mask,image->columns,image->rows,exception);
   if (status == MagickFalse)
     return(DestroyImage(composite_mask));
-  status=SetImageMask(composite_mask,CompositePixelMask,(Image *) NULL,
-    exception);
-  status=QueryColorCompliance("#0000",AllCompliance,
-    &composite_mask->background_color,exception);
+  status=SetImageMask(composite_mask,CompositePixelMask,(Image *) NULL,exception);
+  status=QueryColorCompliance("#0000",AllCompliance,&composite_mask->background_color,exception);
   composite_mask->background_color.alpha=(MagickRealType) TransparentAlpha;
   composite_mask->background_color.alpha_trait=BlendPixelTrait;
   (void) SetImageBackgroundColor(composite_mask,exception);
   if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"\nbegin mask-path %s",
-      id);
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"\nbegin mask-path %s",id);
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   (void) CloneString(&clone_info->primitive,mask_path);
-  status=QueryColorCompliance("#ffffff",AllCompliance,&clone_info->fill,
-    exception);
-  status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,
-    exception);
+  status=QueryColorCompliance("#ffffff",AllCompliance,&clone_info->fill,exception);
+  status=QueryColorCompliance("#00000000",AllCompliance,&clone_info->stroke,exception);
   clone_info->stroke_width=0.0;
   clone_info->alpha=OpaqueAlpha;
   if (clone_info->macro_expansion == (size_t *) NULL)
@@ -1886,8 +1831,8 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
   if (separate_mask != (Image *) NULL)
     {
       /*
-        The mask is the coverage of the mask path: updates are visible inside
-        of the path and hidden outside of it.
+        The mask is the coverage of the mask path: updates are visible inside of the path and hidden
+        outside of it.
       */
       composite_mask=DestroyImage(composite_mask);
       composite_mask=separate_mask;
@@ -1932,8 +1877,8 @@ static Image *DrawCompositeMask(Image *image,const DrawInfo *draw_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
-  const PrimitiveInfo *primitive_info,Image *image,ExceptionInfo *exception)
+static MagickBooleanType DrawDashSubpath(const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,const double scale,Image *image,ExceptionInfo *exception)
 {
   double
     dx,
@@ -1941,7 +1886,7 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
     length,
     maximum_length,
     offset,
-    scale,
+    period,
     total_length;
 
   DrawInfo
@@ -1964,67 +1909,45 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
     j,
     n;
 
-  assert(draw_info != (const DrawInfo *) NULL);
-  if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    begin draw-dash");
-  for (i=0; primitive_info[i].primitive != UndefinedPrimitive; i++) ;
-  number_vertices=(size_t) i;
-  dash_polygon=(PrimitiveInfo *) AcquireQuantumMemory((size_t)
-    (2UL*number_vertices+32UL),sizeof(*dash_polygon));
+  number_vertices=primitive_info->coordinates;
+  dash_polygon=(PrimitiveInfo *) AcquireQuantumMemory((size_t) (2UL*number_vertices+32UL),
+    sizeof(*dash_polygon));
   if (dash_polygon == (PrimitiveInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return(MagickFalse);
     }
-  (void) memset(dash_polygon,0,(2UL*number_vertices+32UL)*
-    sizeof(*dash_polygon));
+  (void) memset(dash_polygon,0,(2UL*number_vertices+32UL)*sizeof(*dash_polygon));
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   if (clone_info->linejoin != MiterJoin)
     clone_info->miterlimit=0;
   dash_polygon[0]=primitive_info[0];
   dash_polygon[0].closed_subpath=MagickFalse;
-  scale=ExpandAffine(&draw_info->affine);
+  /*
+    The dash pattern repeats: reduce the offset to a single period and find the dash, or gap, it
+    falls in.
+  */
+  period=0.0;
   for (n=0; fabs(draw_info->dash_pattern[n]) >= MagickEpsilon; n++)
-    if (scale*draw_info->dash_pattern[n] < MinDashLength)
-      {
-        /*
-          Dashes this small are sub-pixel; stroke solid instead of looping
-          for an unbounded number of iterations.
-        */
-        dash_polygon=(PrimitiveInfo *) RelinquishMagickMemory(dash_polygon);
-        clone_info=DestroyDrawInfo(clone_info);
-        status=DrawStrokePolygon(image,draw_info,primitive_info,exception);
-        if (draw_info->debug != MagickFalse)
-          (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-            "    end draw-dash");
-        return(status != 0 ? MagickTrue : MagickFalse);
-      }
-  length=scale*draw_info->dash_pattern[0];
-  offset=fabs(draw_info->dash_offset) >= MagickEpsilon ?
-    scale*draw_info->dash_offset : 0.0;
-  j=1;
-  for (n=0; offset > 0.0; j=0)
+    period+=scale*draw_info->dash_pattern[n];
+  offset=fmod(scale*draw_info->dash_offset,period);
+  if (offset < 0.0)
+    offset+=period;
+  if (!(offset >= MagickEpsilon) || (offset >= period))
+    offset=0.0;
+  for (n=0; offset >= scale*draw_info->dash_pattern[n]; n++)
   {
-    if (draw_info->dash_pattern[n] <= 0.0)
-      break;
-    length=scale*(draw_info->dash_pattern[n]+(n == 0 ? -0.5 : 0.5));
-    if (offset > length)
+    offset-=scale*draw_info->dash_pattern[n];
+    if (fabs(draw_info->dash_pattern[n+1]) < MagickEpsilon)
       {
-        offset-=length;
-        n++;
-        length=scale*draw_info->dash_pattern[n];
-        continue;
-      }
-    if (offset < length)
-      {
-        length-=offset;
+        n=0;
         offset=0.0;
         break;
       }
-    offset=0.0;
-    n++;
   }
+  length=scale*draw_info->dash_pattern[n]-offset;
+  j=1;
   status=MagickTrue;
   maximum_length=0.0;
   total_length=0.0;
@@ -2052,10 +1975,10 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
         {
           dash_polygon[0]=primitive_info[0];
           dash_polygon[0].closed_subpath=MagickFalse;
-          dash_polygon[0].point.x=(double) (primitive_info[i-1].point.x+dx*
-            total_length*MagickSafeReciprocal(maximum_length));
-          dash_polygon[0].point.y=(double) (primitive_info[i-1].point.y+dy*
-            total_length*MagickSafeReciprocal(maximum_length));
+          dash_polygon[0].point.x=(double) (primitive_info[i-1].point.x+dx*total_length*
+            MagickSafeReciprocal(maximum_length));
+          dash_polygon[0].point.y=(double) (primitive_info[i-1].point.y+dy*total_length*
+            MagickSafeReciprocal(maximum_length));
           j=1;
         }
       else
@@ -2064,16 +1987,15 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
             break;
           dash_polygon[j]=primitive_info[i-1];
           dash_polygon[j].closed_subpath=MagickFalse;
-          dash_polygon[j].point.x=(double) (primitive_info[i-1].point.x+dx*
-            total_length*MagickSafeReciprocal(maximum_length));
-          dash_polygon[j].point.y=(double) (primitive_info[i-1].point.y+dy*
-            total_length*MagickSafeReciprocal(maximum_length));
+          dash_polygon[j].point.x=(double) (primitive_info[i-1].point.x+dx*total_length*
+            MagickSafeReciprocal(maximum_length));
+          dash_polygon[j].point.y=(double) (primitive_info[i-1].point.y+dy*total_length*
+            MagickSafeReciprocal(maximum_length));
           dash_polygon[j].coordinates=1;
           j++;
           dash_polygon[0].coordinates=(size_t) j;
           dash_polygon[j].primitive=UndefinedPrimitive;
-          status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,
-            dash_polygon,exception);
+          status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
           if (status == MagickFalse)
             break;
         }
@@ -2092,8 +2014,7 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
     dash_polygon[j].coordinates=1;
     j++;
   }
-  if ((status != MagickFalse) && (total_length < maximum_length) &&
-      ((n & 0x01) == 0) && (j > 1))
+  if ((status != MagickFalse) && (total_length < maximum_length) && ((n & 0x01) == 0) && (j > 1))
     {
       dash_polygon[j]=primitive_info[i-1];
       dash_polygon[j].closed_subpath=MagickFalse;
@@ -2103,11 +2024,57 @@ static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
       j++;
       dash_polygon[0].coordinates=(size_t) j;
       dash_polygon[j].primitive=UndefinedPrimitive;
-      status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,
-        dash_polygon,exception);
+      status&=(MagickStatusType) DrawStrokePolygon(image,clone_info,dash_polygon,exception);
     }
   dash_polygon=(PrimitiveInfo *) RelinquishMagickMemory(dash_polygon);
   clone_info=DestroyDrawInfo(clone_info);
+  return(status != 0 ? MagickTrue : MagickFalse);
+}
+
+static MagickBooleanType DrawDashPolygon(const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,Image *image,ExceptionInfo *exception)
+{
+  const PrimitiveInfo
+    *p;
+
+  double
+    scale;
+
+  MagickStatusType
+    status;
+
+  ssize_t
+    n;
+
+  assert(draw_info != (const DrawInfo *) NULL);
+  if (draw_info->debug != MagickFalse)
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    begin draw-dash");
+  status=MagickTrue;
+  scale=ExpandAffine(&draw_info->affine);
+  for (n=0; fabs(draw_info->dash_pattern[n]) >= MagickEpsilon; n++)
+    if (scale*draw_info->dash_pattern[n] < MinDashLength)
+      break;
+  if (fabs(draw_info->dash_pattern[n]) >= MagickEpsilon)
+    {
+      /*
+        Dashes this small are sub-pixel; stroke solid instead of looping for an unbounded number of
+        iterations.
+      */
+      status=(MagickStatusType) DrawStrokePolygon(image,draw_info,primitive_info,exception);
+    }
+  else
+    for (p=primitive_info; p->primitive != UndefinedPrimitive; )
+    {
+      /*
+        The dash pattern restarts with each subpath.
+      */
+      if (p->coordinates == 0)
+        break;
+      status&=(MagickStatusType) DrawDashSubpath(draw_info,p,scale,image,exception);
+      if (status == MagickFalse)
+        break;
+      p+=(ptrdiff_t) p->coordinates;
+    }
   if (draw_info->debug != MagickFalse)
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end draw-dash");
   return(status != 0 ? MagickTrue : MagickFalse);
@@ -2148,8 +2115,8 @@ static int StopInfoCompare(const void *x,const void *y)
     *stop_2;
 
   /*
-    Order by offset; stops that share an offset (a hard color transition) retain
-    the order in which they were specified.
+    Order by offset; stops that share an offset (a hard color transition) retain the order in which
+    they were specified.
   */
   stop_1=(*(const StopInfo *const *) x);
   stop_2=(*(const StopInfo *const *) y);
@@ -2203,8 +2170,8 @@ static inline void GetGradientColor(const StopInfo *stops,const size_t number_st
     i;
 
   /*
-    Interpolate the color at this offset.  Neighboring pixels usually share a
-    segment so try the previous one before resorting to a binary search.
+    Interpolate the color at this offset. Neighboring pixels usually share a segment so try the
+    previous one before resorting to a binary search.
   */
   if (!(offset >= stops[0].offset))
     {
@@ -2268,8 +2235,7 @@ static MagickBooleanType ClipGradientBounds(const Image *image,RectangleInfo *bo
       bounds->height-=offset;
       bounds->y=0;
     }
-  if ((bounds->x >= (ssize_t) image->columns) ||
-      (bounds->y >= (ssize_t) image->rows))
+  if ((bounds->x >= (ssize_t) image->columns) || (bounds->y >= (ssize_t) image->rows))
     return(MagickFalse);
   bounds->width=MagickMin(bounds->width,image->columns-(size_t) bounds->x);
   bounds->height=MagickMin(bounds->height,image->rows-(size_t) bounds->y);
@@ -2326,8 +2292,7 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,const DrawInfo *dr
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   gradient=(&draw_info->gradient);
-  if ((gradient->stops == (StopInfo *) NULL) ||
-      (gradient->number_stops == 0))
+  if ((gradient->stops == (StopInfo *) NULL) || (gradient->number_stops == 0))
     return(MagickFalse);
   bounds=gradient->bounding_box;
   if (ClipGradientBounds(image,&bounds) == MagickFalse)
@@ -2345,21 +2310,21 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,const DrawInfo *dr
   }
   if (SetImageStorageClass(image,DirectClass,exception) == MagickFalse)
     return(MagickFalse);
-  if ((gray == MagickFalse) &&
-      (IsGrayColorspace(image->colorspace) != MagickFalse))
+  if ((gray == MagickFalse) && (IsGrayColorspace(image->colorspace) != MagickFalse))
     {
       /*
         A gray image cannot represent the color stops.
       */
-      if (TransformImageColorspace(image,image->colorspace == LinearGRAYColorspace ? RGBColorspace : sRGBColorspace,exception) == MagickFalse)
+      if (TransformImageColorspace(image,image->colorspace == LinearGRAYColorspace ? RGBColorspace :
+                                   sRGBColorspace,exception) == MagickFalse)
         return(MagickFalse);
     }
   stops=SortGradientStops(gradient);
   if (stops == (StopInfo *) NULL)
     ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
   /*
-    The gradient parameter, t, is 0 at the start of the gradient and 1 at its
-    end.  For a point d relative to the origin, t is:
+    The gradient parameter, t, is 0 at the start of the gradient and 1 at its end. For a point d
+    relative to the origin, t is:
 
       linear: (d . vector)/|vector|^2
       radial: |scale * rotate(d)|
@@ -2476,8 +2441,7 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,const DrawInfo *dr
             }
           }
           GetGradientColor(stops,number_stops,offset,&segment,&composite);
-          if ((gradient->spread == RepeatSpread) &&
-              ((offset+footprint) > 1.0))
+          if ((gradient->spread == RepeatSpread) && ((offset+footprint) > 1.0))
             {
               double
                 alpha;
@@ -2495,8 +2459,7 @@ MagickExport MagickBooleanType DrawGradientImage(Image *image,const DrawInfo *dr
         }
       GetPixelInfoPixel(image,q,&pixel);
       if (opaque == MagickFalse)
-        CompositePixelInfoOver(&composite,composite.alpha,&pixel,pixel.alpha,
-          &pixel);
+        CompositePixelInfoOver(&composite,composite.alpha,&pixel,pixel.alpha,&pixel);
       else
         {
           pixel.red=composite.red;
@@ -2567,8 +2530,7 @@ static inline double BoundPrimitivePad(const Image *image,const double pad)
   return(pad);
 }
 
-static inline MagickBooleanType CheckPrimitiveExtent(MVGInfo *mvg_info,
-  const double pad)
+static inline MagickBooleanType CheckPrimitiveExtent(MVGInfo *mvg_info,const double pad)
 {
   double
     proposed_extent;
@@ -2582,8 +2544,7 @@ static inline MagickBooleanType CheckPrimitiveExtent(MVGInfo *mvg_info,
   ssize_t
     i;
 
-  if ((mvg_info == (MVGInfo *) NULL) ||
-      (mvg_info->primitive_info == (PrimitiveInfo **) NULL) ||
+  if ((mvg_info == (MVGInfo *) NULL) || (mvg_info->primitive_info == (PrimitiveInfo **) NULL) ||
       (*mvg_info->primitive_info == (PrimitiveInfo *) NULL) ||
       (mvg_info->extent == (size_t *) NULL))
     return(MagickFalse);
@@ -2595,22 +2556,21 @@ static inline MagickBooleanType CheckPrimitiveExtent(MVGInfo *mvg_info,
     return(MagickTrue);
   if (extent > (GetMaxMemoryRequest()/sizeof(PrimitiveInfo)))
     return(MagickFalse);
-  primitive_info=(PrimitiveInfo *) ResizeQuantumMemory(
-    *mvg_info->primitive_info,extent+1,sizeof(PrimitiveInfo));
+  primitive_info=(PrimitiveInfo *) ResizeQuantumMemory(*mvg_info->primitive_info,extent+1,
+    sizeof(PrimitiveInfo));
   if (primitive_info == (PrimitiveInfo *) NULL)
     {
       /*
         Create a stack to unwind; report failure.
       */
       extent=(size_t) PrimitiveExtentPad;
-      primitive_info=(PrimitiveInfo *) AcquireCriticalMemory(extent*
-        sizeof(*primitive_info));
+      primitive_info=(PrimitiveInfo *) AcquireCriticalMemory(extent*sizeof(*primitive_info));
       (void) memset(primitive_info,0,extent*sizeof(*primitive_info));
       *mvg_info->primitive_info=primitive_info;
       *mvg_info->extent=extent;
       mvg_info->offset=0;
-      ThrowMagickException(mvg_info->exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      ThrowMagickException(mvg_info->exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return(MagickFalse);
     }
   primitive_info[extent].primitive=UndefinedPrimitive;
@@ -2645,8 +2605,7 @@ static int MVGMacroCompare(const void *target,const void *source)
   return(strcmp(p,q));
 }
 
-static SplayTreeInfo *GetMVGMacros(const char *primitive,
-  ExceptionInfo *exception)
+static SplayTreeInfo *GetMVGMacros(const char *primitive,ExceptionInfo *exception)
 {
   char
     *macro,
@@ -2666,8 +2625,7 @@ static SplayTreeInfo *GetMVGMacros(const char *primitive,
   */
   if (primitive == (const char *) NULL)
     return((SplayTreeInfo *) NULL);
-  macros=NewSplayTree(MVGMacroCompare,RelinquishMagickMemory,
-    RelinquishMagickMemory);
+  macros=NewSplayTree(MVGMacroCompare,RelinquishMagickMemory,RelinquishMagickMemory);
   macro=AcquireString(primitive);
   token=AcquireString(primitive);
   extent=strlen(token)+MagickPathExtent;
@@ -2718,8 +2676,8 @@ static SplayTreeInfo *GetMVGMacros(const char *primitive,
                 {
                   if (n++ >= MaxVectorRecursionDepth)
                     {
-                      (void) ThrowMagickException(exception,GetMagickModule(),
-                        DrawError,"VectorGraphicsNestedTooDeeply","`%s'",token);
+                      (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                        "VectorGraphicsNestedTooDeeply","`%s'",token);
                       break;
                     }
                 }
@@ -2741,8 +2699,7 @@ static SplayTreeInfo *GetMVGMacros(const char *primitive,
                       (void) CopyMagickString(macro,start,length);
                       macro_name=ConstantString(name);
                       macro_value=ConstantString(macro);
-                      if (AddValueToSplayTree(macros,macro_name,macro_value) ==
-                          MagickFalse)
+                      if (AddValueToSplayTree(macros,macro_name,macro_value) == MagickFalse)
                         {
                           macro_name=DestroyString(macro_name);
                           macro_value=DestroyString(macro_value);
@@ -2789,12 +2746,10 @@ static inline MagickBooleanType IsValidPoint(const char *point)
     value;
 
   value=GetDrawValue(point,&p);
-  return((fabs(value) < MagickEpsilon) && (p == point) ? MagickFalse :
-    MagickTrue);
+  return((fabs(value) < MagickEpsilon) && (p == point) ? MagickFalse : MagickTrue);
 }
 
-static inline MagickBooleanType TracePoint(PrimitiveInfo *primitive_info,
-  const PointInfo point)
+static inline MagickBooleanType TracePoint(PrimitiveInfo *primitive_info,const PointInfo point)
 {
   primitive_info->point=point;
   primitive_info->coordinates=1;
@@ -2803,8 +2758,8 @@ static inline MagickBooleanType TracePoint(PrimitiveInfo *primitive_info,
   return(MagickTrue);
 }
 
-static MagickBooleanType RenderMVGContent(Image *image,
-  const DrawInfo *draw_info,const size_t depth,ExceptionInfo *exception)
+static MagickBooleanType RenderMVGContent(Image *image,const DrawInfo *draw_info,const size_t depth,
+  ExceptionInfo *exception)
 {
 #define RenderImageTag  "Render/Image"
 
@@ -2857,6 +2812,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
     bounds;
 
   size_t
+    class_extent = 0,
     extent,
     number_points,
     number_stops;
@@ -2865,7 +2821,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
     *macros;
 
   ssize_t
-    classDepth = 0,
+    class_depth = 0,
     defsDepth,
     i,
     j,
@@ -2887,10 +2843,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
   if (IsEventLogging() != MagickFalse)
     (void) LogMagickEvent(TraceEvent,GetMagickModule(),"%s",image->filename);
   if (depth >= MaxVectorRecursionDepth)
-    ThrowBinaryException(DrawError,"VectorGraphicsNestedTooDeeply",
-      image->filename);
-  if ((draw_info->primitive == (char *) NULL) ||
-      (*draw_info->primitive == '\0'))
+    ThrowBinaryException(DrawError,"VectorGraphicsNestedTooDeeply",image->filename);
+  if ((draw_info->primitive == (char *) NULL) || (*draw_info->primitive == '\0'))
     return(MagickFalse);
   if (draw_info->debug != MagickFalse)
     (void) LogMagickEvent(DrawEvent,GetMagickModule(),"begin draw-image");
@@ -2921,23 +2875,18 @@ static MagickBooleanType RenderMVGContent(Image *image,
   if (graphic_context == (DrawInfo **) NULL)
     {
       primitive=DestroyString(primitive);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
   number_points=(size_t) PrimitiveExtentPad;
-  primitive_info=(PrimitiveInfo *) AcquireQuantumMemory((size_t)
-    (number_points+1),sizeof(*primitive_info));
+  primitive_info=(PrimitiveInfo *) AcquireQuantumMemory((size_t) (number_points+1),
+    sizeof(*primitive_info));
   if (primitive_info == (PrimitiveInfo *) NULL)
     {
       primitive=DestroyString(primitive);
-      for ( ; n >= 0; n--)
-        graphic_context[n]=DestroyDrawInfo(graphic_context[n]);
       graphic_context=(DrawInfo **) RelinquishMagickMemory(graphic_context);
-      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",
-        image->filename);
+      ThrowBinaryException(ResourceLimitError,"MemoryAllocationFailed",image->filename);
     }
-  (void) memset(primitive_info,0,(size_t) (number_points+1)*
-    sizeof(*primitive_info));
+  (void) memset(primitive_info,0,(size_t) (number_points+1)*sizeof(*primitive_info));
   (void) memset(&mvg_info,0,sizeof(mvg_info));
   mvg_info.primitive_info=(&primitive_info);
   mvg_info.extent=(&number_points);
@@ -3091,16 +3040,23 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 break;
             if (i <= n)
               break;
-            if (classDepth++ >= MaxVectorRecursionDepth)
+            if (strlen(q) < class_extent)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  DrawError,"VectorGraphicsNestedTooDeeply","`%s'",token);
+                /*
+                  Beyond the elements of the outermost class: not nested.
+                */
+                class_depth=0;
+              }
+            if (class_depth >= MaxVectorRecursionDepth)
+              {
+                (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                  "VectorGraphicsNestedTooDeeply","`%s'",token);
                 status=MagickFalse;
                 break;
               }
             mvg_class=(const char *) GetValueFromSplayTree(macros,token);
-            if ((graphic_context[n]->render != MagickFalse) &&
-                (mvg_class != (const char *) NULL) && (p >= primitive))
+            if ((graphic_context[n]->render != MagickFalse) && (mvg_class != (const char *) NULL) &&
+                (p >= primitive))
               {
                 char
                   *elements;
@@ -3108,6 +3064,19 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 ssize_t
                   offset;
 
+                if (draw_info->macro_expansion != (size_t *) NULL)
+                  {
+                    if (*draw_info->macro_expansion >= MacroExpansionLimit)
+                      {
+                        (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                          "VectorGraphicsExpandedTooMuch","`%s'",token);
+                        status=MagickFalse;
+                        break;
+                      }
+                    (*draw_info->macro_expansion)++;
+                  }
+                if (class_depth++ == 0)
+                  class_extent=strlen(q);
                 /*
                   Inject class elements in stream.
                 */
@@ -3124,11 +3093,9 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 if ((strlen(primitive)+MagickPathExtent) > extent)
                   {
                     extent=strlen(primitive)+MagickPathExtent;
-                    token=(char *) ResizeQuantumMemory(token,extent,
-                      sizeof(*token));
+                    token=(char *) ResizeQuantumMemory(token,extent,sizeof(*token));
                     if (token == (char *) NULL)
-                      ThrowFatalException(ResourceLimitFatalError,
-                        "MemoryAllocationFailed");
+                      ThrowFatalException(ResourceLimitFatalError,"MemoryAllocationFailed");
                   }
               }
             break;
@@ -3152,26 +3119,23 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (clip_path != (const char *) NULL)
               {
                 if (graphic_context[n]->clipping_mask != (Image *) NULL)
-                  graphic_context[n]->clipping_mask=
-                    DestroyImage(graphic_context[n]->clipping_mask);
-                graphic_context[n]->clipping_mask=DrawClippingMask(image,
-                  graphic_context[n],token,clip_path,depth+1,exception);
+                  graphic_context[n]->clipping_mask=DestroyImage(graphic_context[n]->clipping_mask);
+                graphic_context[n]->clipping_mask=DrawClippingMask(image,graphic_context[n],token,
+                  clip_path,depth+1,exception);
                 if (graphic_context[n]->clipping_mask == (Image *) NULL)
                   {
                     status=MagickFalse;
                     break;
                   }
-                if ((n > 0) &&
-                    (graphic_context[n]->compliance == SVGCompliance) &&
+                if ((n > 0) && (graphic_context[n]->compliance == SVGCompliance) &&
                     (graphic_context[n-1]->clipping_mask != (Image *) NULL))
                   {
                     /*
                       A nested clip path intersects the clip path of its parent.
                     */
-                    status&=(MagickStatusType) CompositeImage(
-                      graphic_context[n]->clipping_mask,
-                      graphic_context[n-1]->clipping_mask,LightenCompositeOp,
-                      MagickTrue,0,0,exception);
+                    status&=(MagickStatusType) CompositeImage(graphic_context[n]->clipping_mask,
+                      graphic_context[n-1]->clipping_mask,LightenCompositeOp,MagickTrue,0,0,
+                      exception);
                   }
                 if (graphic_context[n]->compliance != SVGCompliance)
                   {
@@ -3183,13 +3147,11 @@ static MagickBooleanType RenderMVGContent(Image *image,
                           clip_key[MagickPathExtent];
 
                         (void) FormatLocaleString(clip_key,MagickPathExtent,
-                          MVGDefinitionArtifactPrefix "%s",
-                          graphic_context[n]->clip_mask);
+                          MVGDefinitionArtifactPrefix "%s",graphic_context[n]->clip_mask);
                         (void) SetImageArtifact(image,clip_key,clip_path);
                       }
-                    status&=(MagickStatusType) DrawClipPath_(image,
-                      graphic_context[n],graphic_context[n]->clip_mask,
-                      depth+1,exception);
+                    status&=(MagickStatusType) DrawClipPath_(image,graphic_context[n],
+                      graphic_context[n]->clip_mask,depth+1,exception);
                   }
               }
             break;
@@ -3200,8 +3162,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               fill_rule;
 
             (void) GetNextToken(q,&q,extent,token);
-            fill_rule=ParseCommandOption(MagickFillRuleOptions,MagickFalse,
-              token);
+            fill_rule=ParseCommandOption(MagickFillRuleOptions,MagickFalse,token);
             if (fill_rule == -1)
               {
                 status=MagickFalse;
@@ -3216,8 +3177,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               clip_units;
 
             (void) GetNextToken(q,&q,extent,token);
-            clip_units=ParseCommandOption(MagickClipPathOptions,MagickFalse,
-              token);
+            clip_units=ParseCommandOption(MagickClipPathOptions,MagickFalse,token);
             if (clip_units == -1)
               {
                 status=MagickFalse;
@@ -3248,12 +3208,12 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("compliance",keyword) == 0)
           {
             /*
-              MVG compliance associates a clipping mask with an image; SVG
-              compliance associates a clipping mask with a graphics context.
+              MVG compliance associates a clipping mask with an image; SVG compliance associates a
+              clipping mask with a graphics context.
             */
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->compliance=(ComplianceType) ParseCommandOption(
-              MagickComplianceOptions,MagickFalse,token);
+            graphic_context[n]->compliance=
+              (ComplianceType) ParseCommandOption(MagickComplianceOptions,MagickFalse,token);
             break;
           }
         if (LocaleCompare("currentColor",keyword) == 0)
@@ -3273,8 +3233,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               decorate;
 
             (void) GetNextToken(q,&q,extent,token);
-            decorate=ParseCommandOption(MagickDecorateOptions,MagickFalse,
-              token);
+            decorate=ParseCommandOption(MagickDecorateOptions,MagickFalse,token);
             if (decorate == -1)
               {
                 status=MagickFalse;
@@ -3295,8 +3254,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               direction;
 
             (void) GetNextToken(q,&q,extent,token);
-            direction=ParseCommandOption(MagickDirectionOptions,MagickFalse,
-              token);
+            direction=ParseCommandOption(MagickDirectionOptions,MagickFalse,token);
             if (direction == -1)
               status=MagickFalse;
             else
@@ -3334,20 +3292,27 @@ static MagickBooleanType RenderMVGContent(Image *image,
             (void) GetNextToken(q,&q,extent,token);
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
-            (void) FormatLocaleString(pattern,MagickPathExtent,
-              MVGDefinitionArtifactPrefix "%s",token);
+            (void) FormatLocaleString(pattern,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",
+              token);
             if (GetImageArtifact(image,pattern) != (const char *) NULL)
               {
-                (void) DrawPatternPath_(image,draw_info,token,
-                  &graphic_context[n]->fill_pattern,depth+1,exception);
+                (void) DrawPatternPath_(image,draw_info,token,&graphic_context[n]->fill_pattern,
+                  depth+1,exception);
                 break;
               }
             mvg_class=(const char *) GetValueFromSplayTree(macros,token);
             if (mvg_class != (const char *) NULL)
               {
-                (void) DrawPatternPath_(image,draw_info,mvg_class,
-                  &graphic_context[n]->fill_pattern,depth+1,exception);
+                (void) DrawPatternPath_(image,draw_info,mvg_class,&graphic_context[n]->fill_pattern,
+                  depth+1,exception);
                 break;
+              }
+            if (graphic_context[n]->fill_pattern != (Image *) NULL)
+              {
+                /*
+                  A color replaces any pattern, e.g. inherited from the parent.
+                */
+                graphic_context[n]->fill_pattern=DestroyImage(graphic_context[n]->fill_pattern);
               }
             status&=(MagickStatusType) QueryColorCompliance(token,AllCompliance,
               &graphic_context[n]->fill,exception);
@@ -3366,8 +3331,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
             factor=strchr(token,'%') != (char *) NULL ? 0.01 : 1.0;
-            opacity=MagickMin(MagickMax(factor*
-              GetDrawValue(token,&next_token),0.0),1.0);
+            opacity=MagickMin(MagickMax(factor*GetDrawValue(token,&next_token),0.0),1.0);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             if (graphic_context[n]->compliance == SVGCompliance)
@@ -3378,8 +3342,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               graphic_context[n]->fill.alpha=graphic_context[n]->fill_alpha;
             else
               if (graphic_context[n]->compliance != SVGCompliance)
-                graphic_context[n]->fill.alpha=(MagickRealType)
-                  ClampToQuantum((double) QuantumRange*opacity);
+                graphic_context[n]->fill.alpha=
+                  (MagickRealType) ClampToQuantum((double) QuantumRange*opacity);
             graphic_context[n]->fill.alpha_trait=BlendPixelTrait;
             break;
           }
@@ -3389,8 +3353,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               fill_rule;
 
             (void) GetNextToken(q,&q,extent,token);
-            fill_rule=ParseCommandOption(MagickFillRuleOptions,MagickFalse,
-              token);
+            fill_rule=ParseCommandOption(MagickFillRuleOptions,MagickFalse,token);
             if (fill_rule == -1)
               {
                 status=MagickFalse;
@@ -3404,8 +3367,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             (void) GetNextToken(q,&q,extent,token);
             (void) CloneString(&graphic_context[n]->font,token);
             if (LocaleCompare("none",token) == 0)
-              graphic_context[n]->font=(char *) RelinquishMagickMemory(
-                graphic_context[n]->font);
+              graphic_context[n]->font=(char *) RelinquishMagickMemory(graphic_context[n]->font);
             break;
           }
         if (LocaleCompare("font-family",keyword) == 0)
@@ -3515,8 +3477,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("interline-spacing",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->interline_spacing=GetDrawValue(token,
-              &next_token);
+            graphic_context[n]->interline_spacing=GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             break;
@@ -3524,8 +3485,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("interword-spacing",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->interword_spacing=GetDrawValue(token,
-              &next_token);
+            graphic_context[n]->interword_spacing=GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             break;
@@ -3557,10 +3517,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               break;
             clone_info=CloneDrawInfo((ImageInfo *) NULL,graphic_context[n]);
             clone_info->text=AcquireString(" ");
-            status&=(MagickStatusType) GetTypeMetrics(image,clone_info,&metrics,
-              exception);
-            graphic_context[n]->kerning=metrics.width*
-              GetDrawValue(token,&next_token);
+            status&=(MagickStatusType) GetTypeMetrics(image,clone_info,&metrics,exception);
+            graphic_context[n]->kerning=metrics.width*GetDrawValue(token,&next_token);
             clone_info=DestroyDrawInfo(clone_info);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
@@ -3592,28 +3550,26 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 if (graphic_context[n]->composite_mask != (Image *) NULL)
                   graphic_context[n]->composite_mask=
                     DestroyImage(graphic_context[n]->composite_mask);
-                graphic_context[n]->composite_mask=DrawCompositeMask(image,
-                  graphic_context[n],token,mask_path,depth+1,exception);
+                graphic_context[n]->composite_mask=DrawCompositeMask(image,graphic_context[n],token,
+                  mask_path,depth+1,exception);
                 if (graphic_context[n]->composite_mask == (Image *) NULL)
                   {
                     status=MagickFalse;
                     break;
                   }
-                if ((n > 0) &&
-                    (graphic_context[n]->compliance == SVGCompliance) &&
+                if ((n > 0) && (graphic_context[n]->compliance == SVGCompliance) &&
                     (graphic_context[n-1]->composite_mask != (Image *) NULL))
                   {
                     /*
                       A nested mask is attenuated by the mask of its parent.
                     */
-                    status&=(MagickStatusType) CompositeImage(
-                      graphic_context[n]->composite_mask,
-                      graphic_context[n-1]->composite_mask,
-                      MultiplyCompositeOp,MagickTrue,0,0,exception);
+                    status&=(MagickStatusType) CompositeImage(graphic_context[n]->composite_mask,
+                      graphic_context[n-1]->composite_mask,MultiplyCompositeOp,MagickTrue,0,0,
+                      exception);
                   }
                 if (graphic_context[n]->compliance != SVGCompliance)
-                  status=SetImageMask(image,CompositePixelMask,
-                    graphic_context[n]->composite_mask,exception);
+                  status=SetImageMask(image,CompositePixelMask,graphic_context[n]->composite_mask,
+                    exception);
               }
             break;
           }
@@ -3637,8 +3593,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
             factor=strchr(token,'%') != (char *) NULL ? 0.01 : 1.0;
-            opacity=MagickMin(MagickMax(factor*
-              GetDrawValue(token,&next_token),0.0),1.0);
+            opacity=MagickMin(MagickMax(factor*GetDrawValue(token,&next_token),0.0),1.0);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             if (graphic_context[n]->compliance == SVGCompliance)
@@ -3656,21 +3611,19 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 if (graphic_context[n]->fill.alpha != (double) TransparentAlpha)
                   graphic_context[n]->fill.alpha=graphic_context[n]->fill_alpha;
                 if (graphic_context[n]->stroke.alpha != (double) TransparentAlpha)
-                  graphic_context[n]->stroke.alpha=
-                    graphic_context[n]->stroke_alpha;
+                  graphic_context[n]->stroke.alpha=graphic_context[n]->stroke_alpha;
               }
             else if (graphic_context[n]->fill.alpha != (double) TransparentAlpha)
               {
                 graphic_context[n]->fill.alpha=graphic_context[n]->fill_alpha;
-                graphic_context[n]->stroke.alpha=
-                  graphic_context[n]->stroke_alpha;
+                graphic_context[n]->stroke.alpha=graphic_context[n]->stroke_alpha;
               }
             else
               {
-                graphic_context[n]->fill.alpha=(MagickRealType)
-                  ClampToQuantum((double) QuantumRange*opacity);
-                graphic_context[n]->stroke.alpha=(MagickRealType)
-                  ClampToQuantum((double) QuantumRange*opacity);
+                graphic_context[n]->fill.alpha=
+                  (MagickRealType) ClampToQuantum((double) QuantumRange*opacity);
+                graphic_context[n]->stroke.alpha=
+                  (MagickRealType) ClampToQuantum((double) QuantumRange*opacity);
               }
             graphic_context[n]->fill.alpha_trait=BlendPixelTrait;
             graphic_context[n]->stroke.alpha_trait=BlendPixelTrait;
@@ -3713,8 +3666,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (LocaleCompare("defs",token) == 0)
               {
                 defsDepth--;
-                graphic_context[n]->render=defsDepth > 0 ? MagickFalse :
-                  MagickTrue;
+                graphic_context[n]->render=defsDepth > 0 ? MagickFalse : MagickTrue;
                 break;
               }
             if (LocaleCompare("gradient",token) == 0)
@@ -3723,8 +3675,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               {
                 if (n <= 0)
                   {
-                    (void) ThrowMagickException(exception,GetMagickModule(),
-                      DrawError,"UnbalancedGraphicContextPushPop","`%s'",token);
+                    (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                      "UnbalancedGraphicContextPushPop","`%s'",token);
                     status=MagickFalse;
                     n=0;
                     break;
@@ -3732,19 +3684,17 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 if ((graphic_context[n]->clip_mask != (char *) NULL) &&
                     (graphic_context[n]->compliance != SVGCompliance))
                   if (LocaleCompare(graphic_context[n]->clip_mask,
-                      graphic_context[n-1]->clip_mask) != 0)
-                    status=SetImageMask(image,WritePixelMask,(Image *) NULL,
-                      exception);
+                                    graphic_context[n-1]->clip_mask) != 0)
+                    status=SetImageMask(image,WritePixelMask,(Image *) NULL,exception);
                 if ((graphic_context[n]->composite_mask != (Image *) NULL) &&
                     (graphic_context[n]->compliance != SVGCompliance))
                   {
                     /*
-                      The mask ends with its graphic context, restore the mask
-                      of the parent, if any.
+                      The mask ends with its graphic context, restore the mask of the parent, if
+                      any.
                     */
-                    status&=(MagickStatusType) SetImageMask(image,
-                      CompositePixelMask,graphic_context[n-1]->composite_mask,
-                      exception);
+                    status&=(MagickStatusType) SetImageMask(image,CompositePixelMask,
+                      graphic_context[n-1]->composite_mask,exception);
                   }
                 graphic_context[n]=DestroyDrawInfo(graphic_context[n]);
                 n--;
@@ -3757,8 +3707,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (LocaleCompare("symbol",token) == 0)
               {
                 symbolDepth--;
-                graphic_context[n]->render=symbolDepth > 0 ? MagickFalse :
-                  MagickTrue;
+                graphic_context[n]->render=symbolDepth > 0 ? MagickFalse : MagickTrue;
                 break;
               }
             status=MagickFalse;
@@ -3812,8 +3761,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (LocaleCompare("defs",token) == 0)
               {
                 defsDepth++;
-                graphic_context[n]->render=defsDepth > 0 ? MagickFalse :
-                  MagickTrue;
+                graphic_context[n]->render=defsDepth > 0 ? MagickFalse : MagickTrue;
                 break;
               }
             if (LocaleCompare("gradient",token) == 0)
@@ -3877,39 +3825,32 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     continue;
                   break;
                 }
-                if ((q == (char *) NULL) || (*q == '\0') ||
-                    (p == (char *) NULL) || ((q-p) < 4) ||
+                if ((q == (char *) NULL) || (*q == '\0') || (p == (char *) NULL) || ((q-p) < 4) ||
                     ((size_t) (q-p+4+1) > extent))
                   {
                     status=MagickFalse;
                     break;
                   }
                 (void) CopyMagickString(token,p,(size_t) (q-p-4+1));
-                bounds.x1=graphic_context[n]->affine.sx*segment.x1+
-                  graphic_context[n]->affine.ry*segment.y1+
-                  graphic_context[n]->affine.tx;
-                bounds.y1=graphic_context[n]->affine.rx*segment.x1+
-                  graphic_context[n]->affine.sy*segment.y1+
-                  graphic_context[n]->affine.ty;
-                bounds.x2=graphic_context[n]->affine.sx*segment.x2+
-                  graphic_context[n]->affine.ry*segment.y2+
-                  graphic_context[n]->affine.tx;
-                bounds.y2=graphic_context[n]->affine.rx*segment.x2+
-                  graphic_context[n]->affine.sy*segment.y2+
-                  graphic_context[n]->affine.ty;
-                (void) FormatLocaleString(key,MagickPathExtent,
-                  MVGDefinitionArtifactPrefix "%s",name);
+                bounds.x1=graphic_context[n]->affine.sx*segment.x1+graphic_context[n]->affine.ry*
+                  segment.y1+graphic_context[n]->affine.tx;
+                bounds.y1=graphic_context[n]->affine.rx*segment.x1+graphic_context[n]->affine.sy*
+                  segment.y1+graphic_context[n]->affine.ty;
+                bounds.x2=graphic_context[n]->affine.sx*segment.x2+graphic_context[n]->affine.ry*
+                  segment.y2+graphic_context[n]->affine.tx;
+                bounds.y2=graphic_context[n]->affine.rx*segment.x2+graphic_context[n]->affine.sy*
+                  segment.y2+graphic_context[n]->affine.ty;
+                (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",
+                  name);
                 (void) SetImageArtifact(image,key,token);
                 (void) FormatLocaleString(key,MagickPathExtent,
                   MVGDefinitionArtifactPrefix "%s-type",name);
                 (void) SetImageArtifact(image,key,type);
                 (void) FormatLocaleString(key,MagickPathExtent,
                   MVGDefinitionArtifactPrefix "%s-geometry",name);
-                (void) FormatLocaleString(geometry,MagickPathExtent,
-                  "%gx%g%+.15g%+.15g",
+                (void) FormatLocaleString(geometry,MagickPathExtent,"%gx%g%+.15g%+.15g",
                   MagickMax(fabs(bounds.x2-bounds.x1+1.0),1.0),
-                  MagickMax(fabs(bounds.y2-bounds.y1+1.0),1.0),
-                  bounds.x1,bounds.y1);
+                  MagickMax(fabs(bounds.y2-bounds.y1+1.0),1.0),bounds.x1,bounds.y1);
                 (void) SetImageArtifact(image,key,geometry);
                 (void) GetNextToken(q,&q,extent,token);
                 break;
@@ -3927,21 +3868,17 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     sizeof(*graphic_context));
                   if (contexts == (DrawInfo **) NULL)
                     {
-                      (void) ThrowMagickException(exception,GetMagickModule(),
-                        ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                        image->filename);
+                      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                        "MemoryAllocationFailed","`%s'",image->filename);
                       status=MagickFalse;
                       break;
                     }
-                  (void) memcpy(contexts,graphic_context,(size_t) (n+1)*
-                    sizeof(*graphic_context));
-                  graphic_context=(DrawInfo **)
-                    RelinquishMagickMemory(graphic_context);
+                  (void) memcpy(contexts,graphic_context,(size_t) (n+1)*sizeof(*graphic_context));
+                  graphic_context=(DrawInfo **) RelinquishMagickMemory(graphic_context);
                   graphic_context=contexts;
                   n++;
                 }
-                graphic_context[n]=CloneDrawInfo((ImageInfo *) NULL,
-                  graphic_context[n-1]);
+                graphic_context[n]=CloneDrawInfo((ImageInfo *) NULL,graphic_context[n-1]);
                 if (*q == '"')
                   {
                     (void) GetNextToken(q,&q,extent,token);
@@ -3949,15 +3886,28 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   }
                 if (n >= MaxVectorRecursionDepth)
                   {
-                    (void) ThrowMagickException(exception,GetMagickModule(),
-                      DrawError,"VectorGraphicsNestedTooDeeply","`%s'",
-                      image->filename);
+                    (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                      "VectorGraphicsNestedTooDeeply","`%s'",image->filename);
                     status=MagickFalse;
                   }
                 break;
               }
             if (LocaleCompare("mask",token) == 0)
               {
+                /*
+                  A mask is rendered on reference only, skip its elements.
+                */
+                (void) GetNextToken(q,&q,extent,token);
+                while (*q != '\0')
+                {
+                  if (GetNextToken(q,&q,extent,token) < 1)
+                    break;
+                  if (LocaleCompare(token,"pop") != 0)
+                    continue;
+                  (void) GetNextToken(q,(const char **) NULL,extent,token);
+                  if (LocaleCompare(token,"mask") == 0)
+                    break;
+                }
                 (void) GetNextToken(q,&q,extent,token);
                 break;
               }
@@ -3973,8 +3923,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 (void) GetNextToken(q,&q,extent,token);
                 (void) CopyMagickString(name,token,MagickPathExtent);
                 (void) GetNextToken(q,&q,extent,token);
-                region.x=CastDoubleToSsizeT(ceil(GetDrawValue(token,
-                  &next_token)-0.5));
+                region.x=CastDoubleToSsizeT(ceil(GetDrawValue(token,&next_token)-0.5));
                 if (token == next_token)
                   ThrowPointExpectedException(token,exception);
                 (void) GetNextToken(q,&q,extent,token);
@@ -3982,8 +3931,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   ThrowPointExpectedException(token,exception);
                 if (*token == ',')
                   (void) GetNextToken(q,&q,extent,token);
-                region.y=CastDoubleToSsizeT(ceil(GetDrawValue(token,
-                  &next_token)-0.5));
+                region.y=CastDoubleToSsizeT(ceil(GetDrawValue(token,&next_token)-0.5));
                 if (token == next_token)
                   ThrowPointExpectedException(token,exception);
                 (void) GetNextToken(q,&q,extent,token);
@@ -3991,8 +3939,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   ThrowPointExpectedException(token,exception);
                 if (*token == ',')
                   (void) GetNextToken(q,&q,extent,token);
-                region.width=CastDoubleToSizeT(floor(GetDrawValue(token,
-                  &next_token)+0.5));
+                region.width=CastDoubleToSizeT(floor(GetDrawValue(token,&next_token)+0.5));
                 if (token == next_token)
                   ThrowPointExpectedException(token,exception);
                 (void) GetNextToken(q,&q,extent,token);
@@ -4000,8 +3947,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   ThrowPointExpectedException(token,exception);
                 if (*token == ',')
                   (void) GetNextToken(q,&q,extent,token);
-                region.height=CastDoubleToSizeT(GetDrawValue(token,
-                  &next_token)+0.5);
+                region.height=CastDoubleToSizeT(GetDrawValue(token,&next_token)+0.5);
                 if (token == next_token)
                   ThrowPointExpectedException(token,exception);
                 for (p=q; *q != '\0'; )
@@ -4015,21 +3961,20 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     continue;
                   break;
                 }
-                if ((q == (char *) NULL) || (p == (char *) NULL) ||
-                    ((q-p) < 4) || ((size_t) (q-p+4+1) > extent))
+                if ((q == (char *) NULL) || (p == (char *) NULL) || ((q-p) < 4) ||
+                    ((size_t) (q-p+4+1) > extent))
                   {
                     status=MagickFalse;
                     break;
                   }
                 (void) CopyMagickString(token,p,(size_t) (q-p-4+1));
-                (void) FormatLocaleString(key,MagickPathExtent,
-                  MVGDefinitionArtifactPrefix "%s",name);
+                (void) FormatLocaleString(key,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",
+                  name);
                 (void) SetImageArtifact(image,key,token);
                 (void) FormatLocaleString(key,MagickPathExtent,
                   MVGDefinitionArtifactPrefix "%s-geometry",name);
-                (void) FormatLocaleString(geometry,MagickPathExtent,
-                  "%.17gx%.17g%+.20g%+.20g",(double) region.width,(double)
-                  region.height,(double) region.x,(double) region.y);
+                (void) FormatLocaleString(geometry,MagickPathExtent,"%.17gx%.17g%+.20g%+.20g",
+                  (double) region.width,(double) region.height,(double) region.x,(double) region.y);
                 (void) SetImageArtifact(image,key,geometry);
                 (void) GetNextToken(q,&q,extent,token);
                 break;
@@ -4039,8 +3984,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 if (*q == '"')
                   (void) GetNextToken(q,&q,extent,token);
                 symbolDepth++;
-                graphic_context[n]->render=symbolDepth > 0 ? MagickFalse :
-                  MagickTrue;
+                graphic_context[n]->render=symbolDepth > 0 ? MagickFalse : MagickTrue;
                 break;
               }
             status=MagickFalse;
@@ -4124,24 +4068,21 @@ static MagickBooleanType RenderMVGContent(Image *image,
               stops=(StopInfo *) AcquireQuantumMemory(2,sizeof(*stops));
             else
               if (number_stops > 2)
-                stops=(StopInfo *) ResizeQuantumMemory(stops,number_stops,
-                  sizeof(*stops));
+                stops=(StopInfo *) ResizeQuantumMemory(stops,number_stops,sizeof(*stops));
             if (stops == (StopInfo *) NULL)
               {
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                  image->filename);
+                (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                  "MemoryAllocationFailed","`%s'",image->filename);
                 status=MagickFalse;
                 break;
               }
             (void) GetNextToken(q,&q,extent,token);
-            status&=(MagickStatusType) QueryColorCompliance(token,AllCompliance,
-              &stop_color,exception);
+            status&=(MagickStatusType) QueryColorCompliance(token,AllCompliance,&stop_color,
+              exception);
             stops[number_stops-1].color=stop_color;
             (void) GetNextToken(q,&q,extent,token);
             factor=strchr(token,'%') != (char *) NULL ? 0.01 : 1.0;
-            stops[number_stops-1].offset=factor*GetDrawValue(token,
-              &next_token);
+            stops[number_stops-1].offset=factor*GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             break;
@@ -4154,12 +4095,12 @@ static MagickBooleanType RenderMVGContent(Image *image,
             (void) GetNextToken(q,&q,extent,token);
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
-            (void) FormatLocaleString(pattern,MagickPathExtent,
-              MVGDefinitionArtifactPrefix "%s",token);
+            (void) FormatLocaleString(pattern,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",
+              token);
             if (GetImageArtifact(image,pattern) != (const char *) NULL)
               {
-                (void) DrawPatternPath_(image,draw_info,token,
-                  &graphic_context[n]->stroke_pattern,depth+1,exception);
+                (void) DrawPatternPath_(image,draw_info,token,&graphic_context[n]->stroke_pattern,
+                  depth+1,exception);
                 break;
               }
             mvg_class=(const char *) GetValueFromSplayTree(macros,token);
@@ -4169,27 +4110,33 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   &graphic_context[n]->stroke_pattern,depth+1,exception);
                 break;
               }
+            if (graphic_context[n]->stroke_pattern != (Image *) NULL)
+              {
+                /*
+                  A color replaces any pattern, e.g. inherited from the parent.
+                */
+                graphic_context[n]->stroke_pattern=DestroyImage(graphic_context[n]->stroke_pattern);
+              }
             status&=(MagickStatusType) QueryColorCompliance(token,AllCompliance,
               &graphic_context[n]->stroke,exception);
             if ((graphic_context[n]->stroke_alpha != (double) OpaqueAlpha) &&
                 ((graphic_context[n]->compliance != SVGCompliance) ||
                  (graphic_context[n]->stroke.alpha != (double) TransparentAlpha)))
-              graphic_context[n]->stroke.alpha=
-                graphic_context[n]->stroke_alpha;
+              graphic_context[n]->stroke.alpha=graphic_context[n]->stroke_alpha;
             break;
           }
         if (LocaleCompare("stroke-antialias",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->stroke_antialias=StringToLong(token) != 0 ?
-              MagickTrue : MagickFalse;
+            graphic_context[n]->stroke_antialias=StringToLong(token) != 0 ? MagickTrue :
+              MagickFalse;
             break;
           }
         if (LocaleCompare("stroke-dasharray",keyword) == 0)
           {
             if (graphic_context[n]->dash_pattern != (double *) NULL)
-              graphic_context[n]->dash_pattern=(double *)
-                RelinquishMagickMemory(graphic_context[n]->dash_pattern);
+              graphic_context[n]->dash_pattern=(double *
+                ) RelinquishMagickMemory(graphic_context[n]->dash_pattern);
             if (IsValidPoint(q) != MagickFalse)
               {
                 const char
@@ -4207,19 +4154,17 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   if (*token == ',')
                     (void) GetNextToken(r,&r,extent,token);
                 }
-                graphic_context[n]->dash_pattern=(double *)
-                  AcquireQuantumMemory((size_t) (2*x+2),
+                graphic_context[n]->dash_pattern=(double *) AcquireQuantumMemory((size_t) (2*x+2),
                   sizeof(*graphic_context[n]->dash_pattern));
                 if (graphic_context[n]->dash_pattern == (double *) NULL)
                   {
-                    (void) ThrowMagickException(exception,GetMagickModule(),
-                      ResourceLimitError,"MemoryAllocationFailed","`%s'",
-                      image->filename);
+                    (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                      "MemoryAllocationFailed","`%s'",image->filename);
                     status=MagickFalse;
                     break;
                   }
-                (void) memset(graphic_context[n]->dash_pattern,0,(size_t)
-                  (2*x+2)*sizeof(*graphic_context[n]->dash_pattern));
+                (void) memset(graphic_context[n]->dash_pattern,0,
+                  (size_t) (2*x+2)*sizeof(*graphic_context[n]->dash_pattern));
                 for (j=0; j < x; j++)
                 {
                   (void) GetNextToken(q,&q,extent,token);
@@ -4227,8 +4172,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                     ThrowPointExpectedException(token,exception);
                   if (*token == ',')
                     (void) GetNextToken(q,&q,extent,token);
-                  graphic_context[n]->dash_pattern[j]=GetDrawValue(token,
-                    &next_token);
+                  graphic_context[n]->dash_pattern[j]=GetDrawValue(token,&next_token);
                   if (token == next_token)
                     ThrowPointExpectedException(token,exception);
                   if (graphic_context[n]->dash_pattern[j] <= 0.0)
@@ -4236,8 +4180,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 }
                 if (((x & 0x01) != 0) && (j == x))
                   for ( ; j < (2*x); j++)
-                    graphic_context[n]->dash_pattern[j]=
-                      graphic_context[n]->dash_pattern[j-x];
+                    graphic_context[n]->dash_pattern[j]=graphic_context[n]->dash_pattern[j-x];
                 graphic_context[n]->dash_pattern[j]=0.0;
                 break;
               }
@@ -4273,8 +4216,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
               linejoin;
 
             (void) GetNextToken(q,&q,extent,token);
-            linejoin=ParseCommandOption(MagickLineJoinOptions,MagickFalse,
-              token);
+            linejoin=ParseCommandOption(MagickLineJoinOptions,MagickFalse,token);
             if (linejoin == -1)
               {
                 status=MagickFalse;
@@ -4298,8 +4240,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
             factor=strchr(token,'%') != (char *) NULL ? 0.01 : 1.0;
-            opacity=MagickMin(MagickMax(factor*GetDrawValue(token,&next_token),
-              0.0),1.0);
+            opacity=MagickMin(MagickMax(factor*GetDrawValue(token,&next_token),0.0),1.0);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             if (graphic_context[n]->compliance == SVGCompliance)
@@ -4310,8 +4251,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               graphic_context[n]->stroke.alpha=graphic_context[n]->stroke_alpha;
             else
               if (graphic_context[n]->compliance != SVGCompliance)
-                graphic_context[n]->stroke.alpha=(MagickRealType)
-                  ClampToQuantum((double) QuantumRange*opacity);
+                graphic_context[n]->stroke.alpha=
+                  (MagickRealType) ClampToQuantum((double) QuantumRange*opacity);
             graphic_context[n]->stroke.alpha_trait=BlendPixelTrait;
             break;
           }
@@ -4321,8 +4262,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             if (graphic_context[n]->clip_path != MagickFalse)
               break;
             graphic_context[n]->stroke_width=GetDrawValue(token,&next_token);
-            if ((token == next_token) ||
-                (graphic_context[n]->stroke_width < 0.0))
+            if ((token == next_token) || (graphic_context[n]->stroke_width < 0.0))
               ThrowPointExpectedException(token,exception);
             break;
           }
@@ -4371,8 +4311,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("text-antialias",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->text_antialias=StringToLong(token) != 0 ?
-              MagickTrue : MagickFalse;
+            graphic_context[n]->text_antialias=StringToLong(token) != 0 ? MagickTrue : MagickFalse;
             break;
           }
         if (LocaleCompare("text-undercolor",keyword) == 0)
@@ -4422,9 +4361,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
                   {
                     if (*draw_info->macro_expansion >= MacroExpansionLimit)
                       {
-                        (void) ThrowMagickException(exception,GetMagickModule(),
-                          DrawError,"NonconformingDrawingPrimitiveDefinition",
-                          "`%s'",token);
+                        (void) ThrowMagickException(exception,GetMagickModule(),DrawError,
+                          "NonconformingDrawingPrimitiveDefinition","`%s'",token);
                         clone_info=DestroyDrawInfo(clone_info);
                         status=MagickFalse;
                         break;
@@ -4446,8 +4384,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("viewbox",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->viewbox.x=CastDoubleToSsizeT(ceil(
-              GetDrawValue(token,&next_token)-0.5));
+            graphic_context[n]->viewbox.x=CastDoubleToSsizeT(ceil(GetDrawValue(token,
+              &next_token)-0.5));
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             (void) GetNextToken(q,&q,extent,token);
@@ -4455,8 +4393,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               ThrowPointExpectedException(token,exception);
             if (*token == ',')
               (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->viewbox.y=CastDoubleToSsizeT(
-              ceil(GetDrawValue(token,&next_token)-0.5));
+            graphic_context[n]->viewbox.y=CastDoubleToSsizeT(ceil(GetDrawValue(token,
+              &next_token)-0.5));
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             (void) GetNextToken(q,&q,extent,token);
@@ -4464,8 +4402,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               ThrowPointExpectedException(token,exception);
             if (*token == ',')
               (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->viewbox.width=CastDoubleToSizeT(floor(
-              GetDrawValue(token,&next_token)+0.5));
+            graphic_context[n]->viewbox.width=CastDoubleToSizeT(floor(GetDrawValue(token,
+              &next_token)+0.5));
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             (void) GetNextToken(q,&q,extent,token);
@@ -4473,8 +4411,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
               ThrowPointExpectedException(token,exception);
             if (*token == ',')
               (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->viewbox.height=CastDoubleToSizeT(floor(
-              GetDrawValue(token,&next_token)+0.5));
+            graphic_context[n]->viewbox.height=CastDoubleToSizeT(floor(GetDrawValue(token,
+              &next_token)+0.5));
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             break;
@@ -4488,8 +4426,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         if (LocaleCompare("word-spacing",keyword) == 0)
           {
             (void) GetNextToken(q,&q,extent,token);
-            graphic_context[n]->interword_spacing=GetDrawValue(token,
-              &next_token);
+            graphic_context[n]->interword_spacing=GetDrawValue(token,&next_token);
             if (token == next_token)
               ThrowPointExpectedException(token,exception);
             break;
@@ -4505,19 +4442,16 @@ static MagickBooleanType RenderMVGContent(Image *image,
     }
     if (status == MagickFalse)
       break;
-    if ((fabs(affine.sx-1.0) >= MagickEpsilon) ||
-        (fabs(affine.rx) >= MagickEpsilon) || (fabs(affine.ry) >= MagickEpsilon) ||
-        (fabs(affine.sy-1.0) >= MagickEpsilon) ||
+    if ((fabs(affine.sx-1.0) >= MagickEpsilon) || (fabs(affine.rx) >= MagickEpsilon) ||
+        (fabs(affine.ry) >= MagickEpsilon) || (fabs(affine.sy-1.0) >= MagickEpsilon) ||
         (fabs(affine.tx) >= MagickEpsilon) || (fabs(affine.ty) >= MagickEpsilon))
       {
         graphic_context[n]->affine.sx=current.sx*affine.sx+current.ry*affine.rx;
         graphic_context[n]->affine.rx=current.rx*affine.sx+current.sy*affine.rx;
         graphic_context[n]->affine.ry=current.sx*affine.ry+current.ry*affine.sy;
         graphic_context[n]->affine.sy=current.rx*affine.ry+current.sy*affine.sy;
-        graphic_context[n]->affine.tx=current.sx*affine.tx+current.ry*affine.ty+
-          current.tx;
-        graphic_context[n]->affine.ty=current.rx*affine.tx+current.sy*affine.ty+
-          current.ty;
+        graphic_context[n]->affine.tx=current.sx*affine.tx+current.ry*affine.ty+current.tx;
+        graphic_context[n]->affine.ty=current.rx*affine.tx+current.sy*affine.ty+current.ty;
       }
     if (primitive_type == UndefinedPrimitive)
       {
@@ -4531,15 +4465,13 @@ static MagickBooleanType RenderMVGContent(Image *image,
                 type=LinearGradient;
                 if (draw_info->gradient.type == RadialGradient)
                   type=RadialGradient;
-                (void) GradientImage(image,type,PadSpread,stops,number_stops,
-                  exception);
+                (void) GradientImage(image,type,PadSpread,stops,number_stops,exception);
               }
            if (number_stops > 0)
              stops=(StopInfo *) RelinquishMagickMemory(stops);
           }
         if ((draw_info->debug != MagickFalse) && (q > p))
-          (void) LogMagickEvent(DrawEvent,GetMagickModule(),"  %.*s",(int)
-            (q-p-1),p);
+          (void) LogMagickEvent(DrawEvent,GetMagickModule(),"  %.*s",(int) (q-p-1),p);
         continue;
       }
     /*
@@ -4588,8 +4520,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
       mvg_info.offset=i;
       if (i < (ssize_t) number_points)
         continue;
-      status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,(double)
-        number_points);
+      status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,(double) number_points);
       primitive_info=(*mvg_info.primitive_info);
       if (status == MagickFalse)
         break;
@@ -4643,8 +4574,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
         beta=bounds.y2-bounds.y1;
         radius=hypot(alpha,beta);
         coordinates*=5.0;
-        coordinates+=2.0*ceil((double) MagickPI*radius)+6.0*
-          BezierQuantum+360.0;
+        coordinates+=2.0*ceil((double) MagickPI*radius)+6.0*BezierQuantum+360.0;
         break;
       }
       case BezierPrimitive:
@@ -4691,34 +4621,24 @@ static MagickBooleanType RenderMVGContent(Image *image,
         /*
           Excessive (or NaN) speculative point count, e.g. a huge radius.
         */
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",image->filename);
         status=MagickFalse;
         break;
       }
     if (((size_t) (i+coordinates)) >= number_points)
       {
         /*
-          Resize based on speculative points required by primitive.
+          Resize based on speculative points required by primitive. Leave number_points to
+          CheckPrimitiveExtent(): it initializes the primitives beyond the current extent.
         */
-        number_points+=(size_t) coordinates+1;
-        if (number_points < (size_t) coordinates)
-          {
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'",
-              image->filename);
-            status=MagickFalse;
-            break;
-          }
         mvg_info.offset=i;
-        status&=CheckPrimitiveExtent(&mvg_info,(double) number_points+
-          (double) coordinates+1.0);
+        status&=CheckPrimitiveExtent(&mvg_info,(double) number_points+2.0*coordinates+2.0);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
       }
-    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,
-      PrimitiveExtentPad);
+    status&=(MagickStatusType) CheckPrimitiveExtent(&mvg_info,PrimitiveExtentPad);
     primitive_info=(*mvg_info.primitive_info);
     if (status == MagickFalse)
       break;
@@ -4733,8 +4653,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TracePoint(primitive_info+j,
-          primitive_info[j].point);
+        status&=(MagickStatusType) TracePoint(primitive_info+j,primitive_info[j].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4748,8 +4667,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceLine(primitive_info+j,
-          primitive_info[j].point,primitive_info[j+1].point);
+        status&=(MagickStatusType) TraceLine(primitive_info+j,primitive_info[j].point,
+          primitive_info[j+1].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4763,8 +4682,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceRectangle(primitive_info+j,
-          primitive_info[j].point,primitive_info[j+1].point);
+        status&=(MagickStatusType) TraceRectangle(primitive_info+j,primitive_info[j].point,
+          primitive_info[j+1].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4778,8 +4697,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        if ((primitive_info[j+2].point.x < 0.0) ||
-            (primitive_info[j+2].point.y < 0.0))
+        if ((primitive_info[j+2].point.x < 0.0) || (primitive_info[j+2].point.y < 0.0))
           {
             status=MagickFalse;
             break;
@@ -4794,9 +4712,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceRoundRectangle(&mvg_info,
-          primitive_info[j].point,primitive_info[j+1].point,
-          primitive_info[j+2].point);
+        status&=(MagickStatusType) TraceRoundRectangle(&mvg_info,primitive_info[j].point,
+          primitive_info[j+1].point,primitive_info[j+2].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4825,15 +4742,13 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        if ((primitive_info[j+1].point.x < 0.0) ||
-            (primitive_info[j+1].point.y < 0.0))
+        if ((primitive_info[j+1].point.x < 0.0) || (primitive_info[j+1].point.y < 0.0))
           {
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceEllipse(&mvg_info,
-          primitive_info[j].point,primitive_info[j+1].point,
-          primitive_info[j+2].point);
+        status&=(MagickStatusType) TraceEllipse(&mvg_info,primitive_info[j].point,
+          primitive_info[j+1].point,primitive_info[j+2].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4847,8 +4762,8 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceCircle(&mvg_info,
-          primitive_info[j].point,primitive_info[j+1].point);
+        status&=(MagickStatusType) TraceCircle(&mvg_info,primitive_info[j].point,
+          primitive_info[j+1].point);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4885,8 +4800,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
             status=MagickFalse;
             break;
           }
-        status&=(MagickStatusType) TraceBezier(&mvg_info,
-          primitive_info[j].coordinates);
+        status&=(MagickStatusType) TraceBezier(&mvg_info,primitive_info[j].coordinates);
         primitive_info=(*mvg_info.primitive_info);
         if (status == MagickFalse)
           break;
@@ -4955,8 +4869,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
           }
         clone_info->render=MagickFalse;
         clone_info->text=AcquireString(token);
-        status&=(MagickStatusType) GetTypeMetrics(image,clone_info,
-          &metrics,exception);
+        status&=(MagickStatusType) GetTypeMetrics(image,clone_info,&metrics,exception);
         clone_info=DestroyDrawInfo(clone_info);
         cursor+=metrics.width;
         if (graphic_context[n]->compliance != SVGCompliance)
@@ -5002,10 +4915,10 @@ static MagickBooleanType RenderMVGContent(Image *image,
     for (i=0; primitive_info[i].primitive != UndefinedPrimitive; i++)
     {
       point=primitive_info[i].point;
-      primitive_info[i].point.x=graphic_context[n]->affine.sx*point.x+
-        graphic_context[n]->affine.ry*point.y+graphic_context[n]->affine.tx;
-      primitive_info[i].point.y=graphic_context[n]->affine.rx*point.x+
-        graphic_context[n]->affine.sy*point.y+graphic_context[n]->affine.ty;
+      primitive_info[i].point.x=graphic_context[n]->affine.sx*point.x+graphic_context[n]->affine.ry*
+        point.y+graphic_context[n]->affine.tx;
+      primitive_info[i].point.y=graphic_context[n]->affine.rx*point.x+graphic_context[n]->affine.sy*
+        point.y+graphic_context[n]->affine.ty;
       point=primitive_info[i].point;
       if (point.x < graphic_context[n]->bounds.x1)
         graphic_context[n]->bounds.x1=point.x;
@@ -5024,32 +4937,27 @@ static MagickBooleanType RenderMVGContent(Image *image,
       {
         if ((n != 0) && (graphic_context[n]->compliance != SVGCompliance) &&
             (graphic_context[n]->clip_mask != (char *) NULL) &&
-            (LocaleCompare(graphic_context[n]->clip_mask,
-             graphic_context[n-1]->clip_mask) != 0))
+            (LocaleCompare(graphic_context[n]->clip_mask,graphic_context[n-1]->clip_mask) != 0))
           {
             const char
               *clip_path;
 
-            clip_path=(const char *) GetValueFromSplayTree(macros,
-              graphic_context[n]->clip_mask);
+            clip_path=(const char *) GetValueFromSplayTree(macros,graphic_context[n]->clip_mask);
             if (clip_path != (const char *) NULL)
               {
                 char
                   clip_key[MagickPathExtent];
 
                 (void) FormatLocaleString(clip_key,MagickPathExtent,
-                  MVGDefinitionArtifactPrefix "%s",
-                  graphic_context[n]->clip_mask);
+                  MVGDefinitionArtifactPrefix "%s",graphic_context[n]->clip_mask);
                 (void) SetImageArtifact(image,clip_key,clip_path);
               }
             status&=(MagickStatusType) DrawClipPath_(image,graphic_context[n],
               graphic_context[n]->clip_mask,depth+1,exception);
           }
-        status&=(MagickStatusType) DrawPrimitive(image,graphic_context[n],
-          primitive_info,exception);
+        status&=(MagickStatusType) DrawPrimitive(image,graphic_context[n],primitive_info,exception);
       }
-    proceed=SetImageProgress(image,RenderImageTag,q-primitive,(MagickSizeType)
-      primitive_extent);
+    proceed=SetImageProgress(image,RenderImageTag,q-primitive,(MagickSizeType) primitive_extent);
     if (proceed == MagickFalse)
       break;
     if (status == 0)
@@ -5076,8 +4984,7 @@ static MagickBooleanType RenderMVGContent(Image *image,
     graphic_context[n]=DestroyDrawInfo(graphic_context[n]);
   graphic_context=(DrawInfo **) RelinquishMagickMemory(graphic_context);
   if ((status == MagickFalse) && (exception->severity < ErrorException))
-    ThrowBinaryException(DrawError,"NonconformingDrawingPrimitiveDefinition",
-      keyword);
+    ThrowBinaryException(DrawError,"NonconformingDrawingPrimitiveDefinition",keyword);
   return(status != 0 ? MagickTrue : MagickFalse);
 }
 
@@ -5132,9 +5039,8 @@ MagickExport MagickBooleanType DrawImage(Image *image,const DrawInfo *draw_info,
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static MagickBooleanType DrawPatternPath_(Image *image,
-  const DrawInfo *draw_info,const char *name,Image **pattern,
-  const size_t depth,ExceptionInfo *exception)
+static MagickBooleanType DrawPatternPath_(Image *image,const DrawInfo *draw_info,const char *name,
+  Image **pattern,const size_t depth,ExceptionInfo *exception)
 {
   char
     property[MagickPathExtent];
@@ -5172,13 +5078,12 @@ static MagickBooleanType DrawPatternPath_(Image *image,
         "VectorGraphicsNestedTooDeeply","`%s'",name);
       return(MagickFalse);
     }
-  (void) FormatLocaleString(property,MagickPathExtent,
-    MVGDefinitionArtifactPrefix "%s",name);
+  (void) FormatLocaleString(property,MagickPathExtent,MVGDefinitionArtifactPrefix "%s",name);
   path=GetImageArtifact(image,property);
   if (path == (const char *) NULL)
     return(MagickFalse);
-  (void) FormatLocaleString(property,MagickPathExtent,
-    MVGDefinitionArtifactPrefix "%s-geometry",name);
+  (void) FormatLocaleString(property,MagickPathExtent,MVGDefinitionArtifactPrefix "%s-geometry",
+    name);
   geometry=GetImageArtifact(image,property);
   if (geometry == (const char *) NULL)
     return(MagickFalse);
@@ -5191,18 +5096,17 @@ static MagickBooleanType DrawPatternPath_(Image *image,
   if (*pattern == (Image *) NULL)
     return(MagickFalse);
   /*
-    The tile size comes straight from the MVG "push pattern" geometry; refuse
-    a tile larger than both the canvas and MaxDrawCanvasArea before filling
-    it, and charge its area against the shared render budget.
+    The tile size comes straight from the MVG "push pattern" geometry; refuse a tile larger than
+    both the canvas and MaxDrawCanvasArea before filling it, and charge its area against the shared
+    render budget.
   */
   area=(double) (*pattern)->columns*(double) (*pattern)->rows;
-  limit=MagickMax((double) image->columns*(double) image->rows,
-    MaxDrawCanvasArea);
+  limit=MagickMax((double) image->columns*(double) image->rows,MaxDrawCanvasArea);
   if (area > limit)
     {
       *pattern=DestroyImage(*pattern);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"WidthOrHeightExceedsLimit","`%s'",name);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "WidthOrHeightExceedsLimit","`%s'",name);
       return(MagickFalse);
     }
   if (ChargeRenderExpansion(draw_info,name,area,exception) == MagickFalse)
@@ -5210,23 +5114,20 @@ static MagickBooleanType DrawPatternPath_(Image *image,
       *pattern=DestroyImage(*pattern);
       return(MagickFalse);
     }
-  (void) QueryColorCompliance("#00000000",AllCompliance,
-    &(*pattern)->background_color,exception);
+  (void) QueryColorCompliance("#00000000",AllCompliance,&(*pattern)->background_color,exception);
   (void) SetImageBackgroundColor(*pattern,exception);
   if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-      "begin pattern-path %s %s",name,geometry);
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"begin pattern-path %s %s",name,geometry);
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   if (clone_info->fill_pattern != (Image *) NULL)
     clone_info->fill_pattern=DestroyImage(clone_info->fill_pattern);
   if (clone_info->stroke_pattern != (Image *) NULL)
     clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
-  (void) FormatLocaleString(property,MagickPathExtent,
-    MVGDefinitionArtifactPrefix "%s-type",name);
+  (void) FormatLocaleString(property,MagickPathExtent,MVGDefinitionArtifactPrefix "%s-type",name);
   type=GetImageArtifact(image,property);
   if (type != (const char *) NULL)
-    clone_info->gradient.type=(GradientType) ParseCommandOption(
-      MagickGradientOptions,MagickFalse,type);
+    clone_info->gradient.type=(GradientType) ParseCommandOption(MagickGradientOptions,MagickFalse,
+      type);
   (void) CloneString(&clone_info->primitive,path);
   if (clone_info->macro_expansion == (size_t *) NULL)
     clone_info->macro_expansion=(&expansion);
@@ -5237,9 +5138,8 @@ static MagickBooleanType DrawPatternPath_(Image *image,
   return(status);
 }
 
-MagickExport MagickBooleanType DrawPatternPath(Image *image,
-  const DrawInfo *draw_info,const char *name,Image **pattern,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType DrawPatternPath(Image *image,const DrawInfo *draw_info,
+  const char *name,Image **pattern,ExceptionInfo *exception)
 {
   return(DrawPatternPath_(image,draw_info,name,pattern,0,exception));
 }
@@ -5282,8 +5182,8 @@ static PolygonInfo **DestroyPolygonTLS(PolygonInfo **polygon_info)
 
   assert(polygon_info != (PolygonInfo **) NULL);
   /*
-    The array is NULL terminated (see AcquirePolygonTLS()): do not consult the
-    thread resource limit, it may have changed since the array was acquired.
+    The array is NULL terminated (see AcquirePolygonTLS()): do not consult the thread resource
+    limit, it may have changed since the array was acquired.
   */
   for (i=0; polygon_info[i] != (PolygonInfo *) NULL; i++)
     polygon_info[i]=DestroyPolygonInfo(polygon_info[i]);
@@ -5291,8 +5191,8 @@ static PolygonInfo **DestroyPolygonTLS(PolygonInfo **polygon_info)
   return(polygon_info);
 }
 
-static PolygonInfo **AcquirePolygonTLS(const PrimitiveInfo *primitive_info,
-  size_t *number_slots,ExceptionInfo *exception)
+static PolygonInfo **AcquirePolygonTLS(const PrimitiveInfo *primitive_info,size_t *number_slots,
+  ExceptionInfo *exception)
 {
   PathInfo
     *magick_restrict path_info;
@@ -5304,12 +5204,11 @@ static PolygonInfo **AcquirePolygonTLS(const PrimitiveInfo *primitive_info,
     One extra slot holds the NULL sentinel used by DestroyPolygonTLS().
   */
   *number_slots=GetMagickThreadSlotCount(sizeof(*polygon_info));
-  polygon_info=(PolygonInfo **) AcquireQuantumMemory(*number_slots+1,
-    sizeof(*polygon_info));
+  polygon_info=(PolygonInfo **) AcquireQuantumMemory(*number_slots+1,sizeof(*polygon_info));
   if (polygon_info == (PolygonInfo **) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return((PolygonInfo **) NULL);
     }
   (void) memset(polygon_info,0,(*number_slots+1)*sizeof(*polygon_info));
@@ -5320,8 +5219,8 @@ static PolygonInfo **AcquirePolygonTLS(const PrimitiveInfo *primitive_info,
   path_info=(PathInfo *) RelinquishMagickMemory(path_info);
   if (polygon_info[0] == (PolygonInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return(DestroyPolygonTLS(polygon_info));
     }
   return(polygon_info);
@@ -5341,22 +5240,21 @@ static MagickBooleanType ClonePolygonEdgesTLS(PolygonInfo **polygon_info,
     ssize_t
       j;
 
-    polygon_info[i]=(PolygonInfo *) AcquireMagickMemory(
-      sizeof(*polygon_info[i]));
+    polygon_info[i]=(PolygonInfo *) AcquireMagickMemory(sizeof(*polygon_info[i]));
     if (polygon_info[i] == (PolygonInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'","");
         return(MagickFalse);
       }
     polygon_info[i]->number_edges=0;
     edge_info=polygon_info[0]->edges;
-    polygon_info[i]->edges=(EdgeInfo *) AcquireQuantumMemory(
-      polygon_info[0]->number_edges,sizeof(*edge_info));
+    polygon_info[i]->edges=(EdgeInfo *) AcquireQuantumMemory(polygon_info[0]->number_edges,
+      sizeof(*edge_info));
     if (polygon_info[i]->edges == (EdgeInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'","");
         return(MagickFalse);
       }
     (void) memcpy(polygon_info[i]->edges,edge_info,
@@ -5367,12 +5265,12 @@ static MagickBooleanType ClonePolygonEdgesTLS(PolygonInfo **polygon_info,
     for (j=0; j < (ssize_t) polygon_info[i]->number_edges; j++)
     {
       edge_info=polygon_info[0]->edges+j;
-      polygon_info[i]->edges[j].points=(PointInfo *) AcquireQuantumMemory(
-        edge_info->number_points,sizeof(*edge_info->points));
+      polygon_info[i]->edges[j].points=(PointInfo *) AcquireQuantumMemory(edge_info->number_points,
+        sizeof(*edge_info->points));
       if (polygon_info[i]->edges[j].points == (PointInfo *) NULL)
         {
-          (void) ThrowMagickException(exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+          (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+            "MemoryAllocationFailed","`%s'","");
           return(MagickFalse);
         }
       (void) memcpy(polygon_info[i]->edges[j].points,edge_info->points,
@@ -5385,8 +5283,8 @@ static MagickBooleanType ClonePolygonEdgesTLS(PolygonInfo **polygon_info,
 static size_t DestroyEdge(PolygonInfo *polygon_info,const ssize_t edge)
 {
   assert(edge < (ssize_t) polygon_info->number_edges);
-  polygon_info->edges[edge].points=(PointInfo *) RelinquishMagickMemory(
-    polygon_info->edges[edge].points);
+  polygon_info->edges[edge].points=
+    (PointInfo *) RelinquishMagickMemory(polygon_info->edges[edge].points);
   polygon_info->number_edges--;
   if (edge < (ssize_t) polygon_info->number_edges)
     (void) memmove(polygon_info->edges+edge,polygon_info->edges+edge+1,
@@ -5394,9 +5292,8 @@ static size_t DestroyEdge(PolygonInfo *polygon_info,const ssize_t edge)
   return(polygon_info->number_edges);
 }
 
-static double GetFillAlpha(PolygonInfo *polygon_info,const double mid,
-  const MagickBooleanType fill,const FillRule fill_rule,const ssize_t x,
-  const ssize_t y,double *stroke_alpha)
+static double GetFillAlpha(PolygonInfo *polygon_info,const double mid,const MagickBooleanType fill,
+  const FillRule fill_rule,const ssize_t x,const ssize_t y,double *stroke_alpha)
 {
   double
     alpha,
@@ -5434,8 +5331,7 @@ static double GetFillAlpha(PolygonInfo *polygon_info,const double mid,
         (void) DestroyEdge(polygon_info,j--);
         continue;
       }
-    if (((double) x <= (p->bounds.x1-mid-0.5)) ||
-        ((double) x > (p->bounds.x2+mid+0.5)))
+    if (((double) x <= (p->bounds.x1-mid-0.5)) || ((double) x > (p->bounds.x2+mid+0.5)))
       continue;
     i=(ssize_t) MagickMax((double) p->highwater,1.0);
     for ( ; i < (ssize_t) p->number_points; i++)
@@ -5494,8 +5390,7 @@ static double GetFillAlpha(PolygonInfo *polygon_info,const double mid,
       if (p->ghostline == MagickFalse)
         {
           alpha=mid+0.5;
-          if ((*stroke_alpha < 1.0) &&
-              (distance <= ((alpha+0.25)*(alpha+0.25))))
+          if ((*stroke_alpha < 1.0) && (distance <= ((alpha+0.25)*(alpha+0.25))))
             {
               alpha=mid-0.5;
               if (distance <= ((alpha+0.25)*(alpha+0.25)))
@@ -5573,9 +5468,8 @@ static double GetFillAlpha(PolygonInfo *polygon_info,const double mid,
   return(subpath_alpha);
 }
 
-static MagickBooleanType DrawPolygonPrimitive(Image *image,
-  const DrawInfo *draw_info,const PrimitiveInfo *primitive_info,
-  ExceptionInfo *exception)
+static MagickBooleanType DrawPolygonPrimitive(Image *image,const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,ExceptionInfo *exception)
 {
   typedef struct _ExtentInfo
   {
@@ -5642,7 +5536,20 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
   bounds=polygon_info[0]->edges[0].bounds;
   artifact=GetImageArtifact(image,"draw:render-bounding-rectangles");
   if (IsStringTrue(artifact) != MagickFalse)
-    (void) DrawBoundingRectangles(image,draw_info,polygon_info[0],exception);
+    {
+      char
+        *value;
+
+      /*
+        The rectangles are polygons too: override the artifact while they are drawn to avoid
+        infinite recursion.
+      */
+      value=ConstantString(artifact);
+      (void) SetImageArtifact(image,"draw:render-bounding-rectangles","false");
+      (void) DrawBoundingRectangles(image,draw_info,polygon_info[0],exception);
+      (void) SetImageArtifact(image,"draw:render-bounding-rectangles",value);
+      value=DestroyString(value);
+    }
   for (i=1; i < (ssize_t) polygon_info[0]->number_edges; i++)
   {
     p=polygon_info[0]->edges+i;
@@ -5659,8 +5566,7 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
   bounds.y1-=(mid+1.0);
   bounds.x2+=(mid+1.0);
   bounds.y2+=(mid+1.0);
-  if ((bounds.x1 >= (double) image->columns) ||
-      (bounds.y1 >= (double) image->rows) ||
+  if ((bounds.x1 >= (double) image->columns) || (bounds.y1 >= (double) image->rows) ||
       (bounds.x2 <= 0.0) || (bounds.y2 <= 0.0))
     {
       polygon_info=DestroyPolygonTLS(polygon_info);
@@ -5678,11 +5584,11 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
   poly_extent.y1=CastDoubleToSsizeT(ceil(bounds.y1-0.5));
   poly_extent.x2=CastDoubleToSsizeT(floor(bounds.x2+0.5));
   poly_extent.y2=CastDoubleToSsizeT(floor(bounds.y2+0.5));
-  number_threads=(size_t) GetMagickNumberThreads(image,image,(size_t)
-    (poly_extent.y2-poly_extent.y1+1),1);
+  number_threads=(size_t) GetMagickNumberThreads(image,image,
+    (size_t) (poly_extent.y2-poly_extent.y1+1),1);
   /*
-    The thread resource limit may have been raised since the polygon array was
-    acquired: never use more threads than it has slots.
+    The thread resource limit may have been raised since the polygon array was acquired: never use
+    more threads than it has slots.
   */
   number_threads=MagickMin(number_threads,number_slots);
   status=ClonePolygonEdgesTLS(polygon_info,number_threads,exception);
@@ -5692,15 +5598,13 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
       return(status);
     }
   image_view=AcquireAuthenticCacheView(image,exception);
-  if ((primitive_info->coordinates == 1) ||
-      (polygon_info[0]->number_edges == 0))
+  if ((primitive_info->coordinates == 1) || (polygon_info[0]->number_edges == 0))
     {
       /*
         Draw point.
       */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-      #pragma omp parallel for schedule(static) shared(status) \
-        num_threads((int) number_threads)
+      #pragma omp parallel for schedule(static) shared(status) num_threads((int) number_threads)
 #endif
       for (y=poly_extent.y1; y <= poly_extent.y2; y++)
       {
@@ -5716,8 +5620,7 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
         if (status == MagickFalse)
           continue;
         x=poly_extent.x1;
-        q=GetCacheViewAuthenticPixels(image_view,x,y,(size_t) (poly_extent.x2-
-          x+1),1,exception);
+        q=GetCacheViewAuthenticPixels(image_view,x,y,(size_t) (poly_extent.x2-x+1),1,exception);
         if (q == (Quantum *) NULL)
           {
             status=MagickFalse;
@@ -5729,8 +5632,7 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
           if ((x == CastDoubleToSsizeT(ceil(primitive_info->point.x-0.5))) &&
               (y == CastDoubleToSsizeT(ceil(primitive_info->point.y-0.5))))
             {
-              GetFillColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&pixel,
-                exception);
+              GetFillColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&pixel,exception);
               SetPixelViaPixelInfo(image,&pixel,q);
             }
           q+=(ptrdiff_t) GetPixelChannels(image);
@@ -5741,16 +5643,14 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
       image_view=DestroyCacheView(image_view);
       polygon_info=DestroyPolygonTLS(polygon_info);
       if (draw_info->debug != MagickFalse)
-        (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-          "    end draw-polygon");
+        (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end draw-polygon");
       return(status);
     }
   /*
     Draw polygon or line.
   */
 #if defined(MAGICKCORE_OPENMP_SUPPORT)
-  #pragma omp parallel for schedule(static) shared(status) \
-    num_threads((int) number_threads)
+  #pragma omp parallel for schedule(static) shared(status) num_threads((int) number_threads)
 #endif
   for (y=poly_extent.y1; y <= poly_extent.y2; y++)
   {
@@ -5765,8 +5665,8 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
 
     if (status == MagickFalse)
       continue;
-    q=GetCacheViewAuthenticPixels(image_view,poly_extent.x1,y,(size_t)
-      (poly_extent.x2-poly_extent.x1+1),1,exception);
+    q=GetCacheViewAuthenticPixels(image_view,poly_extent.x1,y,
+      (size_t) (poly_extent.x2-poly_extent.x1+1),1,exception);
     if (q == (Quantum *) NULL)
       {
         status=MagickFalse;
@@ -5785,19 +5685,16 @@ static MagickBooleanType DrawPolygonPrimitive(Image *image,
       /*
         Fill and/or stroke.
       */
-      fill_alpha=GetFillAlpha(polygon_info[id],mid,fill,draw_info->fill_rule,
-        x,y,&stroke_alpha);
+      fill_alpha=GetFillAlpha(polygon_info[id],mid,fill,draw_info->fill_rule,x,y,&stroke_alpha);
       if (draw_info->stroke_antialias == MagickFalse)
         {
           fill_alpha=fill_alpha >= AntialiasThreshold ? 1.0 : 0.0;
           stroke_alpha=stroke_alpha >= AntialiasThreshold ? 1.0 : 0.0;
         }
-      GetFillColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&fill_color,
-        exception);
+      GetFillColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&fill_color,exception);
       CompositePixelOver(image,&fill_color,fill_alpha*fill_color.alpha,q,
         (double) GetPixelAlpha(image,q),q);
-      GetStrokeColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&stroke_color,
-        exception);
+      GetStrokeColor(draw_info,x-poly_extent.x1,y-poly_extent.y1,&stroke_color,exception);
       CompositePixelOver(image,&stroke_color,stroke_alpha*stroke_color.alpha,q,
         (double) GetPixelAlpha(image,q),q);
       q+=(ptrdiff_t) GetPixelChannels(image);
@@ -5880,35 +5777,32 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
   {
     case AlphaPrimitive:
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "AlphaPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[method]);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"AlphaPrimitive %.17g,%.17g %s",(double) x,
+        (double) y,methods[method]);
       return;
     }
     case ColorPrimitive:
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "ColorPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[method]);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"ColorPrimitive %.17g,%.17g %s",(double) x,
+        (double) y,methods[method]);
       return;
     }
     case ImagePrimitive:
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "ImagePrimitive %.17g,%.17g",(double) x,(double) y);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"ImagePrimitive %.17g,%.17g",(double) x,
+        (double) y);
       return;
     }
     case PointPrimitive:
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "PointPrimitive %.17g,%.17g %s",(double) x,(double) y,
-        methods[method]);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"PointPrimitive %.17g,%.17g %s",(double) x,
+        (double) y,methods[method]);
       return;
     }
     case TextPrimitive:
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "TextPrimitive %.17g,%.17g",(double) x,(double) y);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"TextPrimitive %.17g,%.17g",(double) x,
+        (double) y);
       return;
     }
     default:
@@ -5924,24 +5818,22 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
     if (coordinates <= 0)
       {
         coordinates=(ssize_t) primitive_info[i].coordinates;
-        (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-          "    begin open (%.17g)",(double) coordinates);
+        (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    begin open (%.17g)",
+          (double) coordinates);
         p=point;
       }
     point=primitive_info[i].point;
-    if ((fabs(q.x-point.x) >= MagickEpsilon) ||
-        (fabs(q.y-point.y) >= MagickEpsilon))
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "      %.17g: %.18g,%.18g",(double) coordinates,point.x,point.y);
+    if ((fabs(q.x-point.x) >= MagickEpsilon) || (fabs(q.y-point.y) >= MagickEpsilon))
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      %.17g: %.18g,%.18g",
+        (double) coordinates,point.x,point.y);
     else
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "      %.17g: %g %g (duplicate)",(double) coordinates,point.x,point.y);
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"      %.17g: %g %g (duplicate)",
+        (double) coordinates,point.x,point.y);
     q=point;
     coordinates--;
     if (coordinates > 0)
       continue;
-    if ((fabs(p.x-point.x) >= MagickEpsilon) ||
-        (fabs(p.y-point.y) >= MagickEpsilon))
+    if ((fabs(p.x-point.x) >= MagickEpsilon) || (fabs(p.y-point.y) >= MagickEpsilon))
       (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end last (%.17g)",
         (double) coordinates);
     else
@@ -5950,8 +5842,8 @@ static void LogPrimitiveInfo(const PrimitiveInfo *primitive_info)
   }
 }
 
-static MagickBooleanType SetPrimitiveMask(Image *image,const PixelMask type,
-  const Image *draw_mask,const Image *image_mask,ExceptionInfo *exception)
+static MagickBooleanType SetPrimitiveMask(Image *image,const PixelMask type,const Image *draw_mask,
+  const Image *image_mask,ExceptionInfo *exception)
 {
   Image
     *mask;
@@ -5960,26 +5852,24 @@ static MagickBooleanType SetPrimitiveMask(Image *image,const PixelMask type,
     status;
 
   /*
-    Associate a mask of the graphic context with the image.  Any mask already
-    associated with the image still applies: a pixel is updated only as much as
-    both masks permit.
+    Associate a mask of the graphic context with the image. Any mask already associated with the
+    image still applies: a pixel is updated only as much as both masks permit.
   */
   if (image_mask == (const Image *) NULL)
     return(SetImageMask(image,type,draw_mask,exception));
   mask=CloneImage(draw_mask,0,0,MagickTrue,exception);
   if (mask == (Image *) NULL)
     return(MagickFalse);
-  status=CompositeImage(mask,image_mask,type == WritePixelMask ?
-    LightenCompositeOp : DarkenCompositeOp,MagickTrue,0,0,exception);
+  status=CompositeImage(mask,image_mask,type == WritePixelMask ? LightenCompositeOp :
+    DarkenCompositeOp,MagickTrue,0,0,exception);
   if (status != MagickFalse)
     status=SetImageMask(image,type,mask,exception);
   mask=DestroyImage(mask);
   return(status);
 }
 
-MagickExport MagickBooleanType DrawPrimitive(Image *image,
-  const DrawInfo *draw_info,const PrimitiveInfo *primitive_info,
-  ExceptionInfo *exception)
+MagickExport MagickBooleanType DrawPrimitive(Image *image,const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,ExceptionInfo *exception)
 {
   CacheView
     *image_view;
@@ -6003,27 +5893,23 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
 
   if (draw_info->debug != MagickFalse)
     {
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "  begin draw-primitive");
-      (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-        "    affine: %g,%g,%g,%g,%g,%g",draw_info->affine.sx,
-        draw_info->affine.rx,draw_info->affine.ry,draw_info->affine.sy,
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"  begin draw-primitive");
+      (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    affine: %g,%g,%g,%g,%g,%g",
+        draw_info->affine.sx,draw_info->affine.rx,draw_info->affine.ry,draw_info->affine.sy,
         draw_info->affine.tx,draw_info->affine.ty);
     }
   status=MagickTrue;
   if ((IsGrayColorspace(image->colorspace) != MagickFalse) &&
       ((IsPixelInfoGray(&draw_info->fill) == MagickFalse) ||
        (IsPixelInfoGray(&draw_info->stroke) == MagickFalse)))
-    status&=(MagickStatusType) SetImageColorspace(image,sRGBColorspace,
-      exception);
+    status&=(MagickStatusType) SetImageColorspace(image,sRGBColorspace,exception);
   masked=(draw_info->compliance == SVGCompliance) &&
     ((draw_info->clipping_mask != (Image *) NULL) ||
-     (draw_info->composite_mask != (Image *) NULL)) ? MagickTrue : MagickFalse;
+    (draw_info->composite_mask != (Image *) NULL)) ? MagickTrue : MagickFalse;
   if (masked != MagickFalse)
     {
       /*
-        Save the masks of the image, they are restored once the primitive is
-        drawn.
+        Save the masks of the image, they are restored once the primitive is drawn.
       */
       if ((image->channels & WriteMaskChannel) != 0)
         {
@@ -6042,8 +5928,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             }
         }
       if (draw_info->clipping_mask != (Image *) NULL)
-        status&=(MagickStatusType) SetPrimitiveMask(image,WritePixelMask,
-          draw_info->clipping_mask,clipping_mask,exception);
+        status&=(MagickStatusType) SetPrimitiveMask(image,WritePixelMask,draw_info->clipping_mask,
+          clipping_mask,exception);
       if (draw_info->composite_mask != (Image *) NULL)
         status&=(MagickStatusType) SetPrimitiveMask(image,CompositePixelMask,
           draw_info->composite_mask,composite_mask,exception);
@@ -6056,8 +5942,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
     case AlphaPrimitive:
     {
       if ((image->alpha_trait & BlendPixelTrait) == 0)
-        status&=(MagickStatusType) SetImageAlphaChannel(image,
-          OpaqueAlphaChannel,exception);
+        status&=(MagickStatusType) SetImageAlphaChannel(image,OpaqueAlphaChannel,exception);
       switch (primitive_info->method)
       {
         case PointMethod:
@@ -6074,8 +5959,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             break;
           GetFillColor(draw_info,x,y,&pixel,exception);
           SetPixelAlpha(image,ClampToQuantum(pixel.alpha),q);
-          status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-            exception);
+          status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
           break;
         }
         case ReplaceMethod:
@@ -6084,16 +5968,15 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             pixel,
             target;
 
-          status&=(MagickStatusType) GetOneCacheViewVirtualPixelInfo(image_view,
-            x,y,&target,exception);
+          status&=(MagickStatusType) GetOneCacheViewVirtualPixelInfo(image_view,x,y,&target,
+            exception);
           GetPixelInfo(image,&pixel);
           for (y=0; y < (ssize_t) image->rows; y++)
           {
             Quantum
               *magick_restrict q;
 
-            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-              exception);
+            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
             if (q == (Quantum *) NULL)
               break;
             for (x=0; x < (ssize_t) image->columns; x++)
@@ -6108,8 +5991,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
               SetPixelAlpha(image,ClampToQuantum(pixel.alpha),q);
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
-            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-              exception);
+            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
             if (status == MagickFalse)
               break;
           }
@@ -6124,8 +6006,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
           PixelInfo
             target;
 
-          status&=(MagickStatusType) GetOneVirtualPixelInfo(image,
-            TileVirtualPixelMethod,x,y,&target,exception);
+          status&=(MagickStatusType) GetOneVirtualPixelInfo(image,TileVirtualPixelMethod,x,y,
+            &target,exception);
           if (primitive_info->method == FillToBorderMethod)
             {
               target.red=(double) draw_info->border_color.red;
@@ -6133,9 +6015,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
               target.blue=(double) draw_info->border_color.blue;
             }
           channel_mask=SetImageChannelMask(image,AlphaChannel);
-          status&=(MagickStatusType) FloodfillPaintImage(image,draw_info,
-            &target,x,y,primitive_info->method == FloodfillMethod ?
-            MagickFalse : MagickTrue,exception);
+          status&=(MagickStatusType) FloodfillPaintImage(image,draw_info,&target,x,y,
+            primitive_info->method == FloodfillMethod ? MagickFalse : MagickTrue,exception);
           (void) SetImageChannelMask(image,channel_mask);
           break;
         }
@@ -6149,8 +6030,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             Quantum
               *magick_restrict q;
 
-            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-              exception);
+            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
             if (q == (Quantum *) NULL)
               break;
             for (x=0; x < (ssize_t) image->columns; x++)
@@ -6159,8 +6039,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
               SetPixelAlpha(image,ClampToQuantum(pixel.alpha),q);
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
-            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-              exception);
+            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
             if (status == MagickFalse)
               break;
           }
@@ -6188,8 +6067,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
           GetPixelInfo(image,&pixel);
           GetFillColor(draw_info,x,y,&pixel,exception);
           SetPixelViaPixelInfo(image,&pixel,q);
-          status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-            exception);
+          status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
           break;
         }
         case ReplaceMethod:
@@ -6198,15 +6076,14 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             pixel,
             target;
 
-          status&=(MagickStatusType) GetOneCacheViewVirtualPixelInfo(image_view,
-            x,y,&target,exception);
+          status&=(MagickStatusType) GetOneCacheViewVirtualPixelInfo(image_view,x,y,&target,
+            exception);
           for (y=0; y < (ssize_t) image->rows; y++)
           {
             Quantum
               *magick_restrict q;
 
-            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-              exception);
+            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
             if (q == (Quantum *) NULL)
               break;
             for (x=0; x < (ssize_t) image->columns; x++)
@@ -6221,8 +6098,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
               SetPixelViaPixelInfo(image,&pixel,q);
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
-            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-              exception);
+            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
             if (status == MagickFalse)
               break;
           }
@@ -6234,17 +6110,16 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
           PixelInfo
             target;
 
-          status&=(MagickStatusType) GetOneVirtualPixelInfo(image,
-            TileVirtualPixelMethod,x,y,&target,exception);
+          status&=(MagickStatusType) GetOneVirtualPixelInfo(image,TileVirtualPixelMethod,x,y,
+            &target,exception);
           if (primitive_info->method == FillToBorderMethod)
             {
               target.red=(double) draw_info->border_color.red;
               target.green=(double) draw_info->border_color.green;
               target.blue=(double) draw_info->border_color.blue;
             }
-          status&=(MagickStatusType) FloodfillPaintImage(image,draw_info,
-            &target,x,y,primitive_info->method == FloodfillMethod ?
-            MagickFalse : MagickTrue,exception);
+          status&=(MagickStatusType) FloodfillPaintImage(image,draw_info,&target,x,y,
+            primitive_info->method == FloodfillMethod ? MagickFalse : MagickTrue,exception);
           break;
         }
         case ResetMethod:
@@ -6258,8 +6133,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             Quantum
               *magick_restrict q;
 
-            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,
-              exception);
+            q=GetCacheViewAuthenticPixels(image_view,0,y,image->columns,1,exception);
             if (q == (Quantum *) NULL)
               break;
             for (x=0; x < (ssize_t) image->columns; x++)
@@ -6268,8 +6142,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
               SetPixelViaPixelInfo(image,&pixel,q);
               q+=(ptrdiff_t) GetPixelChannels(image);
             }
-            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-              exception);
+            status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
             if (status == MagickFalse)
               break;
           }
@@ -6309,17 +6182,14 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             *option;
 
           /*
-            Primitives read from a document (MVG or SVG) carry the reader's
-            decision on external references; a caller's own primitives carry
-            none unless the caller set one.
+            Primitives read from a document (MVG or SVG) carry the reader's decision on external
+            references; a caller's own primitives carry none unless the caller set one.
           */
-          option=GetImageOption(draw_info->image_info,
-            MagickExternalReferencesOption);
-          if ((option != (const char *) NULL) &&
-              (IsStringTrue(option) == MagickFalse))
+          option=GetImageOption(draw_info->image_info,MagickExternalReferencesOption);
+          if ((option != (const char *) NULL) && (IsStringTrue(option) == MagickFalse))
             {
-              (void) ThrowMagickException(exception,GetMagickModule(),
-                PolicyError,"NotAuthorized","`%s'",primitive_info->text);
+              (void) ThrowMagickException(exception,GetMagickModule(),PolicyError,"NotAuthorized",
+                "`%s'",primitive_info->text);
               status=MagickFalse;
               break;
             }
@@ -6327,19 +6197,16 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
       clone_info=AcquireImageInfo();
       composite_images=(Image *) NULL;
       if (LocaleNCompare(primitive_info->text,"data:",5) == 0)
-        composite_images=ReadInlineImage(clone_info,primitive_info->text,
-          exception);
+        composite_images=ReadInlineImage(clone_info,primitive_info->text,exception);
       else
         if (*primitive_info->text != '\0')
           {
             /*
               Read composite image.
             */
-            (void) CopyMagickString(clone_info->filename,primitive_info->text,
-              MagickPathExtent);
+            (void) CopyMagickString(clone_info->filename,primitive_info->text,MagickPathExtent);
             (void) SetImageInfo(clone_info,1,exception);
-            (void) CopyMagickString(clone_info->filename,primitive_info->text,
-              MagickPathExtent);
+            (void) CopyMagickString(clone_info->filename,primitive_info->text,MagickPathExtent);
             if (clone_info->size != (char *) NULL)
               clone_info->size=DestroyString(clone_info->size);
             if (clone_info->extract != (char *) NULL)
@@ -6358,8 +6225,7 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
         }
       composite_image=RemoveFirstImageFromList(&composite_images);
       composite_images=DestroyImageList(composite_images);
-      (void) SetImageProgressMonitor(composite_image,(MagickProgressMonitor)
-        NULL,(void *) NULL);
+      (void) SetImageProgressMonitor(composite_image,(MagickProgressMonitor) NULL,(void *) NULL);
       x1=CastDoubleToSsizeT(ceil(primitive_info[1].point.x-0.5));
       y1=CastDoubleToSsizeT(ceil(primitive_info[1].point.y-0.5));
       if (((x1 != 0L) && (x1 != (ssize_t) composite_image->columns)) ||
@@ -6369,53 +6235,48 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
             resize_area;
 
           /*
-            Resize image.  The target size is taken from the MVG, so bound
-            it the same way as a pattern tile before allocating it.
+            Resize image. The target size is taken from the MVG, so bound it the same way as a
+            pattern tile before allocating it.
           */
-          resize_area=fabs(primitive_info[1].point.x)*
-            fabs(primitive_info[1].point.y);
-          if ((isfinite(resize_area) == 0) || (resize_area >
-               MagickMax((double) image->columns*(double) image->rows,
-               MaxDrawCanvasArea)))
+          resize_area=fabs(primitive_info[1].point.x)*fabs(primitive_info[1].point.y);
+          if ((isfinite(resize_area) == 0) ||
+              (resize_area > MagickMax((double) image->columns*(double) image->rows,
+                                       MaxDrawCanvasArea)))
             {
-              (void) ThrowMagickException(exception,GetMagickModule(),
-                ResourceLimitError,"WidthOrHeightExceedsLimit","`%s'",
-                primitive_info->text);
+              (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+                "WidthOrHeightExceedsLimit","`%s'",primitive_info->text);
               composite_image=DestroyImage(composite_image);
               status=MagickFalse;
               break;
             }
-          (void) FormatLocaleString(composite_geometry,MagickPathExtent,
-            "%gx%g!",primitive_info[1].point.x,primitive_info[1].point.y);
+          (void) FormatLocaleString(composite_geometry,MagickPathExtent,"%gx%g!",
+            primitive_info[1].point.x,primitive_info[1].point.y);
           composite_image->filter=image->filter;
-          status&=(MagickStatusType) TransformImage(&composite_image,
-            (char *) NULL,composite_geometry,exception);
+          status&=(MagickStatusType) TransformImage(&composite_image,(char *) NULL,
+            composite_geometry,exception);
         }
       if (composite_image->alpha_trait == UndefinedPixelTrait)
-        status&=(MagickStatusType) SetImageAlphaChannel(composite_image,
-          OpaqueAlphaChannel,exception);
+        status&=(MagickStatusType) SetImageAlphaChannel(composite_image,OpaqueAlphaChannel,
+          exception);
       if (draw_info->alpha != OpaqueAlpha)
-        status&=(MagickStatusType) SetImageAlpha(composite_image,
-          draw_info->alpha,exception);
+        status&=(MagickStatusType) SetImageAlpha(composite_image,draw_info->alpha,exception);
       SetGeometry(image,&geometry);
       image->gravity=draw_info->gravity;
       geometry.x=x;
       geometry.y=y;
-      (void) FormatLocaleString(composite_geometry,MagickPathExtent,
-        "%.17gx%.17g%+.20g%+.20g",(double) composite_image->columns,(double)
-        composite_image->rows,(double) geometry.x,(double) geometry.y);
+      (void) FormatLocaleString(composite_geometry,MagickPathExtent,"%.17gx%.17g%+.20g%+.20g",
+        (double) composite_image->columns,(double) composite_image->rows,(double) geometry.x,
+        (double) geometry.y);
       (void) ParseGravityGeometry(image,composite_geometry,&geometry,exception);
       affine=draw_info->affine;
       affine.tx=(double) geometry.x;
       affine.ty=(double) geometry.y;
       composite_image->interpolate=image->interpolate;
-      if ((draw_info->compose == OverCompositeOp) ||
-          (draw_info->compose == SrcOverCompositeOp))
-        status&=(MagickStatusType) DrawAffineImage(image,composite_image,
-          &affine,exception);
+      if ((draw_info->compose == OverCompositeOp) || (draw_info->compose == SrcOverCompositeOp))
+        status&=(MagickStatusType) DrawAffineImage(image,composite_image,&affine,exception);
       else
-        status&=(MagickStatusType) CompositeImage(image,composite_image,
-          draw_info->compose,MagickTrue,geometry.x,geometry.y,exception);
+        status&=(MagickStatusType) CompositeImage(image,composite_image,draw_info->compose,
+          MagickTrue,geometry.x,geometry.y,exception);
       composite_image=DestroyImage(composite_image);
       break;
     }
@@ -6435,10 +6296,9 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
       if (q == (Quantum *) NULL)
         break;
       GetFillColor(draw_info,x,y,&fill_color,exception);
-      CompositePixelOver(image,&fill_color,(double) fill_color.alpha,q,(double)
-        GetPixelAlpha(image,q),q);
-      status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,
-        exception);
+      CompositePixelOver(image,&fill_color,(double) fill_color.alpha,q,
+        (double) GetPixelAlpha(image,q),q);
+      status&=(MagickStatusType) SyncCacheViewAuthenticPixels(image_view,exception);
       break;
     }
     case TextPrimitive:
@@ -6453,8 +6313,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
         break;
       clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
       (void) CloneString(&clone_info->text,primitive_info->text);
-      (void) FormatLocaleString(geometry,MagickPathExtent,"%+f%+f",
-        primitive_info->point.x,primitive_info->point.y);
+      (void) FormatLocaleString(geometry,MagickPathExtent,"%+f%+f",primitive_info->point.x,
+        primitive_info->point.y);
       (void) CloneString(&clone_info->geometry,geometry);
       status&=(MagickStatusType) AnnotateImage(image,clone_info,exception);
       clone_info=DestroyDrawInfo(clone_info);
@@ -6475,7 +6335,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
       if ((draw_info->dash_pattern != (double *) NULL) &&
           (fabs(draw_info->dash_pattern[0]) >= MagickEpsilon) &&
           (fabs(scale*draw_info->stroke_width) >= MagickEpsilon) &&
-          (draw_info->stroke.alpha != (double) TransparentAlpha))
+          ((draw_info->stroke.alpha != (double) TransparentAlpha) ||
+           (draw_info->stroke_pattern != (Image *) NULL)))
         {
           /*
             Draw dash polygon.
@@ -6483,18 +6344,18 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
           clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
           clone_info->stroke_width=0.0;
           clone_info->stroke.alpha=(MagickRealType) TransparentAlpha;
-          status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,
-            primitive_info,exception);
+          if (clone_info->stroke_pattern != (Image *) NULL)
+            clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
+          status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,primitive_info,
+            exception);
           clone_info=DestroyDrawInfo(clone_info);
           if (status != MagickFalse)
-            status&=(MagickStatusType) DrawDashPolygon(draw_info,primitive_info,
-              image,exception);
+            status&=(MagickStatusType) DrawDashPolygon(draw_info,primitive_info,image,exception);
           break;
         }
       mid=ExpandAffine(&draw_info->affine)*draw_info->stroke_width/2.0;
-      if ((mid > 1.0) &&
-          ((draw_info->stroke.alpha != (double) TransparentAlpha) ||
-           (draw_info->stroke_pattern != (Image *) NULL)))
+      if ((mid > 1.0) && ((draw_info->stroke.alpha != (double) TransparentAlpha) ||
+                          (draw_info->stroke_pattern != (Image *) NULL)))
         {
           double
             point_x,
@@ -6512,28 +6373,27 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
           point_y=fabs(primitive_info[i-1].point.y-primitive_info[0].point.y);
           if ((point_x < MagickEpsilon) && (point_y < MagickEpsilon))
             closed_path=MagickTrue;
-          if ((((draw_info->linecap == RoundCap) ||
-                (closed_path != MagickFalse)) &&
+          if ((((draw_info->linecap == RoundCap) || (closed_path != MagickFalse)) &&
                (draw_info->linejoin == RoundJoin)) ||
-               (primitive_info[i].primitive != UndefinedPrimitive))
+              (primitive_info[i].primitive != UndefinedPrimitive))
             {
-              status&=(MagickStatusType) DrawPolygonPrimitive(image,draw_info,
-                primitive_info,exception);
+              status&=(MagickStatusType) DrawPolygonPrimitive(image,draw_info,primitive_info,
+                exception);
               break;
             }
           clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
           clone_info->stroke_width=0.0;
           clone_info->stroke.alpha=(MagickRealType) TransparentAlpha;
-          status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,
-            primitive_info,exception);
+          if (clone_info->stroke_pattern != (Image *) NULL)
+            clone_info->stroke_pattern=DestroyImage(clone_info->stroke_pattern);
+          status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,primitive_info,
+            exception);
           clone_info=DestroyDrawInfo(clone_info);
           if (status != MagickFalse)
-            status&=(MagickStatusType) DrawStrokePolygon(image,draw_info,
-              primitive_info,exception);
+            status&=(MagickStatusType) DrawStrokePolygon(image,draw_info,primitive_info,exception);
           break;
         }
-      status&=(MagickStatusType) DrawPolygonPrimitive(image,draw_info,
-        primitive_info,exception);
+      status&=(MagickStatusType) DrawPolygonPrimitive(image,draw_info,primitive_info,exception);
       break;
     }
   }
@@ -6541,13 +6401,10 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
   if (masked != MagickFalse)
     {
       /*
-        Removing the write mask removes the composite mask as well, restore it
-        last.
+        Removing the write mask removes the composite mask as well, restore it last.
       */
-      status&=(MagickStatusType) SetImageMask(image,WritePixelMask,
-        clipping_mask,exception);
-      status&=(MagickStatusType) SetImageMask(image,CompositePixelMask,
-        composite_mask,exception);
+      status&=(MagickStatusType) SetImageMask(image,WritePixelMask,clipping_mask,exception);
+      status&=(MagickStatusType) SetImageMask(image,CompositePixelMask,composite_mask,exception);
       if (clipping_mask != (Image *) NULL)
         clipping_mask=DestroyImage(clipping_mask);
       if (composite_mask != (Image *) NULL)
@@ -6588,9 +6445,8 @@ MagickExport MagickBooleanType DrawPrimitive(Image *image,
 %
 */
 
-static MagickBooleanType DrawRoundLinecap(Image *image,
-  const DrawInfo *draw_info,const PrimitiveInfo *primitive_info,
-  ExceptionInfo *exception)
+static MagickBooleanType DrawRoundLinecap(Image *image,const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,ExceptionInfo *exception)
 {
   PrimitiveInfo
     linecap[5];
@@ -6598,8 +6454,9 @@ static MagickBooleanType DrawRoundLinecap(Image *image,
   ssize_t
     i;
 
-  if (primitive_info->coordinates < 1)
-    return(MagickTrue);
+  /*
+    Only the point matters, interior polyline vertices have no coordinates.
+  */
   for (i=0; i < 4; i++)
     linecap[i]=(*primitive_info);
   linecap[0].coordinates=4;
@@ -6611,9 +6468,8 @@ static MagickBooleanType DrawRoundLinecap(Image *image,
   return(DrawPolygonPrimitive(image,draw_info,linecap,exception));
 }
 
-static MagickBooleanType DrawStrokePolygon(Image *image,
-  const DrawInfo *draw_info,const PrimitiveInfo *primitive_info,
-  ExceptionInfo *exception)
+static MagickBooleanType DrawStrokePolygon(Image *image,const DrawInfo *draw_info,
+  const PrimitiveInfo *primitive_info,ExceptionInfo *exception)
 {
   DrawInfo
     *clone_info;
@@ -6635,15 +6491,20 @@ static MagickBooleanType DrawStrokePolygon(Image *image,
     Draw stroked polygon.
   */
   if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-      "    begin draw-stroke-polygon");
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    begin draw-stroke-polygon");
   clone_info=CloneDrawInfo((ImageInfo *) NULL,draw_info);
   clone_info->fill=draw_info->stroke;
   if (clone_info->fill_pattern != (Image *) NULL)
     clone_info->fill_pattern=DestroyImage(clone_info->fill_pattern);
   if (clone_info->stroke_pattern != (Image *) NULL)
-    clone_info->fill_pattern=CloneImage(clone_info->stroke_pattern,0,0,
-      MagickTrue,exception);
+    {
+      /*
+        The stroke is rendered as a fill, including its pattern and opacity.
+      */
+      clone_info->fill_pattern=clone_info->stroke_pattern;
+      clone_info->stroke_pattern=(Image *) NULL;
+      clone_info->fill_alpha=clone_info->stroke_alpha;
+    }
   clone_info->stroke.alpha=(MagickRealType) TransparentAlpha;
   clone_info->stroke_width=0.0;
   clone_info->fill_rule=NonZeroRule;
@@ -6658,8 +6519,7 @@ static MagickBooleanType DrawStrokePolygon(Image *image,
         status=0;
         break;
       }
-    status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,
-      stroke_polygon,exception);
+    status&=(MagickStatusType) DrawPolygonPrimitive(image,clone_info,stroke_polygon,exception);
     stroke_polygon=(PrimitiveInfo *) RelinquishMagickMemory(stroke_polygon);
     if (status == 0)
       break;
@@ -6667,16 +6527,13 @@ static MagickBooleanType DrawStrokePolygon(Image *image,
     closed_path=p->closed_subpath;
     if ((draw_info->linecap == RoundCap) && (closed_path == MagickFalse))
       {
-        status&=(MagickStatusType) DrawRoundLinecap(image,draw_info,p,
-          exception);
-        status&=(MagickStatusType) DrawRoundLinecap(image,draw_info,q,
-          exception);
+        status&=(MagickStatusType) DrawRoundLinecap(image,draw_info,p,exception);
+        status&=(MagickStatusType) DrawRoundLinecap(image,draw_info,q,exception);
       }
   }
   clone_info=DestroyDrawInfo(clone_info);
   if (draw_info->debug != MagickFalse)
-    (void) LogMagickEvent(DrawEvent,GetMagickModule(),
-      "    end draw-stroke-polygon");
+    (void) LogMagickEvent(DrawEvent,GetMagickModule(),"    end draw-stroke-polygon");
   return(status != 0 ? MagickTrue : MagickFalse);
 }
 
@@ -6758,10 +6615,8 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
   draw_info->image_info=CloneImageInfo(image_info);
   GetAffineMatrix(&draw_info->affine);
   exception=AcquireExceptionInfo();
-  (void) QueryColorCompliance("#000F",AllCompliance,&draw_info->fill,
-    exception);
-  (void) QueryColorCompliance("#FFF0",AllCompliance,&draw_info->stroke,
-    exception);
+  (void) QueryColorCompliance("#000F",AllCompliance,&draw_info->fill,exception);
+  (void) QueryColorCompliance("#FFF0",AllCompliance,&draw_info->stroke,exception);
   draw_info->stroke_antialias=draw_info->image_info->antialias;
   draw_info->stroke_width=1.0;
   draw_info->fill_rule=EvenOddRule;
@@ -6777,8 +6632,8 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
   draw_info->compose=OverCompositeOp;
   draw_info->render=MagickTrue;
   draw_info->clip_path=MagickFalse;
-  draw_info->debug=(GetLogEventMask() & (DrawEvent | AnnotateEvent)) != 0 ?
-    MagickTrue : MagickFalse;
+  draw_info->debug=(GetLogEventMask() & (DrawEvent | AnnotateEvent)) != 0 ? MagickTrue :
+    MagickFalse;
   draw_info->macro_expansion=(size_t *) NULL;
   if (draw_info->image_info->font != (char *) NULL)
     draw_info->font=AcquireString(draw_info->image_info->font);
@@ -6792,8 +6647,8 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
     draw_info->server_name=AcquireString(draw_info->image_info->server_name);
   option=GetImageOption(draw_info->image_info,"direction");
   if (option != (const char *) NULL)
-    draw_info->direction=(DirectionType) ParseCommandOption(
-      MagickDirectionOptions,MagickFalse,option);
+    draw_info->direction=(DirectionType) ParseCommandOption(MagickDirectionOptions,MagickFalse,
+      option);
   else
     draw_info->direction=UndefinedDirection;
   option=GetImageOption(draw_info->image_info,"encoding");
@@ -6804,12 +6659,10 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
     (void) CloneString(&draw_info->family,option);
   option=GetImageOption(draw_info->image_info,"fill");
   if (option != (const char *) NULL)
-    (void) QueryColorCompliance(option,AllCompliance,&draw_info->fill,
-      exception);
+    (void) QueryColorCompliance(option,AllCompliance,&draw_info->fill,exception);
   option=GetImageOption(draw_info->image_info,"gravity");
   if (option != (const char *) NULL)
-    draw_info->gravity=(GravityType) ParseCommandOption(MagickGravityOptions,
-      MagickFalse,option);
+    draw_info->gravity=(GravityType) ParseCommandOption(MagickGravityOptions,MagickFalse,option);
   option=GetImageOption(draw_info->image_info,"interline-spacing");
   if (option != (const char *) NULL)
     draw_info->interline_spacing=GetDrawValue(option,&next_token);
@@ -6821,19 +6674,16 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
     draw_info->kerning=GetDrawValue(option,&next_token);
   option=GetImageOption(draw_info->image_info,"stroke");
   if (option != (const char *) NULL)
-    (void) QueryColorCompliance(option,AllCompliance,&draw_info->stroke,
-      exception);
+    (void) QueryColorCompliance(option,AllCompliance,&draw_info->stroke,exception);
   option=GetImageOption(draw_info->image_info,"strokewidth");
   if (option != (const char *) NULL)
     draw_info->stroke_width=GetDrawValue(option,&next_token);
   option=GetImageOption(draw_info->image_info,"style");
   if (option != (const char *) NULL)
-    draw_info->style=(StyleType) ParseCommandOption(MagickStyleOptions,
-      MagickFalse,option);
+    draw_info->style=(StyleType) ParseCommandOption(MagickStyleOptions,MagickFalse,option);
   option=GetImageOption(draw_info->image_info,"undercolor");
   if (option != (const char *) NULL)
-    (void) QueryColorCompliance(option,AllCompliance,&draw_info->undercolor,
-      exception);
+    (void) QueryColorCompliance(option,AllCompliance,&draw_info->undercolor,exception);
   option=GetImageOption(draw_info->image_info,"weight");
   if (option != (const char *) NULL)
     {
@@ -6847,8 +6697,8 @@ MagickExport void GetDrawInfo(const ImageInfo *image_info,DrawInfo *draw_info)
     }
   option=GetImageOption(draw_info->image_info,"word-break");
   if (option != (const char *) NULL)
-    draw_info->word_break=(WordBreakType) ParseCommandOption(
-      MagickWordBreakOptions,MagickFalse,option);
+    draw_info->word_break=(WordBreakType) ParseCommandOption(MagickWordBreakOptions,MagickFalse,
+      option);
   exception=DestroyExceptionInfo(exception);
   draw_info->signature=MagickCoreSignature;
 }
@@ -6910,8 +6760,8 @@ static inline double Permutate(const ssize_t n,const ssize_t k)
 %
 */
 
-static MagickBooleanType TraceArc(MVGInfo *mvg_info,const PointInfo start,
-  const PointInfo end,const PointInfo degrees)
+static MagickBooleanType TraceArc(MVGInfo *mvg_info,const PointInfo start,const PointInfo end,
+  const PointInfo degrees)
 {
   PointInfo
     center,
@@ -6924,9 +6774,9 @@ static MagickBooleanType TraceArc(MVGInfo *mvg_info,const PointInfo start,
   return(TraceEllipse(mvg_info,center,radius,degrees));
 }
 
-static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,
-  const PointInfo end,const PointInfo arc,const double angle,
-  const MagickBooleanType large_arc,const MagickBooleanType sweep)
+static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,const PointInfo end,
+  const PointInfo arc,const double angle,const MagickBooleanType large_arc,
+  const MagickBooleanType sweep)
 {
   double
     alpha,
@@ -6966,8 +6816,7 @@ static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,
   offset=mvg_info->offset;
   primitive_info=(*mvg_info->primitive_info)+mvg_info->offset;
   primitive_info->coordinates=0;
-  if ((fabs(start.x-end.x) < MagickEpsilon) &&
-      (fabs(start.y-end.y) < MagickEpsilon))
+  if ((fabs(start.x-end.x) < MagickEpsilon) && (fabs(start.y-end.y) < MagickEpsilon))
     return(TracePoint(primitive_info,end));
   radii.x=fabs(arc.x);
   radii.y=fabs(arc.y);
@@ -6977,8 +6826,7 @@ static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,
   sine=sin(DegreesToRadians(fmod((double) angle,360.0)));
   center.x=(double) (cosine*(end.x-start.x)/2+sine*(end.y-start.y)/2);
   center.y=(double) (cosine*(end.y-start.y)/2-sine*(end.x-start.x)/2);
-  delta=(center.x*center.x)/(radii.x*radii.x)+(center.y*center.y)/
-    (radii.y*radii.y);
+  delta=(center.x*center.x)/(radii.x*radii.x)+(center.y*center.y)/(radii.y*radii.y);
   if (delta < MagickEpsilon)
     return(TraceLine(primitive_info,start,end));
   if (delta > 1.0)
@@ -7012,44 +6860,38 @@ static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,
   else
     if ((theta > 0.0) && (sweep == MagickFalse))
       theta-=2.0*MagickPI;
-  arc_segments=(size_t) CastDoubleToSsizeT(ceil(fabs((double) (theta/(0.5*
-    MagickPI+MagickEpsilon)))));
+  arc_segments=(size_t) CastDoubleToSsizeT(ceil(fabs((double) (theta/
+    (0.5*MagickPI+MagickEpsilon)))));
   status=MagickTrue;
   p=primitive_info;
   for (i=0; i < (ssize_t) arc_segments; i++)
   {
     beta=0.5*((alpha+(i+1)*theta/arc_segments)-(alpha+i*theta/arc_segments));
-    gamma=(8.0/3.0)*sin(fmod((double) (0.5*beta),DegreesToRadians(360.0)))*
-      sin(fmod((double) (0.5*beta),DegreesToRadians(360.0)))/
-      sin(fmod((double) beta,DegreesToRadians(360.0)));
-    points[0].x=(double) (center.x+cos(fmod((double) (alpha+(double) i*theta/
-      arc_segments),DegreesToRadians(360.0)))-gamma*sin(fmod((double) (alpha+
-      (double) i*theta/arc_segments),DegreesToRadians(360.0))));
-    points[0].y=(double) (center.y+sin(fmod((double) (alpha+(double) i*theta/
-      arc_segments),DegreesToRadians(360.0)))+gamma*cos(fmod((double) (alpha+
-      (double) i*theta/arc_segments),DegreesToRadians(360.0))));
-    points[2].x=(double) (center.x+cos(fmod((double) (alpha+(double) (i+1)*
-      theta/arc_segments),DegreesToRadians(360.0))));
-    points[2].y=(double) (center.y+sin(fmod((double) (alpha+(double) (i+1)*
-      theta/arc_segments),DegreesToRadians(360.0))));
-    points[1].x=(double) (points[2].x+gamma*sin(fmod((double) (alpha+(double)
-      (i+1)*theta/arc_segments),DegreesToRadians(360.0))));
-    points[1].y=(double) (points[2].y-gamma*cos(fmod((double) (alpha+(double)
-      (i+1)*theta/arc_segments),DegreesToRadians(360.0))));
+    gamma=(8.0/3.0)*sin(fmod((double) (0.5*beta),
+      DegreesToRadians(360.0)))*sin(fmod((double) (0.5*beta),
+      DegreesToRadians(360.0)))/sin(fmod((double) beta,DegreesToRadians(360.0)));
+    points[0].x=(double) (center.x+cos(fmod((double) (alpha+(double) i*theta/arc_segments),
+      DegreesToRadians(360.0)))-gamma*sin(fmod((double) (alpha+(double) i*theta/arc_segments),
+      DegreesToRadians(360.0))));
+    points[0].y=(double) (center.y+sin(fmod((double) (alpha+(double) i*theta/arc_segments),
+      DegreesToRadians(360.0)))+gamma*cos(fmod((double) (alpha+(double) i*theta/arc_segments),
+      DegreesToRadians(360.0))));
+    points[2].x=(double) (center.x+cos(fmod((double) (alpha+(double) (i+1)*theta/arc_segments),
+      DegreesToRadians(360.0))));
+    points[2].y=(double) (center.y+sin(fmod((double) (alpha+(double) (i+1)*theta/arc_segments),
+      DegreesToRadians(360.0))));
+    points[1].x=(double) (points[2].x+gamma*sin(fmod((double) (alpha+(double) (i+1)*theta/
+      arc_segments),DegreesToRadians(360.0))));
+    points[1].y=(double) (points[2].y-gamma*cos(fmod((double) (alpha+(double) (i+1)*theta/
+      arc_segments),DegreesToRadians(360.0))));
     p->point.x=(p == primitive_info) ? start.x : (p-1)->point.x;
     p->point.y=(p == primitive_info) ? start.y : (p-1)->point.y;
-    (p+1)->point.x=(double) (cosine*radii.x*points[0].x-sine*radii.y*
-      points[0].y);
-    (p+1)->point.y=(double) (sine*radii.x*points[0].x+cosine*radii.y*
-      points[0].y);
-    (p+2)->point.x=(double) (cosine*radii.x*points[1].x-sine*radii.y*
-      points[1].y);
-    (p+2)->point.y=(double) (sine*radii.x*points[1].x+cosine*radii.y*
-      points[1].y);
-    (p+3)->point.x=(double) (cosine*radii.x*points[2].x-sine*radii.y*
-      points[2].y);
-    (p+3)->point.y=(double) (sine*radii.x*points[2].x+cosine*radii.y*
-      points[2].y);
+    (p+1)->point.x=(double) (cosine*radii.x*points[0].x-sine*radii.y*points[0].y);
+    (p+1)->point.y=(double) (sine*radii.x*points[0].x+cosine*radii.y*points[0].y);
+    (p+2)->point.x=(double) (cosine*radii.x*points[1].x-sine*radii.y*points[1].y);
+    (p+2)->point.y=(double) (sine*radii.x*points[1].x+cosine*radii.y*points[1].y);
+    (p+3)->point.x=(double) (cosine*radii.x*points[2].x-sine*radii.y*points[2].y);
+    (p+3)->point.y=(double) (sine*radii.x*points[2].x+cosine*radii.y*points[2].y);
     if (i == (ssize_t) (arc_segments-1))
       (p+3)->point=end;
     status&=(MagickStatusType) TraceBezier(mvg_info,4);
@@ -7073,8 +6915,7 @@ static MagickBooleanType TraceArcPath(MVGInfo *mvg_info,const PointInfo start,
   return(MagickTrue);
 }
 
-static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
-  const size_t number_coordinates)
+static MagickBooleanType TraceBezier(MVGInfo *mvg_info,const size_t number_coordinates)
 {
   double
     alpha,
@@ -7115,8 +6956,8 @@ static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
       beta=fabs(primitive_info[j].point.y-primitive_info[i].point.y);
       if ((isinf(alpha) != 0) || (isinf(beta) != 0))
         {
-          (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),
-            ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+          (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),ResourceLimitError,
+            "MemoryAllocationFailed","`%s'","");
           return(MagickFalse);
         }
       if (alpha > maximum_delta)
@@ -7126,20 +6967,18 @@ static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
     }
   }
   primitive_info=(*mvg_info->primitive_info)+mvg_info->offset;
-  quantum=CastDoubleToSizeT(MagickMin(maximum_delta/
-    (double) number_coordinates,(double) BezierQuantum));
-  coefficients=(double *) AcquireQuantumMemory(number_coordinates,
-    sizeof(*coefficients));
-  points=(PointInfo *) AcquireQuantumMemory(quantum,number_coordinates*
-    sizeof(*points));
+  quantum=CastDoubleToSizeT(MagickMin(maximum_delta/(double) number_coordinates,
+    (double) BezierQuantum));
+  coefficients=(double *) AcquireQuantumMemory(number_coordinates,sizeof(*coefficients));
+  points=(PointInfo *) AcquireQuantumMemory(quantum,number_coordinates*sizeof(*points));
   if ((coefficients == (double *) NULL) || (points == (PointInfo *) NULL))
     {
       if (points != (PointInfo *) NULL)
         points=(PointInfo *) RelinquishMagickMemory(points);
       if (coefficients != (double *) NULL)
         coefficients=(double *) RelinquishMagickMemory(coefficients);
-      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return(MagickFalse);
     }
   control_points=quantum*number_coordinates;
@@ -7208,8 +7047,7 @@ static MagickBooleanType TraceBezier(MVGInfo *mvg_info,
   return(MagickTrue);
 }
 
-static MagickBooleanType TraceCircle(MVGInfo *mvg_info,const PointInfo start,
-  const PointInfo end)
+static MagickBooleanType TraceCircle(MVGInfo *mvg_info,const PointInfo start,const PointInfo end)
 {
   double
     alpha,
@@ -7263,12 +7101,11 @@ static MagickBooleanType TraceEllipse(MVGInfo *mvg_info,const PointInfo center,
   delta=MagickSafeReciprocal(MagickMax(radii.x,radii.y));
   step=MagickPI/(MagickPI*MagickSafeReciprocal(delta))/8.0;
   angle.x=DegreesToRadians(arc.x);
-  if ((isfinite(arc.x) == 0) || (isfinite(arc.y) == 0) ||
-      (fabs(arc.x) > MaxArcAngle) || (fabs(arc.y) > MaxArcAngle))
+  if ((isfinite(arc.x) == 0) || (isfinite(arc.y) == 0) || (fabs(arc.x) > MaxArcAngle) ||
+      (fabs(arc.y) > MaxArcAngle))
     {
-      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),
-        DrawError,"NonconformingDrawingPrimitiveDefinition","`%s'",
-        "ellipse angle out of range");
+      (void) ThrowMagickException(mvg_info->exception,GetMagickModule(),DrawError,
+        "NonconformingDrawingPrimitiveDefinition","`%s'","ellipse angle out of range");
       return(MagickFalse);
     }
   y=arc.y;
@@ -7305,10 +7142,8 @@ static MagickBooleanType TraceEllipse(MVGInfo *mvg_info,const PointInfo center,
   p+=(ptrdiff_t) p->coordinates;
   primitive_info->coordinates=(size_t) (p-primitive_info);
   primitive_info->closed_subpath=MagickFalse;
-  x=fabs(primitive_info[0].point.x-
-    primitive_info[primitive_info->coordinates-1].point.x);
-  y=fabs(primitive_info[0].point.y-
-    primitive_info[primitive_info->coordinates-1].point.y);
+  x=fabs(primitive_info[0].point.x-primitive_info[primitive_info->coordinates-1].point.x);
+  y=fabs(primitive_info[0].point.y-primitive_info[primitive_info->coordinates-1].point.y);
   if ((x < MagickEpsilon) && (y < MagickEpsilon))
     primitive_info->closed_subpath=MagickTrue;
   for (i=0; i < (ssize_t) primitive_info->coordinates; i++)
@@ -7319,8 +7154,8 @@ static MagickBooleanType TraceEllipse(MVGInfo *mvg_info,const PointInfo center,
   return(MagickTrue);
 }
 
-static MagickBooleanType TraceLine(PrimitiveInfo *primitive_info,
-  const PointInfo start,const PointInfo end)
+static MagickBooleanType TraceLine(PrimitiveInfo *primitive_info,const PointInfo start,
+  const PointInfo end)
 {
   if (TracePoint(primitive_info,start) == MagickFalse)
     return(MagickFalse);
@@ -7338,8 +7173,8 @@ static MagickBooleanType GetArcFlag(const char **path,MagickBooleanType *flag)
     *p;
 
   /*
-    An arc flag is a single 0 or 1 and need not be separated from the next
-    value, e.g. "a4 4 0 010 8".
+    An arc flag is a single 0 or 1 and need not be separated from the next value, e.g. "a4 4 0 010
+    8".
   */
   p=(*path);
   while (isspace((int) ((unsigned char) *p)) != 0)
@@ -7355,8 +7190,7 @@ static MagickBooleanType GetArcFlag(const char **path,MagickBooleanType *flag)
   return(MagickTrue);
 }
 
-static ssize_t TracePath(MVGInfo *mvg_info,const char *path,
-  ExceptionInfo *exception)
+static ssize_t TracePath(MVGInfo *mvg_info,const char *path,ExceptionInfo *exception)
 {
   char
     *next_token,
@@ -7419,6 +7253,20 @@ static ssize_t TracePath(MVGInfo *mvg_info,const char *path,
       break;
     last_attribute=attribute;
     attribute=(int) (*p++);
+    if (((last_attribute == (int) 'z') || (last_attribute == (int) 'Z')) &&
+        (strchr("HhLlVv",attribute) != (char *) NULL))
+      {
+        /*
+          A subpath without a moveto starts where the closed subpath started.
+        */
+        if (CheckPrimitiveExtent(mvg_info,PrimitiveExtentPad) == MagickFalse)
+          return(-1);
+        q=(*mvg_info->primitive_info)+mvg_info->offset;
+        if (TracePoint(q,point) == MagickFalse)
+          return(-1);
+        mvg_info->offset+=(ssize_t) q->coordinates;
+        q+=(ptrdiff_t) q->coordinates;
+      }
     switch (attribute)
     {
       case 'a':
@@ -7909,8 +7757,8 @@ static ssize_t TracePath(MVGInfo *mvg_info,const char *path,
   return((ssize_t) number_coordinates);
 }
 
-static MagickBooleanType TraceRectangle(PrimitiveInfo *primitive_info,
-  const PointInfo start,const PointInfo end)
+static MagickBooleanType TraceRectangle(PrimitiveInfo *primitive_info,const PointInfo start,
+  const PointInfo end)
 {
   PointInfo
     point;
@@ -7951,8 +7799,8 @@ static MagickBooleanType TraceRectangle(PrimitiveInfo *primitive_info,
   return(MagickTrue);
 }
 
-static MagickBooleanType TraceRoundRectangle(MVGInfo *mvg_info,
-  const PointInfo start,const PointInfo end,PointInfo arc)
+static MagickBooleanType TraceRoundRectangle(MVGInfo *mvg_info,const PointInfo start,
+  const PointInfo end,PointInfo arc)
 {
   PointInfo
     degrees,
@@ -7983,6 +7831,15 @@ static MagickBooleanType TraceRoundRectangle(MVGInfo *mvg_info,
     arc.x=0.5*segment.x;
   if (arc.y > (0.5*segment.y))
     arc.y=0.5*segment.y;
+  if ((arc.x < MagickEpsilon) || (arc.y < MagickEpsilon))
+    {
+      /*
+        Corners without a radius are square.
+      */
+      if (CheckPrimitiveExtent(mvg_info,PrimitiveExtentPad) == MagickFalse)
+        return(MagickFalse);
+      return(TraceRectangle((*mvg_info->primitive_info)+mvg_info->offset,start,end));
+    }
   point.x=start.x+segment.x-arc.x;
   point.y=start.y+arc.y;
   degrees.x=270.0;
@@ -8055,8 +7912,7 @@ static MagickBooleanType TraceSquareLinecap(PrimitiveInfo *primitive_info,
   {
     dx=primitive_info[0].point.x-primitive_info[i].point.x;
     dy=primitive_info[0].point.y-primitive_info[i].point.y;
-    if ((fabs((double) dx) >= MagickEpsilon) ||
-        (fabs((double) dy) >= MagickEpsilon))
+    if ((fabs((double) dx) >= MagickEpsilon) || (fabs((double) dy) >= MagickEpsilon))
       break;
   }
   if (i == (ssize_t) number_vertices)
@@ -8064,17 +7920,14 @@ static MagickBooleanType TraceSquareLinecap(PrimitiveInfo *primitive_info,
   distance=hypot((double) dx,(double) dy);
   if (distance > MagickEpsilon)
     {
-      primitive_info[0].point.x=(double) (primitive_info[i].point.x+
-        dx*(distance+offset)/distance);
-      primitive_info[0].point.y=(double) (primitive_info[i].point.y+
-        dy*(distance+offset)/distance);
+      primitive_info[0].point.x=(double) (primitive_info[i].point.x+dx*(distance+offset)/distance);
+      primitive_info[0].point.y=(double) (primitive_info[i].point.y+dy*(distance+offset)/distance);
     }
   for (j=(ssize_t) number_vertices-2; j >= 0;  j--)
   {
     dx=primitive_info[number_vertices-1].point.x-primitive_info[j].point.x;
     dy=primitive_info[number_vertices-1].point.y-primitive_info[j].point.y;
-    if ((fabs((double) dx) >= MagickEpsilon) ||
-        (fabs((double) dy) >= MagickEpsilon))
+    if ((fabs((double) dx) >= MagickEpsilon) || (fabs((double) dy) >= MagickEpsilon))
       break;
   }
   if (j < 0)
@@ -8082,10 +7935,10 @@ static MagickBooleanType TraceSquareLinecap(PrimitiveInfo *primitive_info,
   distance=hypot((double) dx,(double) dy);
   if (distance > MagickEpsilon)
     {
-      primitive_info[number_vertices-1].point.x=(double)
-        (primitive_info[j].point.x+dx*(distance+offset)/distance);
-      primitive_info[number_vertices-1].point.y=(double)
-        (primitive_info[j].point.y+dy*(distance+offset)/distance);
+      primitive_info[number_vertices-1].point.x=
+        (double) (primitive_info[j].point.x+dx*(distance+offset)/distance);
+      primitive_info[number_vertices-1].point.y=
+        (double) (primitive_info[j].point.y+dy*(distance+offset)/distance);
     }
   return(MagickTrue);
 }
@@ -8192,22 +8045,22 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
     Allocate paths.
   */
   number_vertices=primitive_info->coordinates;
-  polygon_primitive=(PrimitiveInfo *) AcquireQuantumMemory((size_t)
-    number_vertices+2UL,sizeof(*polygon_primitive));
+  polygon_primitive=(PrimitiveInfo *) AcquireQuantumMemory((size_t) number_vertices+2UL,
+    sizeof(*polygon_primitive));
   if (polygon_primitive == (PrimitiveInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return((PrimitiveInfo *) NULL);
     }
-  (void) memcpy(polygon_primitive,primitive_info,(size_t) number_vertices*
-    sizeof(*polygon_primitive));
+  (void) memcpy(polygon_primitive,primitive_info,
+    (size_t) number_vertices*sizeof(*polygon_primitive));
   offset.x=primitive_info[number_vertices-1].point.x-primitive_info[0].point.x;
   offset.y=primitive_info[number_vertices-1].point.y-primitive_info[0].point.y;
   closed_path=(fabs(offset.x) < MagickEpsilon) &&
     (fabs(offset.y) < MagickEpsilon) ? MagickTrue : MagickFalse;
-  if (((draw_info->linejoin == RoundJoin) ||
-       (draw_info->linejoin == MiterJoin)) && (closed_path != MagickFalse))
+  if (((draw_info->linejoin == RoundJoin) || (draw_info->linejoin == MiterJoin)) &&
+      (closed_path != MagickFalse))
     {
       polygon_primitive[number_vertices]=primitive_info[1];
       number_vertices++;
@@ -8233,32 +8086,27 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
           /*
             Zero length subpath.
           */
-          stroke_polygon=(PrimitiveInfo *) AcquireCriticalMemory(
-            sizeof(*stroke_polygon));
+          stroke_polygon=(PrimitiveInfo *) AcquireCriticalMemory(sizeof(*stroke_polygon));
           stroke_polygon[0]=polygon_primitive[0];
           stroke_polygon[0].coordinates=0;
-          polygon_primitive=(PrimitiveInfo *) RelinquishMagickMemory(
-            polygon_primitive);
+          polygon_primitive=(PrimitiveInfo *) RelinquishMagickMemory(polygon_primitive);
           return(stroke_polygon);
         }
       n=(ssize_t) number_vertices-1L;
     }
   extent_p=2*number_vertices;
   extent_q=2*number_vertices;
-  stroke_p=(PointInfo *) AcquireQuantumMemory((size_t) extent_p+MaxStrokePad,
-    sizeof(*stroke_p));
-  stroke_q=(PointInfo *) AcquireQuantumMemory((size_t) extent_q+MaxStrokePad,
-    sizeof(*stroke_q));
+  stroke_p=(PointInfo *) AcquireQuantumMemory((size_t) extent_p+MaxStrokePad,sizeof(*stroke_p));
+  stroke_q=(PointInfo *) AcquireQuantumMemory((size_t) extent_q+MaxStrokePad,sizeof(*stroke_q));
   if ((stroke_p == (PointInfo *) NULL) || (stroke_q == (PointInfo *) NULL))
     {
       if (stroke_p != (PointInfo *) NULL)
         stroke_p=(PointInfo *) RelinquishMagickMemory(stroke_p);
       if (stroke_q != (PointInfo *) NULL)
         stroke_q=(PointInfo *) RelinquishMagickMemory(stroke_q);
-      polygon_primitive=(PrimitiveInfo *)
-        RelinquishMagickMemory(polygon_primitive);
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      polygon_primitive=(PrimitiveInfo *) RelinquishMagickMemory(polygon_primitive);
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       return((PrimitiveInfo *) NULL);
     }
   slope.p=0.0;
@@ -8382,11 +8230,11 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
       }
     else
       {
-        box_p[4].x=(double) ((slope.p*box_p[0].x-box_p[0].y-slope.q*box_p[3].x+
-          box_p[3].y)/(slope.p-slope.q));
+        box_p[4].x=(double) ((slope.p*box_p[0].x-box_p[0].y-slope.q*box_p[3].x+box_p[3].y)/
+          (slope.p-slope.q));
         box_p[4].y=(double) (slope.p*(box_p[4].x-box_p[0].x)+box_p[0].y);
-        box_q[4].x=(double) ((slope.p*box_q[0].x-box_q[0].y-slope.q*box_q[3].x+
-          box_q[3].y)/(slope.p-slope.q));
+        box_q[4].x=(double) ((slope.p*box_q[0].x-box_q[0].y-slope.q*box_q[3].x+box_q[3].y)/
+          (slope.p-slope.q));
         box_q[4].y=(double) (slope.p*(box_q[4].x-box_q[0].x)+box_q[0].y);
       }
     DisableMSCWarning(4127)
@@ -8400,8 +8248,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           stroke_q[q++]=box_q[1];
           stroke_q[q++]=box_q[2];
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
           if (dot_product <= miterlimit)
             stroke_p[p++]=box_p[4];
           else
@@ -8413,8 +8261,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         }
         case MiterJoin:
         {
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
             if (dot_product <= 4.0*miterlimit)
             {
                 stroke_q[q++]=box_q[4];
@@ -8437,8 +8285,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         }
         case RoundJoin:
         {
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
           if (dot_product <= miterlimit)
             stroke_p[p++]=box_p[4];
           else
@@ -8451,8 +8299,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
           theta.q=atan2(box_q[2].y-center.y,box_q[2].x-center.x);
           if (theta.q < theta.p)
             theta.q+=2.0*MagickPI;
-          arc_segments=(size_t) CastDoubleToSsizeT(ceil((double) ((theta.q-
-            theta.p)/(2.0*sqrt(MagickSafeReciprocal(mid))))));
+          arc_segments=(size_t) CastDoubleToSsizeT(ceil((double) ((theta.q-theta.p)/
+            (2.0*sqrt(MagickSafeReciprocal(mid))))));
           DisableMSCWarning(4127)
           CheckPathExtent(MaxStrokePad,arc_segments+MaxStrokePad);
           RestoreMSCWarning
@@ -8462,10 +8310,10 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
           for (j=1; j < (ssize_t) arc_segments; j++)
           {
             delta_theta=(double) (j*(theta.q-theta.p)/arc_segments);
-            stroke_q[q].x=(double) (center.x+mid*cos(fmod((double)
-              (theta.p+delta_theta),DegreesToRadians(360.0))));
-            stroke_q[q].y=(double) (center.y+mid*sin(fmod((double)
-              (theta.p+delta_theta),DegreesToRadians(360.0))));
+            stroke_q[q].x=(double) (center.x+mid*cos(fmod((double) (theta.p+delta_theta),
+              DegreesToRadians(360.0))));
+            stroke_q[q].y=(double) (center.y+mid*sin(fmod((double) (theta.p+delta_theta),
+              DegreesToRadians(360.0))));
             q++;
           }
           stroke_q[q++]=box_q[2];
@@ -8481,8 +8329,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         {
           stroke_p[p++]=box_p[1];
           stroke_p[p++]=box_p[2];
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
           if (dot_product <= miterlimit)
             stroke_q[q++]=box_q[4];
           else
@@ -8494,8 +8342,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         }
         case MiterJoin:
         {
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
             if (dot_product <= 4.0*miterlimit)
             {
                 stroke_p[p++]=box_p[4];
@@ -8518,8 +8366,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
         }
         case RoundJoin:
         {
-          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+
-            (box_q[4].y-box_p[4].y)*(box_q[4].y-box_p[4].y);
+          dot_product=(box_q[4].x-box_p[4].x)*(box_q[4].x-box_p[4].x)+(box_q[4].y-box_p[4].y)*
+            (box_q[4].y-box_p[4].y);
           if (dot_product <= miterlimit)
             stroke_q[q++]=box_q[4];
           else
@@ -8532,8 +8380,8 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
           theta.q=atan2(box_p[2].y-center.y,box_p[2].x-center.x);
           if (theta.p < theta.q)
             theta.p+=2.0*MagickPI;
-          arc_segments=(size_t) CastDoubleToSsizeT(ceil((double) ((theta.p-
-            theta.q)/(2.0*sqrt((double) (MagickSafeReciprocal(mid)))))));
+          arc_segments=(size_t) CastDoubleToSsizeT(ceil((double) ((theta.p-theta.q)/
+            (2.0*sqrt((double) (MagickSafeReciprocal(mid)))))));
           DisableMSCWarning(4127)
           CheckPathExtent(arc_segments+MaxStrokePad,MaxStrokePad);
           RestoreMSCWarning
@@ -8541,10 +8389,10 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
           for (j=1; j < (ssize_t) arc_segments; j++)
           {
             delta_theta=(double) (j*(theta.q-theta.p)/arc_segments);
-            stroke_p[p].x=(double) (center.x+mid*cos(fmod((double)
-              (theta.p+delta_theta),DegreesToRadians(360.0))));
-            stroke_p[p].y=(double) (center.y+mid*sin(fmod((double)
-              (theta.p+delta_theta),DegreesToRadians(360.0))));
+            stroke_p[p].x=(double) (center.x+mid*cos(fmod((double) (theta.p+delta_theta),
+              DegreesToRadians(360.0))));
+            stroke_p[p].y=(double) (center.y+mid*sin(fmod((double) (theta.p+delta_theta),
+              DegreesToRadians(360.0))));
             p++;
           }
           stroke_p[p++]=box_p[2];
@@ -8568,16 +8416,15 @@ static PrimitiveInfo *TraceStrokePolygon(const DrawInfo *draw_info,
   /*
     Trace stroked polygon.
   */
-  stroke_polygon=(PrimitiveInfo *) AcquireQuantumMemory((size_t)
-    (p+q+2L),(size_t) (closed_path+2L)*sizeof(*stroke_polygon));
+  stroke_polygon=(PrimitiveInfo *) AcquireQuantumMemory((size_t) (p+q+2L),
+    (size_t) (closed_path+2L)*sizeof(*stroke_polygon));
   if (stroke_polygon == (PrimitiveInfo *) NULL)
     {
-      (void) ThrowMagickException(exception,GetMagickModule(),
-        ResourceLimitError,"MemoryAllocationFailed","`%s'","");
+      (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+        "MemoryAllocationFailed","`%s'","");
       stroke_p=(PointInfo *) RelinquishMagickMemory(stroke_p);
       stroke_q=(PointInfo *) RelinquishMagickMemory(stroke_q);
-      polygon_primitive=(PrimitiveInfo *) RelinquishMagickMemory(
-        polygon_primitive);
+      polygon_primitive=(PrimitiveInfo *) RelinquishMagickMemory(polygon_primitive);
       return(stroke_polygon);
     }
   for (i=0; i < (ssize_t) p; i++)

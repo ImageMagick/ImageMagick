@@ -34,7 +34,7 @@ extern "C" {
 
 static inline Quantum ClampPixel(const MagickRealType pixel)
 {
-  if (pixel < 0.0)
+  if ((IsNaN(pixel) != 0) || (pixel < 0.0))
     return((Quantum) 0);
   if (pixel >= (MagickRealType) QuantumRange)
     return((Quantum) QuantumRange);
@@ -115,8 +115,8 @@ static inline Quantum GetPixelChannel(const Image *magick_restrict image,
   return(pixel[image->channel_map[channel].offset]);
 }
 
-static inline PixelChannel GetPixelChannelChannel(
-  const Image *magick_restrict image,const ssize_t offset)
+static inline PixelChannel GetPixelChannelChannel(const Image *magick_restrict image,
+  const ssize_t offset)
 {
   if ((offset < 0) || (offset >= MaxPixelChannels))
     return(UndefinedPixelChannel);
@@ -131,8 +131,8 @@ static inline ssize_t GetPixelChannelOffset(const Image *magick_restrict image,
   return(image->channel_map[channel].offset);
 }
 
-static inline PixelTrait GetPixelChannelTraits(
-  const Image *magick_restrict image,const PixelChannel channel)
+static inline PixelTrait GetPixelChannelTraits(const Image *magick_restrict image,
+  const PixelChannel channel)
 {
   if ((size_t) channel >= MaxPixelChannels)
     return(UndefinedPixelTrait);
@@ -144,16 +144,15 @@ static inline size_t GetPixelChannels(const Image *magick_restrict image)
   return(image->number_channels);
 }
 
-static inline Quantum GetPixelCompositeMask(
-  const Image *magick_restrict image,const Quantum *magick_restrict pixel)
+static inline Quantum GetPixelCompositeMask(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
 {
   if (image->channel_map[CompositeMaskPixelChannel].traits == UndefinedPixelTrait)
     return((Quantum) QuantumRange);
   return(pixel[image->channel_map[CompositeMaskPixelChannel].offset]);
 }
 
-static inline PixelTrait GetPixelCompositeMaskTraits(
-  const Image *magick_restrict image)
+static inline PixelTrait GetPixelCompositeMaskTraits(const Image *magick_restrict image)
 {
   return(image->channel_map[CompositeMaskPixelChannel].traits);
 }
@@ -245,51 +244,46 @@ static inline MagickRealType GetPixelInfoChannel(
   return((MagickRealType) 0.0);
 }
 
-static inline MagickRealType GetPixelInfoLuma(
-  const PixelInfo *magick_restrict pixel)
+static inline MagickRealType GetPixelInfoLuma(const PixelInfo *magick_restrict pixel)
 {
   MagickRealType
     intensity;
 
   if ((pixel->red == pixel->green) && (pixel->green == pixel->blue))
     {
-      if (pixel->colorspace == sRGBColorspace)
+      if ((pixel->colorspace == sRGBColorspace) || (pixel->colorspace == GRAYColorspace))
         return(pixel->red);
       return(EncodePixelGamma(pixel->red));
     }
-  if (pixel->colorspace == sRGBColorspace)
+  if ((pixel->colorspace == sRGBColorspace) ||
+      (pixel->colorspace == GRAYColorspace))
     {
-      intensity=(MagickRealType) (0.212656*pixel->red+0.715158*pixel->green+
-        0.072186*pixel->blue);
+      intensity=(MagickRealType) (0.212656*pixel->red+0.715158*pixel->green+0.072186*pixel->blue);
       return(intensity);
     }
   intensity=(MagickRealType) (0.212656*EncodePixelGamma(pixel->red)+
-    0.715158*EncodePixelGamma(pixel->green)+
-    0.072186*EncodePixelGamma(pixel->blue));
+    0.715158*EncodePixelGamma(pixel->green)+0.072186*EncodePixelGamma(pixel->blue));
   return(intensity);
 }
 
-static inline MagickRealType GetPixelInfoLuminance(
-  const PixelInfo *magick_restrict pixel)
+static inline MagickRealType GetPixelInfoLuminance(const PixelInfo *magick_restrict pixel)
 {
   MagickRealType
     intensity;
 
   if ((pixel->red == pixel->green) && (pixel->green == pixel->blue))
     {
-      if (pixel->colorspace != sRGBColorspace)
+      if ((pixel->colorspace != sRGBColorspace) && (pixel->colorspace != GRAYColorspace))
         return(pixel->red);
       return(DecodePixelGamma(pixel->red));
     }
-  if (pixel->colorspace != sRGBColorspace)
+  if ((pixel->colorspace != sRGBColorspace) && (pixel->colorspace != GRAYColorspace))
     {
-      intensity=(MagickRealType) (0.212656*pixel->red+0.715158*pixel->green+
-        0.072186*pixel->blue);
+      intensity=(MagickRealType) (0.212656*pixel->red+0.715158*pixel->green+0.072186*pixel->blue);
       return(intensity);
     }
   intensity=(MagickRealType) (0.212656*DecodePixelGamma(pixel->red)+
-    0.715158*DecodePixelGamma(pixel->green)+
-    0.072186*DecodePixelGamma(pixel->blue));
+    0.715158*DecodePixelGamma(pixel->green)+0.072186*DecodePixelGamma(pixel->blue));
   return(intensity);
 }
 
@@ -305,8 +299,8 @@ static inline ssize_t GetPixelLabel(const Image *magick_restrict image,
   return((ssize_t) pixel[image->channel_map[LabelPixelChannel].offset]);
 }
 
-static inline MagickRealType GetPixelLuma(
-  const Image *magick_restrict image,const Quantum *magick_restrict pixel)
+static inline MagickRealType GetPixelLuma(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
 {
   MagickRealType
     intensity,
@@ -324,8 +318,8 @@ static inline MagickRealType GetPixelLuma(
   return(intensity);
 }
 
-static inline MagickRealType GetPixelLuminance(
-  const Image *magick_restrict image,const Quantum *magick_restrict pixel)
+static inline MagickRealType GetPixelLuminance(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
 {
   MagickRealType
     intensity,
@@ -333,7 +327,8 @@ static inline MagickRealType GetPixelLuminance(
     green,
     blue;
 
-  if (image->colorspace != sRGBColorspace)
+  if ((image->colorspace != sRGBColorspace) &&
+      (image->colorspace != GRAYColorspace))
     {
       red=(MagickRealType) pixel[image->channel_map[RedPixelChannel].offset];
       green=(MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset];
@@ -341,12 +336,9 @@ static inline MagickRealType GetPixelLuminance(
     }
   else
     {
-      red=DecodePixelGamma((MagickRealType)
-        pixel[image->channel_map[RedPixelChannel].offset]);
-      green=DecodePixelGamma((MagickRealType)
-        pixel[image->channel_map[GreenPixelChannel].offset]);
-      blue=DecodePixelGamma((MagickRealType)
-        pixel[image->channel_map[BluePixelChannel].offset]);
+      red=DecodePixelGamma((MagickRealType) pixel[image->channel_map[RedPixelChannel].offset]);
+      green=DecodePixelGamma((MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset]);
+      blue=DecodePixelGamma((MagickRealType) pixel[image->channel_map[BluePixelChannel].offset]);
     }
   if ((red == green) && (green == blue))
     intensity=red;
@@ -361,8 +353,7 @@ static inline Quantum GetPixelMagenta(const Image *magick_restrict image,
   return(pixel[image->channel_map[MagentaPixelChannel].offset]);
 }
 
-static inline PixelTrait GetPixelMagentaTraits(
-  const Image *magick_restrict image)
+static inline PixelTrait GetPixelMagentaTraits(const Image *magick_restrict image)
 {
   return(image->channel_map[MagentaPixelChannel].traits);
 }
@@ -371,7 +362,7 @@ static inline Quantum GetPixelMeta(const Image *magick_restrict image,
   const Quantum *magick_restrict pixel)
 {
   if (image->channel_map[MetaPixelChannels].traits == UndefinedPixelTrait)
-    return(OpaqueAlpha);
+    return(0);
   return(pixel[image->channel_map[MetaPixelChannels].offset]);
 }
 
@@ -398,16 +389,15 @@ static inline void GetPixelInfoRGBA(const Quantum red,const Quantum green,
   pixel->alpha=(MagickRealType) alpha;
 }
 
-static inline Quantum GetPixelWriteMask(
-  const Image *magick_restrict image,const Quantum *magick_restrict pixel)
+static inline Quantum GetPixelWriteMask(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
 {
   if (image->channel_map[WriteMaskPixelChannel].traits == UndefinedPixelTrait)
     return((Quantum) QuantumRange);
   return(pixel[image->channel_map[WriteMaskPixelChannel].offset]);
 }
 
-static inline PixelTrait GetPixelReadMaskTraits(
-  const Image *magick_restrict image)
+static inline PixelTrait GetPixelReadMaskTraits(const Image *magick_restrict image)
 {
   return(image->channel_map[ReadMaskPixelChannel].traits);
 }
@@ -417,8 +407,7 @@ static inline size_t GetPixelMetaChannels(const Image *magick_restrict image)
   return(image->number_meta_channels);
 }
 
-static inline size_t GetPixelMetacontentExtent(
-  const Image *magick_restrict image)
+static inline size_t GetPixelMetacontentExtent(const Image *magick_restrict image)
 {
   return(image->metacontent_extent);
 }
@@ -471,21 +460,15 @@ static inline void GetPixelInfoPixel(const Image *magick_restrict image,
       pixel_info->alpha_trait=image->alpha_trait;
       if (pixel != (Quantum *) NULL)
         {
-          pixel_info->red=(MagickRealType)
-            pixel[image->channel_map[RedPixelChannel].offset];
-          pixel_info->green=(MagickRealType)
-            pixel[image->channel_map[GreenPixelChannel].offset];
-          pixel_info->blue=(MagickRealType)
-            pixel[image->channel_map[BluePixelChannel].offset];
+          pixel_info->red=(MagickRealType) pixel[image->channel_map[RedPixelChannel].offset];
+          pixel_info->green=(MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset];
+          pixel_info->blue=(MagickRealType) pixel[image->channel_map[BluePixelChannel].offset];
           if (image->channel_map[BlackPixelChannel].traits != UndefinedPixelTrait)
-            pixel_info->black=(MagickRealType)
-              pixel[image->channel_map[BlackPixelChannel].offset];
+            pixel_info->black=(MagickRealType) pixel[image->channel_map[BlackPixelChannel].offset];
           if (image->channel_map[AlphaPixelChannel].traits != UndefinedPixelTrait)
-            pixel_info->alpha=(MagickRealType)
-              pixel[image->channel_map[AlphaPixelChannel].offset];
+            pixel_info->alpha=(MagickRealType) pixel[image->channel_map[AlphaPixelChannel].offset];
           if (image->channel_map[IndexPixelChannel].traits != UndefinedPixelTrait)
-            pixel_info->index=(MagickRealType)
-              pixel[image->channel_map[IndexPixelChannel].offset];
+            pixel_info->index=(MagickRealType) pixel[image->channel_map[IndexPixelChannel].offset];
         }
     }
 }
@@ -498,8 +481,7 @@ static inline PixelTrait GetPixelTraits(const Image *magick_restrict image,
   return(image->channel_map[channel].traits);
 }
 
-static inline PixelTrait GetPixelWriteMaskTraits(
-  const Image *magick_restrict image)
+static inline PixelTrait GetPixelWriteMaskTraits(const Image *magick_restrict image)
 {
   return(image->channel_map[WriteMaskPixelChannel].traits);
 }
@@ -521,8 +503,7 @@ static inline Quantum GetPixelYellow(const Image *magick_restrict image,
   return(pixel[image->channel_map[YellowPixelChannel].offset]);
 }
 
-static inline PixelTrait GetPixelYellowTraits(
-  const Image *magick_restrict image)
+static inline PixelTrait GetPixelYellowTraits(const Image *magick_restrict image)
 {
   return(image->channel_map[YellowPixelChannel].traits);
 }
@@ -556,8 +537,7 @@ static inline QuantumAny CastDoubleToQuantumAny(const double x)
   return((QuantumAny) value);
 }
 
-static inline MagickBooleanType IsPixelAtDepth(const Quantum pixel,
-  const QuantumAny range)
+static inline MagickBooleanType IsPixelAtDepth(const Quantum pixel,const QuantumAny range)
 {
   Quantum
     quantum;
@@ -565,19 +545,17 @@ static inline MagickBooleanType IsPixelAtDepth(const Quantum pixel,
   if (range == 0)
     return(MagickTrue);
 #if !defined(MAGICKCORE_HDRI_SUPPORT)
-  quantum=(Quantum) (((double) QuantumRange*((QuantumAny) (((double) range*
-    pixel)/(double) QuantumRange+0.5)))/(double) range+0.5);
+  quantum=(Quantum) (((double) QuantumRange*((QuantumAny) (((double) range*pixel)/(double)
+    QuantumRange+0.5)))/(double) range+0.5);
 #else
-  quantum=(Quantum) (((double) QuantumRange*((double) CastDoubleToQuantumAny(
-    ((double) range*(double) pixel)/(double) QuantumRange+0.5)))/
-    (double) range);
+  quantum=(Quantum) (((double) QuantumRange*((double) CastDoubleToQuantumAny(((double) range*
+    (double) pixel)/(double) QuantumRange+0.5)))/(double) range);
 #endif
   return(pixel == quantum ? MagickTrue : MagickFalse);
 }
 
-static inline MagickBooleanType IsPixelEquivalent(
-  const Image *magick_restrict image,const Quantum *magick_restrict p,
-  const PixelInfo *magick_restrict q)
+static inline MagickBooleanType IsPixelEquivalent(const Image *magick_restrict image,
+  const Quantum *magick_restrict p,const PixelInfo *magick_restrict q)
 {
   MagickRealType
     alpha,
@@ -621,11 +599,9 @@ static inline MagickBooleanType IsPixelGray(const Image *magick_restrict image,
     green_blue,
     red_green;
 
-  red_green=
-    (MagickRealType) pixel[image->channel_map[RedPixelChannel].offset]-
+  red_green=(MagickRealType) pixel[image->channel_map[RedPixelChannel].offset]-
     (MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset];
-  green_blue=
-    (MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset]-
+  green_blue=(MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset]-
     (MagickRealType) pixel[image->channel_map[BluePixelChannel].offset];
   if ((AbsolutePixelValue(red_green) < MagickEpsilon) &&
       (AbsolutePixelValue(green_blue) < MagickEpsilon))
@@ -640,10 +616,8 @@ static inline MagickBooleanType IsPixelInfoEquivalent(
     alpha,
     beta;
 
-  alpha=p->alpha_trait == UndefinedPixelTrait ? (MagickRealType) OpaqueAlpha :
-    p->alpha;
-  beta=q->alpha_trait == UndefinedPixelTrait ? (MagickRealType) OpaqueAlpha :
-    q->alpha;
+  alpha=p->alpha_trait == UndefinedPixelTrait ? (MagickRealType) OpaqueAlpha : p->alpha;
+  beta=q->alpha_trait == UndefinedPixelTrait ? (MagickRealType) OpaqueAlpha : q->alpha;
   if (AbsolutePixelValue(alpha-beta) >= MagickEpsilon)
     return(MagickFalse);
   if ((AbsolutePixelValue(alpha-(MagickRealType) TransparentAlpha) < MagickEpsilon) ||
@@ -663,8 +637,8 @@ static inline MagickBooleanType IsPixelInfoEquivalent(
   return(MagickTrue);
 }
 
-static inline MagickBooleanType IsPixelMonochrome(
-  const Image *magick_restrict image,const Quantum *magick_restrict pixel)
+static inline MagickBooleanType IsPixelMonochrome(const Image *magick_restrict image,
+  const Quantum *magick_restrict pixel)
 {
   MagickRealType
     green_blue,
@@ -675,11 +649,9 @@ static inline MagickBooleanType IsPixelMonochrome(
   if ((AbsolutePixelValue(red) >= MagickEpsilon) &&
       (AbsolutePixelValue(red-(MagickRealType) QuantumRange) >= MagickEpsilon))
     return(MagickFalse);
-  red_green=
-    (MagickRealType) pixel[image->channel_map[RedPixelChannel].offset]-
+  red_green=(MagickRealType) pixel[image->channel_map[RedPixelChannel].offset]-
     (MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset];
-  green_blue=
-    (MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset]-
+  green_blue=(MagickRealType) pixel[image->channel_map[GreenPixelChannel].offset]-
     (MagickRealType) pixel[image->channel_map[BluePixelChannel].offset];
   if ((AbsolutePixelValue(red_green) < MagickEpsilon) &&
       (AbsolutePixelValue(green_blue) < MagickEpsilon))
@@ -696,8 +668,7 @@ static inline MagickBooleanType IsPixelInfoGray(
   return(MagickFalse);
 }
 
-static inline MagickBooleanType IsPixelInfoMonochrome(
-  const PixelInfo *magick_restrict pixel_info)
+static inline MagickBooleanType IsPixelInfoMonochrome(const PixelInfo *magick_restrict pixel_info)
 {
   MagickRealType
     green_blue,
@@ -714,8 +685,8 @@ static inline MagickBooleanType IsPixelInfoMonochrome(
   return(MagickFalse);
 }
 
-static inline void SetPixela(const Image *magick_restrict image,
-  const Quantum a,Quantum *magick_restrict pixel)
+static inline void SetPixela(const Image *magick_restrict image,const Quantum a,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[aPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[aPixelChannel].offset]=a;
@@ -733,8 +704,8 @@ static inline void SetPixelAlphaTraits(Image *image,const PixelTrait traits)
   image->channel_map[AlphaPixelChannel].traits=traits;
 }
 
-static inline void SetPixelb(const Image *magick_restrict image,
-  const Quantum b,Quantum *magick_restrict pixel)
+static inline void SetPixelb(const Image *magick_restrict image,const Quantum b,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[bPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[bPixelChannel].offset]=b;
@@ -748,12 +719,9 @@ static inline void SetPixelBackgroundColor(const Image *magick_restrict image,
 
   for (i=0; i < (ssize_t) GetPixelChannels(image); i++)
     pixel[i]=(Quantum) 0;
-  pixel[image->channel_map[RedPixelChannel].offset]=
-    ClampToQuantum(image->background_color.red);
-  pixel[image->channel_map[GreenPixelChannel].offset]=
-    ClampToQuantum(image->background_color.green);
-  pixel[image->channel_map[BluePixelChannel].offset]=
-    ClampToQuantum(image->background_color.blue);
+  pixel[image->channel_map[RedPixelChannel].offset]=ClampToQuantum(image->background_color.red);
+  pixel[image->channel_map[GreenPixelChannel].offset]=ClampToQuantum(image->background_color.green);
+  pixel[image->channel_map[BluePixelChannel].offset]=ClampToQuantum(image->background_color.blue);
   if (image->channel_map[BlackPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[BlackPixelChannel].offset]=
       ClampToQuantum(image->background_color.black);
@@ -772,8 +740,8 @@ static inline void SetPixelBackgoundColor(const Image *magick_restrict image,
   SetPixelBackgroundColor(image,pixel);
 }
 
-static inline void SetPixelBlack(const Image *magick_restrict image,
-  const Quantum black,Quantum *magick_restrict pixel)
+static inline void SetPixelBlack(const Image *magick_restrict image,const Quantum black,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[BlackPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[BlackPixelChannel].offset]=black;
@@ -784,8 +752,8 @@ static inline void SetPixelBlackTraits(Image *image,const PixelTrait traits)
   image->channel_map[BlackPixelChannel].traits=traits;
 }
 
-static inline void SetPixelBlue(const Image *magick_restrict image,
-  const Quantum blue,Quantum *magick_restrict pixel)
+static inline void SetPixelBlue(const Image *magick_restrict image,const Quantum blue,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[BluePixelChannel].offset]=blue;
 }
@@ -795,8 +763,8 @@ static inline void SetPixelBlueTraits(Image *image,const PixelTrait traits)
   image->channel_map[BluePixelChannel].traits=traits;
 }
 
-static inline void SetPixelCb(const Image *magick_restrict image,
-  const Quantum cb,Quantum *magick_restrict pixel)
+static inline void SetPixelCb(const Image *magick_restrict image,const Quantum cb,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[CbPixelChannel].offset]=cb;
 }
@@ -806,9 +774,8 @@ static inline void SetPixelCbTraits(Image *image,const PixelTrait traits)
   image->channel_map[CbPixelChannel].traits=traits;
 }
 
-static inline void SetPixelChannel(const Image *magick_restrict image,
-  const PixelChannel channel,const Quantum quantum,
-  Quantum *magick_restrict pixel)
+static inline void SetPixelChannel(const Image *magick_restrict image,const PixelChannel channel,
+  const Quantum quantum,Quantum *magick_restrict pixel)
 {
   if ((size_t) channel >= MaxPixelChannels)
     return;
@@ -816,9 +783,8 @@ static inline void SetPixelChannel(const Image *magick_restrict image,
     pixel[image->channel_map[channel].offset]=quantum;
 }
 
-static inline void SetPixelChannelAttributes(
-  const Image *magick_restrict image,const PixelChannel channel,
-  const PixelTrait traits,const ssize_t offset)
+static inline void SetPixelChannelAttributes(const Image *magick_restrict image,
+  const PixelChannel channel,const PixelTrait traits,const ssize_t offset)
 {
   if ((offset < 0) || (offset >= MaxPixelChannels))
     return;
@@ -845,23 +811,23 @@ static inline void SetPixelChannels(Image *image,const size_t number_channels)
   image->number_channels=number_channels;
 }
 
-static inline void SetPixelChannelTraits(Image *image,
-  const PixelChannel channel,const PixelTrait traits)
+static inline void SetPixelChannelTraits(Image *image,const PixelChannel channel,
+  const PixelTrait traits)
 {
   if ((size_t) channel >= MaxPixelChannels)
     return;
   image->channel_map[channel].traits=traits;
 }
 
-static inline void SetPixelCompositeMask(const Image *magick_restrict image,
-  const Quantum mask,Quantum *magick_restrict pixel)
+static inline void SetPixelCompositeMask(const Image *magick_restrict image,const Quantum mask,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[CompositeMaskPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[CompositeMaskPixelChannel].offset]=mask;
 }
 
-static inline void SetPixelCr(const Image *magick_restrict image,
-  const Quantum cr,Quantum *magick_restrict pixel)
+static inline void SetPixelCr(const Image *magick_restrict image,const Quantum cr,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[CrPixelChannel].offset]=cr;
 }
@@ -871,14 +837,14 @@ static inline void SetPixelCrTraits(Image *image,const PixelTrait traits)
   image->channel_map[CrPixelChannel].traits=traits;
 }
 
-static inline void SetPixelCyan(const Image *magick_restrict image,
-  const Quantum cyan,Quantum *magick_restrict pixel)
+static inline void SetPixelCyan(const Image *magick_restrict image,const Quantum cyan,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[CyanPixelChannel].offset]=cyan;
 }
 
-static inline void SetPixelGray(const Image *magick_restrict image,
-  const Quantum gray,Quantum *magick_restrict pixel)
+static inline void SetPixelGray(const Image *magick_restrict image,const Quantum gray,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[GrayPixelChannel].offset]=gray;
 }
@@ -888,8 +854,8 @@ static inline void SetPixelGrayTraits(Image *image,const PixelTrait traits)
   image->channel_map[GrayPixelChannel].traits=traits;
 }
 
-static inline void SetPixelGreen(const Image *magick_restrict image,
-  const Quantum green,Quantum *magick_restrict pixel)
+static inline void SetPixelGreen(const Image *magick_restrict image,const Quantum green,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[GreenPixelChannel].offset]=green;
 }
@@ -899,8 +865,8 @@ static inline void SetPixelGreenTraits(Image *image,const PixelTrait traits)
   image->channel_map[GreenPixelChannel].traits=traits;
 }
 
-static inline void SetPixelIndex(const Image *magick_restrict image,
-  const Quantum index,Quantum *magick_restrict pixel)
+static inline void SetPixelIndex(const Image *magick_restrict image,const Quantum index,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[IndexPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[IndexPixelChannel].offset]=index;
@@ -914,15 +880,11 @@ static inline void SetPixelIndexTraits(Image *image,const PixelTrait traits)
 static inline void SetPixelViaPixelInfo(const Image *magick_restrict image,
   const PixelInfo *magick_restrict pixel_info,Quantum *magick_restrict pixel)
 {
-  pixel[image->channel_map[RedPixelChannel].offset]=
-    ClampToQuantum(pixel_info->red);
-  pixel[image->channel_map[GreenPixelChannel].offset]=
-    ClampToQuantum(pixel_info->green);
-  pixel[image->channel_map[BluePixelChannel].offset]=
-    ClampToQuantum(pixel_info->blue);
+  pixel[image->channel_map[RedPixelChannel].offset]=ClampToQuantum(pixel_info->red);
+  pixel[image->channel_map[GreenPixelChannel].offset]=ClampToQuantum(pixel_info->green);
+  pixel[image->channel_map[BluePixelChannel].offset]=ClampToQuantum(pixel_info->blue);
   if (image->channel_map[BlackPixelChannel].traits != UndefinedPixelTrait)
-    pixel[image->channel_map[BlackPixelChannel].offset]=
-      ClampToQuantum(pixel_info->black);
+    pixel[image->channel_map[BlackPixelChannel].offset]=ClampToQuantum(pixel_info->black);
   if (image->channel_map[AlphaPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[AlphaPixelChannel].offset]=
       pixel_info->alpha_trait == UndefinedPixelTrait ? OpaqueAlpha :
@@ -947,8 +909,8 @@ static inline void SetPixelMagentaTraits(Image *image,const PixelTrait traits)
   image->channel_map[MagentaPixelChannel].traits=traits;
 }
 
-static inline void SetPixelMeta(const Image *magick_restrict image,
-  const Quantum meta,Quantum *magick_restrict pixel)
+static inline void SetPixelMeta(const Image *magick_restrict image,const Quantum meta,
+  Quantum *magick_restrict pixel)
 {
   /*
     Without a meta channel its map offset is 0, so an unguarded write would
@@ -975,15 +937,15 @@ static inline void SetPixelMetacontentExtent(Image *image,const size_t extent)
   image->metacontent_extent=extent;
 }
 
-static inline void SetPixelOpacity(const Image *magick_restrict image,
-  const Quantum alpha,Quantum *magick_restrict pixel)
+static inline void SetPixelOpacity(const Image *magick_restrict image,const Quantum alpha,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[AlphaPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[AlphaPixelChannel].offset]=QuantumRange-alpha;
 }
 
-static inline void SetPixelRed(const Image *magick_restrict image,
-  const Quantum red,Quantum *magick_restrict pixel)
+static inline void SetPixelRed(const Image *magick_restrict image,const Quantum red,
+   Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[RedPixelChannel].offset]=red;
 }
@@ -993,15 +955,15 @@ static inline void SetPixelRedTraits(Image *image,const PixelTrait traits)
   image->channel_map[RedPixelChannel].traits=traits;
 }
 
-static inline void SetPixelWriteMask(const Image *magick_restrict image,
-  const Quantum mask,Quantum *magick_restrict pixel)
+static inline void SetPixelWriteMask(const Image *magick_restrict image,const Quantum mask,
+  Quantum *magick_restrict pixel)
 {
   if (image->channel_map[WriteMaskPixelChannel].traits != UndefinedPixelTrait)
     pixel[image->channel_map[WriteMaskPixelChannel].offset]=mask;
 }
 
-static inline void SetPixelYellow(const Image *magick_restrict image,
-  const Quantum yellow,Quantum *magick_restrict pixel)
+static inline void SetPixelYellow(const Image *magick_restrict image,const Quantum yellow,
+  Quantum *magick_restrict pixel)
 {
   pixel[image->channel_map[YellowPixelChannel].offset]=yellow;
 }

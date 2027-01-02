@@ -62,6 +62,7 @@
 #include "MagickCore/timer.h"
 #include "MagickCore/timer-private.h"
 #include "MagickCore/token.h"
+#include "MagickCore/token-private.h"
 #include "MagickCore/utility.h"
 #include "MagickCore/utility-private.h"
 #include "MagickCore/version.h"
@@ -203,8 +204,7 @@ static const HandlerInfo
 static const LogMapInfo
   LogMap[] =
   {
-    { NoEvents, ConsoleHandler, "Magick-%g.log",
-      "%t %r %u %v %d %c[%p]: %m/%f/%l/%d\\n  %e" }
+    { NoEvents, ConsoleHandler, "Magick-%g.log", "%t %r %u %v %d %c[%p]: %m/%f/%l/%d\\n  %e" }
   };
 
 static char
@@ -235,8 +235,7 @@ static MagickBooleanType
 
 #if !defined(MAGICKCORE_ZERO_CONFIGURATION_SUPPORT)
 static MagickBooleanType
-  LoadLogCache(LinkedListInfo *,const char *,const char *,const size_t,
-    ExceptionInfo *);
+  LoadLogCache(LinkedListInfo *,const char *,const char *,const size_t,ExceptionInfo *);
 #endif
 
 /*
@@ -250,13 +249,12 @@ static MagickBooleanType
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  AcquireLogCache() caches one or more log configurations which provides a
-%  mapping between log attributes and log name.
+%  AcquireLogCache() caches one or more log configurations which provides a mapping between log
+%  attributes and log name.
 %
 %  The format of the AcquireLogCache method is:
 %
-%      LinkedListInfo *AcquireLogCache(const char *filename,
-%        ExceptionInfo *exception)
+%      LinkedListInfo *AcquireLogCache(const char *filename,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -265,8 +263,7 @@ static MagickBooleanType
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static LinkedListInfo *AcquireLogCache(const char *filename,
-  ExceptionInfo *exception)
+static LinkedListInfo *AcquireLogCache(const char *filename,ExceptionInfo *exception)
 {
   LinkedListInfo
     *cache;
@@ -319,8 +316,8 @@ static LinkedListInfo *AcquireLogCache(const char *filename,
     log_info=(LogInfo *) AcquireMagickMemory(sizeof(*log_info));
     if (log_info == (LogInfo *) NULL)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'",p->filename);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->filename);
         continue;
       }
     (void) memset(log_info,0,sizeof(*log_info));
@@ -334,8 +331,8 @@ static LinkedListInfo *AcquireLogCache(const char *filename,
     if (AppendValueToLinkedList(cache,log_info) == MagickFalse)
       {
         status=MagickFalse;
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ResourceLimitError,"MemoryAllocationFailed","`%s'",p->filename);
+        (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+          "MemoryAllocationFailed","`%s'",p->filename);
         log_info->format=DestroyString(log_info->format);
         log_info->filename=DestroyString(log_info->filename);
         log_info->path=DestroyString(log_info->path);
@@ -442,8 +439,8 @@ MagickExport LogEventType GetLogEventMask(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  GetLogInfo() searches the log list for the specified name and if found
-%  returns attributes for that log.
+%  GetLogInfo() searches the log list for the specified name and if found returns attributes for
+%  that log.
 %
 %  The format of the GetLogInfo method is:
 %
@@ -483,8 +480,7 @@ static LogInfo *GetLogInfo(const char *name,ExceptionInfo *exception)
   while (p != (ElementInfo *) NULL)
   {
     log_info=(LogInfo *) p->value;
-    if ((log_info->name != (char *) NULL) &&
-        (LocaleCompare(name,log_info->name) == 0))
+    if ((log_info->name != (char *) NULL) && (LocaleCompare(name,log_info->name) == 0))
       break;
     p=p->next;
   }
@@ -544,8 +540,8 @@ static int LogInfoCompare(const void *x,const void *y)
 }
 #endif
 
-MagickExport const LogInfo **GetLogInfoList(const char *pattern,
-  size_t *number_preferences,ExceptionInfo *exception)
+MagickExport const LogInfo **GetLogInfoList(const char *pattern,size_t *number_preferences,
+  ExceptionInfo *exception)
 {
   const LogInfo
     **preferences;
@@ -563,8 +559,8 @@ MagickExport const LogInfo **GetLogInfoList(const char *pattern,
   *number_preferences=0;
   if (IsLogCacheInstantiated(exception) == MagickFalse)
     return((const LogInfo **) NULL);
-  preferences=(const LogInfo **) AcquireQuantumMemory((size_t)
-    GetNumberOfElementsInLinkedList(log_cache)+1UL,sizeof(*preferences));
+  preferences=(const LogInfo **) AcquireQuantumMemory(
+    (size_t) GetNumberOfElementsInLinkedList(log_cache)+1UL,sizeof(*preferences));
   if (preferences == (const LogInfo **) NULL)
     return((const LogInfo **) NULL);
   LockSemaphoreInfo(log_semaphore);
@@ -576,8 +572,7 @@ MagickExport const LogInfo **GetLogInfoList(const char *pattern,
 
     log_info=(const LogInfo *) p->value;
     if ((log_info->stealth == MagickFalse) &&
-        (log_info->name != (char *) NULL) &&
-        (GlobExpression(log_info->name,pattern,MagickFalse) != MagickFalse))
+        (GlobExpression(log_info->name != (char *) NULL ? log_info->name : "",pattern,MagickFalse) != MagickFalse))
       preferences[i++]=log_info;
     p=p->next;
   }
@@ -608,8 +603,7 @@ MagickExport const LogInfo **GetLogInfoList(const char *pattern,
 %
 %  The format of the GetLogList function is:
 %
-%      char **GetLogList(const char *pattern,size_t *number_preferences,
-%        ExceptionInfo *exception)
+%      char **GetLogList(const char *pattern,size_t *number_preferences,ExceptionInfo *exception)
 %
 %  A description of each parameter follows:
 %
@@ -659,8 +653,8 @@ MagickExport char **GetLogList(const char *pattern,size_t *number_preferences,
   *number_preferences=0;
   if (IsLogCacheInstantiated(exception) == MagickFalse)
     return((char **) NULL);
-  preferences=(char **) AcquireQuantumMemory((size_t)
-    GetNumberOfElementsInLinkedList(log_cache)+1UL,sizeof(*preferences));
+  preferences=(char **) AcquireQuantumMemory(
+    (size_t) GetNumberOfElementsInLinkedList(log_cache)+1UL,sizeof(*preferences));
   if (preferences == (char **) NULL)
     return((char **) NULL);
   LockSemaphoreInfo(log_semaphore);
@@ -672,8 +666,7 @@ MagickExport char **GetLogList(const char *pattern,size_t *number_preferences,
 
     log_info=(const LogInfo *) p->value;
     if ((log_info->stealth == MagickFalse) &&
-        (log_info->name != (char *) NULL) &&
-        (GlobExpression(log_info->name,pattern,MagickFalse) != MagickFalse))
+        (GlobExpression(log_info->name != (char *) NULL ? log_info->name : "",pattern,MagickFalse) != MagickFalse))
       preferences[i++]=ConstantString(log_info->name);
     p=p->next;
   }
@@ -723,8 +716,8 @@ MagickExport const char *GetLogName(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IsLogCacheInstantiated() determines if the log list is instantiated.  If
-%  not, it instantiates the list and returns it.
+%  IsLogCacheInstantiated() determines if the log list is instantiated.  If not, it instantiates the
+%  list and returns it.
 %
 %  The format of the IsLogInstantiated method is:
 %
@@ -750,8 +743,7 @@ static inline void CheckEventLogging(void)
 
       p=GetHeadElementInLinkedList(log_cache);
       event_logging=(p != (ElementInfo *) NULL) &&
-        (((LogInfo *) p->value)->event_mask != NoEvents) ?
-          MagickTrue: MagickFalse;
+        (((LogInfo *) p->value)->event_mask != NoEvents) ? MagickTrue: MagickFalse;
     }
 }
 
@@ -783,8 +775,7 @@ static MagickBooleanType IsLogCacheInstantiated(ExceptionInfo *exception)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  IsEventLogging() returns MagickTrue if debug of events is enabled otherwise
-%  MagickFalse.
+%  IsEventLogging() returns MagickTrue if debug of events is enabled otherwise MagickFalse.
 %
 %  The format of the IsEventLogging method is:
 %
@@ -830,13 +821,11 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
   const LogInfo
     **log_info;
 
-  ssize_t
-    i;
-
   size_t
     number_aliases;
 
   ssize_t
+    i,
     j;
 
   if (file == (const FILE *) NULL)
@@ -853,12 +842,10 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
 
     if (log_info[i]->stealth != MagickFalse)
       continue;
-    if ((path == (const char *) NULL) ||
-        (LocaleCompare(path,log_info[i]->path) != 0))
+    if ((path == (const char *) NULL) || (LocaleCompare(path,log_info[i]->path) != 0))
       {
         if (log_info[i]->path != (char *) NULL)
-          (void) FormatLocaleFile(file,"\nPath: %s\nHandler: ",
-            log_info[i]->path);
+          (void) FormatLocaleFile(file,"\nPath: %s\nHandler: ",log_info[i]->path);
         for (j=0; j < (ssize_t) (sizeof(LogHandlers)/sizeof(*LogHandlers)); j++)
         {
           if (*LogHandlers[j].name == '\0')
@@ -868,16 +855,13 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
         }
         (void) FormatLocaleFile(file,"\n\n");
       }
-    (void) FormatLocaleFile(file,
-      "Generations  Limit  Filename\n");
+    (void) FormatLocaleFile(file,"Generations  Limit  Filename\n");
     (void) FormatLocaleFile(file,"---------------------------------------------"
       "----------------------------------\n");
     (void) FormatLocaleFile(file,"%g      ",(double) log_info[i]->generations);
     (void) CopyMagickString(limit,"unlimited",MagickPathExtent);
-    if ((log_info[i]->limit > 0) &&
-        (log_info[i]->limit != MagickULLConstant(~0)))
-      (void) FormatMagickSize(log_info[i]->limit,MagickTrue,"B",
-        MagickFormatExtent,limit);
+    if ((log_info[i]->limit > 0) && (log_info[i]->limit != MagickULLConstant(~0)))
+      (void) FormatMagickSize(log_info[i]->limit,MagickTrue,"B",MagickFormatExtent,limit);
     (void) FormatLocaleFile(file,"  %9s",limit);
     if (log_info[i]->filename != (char *) NULL)
       (void) FormatLocaleFile(file,"  %s",log_info[i]->filename);
@@ -904,8 +888,8 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LoadLogCache() loads the log configurations which provides a
-%  mapping between log attributes and log name.
+%  LoadLogCache() loads the log configurations which provides a mapping between log attributes and
+%  log name.
 %
 %  The format of the LoadLogCache method is:
 %
@@ -923,8 +907,8 @@ MagickExport MagickBooleanType ListLogInfo(FILE *file,ExceptionInfo *exception)
 %    o exception: return any errors or warnings in this structure.
 %
 */
-static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
-  const char *filename,const size_t depth,ExceptionInfo *exception)
+static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,const char *filename,
+  const size_t depth,ExceptionInfo *exception)
 {
   char
     keyword[MagickPathExtent],
@@ -957,8 +941,8 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
     */
     if (SkipXMLComment(&q) == MagickFalse)
       {
-        (void) ThrowMagickException(exception,GetMagickModule(),
-          ConfigureError,"UnterminatedComment","`%s'",filename);
+        (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+          "UnterminatedComment","`%s'",filename);
         status=MagickFalse;
         break;
       }
@@ -973,8 +957,8 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
             /*
               Detect unterminated DOCTYPE.
             */
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ConfigureError,"UnterminatedDOCTYPE","`%s'",filename);
+            (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+              "UnterminatedDOCTYPE","`%s'",filename);
             status=MagickFalse;
             break;
           }
@@ -995,8 +979,8 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
           if (LocaleCompare(keyword,"file") == 0)
             {
               if (depth >= MagickMaxRecursionDepth)
-                (void) ThrowMagickException(exception,GetMagickModule(),
-                  ConfigureError,"IncludeElementNestedTooDeeply","`%s'",token);
+                (void) ThrowMagickException(exception,GetMagickModule(),ConfigureError,
+                  "IncludeElementNestedTooDeeply","`%s'",token);
               else
                 {
                   char
@@ -1005,8 +989,7 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
 
                   GetPathComponent(filename,HeadPath,path);
                   if (*path != '\0')
-                    (void) ConcatenateMagickString(path,DirectorySeparator,
-                      MagickPathExtent);
+                    (void) ConcatenateMagickString(path,DirectorySeparator,MagickPathExtent);
                   if (*token == *DirectorySeparator)
                     (void) CopyMagickString(path,token,MagickPathExtent);
                   else
@@ -1058,8 +1041,8 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
         status=AppendValueToLinkedList(cache,log_info);
         if (status == MagickFalse)
           {
-            (void) ThrowMagickException(exception,GetMagickModule(),
-              ResourceLimitError,"MemoryAllocationFailed","`%s'",filename);
+            (void) ThrowMagickException(exception,GetMagickModule(),ResourceLimitError,
+              "MemoryAllocationFailed","`%s'",filename);
             if (log_info->format != (char *) NULL)
               log_info->format=DestroyString(log_info->format);
             if (log_info->name != (char *) NULL)
@@ -1085,8 +1068,15 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
       {
         if (LocaleCompare((char *) keyword,"events") == 0)
           {
-            log_info->event_mask=(LogEventType) (log_info->event_mask |
-              ParseCommandOption(MagickLogEventOptions,MagickTrue,token));
+            ssize_t
+              option;
+
+            /*
+              Ignore an unrecognized event list (-1 would enable all events).
+            */
+            option=ParseCommandOption(MagickLogEventOptions,MagickTrue,token);
+            if (option != -1)
+              log_info->event_mask=(LogEventType) (log_info->event_mask | option);
             break;
           }
         break;
@@ -1097,16 +1087,14 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
         if (LocaleCompare((char *) keyword,"filename") == 0)
           {
             if (log_info->filename != (char *) NULL)
-              log_info->filename=(char *)
-                RelinquishMagickMemory(log_info->filename);
+              log_info->filename=(char *) RelinquishMagickMemory(log_info->filename);
             log_info->filename=ConstantString(token);
             break;
           }
         if (LocaleCompare((char *) keyword,"format") == 0)
           {
             if (log_info->format != (char *) NULL)
-              log_info->format=(char *)
-                RelinquishMagickMemory(log_info->format);
+              log_info->format=(char *) RelinquishMagickMemory(log_info->format);
             log_info->format=ConstantString(token);
             break;
           }
@@ -1139,8 +1127,7 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
               }
             log_info->limit=StringToMagickSizeType(token,100.0);
             if (log_info->limit < 1024)
-              log_info->limit=(MagickSizeType) 1024*1024*
-                StringToUnsignedLong(token);
+              log_info->limit=(MagickSizeType) 1024*1024*StringToUnsignedLong(token);
             break;
           }
         break;
@@ -1151,8 +1138,7 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
         if (LocaleCompare((char *) keyword,"name") == 0)
           {
             if (log_info->name != (char *) NULL)
-              log_info->name=(char *)
-                RelinquishMagickMemory(log_info->name);
+              log_info->name=(char *) RelinquishMagickMemory(log_info->name);
             log_info->name=ConstantString(token);
             break;
           }
@@ -1163,8 +1149,8 @@ static MagickBooleanType LoadLogCache(LinkedListInfo *cache,const char *xml,
       {
         if (LocaleCompare((char *) keyword,"output") == 0)
           {
-            log_info->handler_mask=(LogHandlerType)
-              (log_info->handler_mask | ParseLogHandlers(token));
+            log_info->handler_mask=(LogHandlerType) (log_info->handler_mask |
+              ParseLogHandlers(token));
             break;
           }
         break;
@@ -1292,8 +1278,8 @@ MagickPrivate void LogComponentTerminus(void)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  LogMagickEvent() logs an event as determined by the log configuration file.
-%  If an error occurs, MagickFalse is returned otherwise MagickTrue.
+%  LogMagickEvent() logs an event as determined by the log configuration file.  If an error occurs,
+%  MagickFalse is returned otherwise MagickTrue.
 %
 %  The format of the LogMagickEvent method is:
 %
@@ -1315,8 +1301,7 @@ MagickPrivate void LogComponentTerminus(void)
 %
 */
 
-static void FormatLogFilename(const LogInfo *log_info,const ssize_t generation,
-  char *filename)
+static void FormatLogFilename(const LogInfo *log_info,const ssize_t generation,char *filename)
 {
   char
     *q;
@@ -1343,8 +1328,7 @@ static void FormatLogFilename(const LogInfo *log_info,const ssize_t generation,
       length;
 
     /*
-      The format of the filename is defined by embedding special format
-      characters:
+      The format of the filename is defined by embedding special format characters:
 
         %c   client name
         %g   generation
@@ -1375,8 +1359,8 @@ static void FormatLogFilename(const LogInfo *log_info,const ssize_t generation,
         if (log_info->generations == 0)
           length=CopyMagickString(q,"0",extent);
         else
-          length=(size_t) FormatLocaleString(q,extent,"%.17g",(double)
-            ((size_t) generation % log_info->generations));
+          length=(size_t) FormatLocaleString(q,extent,"%.17g",
+            (double) ((size_t) generation % log_info->generations));
         break;
       }
       case 'n':
@@ -1420,10 +1404,77 @@ static void FormatLogFilename(const LogInfo *log_info,const ssize_t generation,
   *q='\0';
 }
 
-static char *TranslateEvent(const char *module,const char *function,
-  const size_t line,const char *domain,const char *event)
+static char *EscapeLogText(const char *text)
 {
   char
+    *escaped_text,
+    *q;
+
+  const char
+    *p;
+
+  unsigned int
+    octets;
+
+  /*
+    Escape text for use as XML content.  Characters that are not valid in XML are replaced with a
+    question mark.
+  */
+  escaped_text=(char *) AcquireQuantumMemory(strlen(text)+1,5*sizeof(*escaped_text));
+  if (escaped_text == (char *) NULL)
+    return((char *) NULL);
+  q=escaped_text;
+  for (p=text; *p != '\0'; p+=(ptrdiff_t) octets)
+  {
+    int
+      code;
+
+    code=GetNextUTFCode(p,&octets);
+    if ((IsUTFValid(code) == MagickFalse) || ((code < 0x20) && (code != '\t') && (code != '\n') &&
+        (code != '\r')))
+      {
+        if (code < 0)
+          octets=1;
+        *q++='?';
+        continue;
+      }
+    switch (code)
+    {
+      case '&':
+      {
+        (void) memcpy(q,"&amp;",5);
+        q+=(ptrdiff_t) 5;
+        break;
+      }
+      case '<':
+      {
+        (void) memcpy(q,"&lt;",4);
+        q+=(ptrdiff_t) 4;
+        break;
+      }
+      case '>':
+      {
+        (void) memcpy(q,"&gt;",4);
+        q+=(ptrdiff_t) 4;
+        break;
+      }
+      default:
+      {
+        (void) memcpy(q,p,octets);
+        q+=(ptrdiff_t) octets;
+        break;
+      }
+    }
+  }
+  *q='\0';
+  return(escaped_text);
+}
+
+static char *TranslateEvent(const char *module,const char *function,const size_t line,
+  const char *domain,const char *event,MagickBooleanType *is_xml)
+{
+  char
+    *log_format,
     *text;
 
   double
@@ -1435,6 +1486,9 @@ static char *TranslateEvent(const char *module,const char *function,
 
   LogInfo
     *log_info;
+
+  MagickSizeType
+    ticks;
 
   char
     *q;
@@ -1448,6 +1502,7 @@ static char *TranslateEvent(const char *module,const char *function,
   time_t
     seconds;
 
+  *is_xml=MagickFalse;
   exception=AcquireExceptionInfo();
   log_info=GetLogInfo("*",exception);
   exception=DestroyExceptionInfo(exception);
@@ -1457,12 +1512,23 @@ static char *TranslateEvent(const char *module,const char *function,
   seconds=GetMagickTime();
   elapsed_time=GetElapsedTime(&log_info->timer);
   user_time=GetUserTime(&log_info->timer);
-  if (log_info->format == (char *) NULL)
+  /*
+    Copy the format, SetLogFormat() may destroy it while we translate the event.
+  */
+  log_format=(char *) NULL;
+  LockSemaphoreInfo(log_semaphore);
+  if (log_info->format != (char *) NULL)
+    log_format=ConstantString(log_info->format);
+  UnlockSemaphoreInfo(log_semaphore);
+  if (log_format == (char *) NULL)
     return(text);
   extent=strlen(event)+MagickPathExtent;
-  if (LocaleCompare(log_info->format,"xml") == 0)
+  if (LocaleCompare(log_format,"xml") == 0)
     {
       char
+        *xml_event,
+        *xml_function,
+        *xml_module,
         timestamp[MagickTimeExtent];
 
       size_t
@@ -1471,16 +1537,33 @@ static char *TranslateEvent(const char *module,const char *function,
       /*
         Translate event in "XML" format.
       */
-      xml_extent=strlen(event)+strlen(module)+strlen(function)+strlen(domain)+
-        MagickPathExtent;
-      if (xml_extent > extent)
+      log_format=DestroyString(log_format);
+      *is_xml=MagickTrue;
+      xml_event=EscapeLogText(event);
+      xml_function=EscapeLogText(function);
+      xml_module=EscapeLogText(module);
+      if ((xml_event == (char *) NULL) || (xml_function == (char *) NULL) ||
+          (xml_module == (char *) NULL))
+        text=(char *) RelinquishMagickMemory(text);
+      else
         {
-          text=(char *) ResizeQuantumMemory(text,xml_extent,sizeof(*text));
-          if (text == (char *) NULL)
-            return((char *) NULL);
-          extent=xml_extent;
+          xml_extent=strlen(xml_event)+strlen(xml_module)+strlen(xml_function)+
+            strlen(domain)+MagickPathExtent;
+          if (xml_extent > extent)
+            {
+              text=(char *) ResizeQuantumMemory(text,xml_extent,sizeof(*text));
+              extent=xml_extent;
+            }
+        }
+      if (text == (char *) NULL)
+        {
+          xml_event=(char *) RelinquishMagickMemory(xml_event);
+          xml_function=(char *) RelinquishMagickMemory(xml_function);
+          xml_module=(char *) RelinquishMagickMemory(xml_module);
+          return((char *) NULL);
         }
       (void) FormatMagickTime(seconds,sizeof(timestamp),timestamp);
+      ticks=(MagickSizeType) (1000000.0*elapsed_time+0.5);
       (void) FormatLocaleString(text,extent,
         "<entry>\n"
         "  <timestamp>%s</timestamp>\n"
@@ -1493,18 +1576,20 @@ static char *TranslateEvent(const char *module,const char *function,
         "  <line>%.17g</line>\n"
         "  <domain>%s</domain>\n"
         "  <event>%s</event>\n"
-        "</entry>",timestamp,(unsigned long) (elapsed_time/60.0),
-        (unsigned long) floor(fmod(elapsed_time,60.0)),(unsigned long)
-        (1000000.0*(elapsed_time-floor(elapsed_time))+0.5),user_time,
-        (double) getpid(),(double) GetMagickThreadSignature(),module,function,
-        (double) line,domain,event);
+        "</entry>",timestamp,(unsigned long) (ticks/60000000),
+        (unsigned long) ((ticks/1000000) % 60),(unsigned long) (ticks % 1000000),user_time,
+        (double) getpid(),(double) GetMagickThreadSignature(),xml_module,xml_function,(double) line,
+        domain,xml_event);
+      xml_event=(char *) RelinquishMagickMemory(xml_event);
+      xml_function=(char *) RelinquishMagickMemory(xml_function);
+      xml_module=(char *) RelinquishMagickMemory(xml_module);
       return(text);
     }
   /*
     Translate event in "human readable" format.
   */
   q=text;
-  for (p=log_info->format; *p != '\0'; p++)
+  for (p=log_format; *p != '\0'; p++)
   {
     size_t
       need;
@@ -1527,7 +1612,10 @@ static char *TranslateEvent(const char *module,const char *function,
           extent<<=1;
         text=(char *) ResizeQuantumMemory(text,extent,sizeof(*text));
         if (text == (char *) NULL)
-          return((char *) NULL);
+          {
+            log_format=DestroyString(log_format);
+            return((char *) NULL);
+          }
         q=text+offset;
       }
     /*
@@ -1594,14 +1682,13 @@ static char *TranslateEvent(const char *module,const char *function,
       }
       case 'i':
       {
-        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",(double)
-          GetMagickThreadSignature());
+        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",
+          (double) GetMagickThreadSignature());
         break;
       }
       case 'l':
       {
-        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",(double)
-          line);
+        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",(double) line);
         break;
       }
       case 'm':
@@ -1609,7 +1696,7 @@ static char *TranslateEvent(const char *module,const char *function,
         const char
           *r;
 
-        for (r=module+strlen(module)-1; r > module; r--)
+        for (r=module+strlen(module); r > module; r--)
           if (*r == *DirectorySeparator)
             {
               r++;
@@ -1625,16 +1712,14 @@ static char *TranslateEvent(const char *module,const char *function,
       }
       case 'p':
       {
-        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",(double)
-          getpid());
+        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%.17g",(double) getpid());
         break;
       }
       case 'r':
       {
-        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%lu:%02lu.%03lu",
-          (unsigned long) (elapsed_time/60.0),(unsigned long) floor(fmod(
-          elapsed_time,60.0)),(unsigned long) (1000.0*(elapsed_time-floor(
-          elapsed_time))+0.5));
+        ticks=(MagickSizeType) (1000.0*elapsed_time+0.5);
+        q+=(ptrdiff_t) FormatLocaleString(q,extent-(q-text),"%lu:%02lu.%03lu",(unsigned long)
+          (ticks/60000),(unsigned long) ((ticks/1000) % 60),(unsigned long) (ticks % 1000));
         break;
       }
       case 't':
@@ -1666,12 +1751,12 @@ static char *TranslateEvent(const char *module,const char *function,
     }
   }
   *q='\0';
+  log_format=DestroyString(log_format);
   return(text);
 }
 
-MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
-  const char *module,const char *function,const size_t line,const char *format,
-  va_list operands)
+MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,const char *module,
+  const char *function,const size_t line,const char *format,va_list operands)
 {
   char
     event[MagickPathExtent],
@@ -1689,6 +1774,9 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
 
   LogInfo
     *log_info;
+
+  MagickBooleanType
+    is_xml;
 
   va_list
     operands_copy;
@@ -1715,13 +1803,12 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
     event[sizeof(event)-1]='\0';
   else if ((size_t) n >= sizeof(event))
     {
-      dynamic_event=(char *) AcquireQuantumMemory((size_t) n+1UL,
-        sizeof(*dynamic_event));
+      dynamic_event=(char *) AcquireQuantumMemory((size_t) n+1UL,sizeof(*dynamic_event));
       if (dynamic_event != (char *) NULL)
         (void) vsnprintf(dynamic_event,(size_t) n+1UL,format,operands);
     }
   text=TranslateEvent(module,function,line,domain,
-    dynamic_event != (char *) NULL ? dynamic_event : event);
+    dynamic_event != (char *) NULL ? dynamic_event : event,&is_xml);
   if (dynamic_event != (char *) NULL)
     dynamic_event=(char *) RelinquishMagickMemory(dynamic_event);
   if (text == (char *) NULL)
@@ -1756,8 +1843,7 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
       file_info.st_size=0;
       if (log_info->file != (FILE *) NULL)
         (void) fstat(fileno(log_info->file),&file_info);
-      if ((log_info->file != (FILE *) NULL) && (log_info->limit != 0) &&
-          (file_info.st_size > 0) &&
+      if ((log_info->file != (FILE *) NULL) && (log_info->limit != 0) && (file_info.st_size > 0) &&
           ((MagickSizeType) file_info.st_size > log_info->limit))
         {
           ssize_t
@@ -1782,6 +1868,17 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
               FormatLogFilename(log_info,i-1,old_filename);
               FormatLogFilename(log_info,i,new_filename);
               (void) rename_utf8(old_filename,new_filename);
+            }
+          else
+            {
+              char
+                old_filename[MagickPathExtent];
+
+              /*
+                Only one log is retained, discard it and start anew.
+              */
+              FormatLogFilename(log_info,0,old_filename);
+              (void) remove_utf8(old_filename);
             }
           log_info->file=(FILE *) NULL;
         }
@@ -1808,7 +1905,20 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
             }
           (void) FormatLocaleFile(log_info->file,"<log>\n");
         }
-      (void) FormatLocaleFile(log_info->file,"  <event>%s</event>\n",text);
+      if (is_xml != MagickFalse)
+        (void) FormatLocaleFile(log_info->file,"  <event>%s</event>\n",text);
+      else
+        {
+          char
+            *escaped_text;
+
+          escaped_text=EscapeLogText(text);
+          if (escaped_text != (char *) NULL)
+            {
+              (void) FormatLocaleFile(log_info->file,"  <event>%s</event>\n",escaped_text);
+              escaped_text=(char *) RelinquishMagickMemory(escaped_text);
+            }
+        }
       (void) fflush(log_info->file);
     }
   if ((log_info->handler_mask & MethodHandler) != 0)
@@ -1832,9 +1942,8 @@ MagickExport MagickBooleanType LogMagickEventList(const LogEventType type,
   return(MagickTrue);
 }
 
-MagickExport MagickBooleanType LogMagickEvent(const LogEventType type,
-  const char *module,const char *function,const size_t line,
-  const char *format,...)
+MagickExport MagickBooleanType LogMagickEvent(const LogEventType type,const char *module,
+  const char *function,const size_t line,const char *format,...)
 {
   va_list
     operands;
@@ -1862,8 +1971,7 @@ MagickExport MagickBooleanType LogMagickEvent(const LogEventType type,
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  ParseLogHandlers() parses a string defining which handlers takes a log
-%  message and exports them.
+%  ParseLogHandlers() parses a string defining which handlers takes a log message and exports them.
 %
 %  The format of the ParseLogHandlers method is:
 %
@@ -1893,8 +2001,7 @@ static LogHandlerType ParseLogHandlers(const char *handlers)
   handler_mask=NoHandler;
   for (p=handlers; p != (const char *) NULL; p=strchr(p,','))
   {
-    while ((*p != '\0') && ((isspace((int) ((unsigned char) *p)) != 0) ||
-           (*p == ',')))
+    while ((*p != '\0') && ((isspace((int) ((unsigned char) *p)) != 0) || (*p == ',')))
       p++;
     if (*p == '\0')
       break;
@@ -1927,9 +2034,8 @@ static LogHandlerType ParseLogHandlers(const char *handlers)
 %                                                                             %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%  SetLogEventMask() accepts a list that determines which events to log.  All
-%  other events are ignored.  By default, no debug is enabled.  This method
-%  returns the previous log event mask.
+%  SetLogEventMask() accepts a list that determines which events to log.  All other events are
+%  ignored.  By default, no debug is enabled.  This method returns the previous log event mask.
 %
 %  The format of the SetLogEventMask method is:
 %
@@ -2033,8 +2139,7 @@ MagickExport void SetLogFormat(const char *format)
 %
 %  A description of each parameter follows:
 %
-%    o method: pointer to a method that will be called when LogMagickEvent is
-%      being called.
+%    o method: pointer to a method that will be called when LogMagickEvent is being called.
 %
 */
 MagickExport void SetLogMethod(MagickLogMethod method)
@@ -2051,8 +2156,7 @@ MagickExport void SetLogMethod(MagickLogMethod method)
   if (log_info == (LogInfo *) NULL)
     return;
   LockSemaphoreInfo(log_semaphore);
-  log_info->handler_mask=(LogHandlerType) (log_info->handler_mask |
-    MethodHandler);
+  log_info->handler_mask=(LogHandlerType) (log_info->handler_mask | MethodHandler);
   log_info->method=method;
   UnlockSemaphoreInfo(log_semaphore);
 }

@@ -86,12 +86,12 @@ if [ -z "$(${MAGICK} -list format | grep '^ *MSVG[* ] *r')" ]; then
   echo "ok # skip no SVG delegate"
 else
   actual="$(${MAGICK} -size 8x8 xc:red -profile alpha_out.8bim -clip -negate \
-    +clip -format '%[pixel:p{0,0}] %[pixel:p{4,4}]' info:)"
-  check "clip negate" "srgb(255,0,0) srgb(0,255,255)" "$actual"
+    +clip -format '%[fx:abs(p{0,0}.r-1)<1e-8&&abs(p{0,0}.g)<1e-8&&abs(p{0,0}.b)<1e-8&&abs(p{4,4}.r)<1e-8&&abs(p{4,4}.g-1)<1e-8&&abs(p{4,4}.b-1)<1e-8]' info:)"
+  check "clip negate" "1" "$actual"
   actual="$(${MAGICK} -size 8x8 xc:red -profile alpha_out.8bim \
     -alpha transparent -clip -alpha opaque +clip -channel A -separate \
-    -format '%[fx:p{0,0}] %[fx:p{4,4}]' info:)"
-  check "clip opaque" "0 1" "$actual"
+    -format '%[fx:abs(p{0,0})<1e-8&&abs(p{4,4}-1)<1e-8]' info:)"
+  check "clip opaque" "1" "$actual"
 fi
 
 rm -f alpha_out.8bim alpha_out.tga alpha_out.img
