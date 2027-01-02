@@ -22,7 +22,7 @@ if ! ${MAGICK} -list format | grep -E '^[[:space:]]*PNG\*?[[:space:]]+(PNG[[:spa
   echo "1..0 # SKIP PNG coder unavailable"
   exit 0
 fi
-echo "1..13"
+echo "1..14"
 
 # A 1-bit palette PNG still has 8-bit palette colors.
 ${MAGICK} -size 1x1 xc:'rgb(200,30,30)' xc:white +append \
@@ -154,6 +154,22 @@ for type in TrueColorAlpha PaletteAlpha; do
     echo "not ok # $type: $actual"
 done
 rm -f png_alpha_out.miff png_alpha_out.png
+
+# A fully transparent gray image keeps its tRNS value matched to the pixel.
+actual=
+for g in 3 54 108 192 246; do
+  ${MAGICK} -size 1x1 "xc:rgba($g,$g,$g,0)" png_trans_gray_out.png &&
+    alpha=`${MAGICK} png_trans_gray_out.png -format '%[fx:a]' info: 2>&1` || {
+      actual="gray $g failed"
+      break
+    }
+  if [ "X$alpha" != "X0" ]; then
+    actual="gray $g alpha=$alpha"
+    break
+  fi
+done
+[ -z "$actual" ] && echo "ok" || echo "not ok # $actual"
+rm -f png_trans_gray_out.png
 
 rm -f png_itxt_out.png png_itxt_copy.png png_palette_out.png png_palette_out.ppm png_density_out.png \
   png_density_copy.png png_variable_delays_out.png png_equal_delays_out.png

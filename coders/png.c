@@ -10110,17 +10110,20 @@ static MagickBooleanType WriteOnePNGImage(MngWriteInfo *mng_info,
                  mask=0x0001;
 
               ping_trans_color.red=(png_uint_16)
-                (ScaleQuantumToShort((Quantum) image->colormap[0].red) & mask);
+                (ScaleQuantumToShort(ClampToQuantum(image->colormap[0].red)) &
+                 mask);
 
               ping_trans_color.green=(png_uint_16)
-                (ScaleQuantumToShort((Quantum) image->colormap[0].green) & mask);
+                (ScaleQuantumToShort(ClampToQuantum(image->colormap[0].green)) &
+                 mask);
 
               ping_trans_color.blue=(png_uint_16)
-                (ScaleQuantumToShort((Quantum) image->colormap[0].blue) & mask);
+                (ScaleQuantumToShort(ClampToQuantum(image->colormap[0].blue)) &
+                 mask);
 
               ping_trans_color.gray=(png_uint_16)
-                (ScaleQuantumToShort((Quantum) GetPixelInfoIntensity(image,
-                   image->colormap)) & mask);
+                (ScaleQuantumToShort(ClampToQuantum(GetPixelInfoIntensity(image,
+                   image->colormap))) & mask);
 
               ping_trans_color.index=(png_byte) 0;
 
