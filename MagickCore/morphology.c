@@ -3600,6 +3600,8 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   ExceptionInfo *exception)
 {
 #define ColumnBlockExtent  32
+#define RowBandExtent  128
+#define RowBandLength  16777216
 
   CacheView
     *image_view,
@@ -3669,18 +3671,24 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
   }
   /*
     A block is a number of rows.  Special handling (for speed) of vertical (blur)
-    kernels: a block is a number of columns, as each pixel needs a lot of rows.
-    Do not use a single column: a strided single-column transfer is a cache miss
-    per pixel in memory and a system call per pixel on disk.
+    kernels: a block is a band of rows that is convolved a few columns at a time.
+    Transfer whole rows, as they are contiguous in the pixel cache: a strided
+    transfer is a system call, or a page fault, per row when it is on disk.  The
+    columns keep the neighborhoods in the CPU cache.  A band has at least as many
+    rows as the kernel to bound the number of rows that are read more than once.
   */
   if (vertical != MagickFalse)
     {
-      span=image->columns;
+      span=image->rows;
       number_threads=GetMagickNumberThreads(image,morphology_image,span,1);
-      block_extent=ColumnBlockExtent;
-      columns=MagickMin(block_extent,span);
+      block_extent=RowBandLength/(MagickMax(image->columns,1)*
+        MagickMax(GetPixelChannels(image),1)*sizeof(Quantum));
+      block_extent=MagickMin(MagickMax(block_extent,kernel->height),
+        MagickMax(RowBandExtent,kernel->height));
+      block_extent=MagickMin(block_extent,span);
+      columns=MagickMin(ColumnBlockExtent,image->columns);
       width=columns;
-      height=image->rows+kernel->height-1;
+      height=block_extent+kernel->height-1;
     }
   else
     {
@@ -3724,7 +3732,8 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         ResourceLimitError,"MemoryAllocationFailed","`%s'",image->filename);
       return(-1);
     }
-  center=((ssize_t) width*info.offset.y+info.offset.x)*(ssize_t) info.channels;
+  center=((ssize_t) (vertical != MagickFalse ? image->columns : width)*
+    info.offset.y+info.offset.x)*(ssize_t) info.channels;
   status=MagickTrue;
   progress=0;
   changed=0;
@@ -3765,36 +3774,37 @@ static ssize_t MorphologyPrimitive(const Image *image,Image *morphology_image,
         Quantum
           *magick_restrict q;
 
-        const ssize_t
-          stride = (ssize_t) width;
+        const size_t
+          rows = block+kernel->height-1;
 
-        /*
-          The neighborhoods assume a region of the same width, so the last block
-          includes some of the previous one.
-        */
-        const ssize_t
-          x = MagickMin(n,(ssize_t) (span-width)),
-          skip = n-x;
+        ssize_t
+          x;
 
-        p=GetCacheViewVirtualPixels(image_view,x,-info.offset.y,width,height,
-          exception);
-        q=GetCacheViewAuthenticPixels(morphology_view,n,0,block,image->rows,
+        p=GetCacheViewVirtualPixels(image_view,0,n-info.offset.y,image->columns,
+          rows,exception);
+        q=GetCacheViewAuthenticPixels(morphology_view,0,n,image->columns,block,
           exception);
         if ((p == (const Quantum *) NULL) || (q == (Quantum *) NULL))
           {
             status=MagickFalse;
             continue;
           }
-        if (info.region_channels != 0)
-          SetMorphologyRegion(&info,p,width*height,region);
-        for (y=0; y < (ssize_t) image->rows; y++)
+        for (x=0; x < (ssize_t) image->columns; x+=ColumnBlockExtent)
         {
-          const ssize_t
-            offset = (y*stride+skip)*(ssize_t) info.channels;
+          const size_t
+            extent_x = MagickMin(ColumnBlockExtent,image->columns-(size_t) x);
 
-          changes+=MorphologyRow(&info,p+offset,info.region_channels != 0 ?
-            region+offset : (const double *) NULL,center,block,pixels,q);
-          q+=(ptrdiff_t) (block*GetPixelChannels(morphology_image));
+          /*
+            The region has a fixed stride, the last columns may not fill it.
+          */
+          for (y=0; y < (ssize_t) rows; y++)
+            SetMorphologyRegion(&info,p+(y*(ssize_t) image->columns+x)*(ssize_t)
+              info.channels,extent_x,region+(size_t) y*width*info.channels);
+          for (y=0; y < (ssize_t) block; y++)
+            changes+=MorphologyRow(&info,p+(y*(ssize_t) image->columns+x)*
+              (ssize_t) info.channels,region+(size_t) y*width*info.channels,
+              center,extent_x,pixels,q+(y*(ssize_t) image->columns+x)*(ssize_t)
+              GetPixelChannels(morphology_image));
         }
         if (SyncCacheViewAuthenticPixels(morphology_view,exception) == MagickFalse)
           status=MagickFalse;
