@@ -1,0 +1,70 @@
+#!/bin/sh
+#
+#  Copyright 1999 ImageMagick Studio LLC, a non-profit organization
+#  dedicated to making software imaging solutions freely available.
+#
+#  You may not use this file except in compliance with the License.  You may
+#  obtain a copy of the License at
+#
+#    https://imagemagick.org/license/
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#  Regression tests for the VICAR coder.
+#
+. ./common.shi
+. ${srcdir}/tests/common.shi
+echo "1..8"
+
+# The pixels start after the 120 bytes of the label, the rest of it is zero.
+label()
+{
+  printf "%s" "$1"
+  dd if=/dev/zero bs=1 count=`expr 120 - length "$1"` 2>/dev/null
+}
+pixels()
+{
+  actual=`${MAGICK} vicar_out.vicar -format \
+    '%wx%h %[fx:round(255*p{0,0})] %[fx:round(255*p{1,0})]' info: 2>&1`
+  [ "X$actual" = "X$2" ] && echo "ok" || echo "not ok # $1: $actual"
+}
+
+# INTFMT and REALFMT, the byte order of the samples, follow the image size.
+size="LBLSIZE=120 FORMAT='HALF' TYPE='IMAGE' ORG='BSQ' NL=1 NS=2 NB=1"
+{ label "$size INTFMT='LOW'"; printf '\000\020\000\040'; } > vicar_out.vicar
+pixels 'half low' '2x1 16 32'
+{ label "$size INTFMT='HIGH'"; printf '\020\000\040\000'; } > vicar_out.vicar
+pixels 'half high' '2x1 16 32'
+size="LBLSIZE=120 FORMAT='REAL' TYPE='IMAGE' ORG='BSQ' NL=1 NS=2 NB=1"
+{ label "$size REALFMT='RIEEE'"; printf '\000\000\100\077\000\000\200\076'
+} > vicar_out.vicar
+pixels 'real rieee' '2x1 191 64'
+{ label "$size REALFMT='IEEE'"; printf '\077\100\000\000\076\200\000\000'
+} > vicar_out.vicar
+pixels 'real ieee' '2x1 191 64'
+
+# The sections after the image size have keywords of their own.
+size="LBLSIZE=120 FORMAT='BYTE' NL=1 NS=2"
+{ label "$size PROPERTY='SUBFRAME' LINES=9 FORMAT='HALF'"; printf '\100\200'
+} > vicar_out.vicar
+pixels property '2x1 64 128'
+
+# A label that ends with its last value, and a first pixel that is a digit.
+size="LBLSIZE=62 FORMAT='BYTE' TYPE='IMAGE' ORG='BSQ' NL=1 NS=2 NB=1"
+printf "%s" "${size}11" > vicar_out.vicar
+pixels end '2x1 49 49'
+
+# The sizes of the written label depend on the organization, which is BSQ.
+${MAGICK} -size 7x5 gradient:black-white -depth 8 vicar_out.pgm
+${MAGICK} vicar_out.pgm vicar_out.vicar
+actual=`dd if=vicar_out.vicar bs=4096 count=1 2>/dev/null | tr ' ' '\n' | \
+  grep -E '^(DIM|NL|NS|NB|N1|N2|N3)=' | tr '\n' ' '`
+[ "X$actual" = "XDIM=3 NL=5 NS=7 NB=1 N1=7 N2=5 N3=1 " ] && echo "ok" || \
+  echo "not ok # label: $actual"
+actual=`${MAGICK} compare -metric AE vicar_out.pgm vicar_out.vicar null: 2>&1`
+[ "X$actual" = "X0 (0)" ] && echo "ok" || echo "not ok # round trip: $actual"
+:
