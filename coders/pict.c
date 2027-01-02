@@ -860,9 +860,6 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
   ThrowReaderException((exception),(message)); \
 }
 
-  char
-    header_ole[4];
-
   Image
     *image,
     *tile_image;
@@ -878,9 +875,8 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
     jpeg,
     status;
 
-  MagickSizeType
-    blob_size,
-    size;
+  MagickOffsetType
+    offset;
 
   PICTRectangle
     frame,
@@ -915,6 +911,9 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
   StringInfo
     *profile;
 
+  unsigned char
+    header[14];
+
   /*
     Open image file.
   */
@@ -940,27 +939,21 @@ static Image *ReadPICTImage(const ImageInfo *image_info,
   pixmap.bits_per_pixel=0;
   pixmap.component_count=0;
   /*
-    Skip header : 512 for standard PICT and 4, ie "PICT" for OLE2.
+    Skip header : 512 for standard PICT, 4, ie "PICT" for OLE2, and none when
+    the version opcode follows the size and the frame of the picture.
   */
-  header_ole[0]=(char) ReadBlobByte(image);
-  header_ole[1]=(char) ReadBlobByte(image);
-  size=(((MagickSizeType) header_ole[0]) << 8) | (MagickSizeType) header_ole[1];
-  blob_size=GetBlobSize(image);
-  /*
-    This is a special case where the PICT file directly starts with the picture size.
-  */
-  if ((blob_size % ((MagickSizeType) 65536)) != size)
-    {
-      char
-        buffer[508];
-
-      header_ole[2]=(char) ReadBlobByte(image);
-      header_ole[3]=(char) ReadBlobByte(image);
-      if (!((header_ole[0] == 0x50) && (header_ole[1] == 0x49) &&
-          (header_ole[2] == 0x43) && (header_ole[3] == 0x54 )))
-        ReadBlob(image,sizeof(buffer),buffer);
-      (void) ReadBlobMSBShort(image);  /* skip picture size */
-    }
+  count=ReadBlob(image,sizeof(header),header);
+  if (count != (ssize_t) sizeof(header))
+    ThrowPICTException(CorruptImageError,"ImproperImageHeader");
+  offset=512;
+  if (memcmp(header,"PICT",4) == 0)
+    offset=4;
+  else
+    if ((memcmp(header+10,"\021\001",2) == 0) ||
+        (memcmp(header+10,"\000\021\002\377",4) == 0))
+      offset=0;
+  if (SeekBlob(image,offset+2,SEEK_SET) < 0)  /* skip picture size */
+    ThrowPICTException(CorruptImageError,"ImproperImageHeader");
   if (ReadRectangle(image,&frame) == MagickFalse)
     ThrowPICTException(CorruptImageError,"ImproperImageHeader");
   while ((c=ReadBlobByte(image)) == 0) ;
@@ -1690,6 +1683,7 @@ ModuleExport size_t RegisterPICTImage(void)
   entry->decoder=(DecodeImageHandler *) ReadPICTImage;
   entry->encoder=(EncodeImageHandler *) WritePICTImage;
   entry->flags^=CoderAdjoinFlag;
+  entry->flags|=CoderDecoderSeekableStreamFlag;
   entry->flags|=CoderEncoderSeekableStreamFlag;
   entry->magick=(IsImageFormatHandler *) IsPICT;
   (void) RegisterMagickInfo(entry);
@@ -1697,6 +1691,7 @@ ModuleExport size_t RegisterPICTImage(void)
   entry->decoder=(DecodeImageHandler *) ReadPICTImage;
   entry->encoder=(EncodeImageHandler *) WritePICTImage;
   entry->flags^=CoderAdjoinFlag;
+  entry->flags|=CoderDecoderSeekableStreamFlag;
   entry->flags|=CoderEncoderSeekableStreamFlag;
   entry->magick=(IsImageFormatHandler *) IsPICT;
   (void) RegisterMagickInfo(entry);
